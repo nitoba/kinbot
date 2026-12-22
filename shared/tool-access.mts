@@ -314,6 +314,8 @@ export type AlwaysView = {
 export type ToolAccessView = {
   /** The gateway couldn't read the settings file: the bot's apps are refused until the owner resets it. */
   unreadable: boolean;
+  /** With `unreadable`: the file was there and is gone. */
+  missing?: boolean;
   /** Executor isn't set up, or this bot doesn't get it. */
   executor: "ok" | "off" | "unreachable";
   /** Whether any app is limited: then Executor's free-form programs are off for this bot. */

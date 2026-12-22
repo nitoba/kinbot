@@ -891,7 +891,7 @@ export function Chat({
         {/* ("Acesso fino") A call of this bot's waiting for the person, above the place to write. */}
         {!embedded && !archived && (
           <div className="kin-chat-calls">
-            <CallRequests bots={[bot.slug]} onOpenAccess={openBotApps} />
+            <CallRequests bots={[bot.slug]} place={{ threadId }} onOpenAccess={openBotApps} />
           </div>
         )}
         {archived ? (

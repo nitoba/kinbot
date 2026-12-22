@@ -282,7 +282,7 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
 
       {/* ("Acesso fino") A call of these bots' this person may approve. */}
       <div className="kin-chat-calls">
-        <CallRequests bots={room.members.map((member) => member.slug)} />
+        <CallRequests bots={room.members.map((member) => member.slug)} place={{ roomId }} />
       </div>
 
       {writer ? (

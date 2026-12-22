@@ -63,7 +63,19 @@ type Whose = GuestTurn[] | "owner" | typeof UNKNOWN;
 const UNKNOWN = "unknown";
 
 const LIVE = new Set(["running", "waiting", "starting", "preparing"]);
-const isLive = (thread: LateThread) => LIVE.has(thread.activityRunStatus ?? thread.status ?? "");
+export const isLive = (thread: LateThread) => LIVE.has(thread.activityRunStatus ?? thread.status ?? "");
+
+/** A helper and those above it, up to the conversation it was started in. A side chat or a copy is a conversation of its own. */
+export function chainOf(thread: LateThread, byId: ReadonlyMap<string, LateThread>): string[] {
+  const chain = [thread.id];
+  for (let at: LateThread | undefined = thread; at;) {
+    const { parentThreadId: parent, relationshipToParent: how = "subagent", sideChat } = at.lineage ?? {};
+    if (!parent || sideChat || how !== "subagent" || chain.includes(parent)) break;
+    chain.push(parent);
+    at = byId.get(parent);
+  }
+  return chain;
+}
 
 /** Throws when nobody can say. */
 const peopleIn = (whose: Whose): GuestTurn[] => {
@@ -208,17 +220,6 @@ export function createLateWork({
       if (!read.has(threadId)) read.set(threadId, projection(threadId));
       return read.get(threadId)!;
     };
-    /** A helper and those above it, up to the conversation it was started in. A side chat or a copy is a conversation of its own. */
-    const chainOf = (thread: LateThread) => {
-      const chain = [thread.id];
-      for (let at: LateThread | undefined = thread; at;) {
-        const { parentThreadId: parent, relationshipToParent: how = "subagent", sideChat } = at.lineage ?? {};
-        if (!parent || sideChat || how !== "subagent" || chain.includes(parent)) break;
-        chain.push(parent);
-        at = byId.get(parent);
-      }
-      return chain;
-    };
     const scheduled = (messages: readonly Message[], runs: readonly LateRun[], threadId: string): GuestTurn[] =>
       messages.flatMap((message) => {
         const run = runs.find((one) => one.id === message.runId || one.userMessageId === message.id);
@@ -282,7 +283,7 @@ export function createLateWork({
 
     /** Whose what a thread does now is. */
     async function ofThread(thread: LateThread): Promise<Whose> {
-      const chain = chainOf(thread);
+      const chain = chainOf(thread, byId);
       const helper = chain.find((id) => recorded.has(id));
       if (helper) {
         const who = recorded.get(helper);
@@ -309,7 +310,7 @@ export function createLateWork({
       return found.length ? found : "owner";
     }
     const isBots = (thread: LateThread) =>
-      chainOf(thread).some(
+      chainOf(thread, byId).some(
         (id) => roomOf.has(id) || recorded.has(id) || (projectId && byId.get(id)?.projectId === projectId),
       );
     return { all, byId, seenOf, ofThread, isBots };

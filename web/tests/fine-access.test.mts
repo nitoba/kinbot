@@ -20,6 +20,7 @@ import type { ToolFacts } from "../../shared/tool-access.mts";
 type Mod = {
   BotAppsPage: unknown;
   CallRequests: unknown;
+  ProgramsNote: unknown;
   useApp: { setState: (patch: object) => void };
   useCallApprovals: { setState: (patch: object) => void };
 };
@@ -27,6 +28,7 @@ const env = await moduleEnv<Mod>(
   "fine-access-ui",
   (path) => `export { BotAppsPage } from ${path("components/kinbot/BotApps.tsx")};
              export { CallRequests } from ${path("components/kinbot/CallApprovalCard.tsx")};
+             export { ProgramsNote } from ${path("components/kinbot/ProgramsNote.tsx")};
              export { useCallApprovals } from ${path("lib/kinbot/callApprovals.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
@@ -68,12 +70,21 @@ const approvalRoutes = createCallApprovalRoutes({
   approver: async () => ({ name: "Bruno", mayAnswer: () => true, mayAlways: true, manages: () => true }),
   ...common,
 });
-const answer: { status: number | null } = { status: null };
+type Handle = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<boolean>;
+/** `status`: every request fails with it. `routes`: they answer before the page's own. */
+const answer: { status: number | null; routes: Handle | null } = { status: null, routes: null };
+const extra: { handle?: Handle } = {};
 const gateway = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   if (answer.status) return json(res, answer.status, { error: "no" });
   void (async () => {
-    if (!(await toolRoutes.handle(req, res, url)) && !(await approvalRoutes.handle(req, res, url))) json(res, 404, {});
+    if (
+      !(await answer.routes?.(req, res, url)) &&
+      !(await toolRoutes.handle(req, res, url)) &&
+      !(await approvalRoutes.handle(req, res, url)) &&
+      !(await extra.handle?.(req, res, url))
+    )
+      json(res, 404, {});
   })();
 });
 let base = "";
@@ -91,7 +102,7 @@ beforeEach(() => {
   answer.status = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith("/api/bots/") || url.startsWith("/api/call-approvals") || url.startsWith("/api/tool-access"))
+    if (/^\/api\/(bots\/|call-approvals|tool-access|executor\/programs|vault)/.test(url))
       return realFetch(base + url, { ...init, signal: undefined });
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
@@ -130,7 +141,16 @@ test("an app of before says so; picking Custom shows each tool, the sending one 
   await until(() => text().includes("Gmail"), "the app");
   assert.ok(text().includes("As before · nothing limited"));
   assert.deepEqual(checked("Access to Gmail"), []);
-  await env.click(radios("Access to Gmail").find((one) => one.textContent === "Custom") as Element);
+  const custom = () => radios("Access to Gmail").find((one) => one.textContent === "Custom") as Element;
+  await env.click(custom());
+  // The first limit says what goes with it, before anything changes.
+  await until(() => text().includes("Limit what Atlas can do?"), "the question");
+  assert.match(text(), /Executor's programs, which do many steps at once, go off/);
+  await env.click(env.buttonNamed("Cancel"));
+  await until(() => !text().includes("Limit what Atlas can do?"), "the question gone");
+  assert.equal(await access.limitedNow("atlas"), false, "nothing changed");
+  await env.click(custom());
+  await env.click(env.buttonNamed("Limit the bot"));
   await until(() => text().includes("Custom · 2 of 2 tools"), "the custom summary");
   assert.deepEqual(checked("Send e-mail: may the bot use it?"), ["Ask first"]);
   assert.deepEqual(
@@ -141,7 +161,31 @@ test("an app of before says so; picking Custom shows each tool, the sending one 
   assert.ok(text().includes("Sends"), "marked");
   await env.click(radios("Send e-mail: may the bot use it?")[0] as Element);
   await until(() => text().includes("Custom · 1 of 2 tools"), "one tool off");
+  assert.ok(!text().includes("Limit what Atlas can do?"), "asked once, for the first limit only");
   assert.equal(((await access.check("atlas", "gmail", "messages.send")) as { level: string }).level, "no");
+});
+
+test("levels that are gone say so, with the way out", async () => {
+  const lost = join(folder, "lost");
+  const store = createToolAccessStore({
+    file: join(lost, "a.json"),
+    markFile: join(lost, "mark"),
+    existingBots: async () => [],
+  });
+  const gone = createToolAccess({ store, catalog, executorOn: () => true });
+  await gone.seed();
+  rmSync(join(lost, "a.json"));
+  answer.routes = createToolAccessRoutes({ access: gone, ...common, knowsBot: async () => true }).handle;
+  try {
+    await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+    await until(() => text().includes("The access levels are gone"), "the card");
+    await env.click(env.buttonNamed("Start over with safe defaults"));
+    assert.ok(text().includes("Every bot goes to the defaults"));
+    await env.click(env.buttonNamed("Start over with safe defaults"));
+    await until(() => radios("Access to Gmail").length > 0, "the page");
+  } finally {
+    answer.routes = null;
+  }
 });
 
 test("a tool that appeared later shows as new, and Decide now takes the person to it", async () => {
@@ -168,12 +212,12 @@ test("who may not manage the bot sees why, and a failed read can be tried again"
   await until(() => text().includes("Gmail"), "the page");
 });
 
-const ask = (hash: string) =>
+const ask = (hash: string, from: { threadId: string; rooms: string[]; privateChat: boolean }[] = []) =>
   approvals.ensure({
     bot: { slug: "atlas", name: "Atlas" },
     hash,
     group: `tool:gmail.send:${hash}`,
-    rooms: [],
+    from,
     subject: {
       kind: "tool",
       appId: "gmail",
@@ -228,6 +272,41 @@ test("a refusal, and an answer someone else gave first", async () => {
   await approvals.decide(other.id, "deny", "Ana");
   await env.click(env.buttonNamed("Approve this time", document.querySelector(`[data-call="${other.id}"]`)!));
   await until(() => text().includes("Ana refused at"), "what was answered elsewhere");
+});
+
+test("a request shows only in the conversation it may have been asked from; one nobody can place, never in a room", async () => {
+  const place = (threadId: string, ...rooms: string[]) => ({ threadId, rooms, privateChat: false });
+  const card = (id: string) => document.querySelector(`[data-call="${id}"]`) !== null;
+  const inRoom = await ask("w1", [place("t-room", "r1")]);
+  const inChat = await ask("w2", [place("t-main")]);
+  const nowhere = await ask("w3", []);
+  const shows = async (where: object) => {
+    await env.mount(h(mod.CallRequests, { bots: ["atlas"], ...where }));
+    await until(() => card(inRoom.id) || card(inChat.id) || card(nowhere.id), "a card");
+    const seen = [inRoom, inChat, nowhere].map((one) => card(one.id));
+    await env.unmount();
+    return seen;
+  };
+  assert.deepEqual(await shows({ place: { roomId: "r1" } }), [true, false, false]);
+  assert.deepEqual(await shows({ place: { threadId: "t-main" } }), [false, true, true]);
+  assert.deepEqual(await shows({}), [true, true, true], "Needs you has them all");
+  for (const one of [inRoom, inChat, nowhere]) await approvals.decide(one.id, "deny", "Bruno");
+});
+
+test("a new app says which bots it would limit before it is connected, and nothing when it limits none", async () => {
+  const names: string[] = [];
+  extra.handle = async (_req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    names.push(...url.searchParams.getAll("app"));
+    json(res, 200, { bots: names.at(-1) === "bank" ? ["Atlas", "Nova"] : [] });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["bank"] }));
+  await until(() => text().includes("Connecting this app limits 2 bots that had no limits: Atlas, Nova."), "the note");
+  await env.unmount();
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => names.length === 2, "asked");
+  assert.equal(document.querySelectorAll("[data-programs]").length, 0);
 });
 
 test("a refused call shows the way to open access, in that bot's conversation only", async () => {

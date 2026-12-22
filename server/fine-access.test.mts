@@ -1,0 +1,227 @@
+// "Acesso fino" as the gateway puts it together: who sees and may answer a request by where it was asked, where the bot is told of a
+// late yes, what a tighter level cuts, and an Executor that doesn't answer. Executor here is a little server of the test's own.
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import type { CallPlace } from "./call-approvals.mts";
+import { createCallOrigin } from "./call-origin.mts";
+import { executorConfiguration } from "./executor-config.mts";
+import { createFineAccess, type FineAccessDeps } from "./fine-access.mts";
+import type { LateRoom, LateThread } from "./late-work.mts";
+import { builtInPermissions, type Held, type Permissions, type Scope } from "../shared/permissions.mts";
+
+const room = (id: string, ...parents: string[]): CallPlace => ({
+  threadId: `thread-${id}`,
+  rooms: [id, ...parents],
+  privateChat: false,
+});
+const own: CallPlace = { threadId: "main", rooms: [], privateChat: false };
+const chat: CallPlace = { threadId: "thread-dm", rooms: [], privateChat: true };
+
+/** Someone who only approves, in these rooms. */
+const approver = (approve: Scope): Held => {
+  const none = builtInPermissions("visitor");
+  const custom: Permissions = {
+    ...none,
+    rooms: { read: approve, post: approve, approve },
+    bots: { ...none.bots, manage: null },
+  };
+  return { role: "visitor", custom };
+};
+const PEOPLE: Record<string, Held> = {
+  finance: approver({ only: ["finance"] }),
+  everywhere: approver({ all: true }),
+  admin: { role: "admin" },
+};
+
+async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?: string } = {}) {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-fine-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const pushed: { tag: unknown; kind: unknown; people: string[] }[] = [];
+  const told: { slug: string; text: string; threadId: string | null }[] = [];
+  const revoked: (string | undefined)[] = [];
+  const written: string[] = [];
+  const state = { from: [own] as CallPlace[] };
+  const profile = executorConfiguration({
+    EXECUTOR_URL: change.apiUrl ?? "http://127.0.0.1:1",
+    EXECUTOR_ORG: "org",
+    EXECUTOR_TOKEN: "token",
+  }).profile;
+  const access = createFineAccess({
+    keysDir: path.join(dir, "keys"),
+    dataDir: path.join(dir, "data"),
+    checkKeys: () => {},
+    existingBots: async () => ["notas", "diario"],
+    executorProfile: () => profile,
+    executorOn: () => true,
+    allServers: async () => [],
+    mcpServers: async () => [],
+    bot: async (slug) => ({ slug, name: slug }),
+    origin: async () => state.from,
+    rights: (personId) => PEOPLE[personId] ?? null,
+    organizationPeople: () => Object.keys(PEOPLE),
+    personName: (id) => id,
+    ownerName: async () => "Bruno",
+    mask: (text) => text,
+    push: async (payload, { people }) =>
+      void pushed.push({ tag: payload.tag, kind: payload.kind, people: [...people].toSorted() }),
+    tellBot: async (slug, text, threadId) => void told.push({ slug, text, threadId }),
+    revoke: (slug) => void revoked.push(slug),
+    instructions: (slug) => void written.push(slug),
+    emit: () => {},
+    record: () => {},
+    send: (res, status, body) => {
+      res.writeHead(status);
+      res.end(JSON.stringify(body));
+    },
+    readBody: async (req) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      return JSON.parse(Buffer.concat(chunks).toString() || "null");
+    },
+    requireJson: () => {},
+    checkOrigin: () => true,
+    log: () => {},
+    holdMs: 10,
+    ...change,
+  });
+  return { access, pushed, told, revoked, written, state };
+}
+
+/** One of the owner's MCP servers with a tool that sends: a call of it asks, with no Executor in the way. */
+const ask = (access: Awaited<ReturnType<typeof setup>>["access"], to: string, threadId?: string) =>
+  access.gate.server(
+    "novo",
+    "mail",
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send_mail", arguments: { to } } },
+    async () => [{ name: "send_mail" }],
+    undefined,
+    threadId,
+  );
+
+test("a request is only for who may approve in every conversation it may come from", async (t) => {
+  const { access, pushed, state } = await setup(t);
+  const seenBy = async (from: CallPlace[], to: string) => {
+    state.from = from;
+    await ask(access, to);
+    return pushed.filter((one) => one.kind === "waiting").at(-1)!.people;
+  };
+  assert.deepEqual(await seenBy([room("finance")], "1"), ["admin", "everywhere", "finance"]);
+  assert.deepEqual(await seenBy([room("talk", "finance")], "2"), ["admin", "everywhere", "finance"], "its channel's");
+  assert.deepEqual(await seenBy([own], "3"), ["admin"], "the owner's own chat: only who manages the bot, besides them");
+  assert.deepEqual(await seenBy([room("finance"), own], "4"), ["admin"], "it may be the owner's");
+  assert.deepEqual(await seenBy([room("finance"), room("sales")], "5"), ["admin", "everywhere"]);
+  assert.deepEqual(await seenBy([chat], "6"), ["admin", "everywhere"], "as a private chat's own approvals");
+  assert.deepEqual(await seenBy([], "7"), ["admin"], "nobody can tell where");
+});
+
+test("a late yes is told where it was asked, with the values that were approved", async (t) => {
+  const { access, told, state } = await setup(t);
+  state.from = [room("finance")];
+  await ask(access, "ana@example.com");
+  const [request] = await access.approvals.recent();
+  await access.approvals.decide(request!.id, "approve", "Bruno");
+  assert.equal(told.length, 1);
+  assert.equal(told[0]!.threadId, "thread-finance");
+  assert.match(told[0]!.text, /- to: ana@example\.com/);
+  state.from = [room("finance"), own];
+  await ask(access, "bia@example.com");
+  const second = (await access.approvals.recent()).find((one) => one.state === "pending")!;
+  await access.approvals.decide(second.id, "approve", "Bruno");
+  assert.equal(told[1]!.threadId, null, "which one can't be told: the bot's main one");
+});
+
+test("less access cuts what is running in Executor, and the bot's instructions are written again", async (t) => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    const items = [{ name: "list_mail", readOnly: true }, { name: "send_mail" }];
+    res.end(
+      JSON.stringify(
+        req.url!.includes("/tools")
+          ? { items }
+          : req.url!.endsWith("/apps")
+            ? [{ id: "a1", slug: "mail", name: "Mail" }]
+            : {},
+      ),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { access, revoked, written } = await setup(t, { apiUrl });
+  await access.baseline();
+  const page = http.createServer((req, res) => void access.handle(req, res, new URL(req.url!, "http://x")));
+  await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
+  t.after(() => (page.closeAllConnections(), page.close()));
+  const put = async (body: object) => {
+    const answer = await fetch(`http://127.0.0.1:${(page.address() as AddressInfo).port}/api/bots/notas/tool-access`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+    assert.equal(answer.status, 200, await answer.text());
+  };
+  await access.access.set("notas", "mail", { level: "write" }).catch(() => {});
+  await put({ app: "mail", level: "none" });
+  assert.deepEqual(revoked, ["notas"]);
+  await put({ app: "mail", level: "write" });
+  assert.deepEqual(revoked, ["notas"], "more access cuts nothing");
+  assert.ok(written.length >= 2 && written.every((slug) => slug === "notas"));
+});
+
+test("an Executor that never answers holds a change to the connections only for a moment", async (t) => {
+  let asked = 0;
+  const server = http.createServer(() => void asked++);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const { access } = await setup(t, {
+    apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    baselineMs: 50,
+  });
+  const before = Date.now();
+  await access.baseline();
+  await access.baseline();
+  assert.ok(Date.now() - before < 5_000, "it went on without the answer");
+  assert.equal(asked, 1, "one question, for two bots and two changes");
+});
+
+const thread = (id: string, change: Partial<LateThread> = {}): LateThread => ({
+  id,
+  projectId: "p",
+  activityRunStatus: "running",
+  ...change,
+});
+test("where a call may come from: the conversations going on, up to the one a helper works for", async () => {
+  const rooms: LateRoom[] = [
+    { id: "finance", members: [{ slug: "notas", threadId: "t-room" }], turns: [{ status: "running" }] },
+    { id: "talk", parentId: "finance", members: [{ slug: "notas", threadId: "t-talk" }], turns: [] },
+    { id: "dm", members: [{ slug: "notas", threadId: "t-dm" }], privateChat: {}, turns: [] },
+    { id: "other", members: [{ slug: "diario", threadId: "t-other" }], turns: [{ status: "running" }] },
+  ];
+  let threads: LateThread[] = [thread("main", { activityRunStatus: "idle" }), thread("t-room")];
+  const origin = createCallOrigin({
+    rooms: async () => rooms,
+    threads: async () => threads,
+    projectOf: async () => "p",
+  });
+  const places = async (threadId?: string) =>
+    (await origin("notas", threadId)).map(({ threadId: id, rooms: ids, privateChat }) => [id, ids.join(), privateChat]);
+  assert.deepEqual(await places(), [["t-room", "finance", false]]);
+  // The owner's chat goes on too, by a helper of its own.
+  threads.push(
+    thread("helper", { projectId: null, lineage: { parentThreadId: "main", relationshipToParent: "subagent" } }),
+  );
+  assert.deepEqual(await places(), [
+    ["t-room", "finance", false],
+    ["main", "", false],
+  ]);
+  assert.deepEqual(await places("helper"), [["main", "", false]], "T3 said which one calls");
+  assert.deepEqual(await places("t-talk"), [["t-talk", "talk,finance", false]]);
+  assert.deepEqual(await places("t-dm"), [["t-dm", "", true]]);
+  rooms[1] = { ...rooms[1]!, members: [{ slug: "notas", threadId: null }], turns: [{ status: "running" }] };
+  assert.deepEqual(await places(), [], "a conversation that has no name yet: nobody can tell");
+  threads = [];
+});

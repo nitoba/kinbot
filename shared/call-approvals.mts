@@ -20,6 +20,8 @@ export type CallSubject =
       tool: string;
       toolTitle: string;
       marks: ToolMark[];
+      /** How many times the bot asked for this same call at once, when it is more than one. */
+      times?: number;
       fields: CallField[];
       /** Every argument, secrets masked, as text. */
       details: { path: string; value: string }[];
@@ -44,6 +46,8 @@ export type CallApprovalView = {
   decidedAt: string | null;
   decidedBy: string | null;
   subject: CallSubject;
+  /** The conversations it may have been asked from, for showing it only there; empty when that isn't known. */
+  from: { threadId: string; roomId: string | null }[];
   /** Whether who is looking may answer it, and may make it "always". */
   mayAnswer: boolean;
   mayAlways: boolean;

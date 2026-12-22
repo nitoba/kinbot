@@ -22,7 +22,8 @@ import {
 } from "../../lib/kinbot/toolAccess";
 import { openSettings, toast, useApp } from "../../store";
 import { AppIcon } from "../AppIcon";
-import { Pill } from "../ui";
+import { Modal, Pill } from "../ui";
+import { ModalFooter } from "./ModalFooter";
 import { BoneRows, Card, Chip, Empty, ErrorNote, Loading, Note } from "./finish";
 import { Segmented } from "./SettingsKit";
 
@@ -219,6 +220,8 @@ export function BotAppsPage({ slug }: { slug: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [confirm, setConfirm] = useState(false);
+  /** The first limit of a bot, said before it is made: what it takes with it can't be seen from the button. */
+  const [first, setFirst] = useState<{ app: AppView; change: () => Promise<ToolAccessView> } | null>(null);
   const latest = useRef(0);
   const load = useCallback(() => {
     const at = ++latest.current;
@@ -256,6 +259,12 @@ export function BotAppsPage({ slug }: { slug: string }) {
       .finally(() => setBusy(null));
   };
 
+  /** A level or a tool of an app: with no limit on the bot yet, it is asked first. */
+  const limit = (app: AppView, change: () => Promise<ToolAccessView>, loosens = false) => {
+    if (view?.limited || loosens || app.id.startsWith("mcp:")) save(app, change);
+    else setFirst({ app, change });
+  };
+
   const isOpen = (app: AppView) => open[app.id] ?? (app.level === "custom" && app.connected);
   const decide = (app: AppView) => {
     setOpen((now) => ({ ...now, [app.id]: true }));
@@ -276,8 +285,8 @@ export function BotAppsPage({ slug }: { slug: string }) {
       open={isOpen(app)}
       busy={busy === app.id}
       onOpen={(next) => setOpen((now) => ({ ...now, [app.id]: next }))}
-      onLevel={(level) => save(app, () => setAppLevel(slug, app.id, level))}
-      onTool={(tool, level) => save(app, () => setToolLevel(slug, app.id, tool.name, level))}
+      onLevel={(level) => limit(app, () => setAppLevel(slug, app.id, level), level === null)}
+      onTool={(tool, level) => limit(app, () => setToolLevel(slug, app.id, tool.name, level))}
     />
   );
 
@@ -295,11 +304,11 @@ export function BotAppsPage({ slug }: { slug: string }) {
       <State
         tone="danger"
         icon={<ShieldAlertIcon size={20} />}
-        title={t("tools.unreadable.title")}
+        title={t(view.missing ? "tools.missing.title" : "tools.unreadable.title")}
         action={
           view.tightenOnly ? undefined : confirm ? (
             <>
-              <p>{t("tools.unreadable.confirm")}</p>
+              <p>{t(view.missing ? "tools.missing.confirm" : "tools.unreadable.confirm")}</p>
               <Pill
                 variant="danger"
                 onClick={() =>
@@ -321,7 +330,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
           )
         }
       >
-        {t("tools.unreadable.text")}
+        {t(view.missing ? "tools.missing.text" : "tools.unreadable.text")}
       </State>
     );
   else
@@ -427,6 +436,33 @@ export function BotAppsPage({ slug }: { slug: string }) {
       <Loading loading={!view && !error} skeleton={<BoneRows rows={4} />} label={t("tools.loading")}>
         <div className="kin-ta-content">{body}</div>
       </Loading>
+      {first && (
+        <Modal
+          label={t("tools.first.title", { bot: bot?.name ?? slug })}
+          onClose={() => setFirst(null)}
+          className="w-[min(460px,94vw)]"
+        >
+          <div className="p-5" data-first-limit="">
+            <h2 className="font-display text-[15px] leading-5 font-semibold break-words">
+              {t("tools.first.title", { bot: bot?.name ?? slug })}
+            </h2>
+            <p className="mt-2 text-[13.5px] leading-6 text-muted">{t("tools.first.text", { app: first.app.name })}</p>
+          </div>
+          <ModalFooter>
+            <Pill variant="soft" onClick={() => setFirst(null)}>
+              {t("words.cancel")}
+            </Pill>
+            <Pill
+              onClick={() => {
+                setFirst(null);
+                save(first.app, first.change);
+              }}
+            >
+              {t("tools.first.confirm")}
+            </Pill>
+          </ModalFooter>
+        </Modal>
+      )}
     </div>
   );
 }

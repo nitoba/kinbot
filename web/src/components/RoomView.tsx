@@ -595,7 +595,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         </p>
       )}
       <div className="kin-chat-calls">
-        <CallRequests bots={room.members.map((member) => member.slug)} onOpenAccess={openBotApps} />
+        <CallRequests
+          bots={room.members.map((member) => member.slug)}
+          place={{ roomId: room.id }}
+          onOpenAccess={openBotApps}
+        />
       </div>
       <RoomComposer
         roomId={room.id}

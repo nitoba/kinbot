@@ -80,6 +80,21 @@ test("the alert goes to the machine that holds the bot's thread: the client is a
   assert.deepEqual(sent, ["Air M5 is offline: \u2060@~/title"], "a conversation's title in it names no file");
 });
 
+test("a message for another conversation of the bot's goes there, at the bot's own mode", async () => {
+  const sent: string[] = [];
+  const modes: string[] = [];
+  const post = createAlertPost({
+    connect: async () => ({ dispatch: async (command) => sent.push((command as { threadId: string }).threadId) }),
+    bots: async () => [{ slug: "coder", mainThreadId: "main-coder" }],
+    withThreadAccess: (slug, threadId, send) => {
+      modes.push(`${slug}:${threadId}`);
+      return send("auto");
+    },
+  });
+  await post("room-coder", "Approved", undefined, "coder");
+  assert.deepEqual([sent, modes], [["room-coder"], ["coder:room-coder"]]);
+});
+
 test("the alert's connection is the one of the machine that holds the thread, and it gives up after the bound", async () => {
   assert.equal(ALERT_CONNECT_TIMEOUT_MS, 10_000, "as the gateway always bounded it");
   const calls: string[] = [];

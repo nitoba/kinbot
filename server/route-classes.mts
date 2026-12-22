@@ -271,6 +271,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/dashboard", unscoped("dashboard.manage")],
   ["/api/events", reads({ action: "events.listen", about: { of: "list" } })],
   ["/api/executor", inTab("executor.manage")],
+  ["/api/executor/programs", inTab("executor.manage")], // ("Acesso fino") the bots a new app would limit
   ["/api/executor/catalog", inTab("executor.manage")],
   ["/api/executor/copies", unscoped("executor.manage")],
   ["/api/executor/copies/revoked", unscoped("executor.manage")],

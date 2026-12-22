@@ -2,8 +2,9 @@
 // the calls are checked in tool-gate.mts). The settings are in the keys' folder, out of a bot's reach.
 //
 // Bots and apps that were there before this existed stay as they were: at the first start the bots are written down, and at the
-// first list of each Executor the apps it has connected. A bot made later, or an app connected later, starts at the defaults.
-// A file that is there but can't be read refuses every limited path (fail closed) until the owner resets it on screen.
+// first list of each Executor the apps it has, signed in or not. A bot made later, or an app added later, starts at the defaults.
+// A file that is there but can't be read, or that was there and is gone (`existed-mark.mts`), refuses every limited path (fail
+// closed) until the owner resets it on screen.
 //   GET  /api/bots/:slug/tool-access                      -> ToolAccessView
 //   PUT  /api/bots/:slug/tool-access  { app, level }      -> ToolAccessView   (level: a preset, "custom", or null: as before)
 //   PUT  /api/bots/:slug/tool-access  { app, tool, level }-> ToolAccessView   (one tool: "no" | "ask" | "yes")
@@ -33,6 +34,7 @@ import {
   type ToolView,
 } from "../shared/tool-access.mts";
 import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
+import { createExistedMark } from "./existed-mark.mts";
 import { replaceFile } from "./safe-write.mts";
 
 const failure = (message: string, status: number, code?: string) =>
@@ -46,7 +48,7 @@ export type AccessFile = {
   seededAt: string;
   /** The bots there were at the first start: theirs stays as it was until the owner says. */
   bots: string[];
-  /** Per Executor, the apps it had connected at its first list; "mcp": the owner's MCP servers at the first start. */
+  /** Per Executor, the apps it had at its first list, in any state (one with its sign-in run out was there too); "mcp": the owner's MCP servers at the first start. */
   baselines: Record<string, string[]>;
   /** Per Executor, the apps seen connected after that: they stay limited for a bot of before even while the list can't be read. */
   later: Record<string, string[]>;
@@ -103,14 +105,18 @@ const emptyFile = async (bots: readonly string[]): Promise<AccessFile> => ({
 export function createToolAccessStore({
   file,
   existingBots,
+  markFile,
   beforeWrite = () => {},
   log = () => {},
 }: {
   file: string;
+  /** Where it is written, away from `file`, that `file` was made once. */
+  markFile?: string;
   existingBots: () => Promise<readonly string[]>;
   beforeWrite?: () => void;
   log?: (line: string) => void;
 }) {
+  const mark = createExistedMark(markFile, log);
   let chain: Promise<unknown> = Promise.resolve();
   const exclusive = <T,>(job: () => Promise<T>): Promise<T> => {
     const next = chain.then(job);
@@ -123,13 +129,20 @@ export function createToolAccessStore({
     try {
       text = await fs.readFile(file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        if (!(await mark.isThere())) return null;
+        log(`[tool-access] ${file} is gone, so limited calls are refused.`);
+        return "unreadable";
+      }
       log(`[tool-access] couldn't read ${file}, so limited calls are refused: ${(error as Error).message}`);
       return "unreadable";
     }
     try {
       const parsed = parseFile(JSON.parse(text));
-      if (parsed) return parsed;
+      if (parsed) {
+        await mark.put();
+        return parsed;
+      }
     } catch {}
     log(`[tool-access] ${file} isn't what Kinbot wrote, so limited calls are refused.`);
     return "unreadable";
@@ -139,6 +152,7 @@ export function createToolAccessStore({
     beforeWrite();
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
+    await mark.put();
   }
 
   /** The file, written at the first use when there is none. */
@@ -152,6 +166,15 @@ export function createToolAccessStore({
 
   return {
     read: (): Promise<Read> => exclusive(seeded),
+    /** Whether what can't be read is a file that was there and is gone. */
+    missing: () =>
+      exclusive(async () => {
+        const gone = await fs.access(file).then(
+          () => false,
+          (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+        );
+        return gone && (await mark.isThere());
+      }),
     /** Edits the file; `edit` returns false to leave it. An unreadable file is never written over from a guess. */
     change: (edit: (now: AccessFile) => boolean | void): Promise<AccessFile> =>
       exclusive(async () => {
@@ -199,8 +222,13 @@ export type CatalogSource = {
   tools: (executorId: string) => Promise<ToolFacts[]>;
 };
 
-const APPS_MS = 30_000;
-const TOOLS_MS = 60_000;
+/**
+ * How long a list is taken as it is, and how long an older one still answers while it is read again behind it. The apps' is short:
+ * an app connected outside Kinbot must limit a bot of before soon.
+ */
+const APPS_MS = { fresh: 30_000, stale: 90_000 };
+const TOOLS_MS = { fresh: 60_000, stale: 5 * 60_000 };
+type Kept<T> = { at: number; value: Promise<T>; next?: Promise<T> };
 
 export function createToolCatalog({
   source,
@@ -210,16 +238,24 @@ export function createToolCatalog({
   source: (slug: string) => CatalogSource | null;
   now?: () => number;
 }) {
-  const apps = new Map<string, { at: number; value: Promise<CatalogApp[]> }>();
-  const tools = new Map<string, { at: number; value: Promise<ToolFacts[]> }>();
-  function cached<T>(
-    map: Map<string, { at: number; value: Promise<T> }>,
-    key: string,
-    ms: number,
-    read: () => Promise<T>,
-  ) {
+  const apps = new Map<string, Kept<CatalogApp[]>>();
+  const tools = new Map<string, Kept<ToolFacts[]>>();
+  function cached<T>(map: Map<string, Kept<T>>, key: string, ms: typeof APPS_MS, read: () => Promise<T>) {
     const found = map.get(key);
-    if (found && now() - found.at < ms) return found.value;
+    const age = found ? now() - found.at : Infinity;
+    if (found && age < ms.fresh) return found.value;
+    if (found && age < ms.stale) {
+      // The bot doesn't wait for a list it has: the new one takes its place when it comes.
+      if (!found.next) {
+        const next = (found.next = read());
+        const at = now();
+        next.then(
+          () => map.get(key) === found && map.set(key, { at, value: next }),
+          () => delete found.next,
+        );
+      }
+      return found.value;
+    }
     const value = read();
     map.set(key, { at: now(), value });
     value.catch(() => map.get(key)?.value === value && map.delete(key));
@@ -300,6 +336,7 @@ export function createToolAccess({
   allServers,
   always = async () => [],
   onChange = () => {},
+  onNewApp = () => {},
   now = () => new Date(),
 }: {
   store: ToolAccessStore;
@@ -313,11 +350,15 @@ export function createToolAccess({
   /** The limited "Always" of an app (call-rules.mts). */
   always?: (slug: string, app: string) => Promise<AppView["always"]>;
   onChange?: (slug: string) => void;
+  /** An app was connected that wasn't there before: these bots of before lose Executor's programs. */
+  onNewApp?: (slugs: string[]) => void;
   now?: () => Date;
 }) {
   /** What an MCP server said it has, the last time its list went through the gateway. */
   const served = new Map<string, ToolFacts[]>();
-  /** The apps of the bot's Executor, with what was connected at their first list written down. */
+  /** A list an MCP server gives in pages, until its last one: a part is never taken for the whole. */
+  const pages = new Map<string, { tools: ToolFacts[]; next: string }>();
+  /** The apps of the bot's Executor, with what was there at their first list written down. */
   async function apps(slug: string): Promise<CatalogApp[] | null> {
     const key = catalog.key(slug);
     const list = await catalog.apps(slug);
@@ -326,13 +367,31 @@ export function createToolAccess({
     if (file === "unreadable") return list;
     const connected = list.filter((app) => app.connected).map((app) => app.id);
     const before = file.baselines[key];
-    if (!before || connected.some((id) => !before.includes(id) && !file.later[key]?.includes(id)))
-      await store.change((next) => {
-        const first = (next.baselines[key] ??= connected);
+    if (!before || connected.some((id) => !before.includes(id) && !file.later[key]?.includes(id))) {
+      let grew = false;
+      const after = await store.change((next) => {
+        const first = (next.baselines[key] ??= list.map((app) => app.id));
         const since = [...new Set([...(next.later[key] ?? []), ...connected.filter((id) => !first.includes(id))])];
+        grew = since.length > (next.later[key]?.length ?? 0);
         if (since.length) next.later[key] = since;
       });
+      if (grew) onNewApp(after.bots.filter((one) => catalog.key(one) === key));
+    }
     return list;
+  }
+
+  /** Whether the bot is limited by what is written down alone, with no question to Executor. */
+  const knownLimited = (file: AccessFile, slug: string) =>
+    Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:")) ||
+    !file.bots.includes(slug) ||
+    Boolean(file.later[catalog.key(slug) ?? ""]?.length);
+
+  /** The bots of before that would lose Executor's programs if this app, of any of these names, were connected to it now. */
+  async function wouldLimit(key: string, ids: readonly string[]): Promise<string[]> {
+    const file = await store.read();
+    if (file === "unreadable") return [];
+    if (ids.some((id) => file.baselines[key]?.includes(id) || file.later[key]?.includes(id))) return [];
+    return file.bots.filter((slug) => executorOn(slug) && catalog.key(slug) === key && !knownLimited(file, slug));
   }
 
   /**
@@ -409,9 +468,25 @@ export function createToolAccess({
     return { ok: true, level: toolState(state, name, cls).level, app, tool, marks: cls.marks };
   }
 
-  /** An MCP server's `tools/list` went through the gateway: what it has, and that it can be limited. */
-  async function sawServer(slug: string, name: string, tools: ToolFacts[]) {
-    served.set(servedKey(slug, name), tools);
+  /**
+   * An MCP server's `tools/list` went through the gateway: what it has, and that it can be limited. A list in pages counts from its
+   * last page on: `cursor` is the page asked for, `next` the one that follows.
+   */
+  async function sawServer(
+    slug: string,
+    name: string,
+    tools: ToolFacts[],
+    { cursor, next }: { cursor?: string; next?: string } = {},
+  ) {
+    const at = servedKey(slug, name);
+    const before = cursor === undefined ? [] : pages.get(at)?.next === cursor ? pages.get(at)!.tools : null;
+    if (before) {
+      const whole = [...new Map([...before, ...tools].map((tool) => [tool.name, tool])).values()];
+      if (next === undefined) {
+        served.set(at, whole);
+        pages.delete(at);
+      } else pages.set(at, { tools: whole, next });
+    }
     const file = await store.read();
     if (file === "unreadable" || file.routed[slug]?.includes(name)) return;
     await store.change((next) => {
@@ -424,12 +499,12 @@ export function createToolAccess({
   async function server(
     slug: string,
     name: string,
-  ): Promise<{ state: AppState | "default" | "unreadable"; listed: boolean }> {
+  ): Promise<{ state: AppState | "default" | "unreadable"; has: (tool: string) => boolean }> {
     await ensureServers();
     const file = await store.read();
     return {
       state: file === "unreadable" ? "unreadable" : stateOf(file, slug, "mcp", `mcp:${name}`),
-      listed: served.has(servedKey(slug, name)),
+      has: (tool) => served.get(servedKey(slug, name))?.some((one) => one.name === tool) === true,
     };
   }
 
@@ -451,7 +526,10 @@ export function createToolAccess({
   async function view(slug: string, tightenOnly: boolean): Promise<ToolAccessView> {
     await ensureServers();
     let file = await store.read();
-    if (file === "unreadable") return { unreadable: true, executor: "ok", limited: true, apps: [], tightenOnly };
+    if (file === "unreadable") {
+      const missing = await store.missing();
+      return { unreadable: true, missing, executor: "ok", limited: true, apps: [], tightenOnly };
+    }
     let executor: ToolAccessView["executor"] = "ok";
     let list: CatalogApp[] = [];
     if (!executorOn(slug)) executor = "off";
@@ -542,9 +620,9 @@ export function createToolAccess({
     id: string,
     choice: { level: AppLevel | null } | { tool: string; level: ToolLevel },
     { tightenOnly = false } = {},
-  ): Promise<{ before: AppState; after: AppState }> {
+  ): Promise<{ before: AppState; after: AppState; tightened: boolean }> {
     const { tools, key } = await toolsFor(slug, id);
-    let result!: { before: AppState; after: AppState };
+    let result!: { before: AppState; after: AppState; tightened: boolean };
     await store.change((file) => {
       const found = stateOf(file, slug, key, id);
       const before: AppState =
@@ -561,7 +639,8 @@ export function createToolAccess({
       } else after = withLevel(before, choice.level, tools, now().toISOString());
       if (tightenOnly && loosens(before, after, tools))
         throw failure(MORE_ACCESS_REFUSED.error, 403, MORE_ACCESS_REFUSED.code);
-      result = { before, after };
+      // Taking the change back would let the bot do more: something of what it could do is gone.
+      result = { before, after, tightened: loosens(after, before, tools) };
       const own = (file.settings[slug] ??= { apps: {} });
       if (after === "unchanged") delete own.apps[id];
       else own.apps[id] = after;
@@ -572,6 +651,12 @@ export function createToolAccess({
 
   return {
     limited,
+    /** The same by what is written down alone: for words about the bot, never for letting a call through. */
+    limitedNow: async (slug: string) => {
+      const file = await store.read();
+      return file === "unreadable" || knownLimited(file, slug);
+    },
+    wouldLimit,
     check,
     view,
     set,
@@ -583,12 +668,19 @@ export function createToolAccess({
       await ensureServers();
     },
     /**
-     * What each bot's Executor has connected now, written down the first time it can be listed: that is what stays as it was.
-     * Asked before anything is connected through Kinbot, so a new connection is never taken for an old one.
+     * What each Executor has now, written down the first time it can be listed: that is what stays as it was. Asked before anything
+     * is connected through Kinbot, so a new connection is never taken for an old one. One question to each Executor, and none to one
+     * already written down.
      */
     baseline: async (slugs: readonly string[]) => {
-      await ensureServers();
-      for (const slug of slugs) if (executorOn(slug)) await apps(slug).catch(() => {});
+      const file = await store.read();
+      if (file === "unreadable") return;
+      const firstOf = new Map<string, string>();
+      for (const slug of slugs) {
+        const key = executorOn(slug) ? catalog.key(slug) : null;
+        if (key && !file.baselines[key] && !firstOf.has(key)) firstOf.set(key, slug);
+      }
+      await Promise.all([ensureServers(), ...[...firstOf.values()].map((slug) => apps(slug).catch(() => {}))]);
     },
     /** A bot that goes takes its settings with it, or one made later with its name would have them. */
     forget: (slug: string) =>
@@ -604,6 +696,7 @@ export function createToolAccess({
     reset: async () => {
       await store.reset();
       served.clear();
+      pages.clear();
     },
     invalidate: () => catalog.invalidate(),
   };
@@ -622,6 +715,7 @@ export function createToolAccessRoutes({
   checkOrigin,
   knowsBot,
   changed = () => {},
+  wasReset = () => {},
 }: {
   access: ToolAccess;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -630,7 +724,13 @@ export function createToolAccessRoutes({
   checkOrigin: (req: IncomingMessage) => boolean;
   knowsBot: (slug: string) => Promise<boolean>;
   /** A level was changed, for the action log. */
-  changed?: (req: IncomingMessage, slug: string, change: { app: string; tool?: string; level: string | null }) => void;
+  changed?: (
+    req: IncomingMessage,
+    slug: string,
+    change: { app: string; tool?: string; level: string | null; tightened: boolean },
+  ) => void;
+  /** Every bot went to the defaults. */
+  wasReset?: (req: IncomingMessage) => void;
 }) {
   const noStore = { "cache-control": "no-store" };
   return {
@@ -640,6 +740,7 @@ export function createToolAccessRoutes({
         if (askedByPerson(req)) return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
         requireJson(req);
         await access.reset();
+        wasReset(req);
         return (send(res, 200, { ok: true }, noStore), true);
       }
       const slug = ROUTE.exec(url.pathname)?.[1];
@@ -664,8 +765,13 @@ export function createToolAccessRoutes({
                 ? { level: body.level as AppLevel | null }
                 : null;
         if (!choice) return (send(res, 400, { error: "Send an app and a level.", code: "bad-level" }, noStore), true);
-        await access.set(slug, app!, choice, { tightenOnly: person });
-        changed(req, slug, { app: app!, ...("tool" in choice ? { tool: choice.tool } : {}), level: choice.level });
+        const { tightened } = await access.set(slug, app!, choice, { tightenOnly: person });
+        changed(req, slug, {
+          app: app!,
+          ...("tool" in choice ? { tool: choice.tool } : {}),
+          level: choice.level,
+          tightened,
+        });
         return (send(res, 200, await access.view(slug, person), noStore), true);
       } catch (error) {
         const failed = error as { status?: number; code?: string; message?: string };

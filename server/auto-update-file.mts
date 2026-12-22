@@ -6,13 +6,13 @@
 // `.botapp` is left where it is: a rollback, or the updater putting an older version back by itself, starts a gateway
 // that still reads it there, and with it gone that gateway would find the automatic update off.
 import { randomBytes } from "node:crypto";
-import { constants, existsSync, promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { createAutoUpdateStore, type AutoUpdateState, type AutoUpdateStore } from "./auto-update.mts";
+import { openNoLink } from "./safe-write.mts";
 
 export const AUTO_UPDATE_FILE = "auto-update.json";
 
-const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 const isText = (value: unknown) => typeof value === "string";
 const isObject = (value: unknown) => !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -63,7 +63,7 @@ export async function migrateAutoUpdate({
     return "none";
   let state: AutoUpdateState;
   try {
-    const handle = await fs.open(oldFile, READ_NO_LINK);
+    const handle = await openNoLink(oldFile);
     try {
       const stat = await handle.stat();
       if (!stat.isFile() || stat.size > 1 << 20) throw new Error("not a regular file of a sensible size");

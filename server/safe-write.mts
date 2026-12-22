@@ -123,7 +123,23 @@ export async function writeInside(
   }
 }
 
-// O_EXCL alone already refuses a link at the temp name; O_NOFOLLOW says so outright (Windows has neither link nor flag).
+/** Windows has no O_NOFOLLOW, and there an open follows a link: the name is looked at first. */
+const NO_LINK_FLAG = constants.O_NOFOLLOW as number | undefined;
+const linkRefused = (file: string) => Object.assign(new Error(`${file} is a link`), { code: "ELOOP" });
+
+/** Opens the file itself to read it, never a link at its name (ELOOP, as POSIX answers). */
+export async function openNoLink(file: string) {
+  if (NO_LINK_FLAG === undefined && (await fs.lstat(file)).isSymbolicLink()) throw linkRefused(file);
+  return fs.open(file, constants.O_RDONLY | (NO_LINK_FLAG ?? 0));
+}
+
+/** `openNoLink`, for the callers that read at start. */
+export function openNoLinkSync(file: string): number {
+  if (NO_LINK_FLAG === undefined && lstatSync(file).isSymbolicLink()) throw linkRefused(file);
+  return openSync(file, constants.O_RDONLY | (NO_LINK_FLAG ?? 0));
+}
+
+// O_EXCL alone already refuses a link at the temp name; O_NOFOLLOW says so outright.
 const NEW_FILE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
 const tempBeside = (file: string) => path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
 
@@ -347,8 +363,9 @@ function alive(pid: unknown) {
  * (Silverblue's `/home`) can't be swapped by a bot and is followed. Parts not made yet end the walk.
  */
 export function swappableLink(file: string): string | null {
-  let current = path.parse(path.resolve(file)).root;
-  for (const part of path.resolve(file).split(path.sep).filter(Boolean)) {
+  const whole = path.resolve(file);
+  let current = path.parse(whole).root; // `C:\` on Windows, which isn't one of the parts below it
+  for (const part of whole.slice(current.length).split(path.sep).filter(Boolean)) {
     const parent = current;
     current = path.join(current, part);
     let stats;
@@ -394,6 +411,8 @@ export async function unlinkedDatabase(
  */
 export async function createFileOnce(file: string, content: string, mode = 0o644) {
   try {
+    // Windows makes the file a dangling link points to, even with O_EXCL.
+    if (NO_LINK_FLAG === undefined && (await fs.lstat(file).catch(missing))) return false;
     await fs.writeFile(file, content, { flag: NEW_FILE, mode });
     return true;
   } catch (error) {

@@ -5,12 +5,12 @@
 // file, or swap a folder above the keys for its own. A link on the way that a bot could swap (`~/.config` itself, or
 // KINBOT_HOME, whose real path names the install) is refused while bots are isolated.
 import { createHash } from "node:crypto";
-import { constants, existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { copyKeys, findOwnKeys, recordStartedEmpty } from "./keys-kept.mts";
 import { linkFix, withFix, type FixableError } from "./link-fix.mts";
-import { swappableLink } from "./safe-write.mts";
+import { swappableLink, openNoLink } from "./safe-write.mts";
 
 /** What the gateway keeps in the folder: the session and device-cookie keys, the password hash, the push keys. */
 export const APP_KEY_FILES = [
@@ -244,15 +244,12 @@ async function keepMovedKeys(
   );
 }
 
-// Opens the file itself, never a link at its name.
-const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-
 /** Copies (the config folder may be on another disk) the legacy keys loose in `.botapp` into `dir`; returns their paths. */
 async function takeLegacyKeys(appDir: string, dir: string, warn: (message: string) => void) {
   const taken: string[] = [];
   for (const name of LEGACY_KEY_FILES) {
     const from = path.join(appDir, name);
-    const handle = await fs.open(from, READ_NO_LINK).catch(() => null);
+    const handle = await openNoLink(from).catch(() => null);
     if (!handle) continue;
     try {
       if (!(await handle.stat()).isFile()) continue;

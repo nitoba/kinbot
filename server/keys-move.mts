@@ -28,6 +28,7 @@ import { findMarker } from "./import-model.mts";
 import { lockFile } from "./update-paths.mts";
 import { isActive, readRun } from "./update-run.mts";
 import { decrypt, type VaultEnvelope } from "./vault.mts";
+import { openNoLink } from "./safe-write.mts";
 
 /** What `settleKeys` records, in the keys' folder. */
 export const MOVED_FILE = "moved-keys.json";
@@ -187,14 +188,12 @@ async function writeWhole(file: string, content: Buffer | string) {
   await syncDir(path.dirname(file));
 }
 
-const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-
 /** The file's bytes; null when it isn't there. A link or a folder at the name is never followed: "other". */
 async function readFileOnly(file: string): Promise<Buffer | null | "other"> {
   const stats = await fs.lstat(file).catch(() => null);
   if (!stats) return null;
   if (!stats.isFile()) return "other";
-  const handle = await fs.open(file, READ_NO_LINK).catch(() => null);
+  const handle = await openNoLink(file).catch(() => null);
   if (!handle) return "other";
   try {
     return await handle.readFile();

@@ -451,6 +451,7 @@ export const EN_ROUTINES = {
   "routines.app.level": "{bot} may not read this app",
   "routines.app.levelBody":
     "Its access there is None, or asks you before each thing. To start by itself, the routine needs at least Only read, in the bot's Apps and tools.",
+  "routines.app.levelOpen": "See its access",
   "routines.app.person": "{name} may not use this app",
   "routines.app.personBody":
     "The routine runs with what {name} may do, so it is stopped. Change it and it becomes yours.",

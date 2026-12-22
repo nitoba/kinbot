@@ -43,7 +43,7 @@ import { accountsOf, checkTrigger, lookTrigger, useRoutineTriggers } from "../..
 import { rovingKeys } from "../../lib/kinbot/roving";
 import { hourText, lengthText } from "../../lib/kinbot/triggerWords";
 import type { Bot } from "../../lib/types";
-import { openDialog } from "../../store";
+import { openBotApps, openDialog } from "../../store";
 import { CardButton, ChoiceCard, TriggerCard } from "./RoutineTrigger";
 import { Select } from "./Select";
 
@@ -558,7 +558,16 @@ function AppProblem({
       );
     case "app-level":
       return (
-        <TriggerCard icon={LockIcon} tone="warn" title={t("routines.app.level", { bot: bot.name })}>
+        <TriggerCard
+          icon={LockIcon}
+          tone="warn"
+          title={t("routines.app.level", { bot: bot.name })}
+          actions={
+            <CardButton main onClick={() => openBotApps(bot.slug)}>
+              {t("routines.app.levelOpen")}
+            </CardButton>
+          }
+        >
           {t("routines.app.levelBody")}
         </TriggerCard>
       );

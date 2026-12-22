@@ -27,6 +27,7 @@ import { BoneRows, Card, Chip, Empty, ErrorNote, Loading, Note } from "./finish"
 import { Segmented } from "./SettingsKit";
 
 const LEVELS: readonly AppLevel[] = ["none", "read", "write", "custom"];
+const TOOL_LEVELS: readonly ToolLevel[] = ["no", "ask", "yes"];
 const levelName = (level: AppLevel) => t(`tools.level.${level}` as MessageKey);
 
 /** "Custom · 5 of 6 tools": what an app's row says under its name. */
@@ -50,17 +51,6 @@ function ToolRow({
   disabled: boolean;
   onSet: (tool: ToolView, level: ToolLevel) => void;
 }) {
-  const options: readonly (readonly [ToolLevel, string])[] =
-    tool.kind === "read"
-      ? [
-          ["no", t("tools.no")],
-          ["yes", t("tools.yes")],
-        ]
-      : [
-          ["no", t("tools.no")],
-          ["ask", t("tools.ask")],
-          ["yes", t("tools.yes")],
-        ];
   return (
     <li className="kin-ta-tool" data-tool={`${app.id}/${tool.name}`} data-new={tool.isNew || undefined}>
       <div className="kin-ta-tool-copy">
@@ -84,7 +74,7 @@ function ToolRow({
       <Segmented
         label={t("tools.toolLabel", { tool: tool.title })}
         value={tool.level}
-        options={options}
+        options={TOOL_LEVELS.map((level) => [level, t(`tools.${level}` as MessageKey)] as const)}
         disabled={disabled}
         onChange={(level) => onSet(tool, level)}
       />

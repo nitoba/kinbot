@@ -135,8 +135,8 @@ test("an app of before says so; picking Custom shows each tool, the sending one 
   assert.deepEqual(checked("Send e-mail: may the bot use it?"), ["Ask first"]);
   assert.deepEqual(
     radios("Search e-mails: may the bot use it?").map((one) => one.textContent),
-    ["No", "Yes"],
-    "a tool that reads has no Ask",
+    ["No", "Ask first", "Yes"],
+    "a tool that reads can ask first too",
   );
   assert.ok(text().includes("Sends"), "marked");
   await env.click(radios("Send e-mail: may the bot use it?")[0] as Element);

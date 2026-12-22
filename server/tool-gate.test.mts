@@ -532,6 +532,53 @@ test("classification: the tool's own word first, else its name, and writing when
   assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w");
 });
 
+test("classification: a reading word beside a writing one never makes a tool a read", () => {
+  const marked: Record<string, string> = {
+    post_status: "w:sends",
+    status_post: "w:sends",
+    invite_to_list: "w:sends",
+    publish_list: "w:sends",
+    read_and_forward_email: "w:sends",
+    email_customer: "w:sends",
+    trash_list: "w:deletes",
+    drop_view: "w:deletes",
+    "lists.members.subscribe": "w",
+    find_and_replace: "w",
+    query: "w",
+    run_query: "w",
+    get_or_create_user: "w",
+    check_out: "w",
+    mailing_list: "w",
+    list_and_delete: "w:deletes",
+  };
+  for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
+  for (const name of ["post_status", "trash_list", "read_and_forward_email"])
+    assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false } }), "w", "the server says it writes");
+  assert.equal(sig("get_thing", { description: "Deletes the thing" }), "w:deletes");
+  // What starts by getting or listing reads, whatever the thing is called; so does what its server says only reads.
+  for (const name of ["get_payment", "list_transfers", "payments.list", "get_draft", "search_posts", "users.get_by_id"])
+    assert.equal(sig(name), "r", name);
+  assert.equal(sig("payment_status", { annotations: { readOnlyHint: true } }), "r");
+});
+
+test("a bot that only reads never gets to a tool that writes by its name", async (t) => {
+  const { executor, tools, catalog, access, call } = await setup(t, { old: ["notas"] });
+  tools.set("app_1", [{ name: "post_status" }, { name: "trash_list" }, { name: "query" }, { name: "profile.get" }]);
+  catalog.invalidate();
+  await access.set("notas", "gmail", { level: "read" });
+  for (const name of ["post_status", "trash_list", "query"])
+    assert.match((await call("notas", `tools.gmail.${name}`)).said, /No access/, name);
+  assert.equal((await call("notas", "tools.gmail.profile.get")).said, "ran");
+  assert.equal(executor.calls.length, 1);
+});
+
+test("a tool that reads can ask first too", async (t) => {
+  const { access, call } = await setup(t, { old: ["notas"], holdMs: 10 });
+  await access.set("notas", "gmail", { tool: "messages.list", level: "ask" });
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /Waiting for a person/);
+});
+
 test("someone invited only takes away", () => {
   const read = withLevel("unchanged", "read", TOOLS, "t");
   const write = withLevel("unchanged", "write", TOOLS, "t");

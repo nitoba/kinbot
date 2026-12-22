@@ -270,14 +270,15 @@ test("a routine taken over stays on, whatever check of its old author runs at th
 
   // The check that pauses it is still waiting for T3 when the owner takes it over.
   const slow = await paused();
-  const answer = Promise.withResolvers<void>();
+  const t3 = { answer: () => {} };
+  const answered = new Promise<void>((resolve) => (t3.answer = resolve));
   slow.world.switched = async (enabled) => {
-    if (!enabled) await answer.promise;
+    if (!enabled) await answered;
   };
   const pausing = slow.authors.enforce();
   while (slow.world.tasks[0]!.enabled) await new Promise((resolve) => setImmediate(resolve));
   const taken = slow.authors.takeOver("r1");
-  answer.resolve();
+  t3.answer();
   await Promise.all([pausing, taken]);
   assert.equal(slow.world.tasks[0]!.enabled, true, "on after the pause that was under way");
   await slow.authors.enforce();

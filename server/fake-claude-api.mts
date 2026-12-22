@@ -161,11 +161,17 @@ export async function isolatedBot(
     rmSync(root, { recursive: true, force: true });
   });
   /** One session with these calls; what Claude printed, a message each. */
-  function run(args: string[], calls: ScriptedCall[] = [], env: NodeJS.ProcessEnv = {}): Promise<any[]> {
+  function run(
+    args: string[],
+    calls: ScriptedCall[] = [],
+    env: NodeJS.ProcessEnv = {},
+    /** Claude itself in place of the wrapper, for what its own settings hold. */
+    program: string = wrapper,
+  ): Promise<any[]> {
     api.script(calls);
     return new Promise((resolve, reject) => {
       const child = spawn(
-        wrapper,
+        program,
         ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", ...args],
         {
           cwd: bot,

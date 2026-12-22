@@ -1,6 +1,7 @@
 /** ZIP and file primitives for portable Bot archives. Never extract untrusted paths to disk. */
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
+import { wholeOf } from "./written-over.mts";
 import { Readable } from "node:stream";
 import * as yauzl from "yauzl";
 import * as yazl from "yazl";
@@ -287,7 +288,9 @@ export async function exportBotArchive(
   files.set(".bot/bot.json", Buffer.from(JSON.stringify(definition.value, null, 2)));
   if (definition.redacted) report.redacted.push(".bot/bot.json");
   const instructionPath = bot.adopted ? ".bot/INSTRUCTIONS.md" : "AGENTS.md";
-  const sourceInstructions = (await readLocalFile(bot.workspaceRoot, instructionPath))?.toString("utf8") ?? "";
+  const instructionsRead = await readLocalFile(bot.workspaceRoot, instructionPath);
+  const sourceInstructions =
+    (wholeOf(path.join(bot.workspaceRoot, instructionPath)) ?? instructionsRead)?.toString("utf8") ?? "";
   const parts = splitManaged(sourceInstructions);
   const instructions =
     bot.adopted || !parts

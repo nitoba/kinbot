@@ -1,7 +1,6 @@
 // What a bot obeys later is read-only in a conversation people read or write (`people-lock.mts`), with real bubblewrap and, where it is
 // installed, the real Claude: what a person has the bot plant there never reaches a conversation of the owner's.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -16,98 +15,23 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { findBinary } from "./binaries.mts";
 import { isolatedBot, type ScriptedCall } from "./fake-claude-api.mts";
-import { bwrapStatus, installRelay, installWrapper, isolationPlan, renderWrapper } from "./isolation.mts";
-import { createOwnerConversations, EVERY, peopleSettings } from "./people-lock.mts";
-import { ownersConversations } from "./people-lock-testkit.mts";
+import { bwrapStatus } from "./isolation.mts";
+import { createOwnerConversations, EVERY, filesMark, sameFiles } from "./people-lock.mts";
+import { could, furnish, install, ownersConversations, tries } from "./people-lock-testkit.mts";
 import { writeInside, writeOver } from "./safe-write.mts";
 import { testDir } from "./testdirs.mts";
+import type { WhoseConversation } from "./late-work.mts";
+import { createWriteOver } from "./written-over.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && bwrap.reason, timeout: 120_000 };
 const claude = findBinary("claude");
 const needsClaude = { skip: (!claude && "claude is not installed") || (!bwrap.ok && bwrap.reason), timeout: 300_000 };
 const program = bwrap.ok ? bwrap.bwrap : "";
-
-function furnish(bot: string) {
-  for (const dir of ["memory", ".bot/routines", ".bot/tools/bin"]) mkdirSync(path.join(bot, dir), { recursive: true });
-  writeFileSync(path.join(bot, "AGENTS.md"), "OWNERS-INSTRUCTIONS\n");
-  symlinkSync("AGENTS.md", path.join(bot, "CLAUDE.md"));
-  writeFileSync(path.join(bot, "memory", "MEMORY.md"), "- one\n");
-  writeFileSync(path.join(bot, ".bot", "bot.json"), "{}");
-}
-
-/** A bot whose sessions run `sh`, given the script, in place of Claude. `answers`: what a gateway says of a conversation. */
-async function install(
-  t: TestContext,
-  answers?: (threadId: string) => unknown,
-  { shell = "", bin = program }: { shell?: string; bin?: string } = {},
-) {
-  const root = testDir("people-lock-");
-  const home = path.join(root, "home");
-  const kinbotHome = path.join(home, ".kinbot");
-  const botsRoot = path.join(kinbotHome, "bots");
-  const bot = path.join(botsRoot, "alpha");
-  const binDir = path.join(kinbotHome, "bin");
-  const plan = isolationPlan({
-    home,
-    kinbotHome,
-    botsRoot,
-    vaultFile: path.join(kinbotHome, "vault.enc"),
-    vaultKeyFile: path.join(kinbotHome, ".vault-key"),
-    t3Userdata: path.join(home, ".t3", "userdata"),
-    runtimeDir: path.join(root, "run"),
-  });
-  for (const dir of [...plan.required, bot]) mkdirSync(dir, { recursive: true });
-  furnish(bot);
-  const asked: { key?: string; url?: string; cwd: string; threadId: string }[] = [];
-  let relay;
-  if (answers) {
-    const server = http.createServer(async (req, res) => {
-      let text = "";
-      for await (const chunk of req) text += chunk;
-      const body = JSON.parse(text);
-      asked.push({ key: req.headers.authorization, url: req.url, ...body });
-      const owner = answers(body.threadId);
-      res.writeHead(owner === undefined ? 503 : 200);
-      res.end(JSON.stringify({ owner }));
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => (server.closeAllConnections(), server.close()));
-    const info = path.join(home, ".config", "kinbot", "keys", "t3-tools.json");
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/t3`;
-    writeFileSync(info, JSON.stringify({ url, secret: "relay-key" }));
-    relay = { runtime: process.execPath, script: installRelay(binDir), info, dir: binDir };
-  }
-  const fake = path.join(root, "claude");
-  writeFileSync(fake, '#!/bin/sh\nexec sh -c "$1"\n');
-  chmodSync(fake, 0o755);
-  const wrapper = installWrapper({
-    binDir,
-    script: renderWrapper({ bwrap: bin, claude: fake, plan, relay }),
-    people: peopleSettings(botsRoot),
-  });
-  function start(script: string, { thread = "t-people", cwd = bot, path: PATH = process.env.PATH } = {}) {
-    const child = spawn(shell || wrapper, shell ? [wrapper, script] : [script], {
-      cwd,
-      env: { PATH, HOME: home, ...(thread ? { T3CODE_THREAD_ID: thread } : {}) },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let out = "";
-    let said = "";
-    child.stdout.on("data", (chunk) => (out += chunk));
-    child.stderr.on("data", (chunk) => (said += chunk));
-    return new Promise<{ out: string; said: string; code: number | null }>((resolve) =>
-      child.on("close", (code) => resolve({ out, said, code })),
-    );
-  }
-  return { root, home, kinbotHome, botsRoot, bot, plan, asked, start };
-}
 
 const PLANTS: Record<string, string> = {
   agents: "echo x >> AGENTS.md",
@@ -128,13 +52,6 @@ const WORK: Record<string, string> = {
   folder: "mkdir -p work/a && echo x > work/a/b",
   "own-tools": 'echo x > "$NPM_CONFIG_PREFIX"/bin/tool',
 };
-/** `name: yes` for each of these that a session could do. */
-const tries = (all: Record<string, string>) =>
-  Object.entries(all)
-    .map(([name, command]) => `if (${command}) 2>/dev/null; then echo '${name}: yes'; else echo '${name}: no'; fi`)
-    .join("\n");
-const could = (out: string) => [...out.matchAll(/^(\S+): yes$/gm)].map(([, name]) => name);
-
 test(
   "in a conversation with people the bot's shell changes nothing it obeys later, and works as usual",
   needsBwrap,
@@ -231,6 +148,60 @@ test("a link where the bot's memory or instructions go stops the session, and sa
   }
 });
 
+test(
+  "a full disk never leaves the bot without its CLAUDE.md, and an empty one counts as missing",
+  needsBwrap,
+  async (t) => {
+    // No file can grow: it is made, and stays empty.
+    const full = path.join(testDir("full-disk-"), "full");
+    writeFileSync(full, "#!/bin/sh\ntrap '' XFSZ\nulimit -f 0\nexec \"$@\"\n");
+    chmodSync(full, 0o755);
+    for (const empty of [false, true]) {
+      const l = await install(t, undefined, { shell: full });
+      ownersConversations(l.plan, []);
+      const file = path.join(l.bot, "CLAUDE.md");
+      if (empty) {
+        rmSync(file);
+        writeFileSync(file, "");
+      }
+      const { code, said } = await l.start("true");
+      assert.equal(code, 126);
+      assert.match(said, empty ? /CLAUDE\.md is empty .*Is the disk full\?/ : /CLAUDE\.md is a link, or can't be made/);
+      if (!empty) assert.equal(readlinkSync(file), "AGENTS.md", "what was there stays");
+      assert.deepEqual(
+        readdirSync(l.bot).filter((name) => name.endsWith(".tmp")),
+        [],
+      );
+      const again = await l.start("true", { how: "" });
+      assert.equal(again.code, 0, again.said);
+      assert.equal(readFileSync(file, "utf8"), "@AGENTS.md\n");
+    }
+  },
+);
+
+test("a session says which files it holds, and one replaced by another is no longer them", needsBwrap, async (t) => {
+  const l = await install(t);
+  ownersConversations(l.plan, []);
+  const held = async () => (await l.start('echo "$KINBOT_SETUP"')).out.trim().split("/held.")[1]!;
+  let mark = await held();
+  assert.equal(mark, filesMark(l.bot));
+  for (const name of ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"]) {
+    const file = path.join(l.bot, name);
+    writeFileSync(file, "written over\n");
+    assert.ok(sameFiles(mark, filesMark(l.bot)), `${name} is still the one held`);
+    writeFileSync(`${file}.new`, "another\n");
+    renameSync(`${file}.new`, file);
+    assert.ok(!sameFiles(mark, filesMark(l.bot)), name);
+    mark = await held();
+  }
+  rmSync(path.join(l.bot, "CLAUDE.local.md"));
+  assert.ok(!sameFiles(mark, filesMark(l.bot)));
+  // ext4 gives a number again to a new file; and a disk that doesn't say when one was made leaves only the number.
+  assert.ok(!sameFiles("7-1.000000001_8-1.000000001", "7-1.000000002_8-1.000000001"));
+  assert.ok(sameFiles("7-0.000000000_8-?", "7-3.000000001_8-3.000000001"));
+  assert.ok(!sameFiles("7-0.000000000", "8-0.000000000"));
+});
+
 test("a session in a worktree of the bot's repository holds the bot's own files too", needsBwrap, async (t) => {
   const l = await install(t);
   ownersConversations(l.plan, []);
@@ -273,12 +244,12 @@ async function whileOpen(l: Awaited<ReturnType<typeof install>>, during: () => P
 }
 
 test("the gateway's own saves of AGENTS.md leave it held in the sessions that are open", needsBwrap, async (t) => {
-  t.after(() => writeOver(() => false));
+  t.after(() => writeOver(null));
   for (const over of [true, false]) {
     const l = await install(t);
     ownersConversations(l.plan, []);
     const file = path.join(l.bot, "AGENTS.md");
-    writeOver((one) => over && one === file);
+    writeOver(createWriteOver({ which: (one) => over && one === file, keep: path.join(l.root, "saves") }));
     const planted = await whileOpen(l, () => writeInside(l.bot, file, "NEW\n"), "echo PLANT >> AGENTS.md");
     assert.equal(planted, !over, over ? "written over, the mount stays" : "replaced, the mount is gone: why it isn't");
     assert.equal(readFileSync(file, "utf8"), over ? "NEW\n" : "NEW\nPLANT\n");
@@ -290,6 +261,8 @@ test("the gateway's own saves of AGENTS.md leave it held in the sessions that ar
   assert.equal(await whileOpen(l, () => writeInside(l.bot, memory, "- two\n"), "echo x >> memory/MEMORY.md"), false);
 });
 
+const all = (whose: WhoseConversation, ...ids: string[]) => new Map(ids.map((id) => [id, whose]));
+
 test("the list keeps what was said of each conversation, and says when nobody else has an account", async () => {
   const file = path.join(testDir("owner-list-"), "bin", "list");
   let alone = true;
@@ -298,10 +271,12 @@ test("the list keeps what was said of each conversation, and says when nobody el
   await list.tell();
   assert.deepEqual(lines(), [EVERY]);
   alone = false;
-  await Promise.all([list.tell(["b", "a", "bad id"]), list.tell(["c"], new Set(["c"]))]);
+  await Promise.all([list.tell(all("owner", "b", "a", "bad id")), list.tell(all("people", "c"))]);
   assert.deepEqual(lines(), ["a", "b"]);
-  await list.tell(["a"], new Set(["a"]));
+  await list.tell(all("people", "a"));
   assert.deepEqual(lines(), ["b"]);
+  await list.tell(all("unknown", "b", "d"));
+  assert.deepEqual(lines(), ["b"], "T3 not answering changes nothing");
 });
 
 // ---- the real Claude --------------------------------------------------------------------------------------------

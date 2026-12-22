@@ -42,6 +42,7 @@ import {
   instructionTextError,
   readAdoptedInstructions,
   readInstructions,
+  pointClaudeAtAgents,
   readTextIfExists,
   sanitizeInstructions,
   saveInstructions,
@@ -230,7 +231,9 @@ import {
   writeOver,
   writeUserFile,
 } from "./safe-write.mts";
-import { createOwnerConversations } from "./people-lock.mts";
+import { BOT_SESSIONS_DIR } from "./own-files.mts";
+import { createOwnerConversations, filesMark } from "./people-lock.mts";
+import { createWriteOver, finishWrites } from "./written-over.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
   hashPageKey,
@@ -560,6 +563,7 @@ import { guardBinaries, lockedOf } from "./binaries.mts";
 import { assertAppKeys, isolationTrustError, prepareAppKeys } from "./app-keys.mts";
 import { answerClosedPage, ISOLATION_OFF } from "./closed-page.mts";
 import { readStartedEmpty } from "./keys-kept.mts";
+import { findAbove } from "./above-folders.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
@@ -691,6 +695,9 @@ function listenerFromParent() {
 const profileRoot = secondaryProfile ? process.env.KINBOT_PROFILE_ROOT! : dataRoot;
 // (#248) A save of .env or profiles.json a power cut stopped. A profile's own are the default gateway's to finish.
 if (!secondaryProfile) await finishSaves(dataRoot);
+/** Both texts of a bot's `AGENTS.md` while it is written over, in a folder the wrapper hides from every session. */
+const savesDir = path.join(dataRoot, BOT_SESSIONS_DIR, "saves");
+await finishWrites(savesDir);
 const profileRootPort = secondaryProfile ? Number(process.env.KINBOT_PROFILE_ROOT_PORT) : cfg.port;
 function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
@@ -1745,25 +1752,35 @@ function onlyOwner() {
  */
 const ownerConversations = createOwnerConversations(isolationPlan(isolationPaths).ownerConversations, onlyOwner);
 const withInstructionsHeld = () => process.platform === "linux" && isolationEnabled(dataRoot) && !onlyOwner();
-async function conversationsOfPeople(slug: string, threadIds: readonly string[]) {
-  const people = await lateWork.forPeople(slug, threadIds);
-  await ownerConversations.tell(threadIds, people);
-  return people;
+async function whoseConversations(slug: string, threadIds: readonly string[]) {
+  const whose = await lateWork.whoseAre(slug, threadIds);
+  // What the list last said of one nobody can tell about now stays.
+  await ownerConversations.tell(whose);
+  return whose;
 }
+const whoseConversation = async (slug: string, threadId: string) =>
+  (await whoseConversations(slug, [threadId])).get(threadId);
 const withThreadAccess: WithThreadAccess = (slug, threadId, send) =>
   accessReconciler.withThreadAccess(slug, threadId, async (mode) => {
     const environmentId = withInstructionsHeld() ? (await getBot(slug))?.activeEnvironmentId : null;
     const here = !environmentId || environmentId === "local" || environmentId === readLocalEnvironmentId.last();
-    if (withInstructionsHeld() && here && (await conversationsOfPeople(slug, [threadId])).has(threadId))
-      await botSessions.settle(threadId);
+    if (withInstructionsHeld() && here) {
+      // One T3 couldn't answer for is asked about again: as people's, it would lose what its session has running.
+      let whose = await whoseConversation(slug, threadId);
+      if (whose === "unknown") whose = await whoseConversation(slug, threadId);
+      if (whose !== "owner") await botSessions.settle(slug, threadId);
+    }
     return send(mode);
   });
 // What a session has mounted is written over, never replaced: a rename would undo the mount in every session that is open.
 writeOver(
-  (file) =>
-    withInstructionsHeld() &&
-    path.basename(file) === "AGENTS.md" &&
-    path.dirname(path.dirname(file)) === path.resolve(cfg.botsRoot),
+  createWriteOver({
+    which: (file) =>
+      withInstructionsHeld() &&
+      path.basename(file) === "AGENTS.md" &&
+      path.dirname(path.dirname(file)) === path.resolve(cfg.botsRoot),
+    keep: savesDir,
+  }),
 );
 const roomEngine = createRoomEngine({
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
@@ -3617,8 +3634,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   await writeInside(dir, file, content);
   if (Buffer.byteLength(content, "utf8") > 24_000)
     console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
-  const claude = path.join(dir, "CLAUDE.md");
-  if (!existsSync(claude)) await fs.symlink("AGENTS.md", claude).catch(() => {});
+  await pointClaudeAtAgents(dir);
 }
 
 /**
@@ -4171,6 +4187,11 @@ async function refreshAllAgentsMd() {
 async function syncAdoptedProjects() {
   isolationPaths.adoptedProjects = (await readAdopted(cfg.botsRoot)).map((entry) => entry.path);
 }
+/** What is above the bots' folders that Kinbot didn't put there, which their sessions read or run. Health says it; nothing is deleted. */
+function filesAbove() {
+  const { above, botClaude } = isolationPlan(isolationPaths);
+  return findAbove(above, botClaude.dir);
+}
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {
   void syncAdoptedProjects()
@@ -4581,7 +4602,7 @@ const t3Tools = createT3ToolsProxy({
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   reader: guestReads,
   boundTo: routineBoundTo,
-  ownersAlone: async (slug, threadId) => !(await conversationsOfPeople(slug, [threadId])).has(threadId),
+  ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
   routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
@@ -5495,6 +5516,7 @@ const gatewayHealth = createGatewayHealth({
     keysDir,
     lost: readStartedEmpty(keysDir),
     leftovers: isolationEnabled(dataRoot) ? findLeftovers(isolationPlan(isolationPaths)) : [],
+    above: filesAbove(),
   }),
   send,
   readBody,
@@ -5786,6 +5808,10 @@ await ownerConversations
   .catch((error) =>
     console.warn("[isolation] Couldn't write whose the conversations are:", (error as Error).message ?? error),
   );
+for (const { file, does } of filesAbove().planted)
+  console.warn(
+    `[isolation] ${file} isn't Kinbot's, and every bot's session ${does === "runs" ? "may run what it says" : "obeys it"}. If you didn't put it there, delete it.`,
+  );
 try {
   isolation.refresh();
 } catch (error) {
@@ -5955,16 +5981,10 @@ const botSessions = createBotSessions({
       instances: isolatedInstances(dataRoot) ?? [],
       containers: new Set(allowed.flat()),
       peopleHere: !onlyOwner(),
-      agents: ({ workspaceRoot }) => {
-        try {
-          return workspaceRoot ? String(statSync(path.join(workspaceRoot, "AGENTS.md"), { bigint: true }).ino) : null;
-        } catch {
-          return null;
-        }
-      },
+      files: ({ workspaceRoot }) => (workspaceRoot ? filesMark(workspaceRoot) : null),
     };
   },
-  people: conversationsOfPeople,
+  whose: whoseConversations,
   t3: {
     dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
     providerSessions: async (threadId) => {

@@ -216,12 +216,16 @@ test("each way a session's setup differs from the one now has its name, and one 
 
 test("a conversation with people whose session can still write the bot's instructions is named, and one held for nothing", () => {
   const alpha = bots[0]!;
-  const held = session("t", "aaaa/bot/hidden/held.7");
-  const reason = (one: T3Session, people: boolean, file: string | null = "7") =>
-    reasonOf(one, alpha, "claudeAgent", NOW, { people, file });
+  const held = session("t", "aaaa/bot/hidden/held.7-9.000000001");
+  const reason = (one: T3Session, people: boolean | null, files: string | null = "7-9.000000001") =>
+    reasonOf(one, alpha, "claudeAgent", NOW, { people, files });
   assert.equal(reason(held, true), null);
   assert.equal(reason(session("t", "aaaa/bot/hidden"), true), "writable");
-  assert.equal(reason(held, true, "8"), "writable", "its AGENTS.md was replaced, so the mount is gone");
+  assert.equal(reason(held, true, "8-9.000000001"), "writable", "its AGENTS.md was replaced, so the mount is gone");
+  assert.equal(reason(held, true, "7-9.000000002"), "writable", "replaced by one with the same number");
+  assert.equal(reason(held, true, null), "writable");
+  assert.equal(reason(session("t", "aaaa/bot/hidden"), null), null, "nobody can say whose it is");
+  assert.equal(reason(held, null), null);
   assert.equal(reason(session("t", "aaaa/bot/hidden/held.-"), true), null, "a worktree with no folder of the bot's");
   assert.equal(reason(held, false), "read-only");
   assert.equal(reason(session("t", "aaaa/bot/hidden"), false), null);
@@ -287,12 +291,15 @@ function fakeT3(
     archived?: SessionThread[];
     /** The conversations people read or write. */
     people?: string[];
+    /** The ones T3 didn't answer for. */
+    unknown?: string[];
     running?: T3Session[];
     sessions?: () => Promise<T3Session[]>;
     stubborn?: boolean;
     down?: boolean;
     /** How many looks a bot that is told to stop takes to. */
     slow?: number;
+    endMs?: number;
   } = {},
 ) {
   const shown = structuredClone(over.threads ?? threads);
@@ -321,8 +328,11 @@ function fakeT3(
     },
     bots: async () => bots,
     rooms: async () => rooms,
-    setup: async () => (over.people ? { ...NOW, peopleHere: true, agents: () => "7" } : NOW),
-    people: async (_slug, ids) => new Set(ids.filter((id) => over.people?.includes(id))),
+    setup: async () => (over.people ? { ...NOW, peopleHere: true, files: () => "7-9.000000001" } : NOW),
+    whose: async (_slug, ids) =>
+      new Map(
+        ids.map((id) => [id, over.unknown?.includes(id) ? "unknown" : over.people?.includes(id) ? "people" : "owner"]),
+      ),
     t3: {
       dispatch: async (command: any) => {
         sent.push(command);
@@ -337,7 +347,7 @@ function fakeT3(
       ],
     },
     stopMs: over.slow ? 5_000 : 50,
-    endMs: 50,
+    endMs: over.endMs ?? 50,
     stepMs: 5,
   });
   return { control, sent, shown, looks };
@@ -418,20 +428,20 @@ const detached = (sent: any[]) => sent.filter(({ type }) => type === "provider-s
 test("a message to a conversation with people waits until its session holds the bot's instructions", async () => {
   const over = { threads: [thread("t-alpha", "p-alpha", { pendingBackgroundTasks: [{}] })], people: ["t-alpha"] };
   for (const [setup, ends] of [
-    ["aaaa/bot/hidden/held.7", 0],
+    ["aaaa/bot/hidden/held.7-9.000000001", 0],
     ["aaaa/bot/hidden", 1], // from before they joined
-    ["aaaa/bot/hidden/held.6", 1], // its AGENTS.md was replaced
-    ["bbbb/bot/hidden/held.7", 1], // from before an update
+    ["aaaa/bot/hidden/held.6-9.000000001", 1], // its AGENTS.md was replaced
+    ["bbbb/bot/hidden/held.7-9.000000001", 1], // from before an update
   ] as const) {
     const { control, sent } = fakeT3({ ...over, running: [session("t-alpha", setup)] });
-    await control.settle("t-alpha");
+    await control.settle("alpha", "t-alpha");
     assert.equal(detached(sent), ends, setup);
   }
   const none = fakeT3({ ...over, running: [] });
-  await none.control.settle("t-alpha");
+  await none.control.settle("alpha", "t-alpha");
   assert.deepEqual(none.sent, []);
   const stuck = fakeT3({ ...over, running: [session("t-alpha", "aaaa/bot/hidden")], stubborn: true });
-  await assert.rejects(stuck.control.settle("t-alpha"), /couldn't be restarted/);
+  await assert.rejects(stuck.control.settle("alpha", "t-alpha"), /couldn't be restarted/);
   // Nothing to tell by: every session it has ends.
   const blind = fakeT3({
     ...over,
@@ -439,14 +449,14 @@ test("a message to a conversation with people waits until its session holds the 
       throw new Error("no process table");
     },
   });
-  await blind.control.settle("t-alpha");
+  await blind.control.settle("alpha", "t-alpha");
   assert.equal(detached(blind.sent), 1);
 });
 
 const withAlpha = (state: Partial<SessionThread>) => [thread("t-alpha", "p-alpha", state), thread("t-room", "p-other")];
 
 test("a session that became people's with no message of Kinbot's ends when it is quiet, whatever it left running", async () => {
-  const running = [session("t-alpha", "aaaa/bot/hidden"), session("t-room", "aaaa/bot/hidden/held.7")];
+  const running = [session("t-alpha", "aaaa/bot/hidden"), session("t-room", "aaaa/bot/hidden/held.7-9.000000001")];
   const people = ["t-alpha", "t-room"];
   const busy = fakeT3({ threads: withAlpha({ status: "running" }), running, people });
   await busy.control.sweep();
@@ -460,6 +470,36 @@ test("a session that became people's with no message of Kinbot's ends when it is
       ["provider-session.detach", "t-alpha"],
     ],
   );
+});
+
+test("a conversation T3 didn't answer for keeps its session, until a message is about to go to it", async () => {
+  const over = {
+    threads: withAlpha({ pendingBackgroundTasks: [{}] }),
+    running: [session("t-alpha", "aaaa/bot/hidden")],
+    people: [],
+    unknown: ["t-alpha"],
+  };
+  const { control, sent } = fakeT3(over);
+  await control.sweep();
+  assert.deepEqual(sent, [], "one timeout ends nothing");
+  assert.deepEqual((await control.list()).sessions, []);
+  await control.settle("alpha", "t-alpha");
+  assert.equal(detached(sent), 1);
+});
+
+test("while one bot's session ends, another bot's message doesn't wait for it", async () => {
+  const { control } = fakeT3({
+    threads: [thread("t-alpha", "p-alpha"), thread("t-beta", "p-beta")],
+    running: [session("t-alpha", "aaaa/bot/hidden"), session("t-beta", "aaaa/bot/hidden/held.7-9.000000001")],
+    people: ["t-alpha", "t-beta"],
+    stubborn: true, // Alpha's takes all the time it is given
+    endMs: 60_000,
+  });
+  const slow = control.settle("alpha", "t-alpha");
+  let ended = false;
+  void slow.catch(() => {}).finally(() => (ended = true));
+  await control.settle("beta", "t-beta");
+  assert.equal(ended, false);
 });
 
 test("the owner's sessions, and a thread that isn't in the list, are never touched", async () => {

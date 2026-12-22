@@ -21,6 +21,17 @@ import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { HiddenGroupId } from "../shared/access-view.mts";
+import {
+  aboveFunctions,
+  aboveGlobs,
+  aboveSteps,
+  foldersAbove,
+  heldAbove,
+  heldAboveStep,
+  homeFilesStep,
+  homeHeld,
+  type AboveTops,
+} from "./above-folders.mts";
 import { keysRootOf } from "./app-keys.mts";
 import { findBinary } from "./binaries.mts";
 import { IMPORT_BACKUP_PREFIX } from "./import-home.mts";
@@ -51,7 +62,7 @@ import {
   whoseAnswer,
   whoseStep,
 } from "./people-lock.mts";
-import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
+import { createFileOnce, openNoLink, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
@@ -375,6 +386,8 @@ export type IsolationPlan = {
   botWorktreeRoots: string[];
   /** (#116) The user's home folder, which no listed worktree may hold. */
   home: string;
+  /** The folders above a bot's own, held read-only in every bot's session (`above-folders.mts`). */
+  above: AboveTops;
   /**
    * (#168) Podman's and Docker's sockets: a container asked for through one runs outside the sandbox and mounts anything of the
    * owner's. Hidden in a bot's session and in one of a bot made from a project, unless the owner allowed that bot.
@@ -708,6 +721,11 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
+    above: {
+      home: p.home,
+      own: [p.kinbotHome, path.join(path.dirname(userdata), "worktrees")],
+      tops: [p.botsRoot, ...(p.adoptedProjects ?? []).map((dir) => path.dirname(dir))],
+    },
     containers,
     botLockedDirs,
     botLockedFiles,
@@ -1118,11 +1136,12 @@ const laterTop = `mm=; ms=0; md=; for ma in "$@"; do if [ "$ms" -gt 0 ]; then ms
 /**
  * (#167) In a bot's session the home folder is an empty one with everything in it put back: a file it makes at the top of your home
  * (a `~/.zlogin`, a `~/.xinitrc`, any start-up file that doesn't exist yet) stays in the session and is gone with it, and none is ever
- * made in your home to hold it. `probe` tries it first, with the container sockets; where it can't be done, the session starts without
+ * made in your home to hold it. The files that are there go back read-only, and so do the folders programs look for on the way up
+ * (`homeHeld`). `probe` tries it first, with the container sockets; where it can't be done, the session starts without
  * it and says so. What it puts back goes in with one `set --` (a few hundred one at a time would copy `$@` each time).
  */
 const homeStep = (home: string) =>
-  `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { ${laterTop} xe=; for f in ${every("$xh")}; do case "$N$mm" in *"$N$f$N"*) continue ;; esac; if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then case "$f" in *"$N"*) set -- --dev-bind-try "$f" "$f" "$@" ;; *) xe=$xe--dev-bind-try$N$f$N$f$N ;; esac; fi; done; set -f; IFS=$N; set -- $xe "$@"; unset IFS; set +f; set -- --tmpfs "$xh" "$@"; }`;
+  `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { ${laterTop} xe=; for f in ${every("$xh")}; do case "$N$mm" in *"$N$f$N"*) continue ;; esac; if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then case "$f" in *"$N"*) set -- --ro-bind-try "$f" "$f" "$@" ;; *) if ${homeHeld}; then xe=$xe--ro-bind-try$N$f$N$f$N; else xe=$xe--dev-bind-try$N$f$N$f$N; fi ;; esac; fi; done; set -f; IFS=$N; set -- $xe "$@"; unset IFS; set +f; set -- --tmpfs "$xh" "$@"; }`;
 
 /**
  * (#78 second review) The session's own `.claude`, `.codex` and `.pi` (`yh`, from `ownHold`), each bound to itself to hold it in place.
@@ -1231,6 +1250,13 @@ const profilesStep = (configDirs: string[]) =>
   `for fb in "$H" "$H"/.var/app/*; do [ -d "$fb" ] && [ ! -L "$fb" ] || continue; for f in "$fb"/.[!.]*/profiles.ini "$fb"/..?*/profiles.ini "$fb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; fa=\${f%/profiles.ini}; [ ! -L "$fa" ] && ! holds "$fa" && XP=$XP$fa$N && set -- --tmpfs "$fa" "$@"; done; done; ` +
   `for fb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do fb=$(readlink -f -- "$fb") && [ -d "$fb" ] || continue; for fa in "$fb"/*/ "$fb"/*/*/; do fa=\${fa%/}; [ -d "$fa" ] && [ ! -L "$fa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$fa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$fa" || { XP=$XP$fa$N; set -- --tmpfs "$fa" "$@"; }; done; done;`;
 
+/** The folders above, as they resolve: above where a project really is, which is where Claude looks. */
+const canonicalAbove = (plan: IsolationPlan): AboveTops => ({
+  home: canonicalPath(plan.home),
+  own: real(plan.above.own),
+  tops: [canonicalPath(plan.botsRoot), ...real(plan.adoptedProjects).map((dir) => path.dirname(dir))],
+});
+
 /** The plan with every path as the wrapper sees it: resolved where it is fixed now, as given where it is resolved when a session starts. */
 export function canonicalPlan(plan: IsolationPlan): IsolationPlan {
   const realHome = canonicalPath(plan.home);
@@ -1274,6 +1300,7 @@ export function canonicalPlan(plan: IsolationPlan): IsolationPlan {
     botWorktrees: canonicalPath(plan.botWorktrees),
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
+    above: canonicalAbove(plan),
     containers: plan.containers, // resolved when a session starts
     // In the home folder as it resolves; a link among them is followed when a session starts, so it is its target as it is then.
     botLockedDirs: plan.botLockedDirs.map(inRealHome),
@@ -1422,13 +1449,16 @@ export function renderWrapper({
   // (#167) The home folder emptied in a bot's session (`homeStep`) is a mount point itself, and holds its own in place: it goes after
   // the folders above it and before the ones in it, and isn't bound over again.
   const holdsHome = (dir: string) => dir === c.home || isInside(dir, c.home);
-  const pin = (dir: string) =>
-    `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; ${dir === c.home ? '[ -z "$HL" ] && ' : ""}[ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`;
+  const above = foldersAbove(c.above);
+  const pin = (dir: string) => {
+    const held = heldAbove(above, dir);
+    return `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; ${dir === c.home ? '[ -z "$HL" ] && ' : ""}${held && `! ${held} && `}[ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`;
+  };
   const pinsAbove = pinned.filter(holdsHome).map(pin);
   const pins = pinned.filter((dir) => !holdsHome(dir)).map(pin);
   // (#166) The folders above the credentials a bot's session hides, as they resolve when it starts (`K`, from `keep`): pinned too, and
   // after the ones above, which they never cover. Parents first: sorted backwards, since each goes in front of the last.
-  const credentialPins = `if [ -n "$K" ]; then set -f; IFS=$N; for a in $(printf %s "$K" | LC_ALL=C sort -ru); do s=; for b in ${pinned.map(quote).join(" ")}; do case "$b/" in "$a"/*) s=1 ;; esac; done; [ -n "$HL" ] && case "$H/" in "$a"/*) s=1 ;; esac; [ -n "$s" ] || set -- --bind "$a" "$a" "$@"; done; unset IFS; set +f; fi`;
+  const credentialPins = `if [ -n "$K" ]; then set -f; IFS=$N; for a in $(printf %s "$K" | LC_ALL=C sort -ru); do s=; for b in ${pinned.map(quote).join(" ")}; do case "$b/" in "$a"/*) s=1 ;; esac; done; ${heldAboveStep(above, '"$a"')} [ -n "$HL" ] && case "$H/" in "$a"/*) s=1 ;; esac; [ -n "$s" ] || set -- --bind "$a" "$a" "$@"; done; unset IFS; set +f; fi`;
   // A link in a locked folder still writes through to its target (`~/.config/fish` into a dotfiles repo, a tool in
   // `~/.local/bin` into its install). Its target is locked too, unless it would take the whole home or the root.
   const linked = c.readOnlyDirs.map(
@@ -1568,7 +1598,7 @@ export function renderWrapper({
     "/nonexistent/*"
   }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && case "$f" in *"$N"*) ;; *) yh=$yh$f$N ;; esac; done; done;`;
   const botOnly = [
-    `R=; ri=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `R=; ri=; xv=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$q" ] && [ -n "$xw" ] && xv=$g; us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -1578,8 +1608,10 @@ export function renderWrapper({
     ...pinsAbove,
     // (#167) Before everything in the home folder, which it would cover.
     `[ -n "$HL" ] && { ${homeStep(c.home)}; }`,
+    ...aboveSteps(above, { projects: c.adoptedProjects, worktrees: c.botWorktrees, mark: PROJECT_WORKTREE }),
     ...pins,
     credentialPins,
+    homeFilesStep(c.home, c.botClaude.dir),
     `[ -n "$S" ] && { ${hideRuntimeSockets(c.containers)}; }`,
     `[ -n "$S" ] && { ${hideDesktop(c.containers)}; }`,
     probed,
@@ -1634,6 +1666,7 @@ probe() {
   [ -n "$S" ] && ${hideSystemSockets(c.containers)}
   "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc "$@" -- true >/dev/null 2>&1
 }
+${aboveFunctions}
 H=$(readlink -f -- "$HOME")
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
@@ -1657,8 +1690,8 @@ exec "$BWRAP" "$@"
 
 /**
  * (#160) What a session started with, on bubblewrap's own command line, where the kernel keeps it and no bot inside can change it:
- * `<which setup>/<bot|project|>/<hidden|>[/held.N]`: whether Podman's and Docker's sockets were hidden, and whether the bot's instructions
- * are read-only, with the number of the `AGENTS.md` that is held. Read by `bot-sessions.mts`.
+ * `<which setup>/<bot|project|>/<hidden|>[/held.<files>]`: whether Podman's and Docker's sockets were hidden, and whether the bot's instructions
+ * are read-only, with which files are held (`filesMark`). Read by `bot-sessions.mts`.
  */
 export const SETUP_MARK = "KINBOT_SETUP";
 /** The setup a wrapper on disk starts sessions with, or null when it is one from before the mark. */
@@ -1902,6 +1935,8 @@ export type HardeningOptions = {
   botDir: string;
   /** Folders a sandboxed command may write besides the bot's own: none, from the gateway (#169). */
   allowWrite?: string[];
+  /** The servers in this bot's own `.mcp.json` (`own`), and the ones in an `.mcp.json` above its folder (`above`), which don't start. */
+  servers?: { own: readonly string[]; above: readonly string[] };
   /** The hook command for T3's tools (`guardCommand`), which lets only the ones it lists through; without it they are all denied. */
   guard?: string;
   /** The hook command for the MCP servers that don't go through the gateway (`guardCommand` with the bot's folder). */
@@ -2012,6 +2047,16 @@ const gitDenied = (plan: IsolationPlan, botDir: string) => [
     .flatMap((root) => [`Edit(${ruleAbsolute(root)}/**/.git)`, `Edit(${ruleAbsolute(root)}/**/.git/**)`]),
 ];
 
+/** Nor what is above its folder, as the paths are written and as they resolve (`above-folders.mts`). */
+function aboveRules(plan: IsolationPlan, botDir: string): string[] {
+  const written = [plan.botsRoot, ...plan.above.own, ...plan.adoptedProjects];
+  const globs = [
+    ...aboveGlobs(plan.above, botDir, written, plan.botClaude.dir),
+    ...aboveGlobs(canonicalAbove(plan), canonicalPath(botDir), real(written), canonicalPath(plan.botClaude.dir)),
+  ];
+  return [...new Set(globs)].map((glob) => `Edit(${ruleAbsolute(glob)})`);
+}
+
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
   if (options.privacyOnly) {
     const memory = memoryDenied();
@@ -2025,6 +2070,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     plan,
     botDir,
     allowWrite = [],
+    servers = { own: GATEWAY_MCP_SERVERS, above: [] },
     guard,
     outsideGuard,
     autoAllowBash = true,
@@ -2101,7 +2147,12 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
       "sandbox.filesystem.allowWrite": allowWrite,
       // Exact paths: the sandbox on Linux ignores globs here.
       "sandbox.filesystem.denyWrite": [...botFiles, ...plan.toolLockedFiles],
-      enabledMcpjsonServers: GATEWAY_MCP_SERVERS,
+      enabledMcpjsonServers: GATEWAY_MCP_SERVERS.filter((name) => servers.own.includes(name)),
+      // As T3 runs Claude, every server in an `.mcp.json` starts, on that list or not (measured with 2.1.346): these don't. By name, so
+      // one the bot's own file has too stays; Claude takes the nearest file's.
+      disabledMcpjsonServers: [...new Set([...GATEWAY_MCP_SERVERS, ...servers.above])].filter(
+        (name) => !servers.own.includes(name),
+      ),
       "permissions.deny": [
         "Edit(/.claude/**)",
         `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
@@ -2119,6 +2170,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...conversations.unwritten.map((files) => `Edit(${ruleAbsolute(files)})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
+        ...aboveRules(plan, botDir),
         // The guard lets T3's tools through by a list of its own; these also leave the tool list. Without it, none of them runs.
         ...(guard ? T3_ESCAPE_TOOLS.map(t3Tool) : [T3_SERVER]),
         ...memory["permissions.deny"],
@@ -2263,6 +2315,23 @@ export async function hardeningActive(
   }
 }
 
+/** The names in a folder's `.mcp.json`. The bot's own (`own`) is Kinbot's only while it is no link, which a bot could have made. */
+async function serversIn(dir: string, own = false): Promise<string[]> {
+  try {
+    const file = path.join(dir, ".mcp.json");
+    const handle = own ? await openNoLink(file) : await fs.open(file);
+    const text = await handle.readFile("utf8").finally(() => handle.close());
+    return Object.keys((JSON.parse(text) as { mcpServers?: object } | null)?.mcpServers ?? {});
+  } catch {
+    return [];
+  }
+}
+async function serversAround(plan: IsolationPlan, botDir: string) {
+  const dirs = [plan.home, ...foldersAbove(canonicalAbove(plan)).map(({ dir }) => dir)];
+  const above = await Promise.all(dirs.filter((dir) => dir !== canonicalPath(botDir)).map((dir) => serversIn(dir)));
+  return { own: await serversIn(botDir, true), above: above.flat() };
+}
+
 /**
  * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or only the ai-memory part (`privacy`), or takes
  * out exactly what Kinbot put there and forgets the record. Converges: run again, nothing changes; run after the plan or the
@@ -2325,7 +2394,13 @@ export async function syncClaudeHardening({
     if (next !== text) await writeInside(options.botDir, file, next, 0o600);
   };
   if (wanted) {
-    const { settings, record } = applyClaudeHardening(base, { ...options, privacy, privacyOnly: !enabled });
+    const servers = enabled ? await serversAround(options.plan, options.botDir) : undefined;
+    const { settings, record } = applyClaudeHardening(base, {
+      ...(servers && { servers }),
+      ...options,
+      privacy,
+      privacyOnly: !enabled,
+    });
     record.createdFile = text === null || fresh || repaired || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });

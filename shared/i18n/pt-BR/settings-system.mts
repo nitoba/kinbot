@@ -155,6 +155,18 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "health.keys.back":
     "Se você tem a pasta antiga (em ~/.config/kinbot/keys, ou num backup), pare o Kinbot, copie o que há nela para {keys} e inicie o Kinbot de novo.",
   "health.keys.done": "Esta linha some quando você apagar {file}.",
+  "health.above.title": "Arquivos que mudam todos os bots",
+  "health.above.message":
+    "{count, plural, one {Há um arquivo que não é do {product} numa pasta que todos os bots consultam. Um bot pode ter sido enganado para criá-lo.} other {Há # arquivos que não são do {product} em pastas que todos os bots consultam. Um bot pode ter sido enganado para criá-los.}}",
+  "health.above.show": "Quais",
+  "health.above.obeyed": "{file} (todos os bots leem e fazem o que está escrito)",
+  "health.above.runs":
+    "{file} (pode abrir um programa, ou mudar como os programas funcionam, nas conversas de todos os bots)",
+  "health.above.how":
+    "Abra cada um. Se não foi você que colocou ali, apague; o {product} deixa isso com você. Com os bots isolados, eles não conseguem escrever nessas pastas.",
+  "health.above.yoursTitle": "Arquivos seus que os bots também leem",
+  "health.above.yours":
+    "{count, plural, one {Um arquivo das suas pastas também é lido pelos bots, porque está acima da pasta deles.} other {# arquivos das suas pastas também são lidos pelos bots, porque estão acima da pasta deles.}} Se foi você que {count, plural, one {o colocou} other {os colocou}} ali, não precisa fazer nada.",
   "health.copies.title": "Cópias de pastas escondidas",
   "health.copies.message":
     "{count, plural, one {Uma cópia de uma pasta que o Kinbot esconde dos bots ainda está onde os bots leem.} other {# cópias de pastas que o Kinbot esconde dos bots ainda estão onde os bots leem.}}",

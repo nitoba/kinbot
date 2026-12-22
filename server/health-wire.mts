@@ -265,7 +265,7 @@ export function createGatewayHealth({
     ...(folders
       ? [
           {
-            owns: (id: string) => id === "keys-lost" || id === "hidden-copies",
+            owns: (id: string) => ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
             get title() {
               return tr("hl.srcFolders");
             },

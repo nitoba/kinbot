@@ -7,6 +7,7 @@ import path from "node:path";
 import { MANAGED_END, MANAGED_START, replaceCustom, splitManaged } from "./bot-template.mts";
 import { withFileLock } from "./file-lock.mts";
 import { writeInside } from "./safe-write.mts";
+import { readWhole } from "./written-over.mts";
 
 /** What the Instructions tab may write, and when it warns. */
 export const INSTRUCTION_LIMITS = Object.freeze({
@@ -67,11 +68,22 @@ export function sanitizeInstructions(value: string): string {
 
 export async function readTextIfExists(file: string): Promise<string> {
   try {
-    return await fs.readFile(file, "utf8");
+    return (await readWhole(file)).toString("utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
     throw error;
   }
+}
+
+/**
+ * Has Claude read a bot's `AGENTS.md`: `CLAUDE.md` links to it, or says so where a session made it a file (`people-lock.mts`). An empty one
+ * is what a full disk left, and Claude would start every conversation without the instructions.
+ */
+export async function pointClaudeAtAgents(dir: string) {
+  const file = path.join(dir, "CLAUDE.md");
+  const there = await fs.lstat(file).catch(() => null);
+  if (!there) await fs.symlink("AGENTS.md", file).catch(() => {});
+  else if (there.isFile() && !there.size) await writeInside(dir, file, "@AGENTS.md\n");
 }
 
 /** The owner's text without the blank lines that separate it from the managed block. */
@@ -184,7 +196,7 @@ export function saveInstructions(
         : (await renderedBytes(target, existing)) - adoptedSectionBytes(before) + adoptedSectionBytes(content);
     const totalError = instructionTotalError(totalBytes);
     if (totalError) return { ok: false, code: "invalid", message: totalError };
-    // Keep the temp-and-rename write, so a reader never sees half a file.
+    // One that stops half way loses nothing (`written-over.mts`).
     await writeInside(target.botDir, file, content); // The Bot's folder may hold links
     // Return what is actually on disk: the separator and trailing newline are added here, and a
     // revision that disagreed with the next read would turn the next save into a false 409.

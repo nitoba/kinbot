@@ -4,11 +4,13 @@
 // (`late-work.mts`, `forPeople`): the wrapper asks it when a session starts, and takes one nobody answers for as people's.
 //
 // A mount on a file is gone in every session once somebody outside renames a new one over it, so the gateway writes `AGENTS.md` in place
-// (`safe-write.mts`, `writeOver`), the folders are held whole, and `CLAUDE.md` is a file that says `@AGENTS.md`: a link can't be held.
-// What still replaces `AGENTS.md` (an edit in the owner's own conversation) is caught by its number, which the session's mark carries.
-import { promises as fs } from "node:fs";
+// (`written-over.mts`), the folders are held whole, and `CLAUDE.md` is a file that says `@AGENTS.md`: a link can't be held. What still
+// replaces one of the files (an edit in the owner's own conversation, a `git checkout`) is caught by which files they are (`filesMark`),
+// which the session's mark carries.
+import { promises as fs, statSync } from "node:fs";
 import path from "node:path";
 import type { T3Relay } from "./isolation.mts";
+import type { WhoseConversation } from "./late-work.mts";
 import { replaceFile } from "./safe-write.mts";
 
 /** The owner's conversations as the gateway last knew them, one a line, for when it doesn't answer; `EVERY` when nobody else has an account. */
@@ -93,23 +95,51 @@ export const whoseAnswer =
 /** Made as the owner, but where only the bot's folder can be written: a link swapped in on the way makes nothing elsewhere. */
 const PREPARE = [
   `for n in ${FOLDERS.join(" ")} ${PEOPLE_DIR} ${PEOPLE_DIR}/tools ${PEOPLE_DIR}/tools/bin; do [ ! -L "$n" ] || exit 1; [ -d "$n" ] || mkdir -m 700 -- "$n" || exit 1; done`,
-  `[ -L CLAUDE.md ] && case "$(readlink CLAUDE.md)" in AGENTS.md | ./AGENTS.md | "$PWD/AGENTS.md") rm -- CLAUDE.md ;; esac`,
   `set -C`,
   `[ -e AGENTS.md ] || [ -L AGENTS.md ] || printf "" > AGENTS.md`,
-  `[ -e CLAUDE.md ] || [ -L CLAUDE.md ] || printf "@AGENTS.md\\n" > CLAUDE.md`,
   `[ -e CLAUDE.local.md ] || [ -L CLAUDE.local.md ] || printf "" > CLAUDE.local.md`,
+  // Whole beside it, and then in its place: on a full disk what was there stays, never an empty file, which would be the owner's
+  // instructions gone from every conversation. An empty one is as none.
+  `c=; if [ -L CLAUDE.md ]; then case "$(readlink CLAUDE.md)" in AGENTS.md | ./AGENTS.md | "$PWD/AGENTS.md") c=1 ;; esac; elif [ ! -e CLAUDE.md ]; then c=1; elif [ -f CLAUDE.md ] && [ ! -s CLAUDE.md ]; then c=1; fi`,
+  `t=.CLAUDE.md.$$.tmp; [ -z "$c" ] || { rm -f -- "$t"; ( umask 022; printf "@AGENTS.md\\n" > "$t" ) && [ "$(cat "$t")" = @AGENTS.md ] && sync "$t" && mv -f -- "$t" CLAUDE.md || { rm -f -- "$t"; exit 1; }; }`,
   `exit 0`,
 ].join("\n");
 
+/** Which file one is: its number, and when it was made, since a number is given again to a new file. `stat`'s `%i-%.9W`. */
+const fileMark = (file: string) => {
+  try {
+    const { ino, birthtimeNs } = statSync(file, { bigint: true });
+    return `${ino}-${birthtimeNs / 1_000_000_000n}.${String(birthtimeNs % 1_000_000_000n).padStart(9, "0")}`;
+  } catch {
+    return "-";
+  }
+};
+/** Which files a bot's instructions are now, as the wrapper writes the ones it holds in the session's mark (`holdInstructions`). */
+export const filesMark = (dir: string) => FILES.map((name) => fileMark(path.join(dir, name))).join("_");
+/** Whether the files held are the ones there now. Where the disk or `stat` doesn't tell when a file was made, by the number alone. */
+export function sameFiles(held: string, now: string): boolean {
+  const [was, is] = [held.split("_"), now.split("_")];
+  return (
+    was.length === is.length &&
+    was.every((mark, at) => {
+      const [number, made = ""] = mark.split("-");
+      return (
+        number !== "" && (mark === is[at] || (!/^[1-9]\d*\.\d{9}$/.test(made) && number === is[at]!.split("-")[0]))
+      );
+    })
+  );
+}
+
 /**
- * The mounts, for the bot's folder (`o`) and the worktree the session starts in (`v`), which run first and so go over every other. `ri`: the
- * number of the `AGENTS.md` that is held, for the mark. What can't be held in the bot's folder stops the session. `us`: the settings Claude
+ * The mounts, for the bot's folder (`o`) and the worktree the session starts in (`v`), which run first and so go over every other. `ri`: which
+ * files are held, for the mark (`filesMark`). What can't be held in the bot's folder stops the session. `us`: the settings Claude
  * reads as the user's, the bot's own copy in the conversation's part of `bot-sessions` (`V`). Its own names start with `r`.
  */
 export const holdInstructions = (settings: string) =>
   `ri=; if [ -n "$R" ]; then ri=-; [ -n "$o" ] && { "$BWRAP" --die-with-parent --ro-bind / / --bind "$o" "$o" --chdir "$o" --setenv PATH /usr/bin:/bin -- /bin/sh -c ${quote(PREPARE)} >/dev/null 2>&1; ` +
   `for rn in ${[...FOLDERS, ...FILES].join(" ")}; do [ -e "$o/$rn" ] && [ ! -L "$o/$rn" ] || fail "$o/$rn is a link, or can't be made, so it can't be kept read-only in a conversation with people. Make it a real file or folder."; done; ` +
-  `ri=$(stat -c %i -- "$o/AGENTS.md") || ri=-; }; ` +
+  `[ -s "$o/CLAUDE.md" ] || fail "$o/CLAUDE.md is empty and couldn't be written, so the bot would start without its instructions. Is the disk full?"; ` +
+  `ri=$(stat --printf=%i-%.9W_ -- ${FILES.map((name) => `"$o/${name}"`).join(" ")}) || ri=-; ri=\${ri%_}; case "$ri" in *[!0-9._-]*) ri=- ;; esac; }; ` +
   `rv=$v; [ "$rv" = "$o" ] && rv=; for rr in "$o" "$rv"; do [ -n "$rr" ] || continue; ` +
   `for rn in ${[...OPEN, PEOPLE_DIR].join(" ")}; do [ -d "$rr/$rn" ] && [ ! -L "$rr/.bot" ] && [ ! -L "$rr/$rn" ] && set -- --bind "$rr/$rn" "$rr/$rn" "$@"; done; ` +
   `for rn in ${[...FOLDERS, ...FILES, ...OTHERS].join(" ")}; do [ -e "$rr/$rn" ] && [ ! -L "$rr/$rn" ] && set -- --ro-bind "$rr/$rn" "$rr/$rn" "$@"; done; done; ` +
@@ -118,14 +148,14 @@ export const holdInstructions = (settings: string) =>
 /** Keeps the list the wrapper falls back on. `alone`: nobody but the owner has an account here, so nothing is held back at all. */
 export function createOwnerConversations(file: string, alone: () => boolean) {
   let writes: Promise<unknown> = Promise.resolve();
-  /** `asked`: conversations just looked at; `people`: the ones among them that aren't the owner's alone. */
-  function tell(asked: readonly string[] = [], people: ReadonlySet<string> = new Set()): Promise<void> {
+  /** `whose`: what was just said of some conversations; one that is unknown keeps what the list says. */
+  function tell(whose: ReadonlyMap<string, WhoseConversation> = new Map()): Promise<void> {
     const run = writes.then(async () => {
       const text = await fs.readFile(file, "utf8").catch(() => "");
       const known = new Set(text.split("\n").filter((line) => line && line !== EVERY));
-      for (const id of asked)
-        if (people.has(id) || !/^[\w%:.-]+$/.test(id)) known.delete(id);
-        else known.add(id);
+      for (const [id, answer] of whose)
+        if (answer === "people" || !/^[\w%:.-]+$/.test(id)) known.delete(id);
+        else if (answer === "owner") known.add(id);
       const next = [...(alone() ? [EVERY] : []), ...[...known].toSorted()].map((line) => `${line}\n`).join("");
       if (next === text) return;
       await fs.mkdir(path.dirname(file), { recursive: true });

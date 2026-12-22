@@ -31,7 +31,7 @@ const MAX_PRINTS = 5_000;
  */
 const UNSEEN =
   // oxlint-disable-next-line no-control-regex -- control characters are exactly what is taken out
-  /[\u0000-\u001f\u007f-\u009f\u2800\ufff9-\ufffb]|(?![\ufe0e\ufe0f])(?!(?<=\p{Extended_Pictographic}[\ufe0f\u{1f3fb}-\u{1f3ff}]?)\u200d(?=\p{Extended_Pictographic}))\p{Default_Ignorable_Code_Point}/gu;
+  /[\u0000-\u001f\u007f-\u009f\u2800\ufff9-\ufffb]|(?![\ufe0e\ufe0f])(?!(?<=\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)\u200d(?=\p{Extended_Pictographic}))\p{Default_Ignorable_Code_Point}/gu;
 
 /** Text that can't pose as more of the card: what can't be seen is marked, and there are no line breaks. */
 export const plain = (value: string) => value.replace(/\r\n?|\n|\u2028|\u2029/g, " ⏎ ").replace(UNSEEN, "�");

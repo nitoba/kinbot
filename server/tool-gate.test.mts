@@ -1026,8 +1026,8 @@ test("only the server's owner makes an Always; taking one away is anyone's who m
   assert.equal(await access.allowedByRule("contas", "gmail", "t", { to: "a@example.com" }), true);
 });
 
-const subjectOf = async (input: unknown, marks: ToolMark[] = ["sends"]) =>
-  (await toolSubject(input, { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks }, (text) => text)).subject;
+const subjectOf = async (args: unknown, marks: ToolMark[] = ["sends"]) =>
+  (await toolSubject(args, { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks }, (text) => text)).subject;
 const said = (subject: Awaited<ReturnType<typeof subjectOf>>, kind: string) =>
   subject.warnings?.find((one) => one.kind === kind);
 const people = (subject: Awaited<ReturnType<typeof subjectOf>>) =>
@@ -1153,28 +1153,28 @@ test("a decoy beside the real value is said, and never gets an Always", async ()
   assert.ok(plainOne.limit);
 });
 
+const manyRows = (last: string) => ({
+  to: "a",
+  rows: Array.from({ length: 130 }, (_, i) => (i === 129 ? last : `r${i}`)),
+});
+const sixtyRows = (word: string) => ({ to: "a", rows: Array.from({ length: 60 }, (_, i) => `${word}${i}`) });
 test("what changed is said even where the card can't show it", async () => {
   const base = { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends" as const] };
-  const made = (input: unknown) => toolSubject(input, base, (text) => text);
+  const made = (args: unknown) => toolSubject(args, base, (text) => text);
   const long = "x".repeat(500);
   const tail = changes(await made({ to: "a", body: `${long}1` }), await made({ to: "a", body: `${long}2` }));
   assert.deepEqual(
     tail.list.map((one) => [one.path, one.unseen]),
     [["body", true]],
   );
-  const wide = (last: string) => ({
-    to: "a",
-    rows: Array.from({ length: 130 }, (_, i) => (i === 129 ? last : `r${i}`)),
-  });
-  const far = changes(await made(wide("1")), await made(wide("2")));
+  const far = changes(await made(manyRows("1")), await made(manyRows("2")));
   assert.deepEqual(
     far.list.map((one) => [one.path, one.unseen]),
     [["rows[129]", true]],
   );
   const secret = changes(await made({ to: "a", token: "one" }), await made({ to: "a", token: "two" }));
   assert.equal(secret.list[0]!.unseen, true, "behind its mask");
-  const all = (word: string) => ({ to: "a", rows: Array.from({ length: 60 }, (_, i) => `${word}${i}`) });
-  const lots = changes(await made(all("a")), await made(all("b")));
+  const lots = changes(await made(sixtyRows("a")), await made(sixtyRows("b")));
   assert.deepEqual([lots.list.length, lots.more], [30, 30]);
 });
 
@@ -1199,23 +1199,23 @@ test("letters nobody can see are marked, and ones that pass for others are said"
 });
 
 test("no part of a recipient is free in an Always", () => {
-  const input = {
+  const paid = {
     payee: { name: "AWS", reference: "conta 1", note: "a" },
     conta: { title: "PJ" },
     valor: 10,
     memo: "x",
   };
-  const rule = spec(input, ["pays"])!;
+  const rule = spec(paid, ["pays"])!;
   assert.deepEqual(rule.free, ["memo"]);
-  assert.equal(covers(rule, { ...input, payee: { ...input.payee, reference: "conta 2" } }), false);
-  assert.equal(covers(rule, { ...input, memo: "y" }), true);
+  assert.equal(covers(rule, { ...paid, payee: { ...paid.payee, reference: "conta 2" } }), false);
+  assert.equal(covers(rule, { ...paid, memo: "y" }), true);
 });
 
 test("an Always whose yes lost to a refusal leaves no rule", async (t) => {
   const { approvals, access } = await setup(t, { holdMs: 10 });
-  const input = { to: "a@example.com" };
+  const asked = { to: "a@example.com" };
   const base = { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends" as const] };
-  const { subject, rule } = await toolSubject(input, base, (x) => x);
+  const { subject, rule } = await toolSubject(asked, base, (x) => x);
   const request = await approvals.ensure({
     bot: { slug: "contas", name: "Contas" },
     hash: "h",
@@ -1250,6 +1250,6 @@ test("an Always whose yes lost to a refusal leaves no rule", async (t) => {
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/call-approvals/${request.id}`;
   assert.equal((await fetch(url, { method: "POST" })).status, 409);
-  assert.equal(await access.allowedByRule("contas", "gmail", "t", input), false);
+  assert.equal(await access.allowedByRule("contas", "gmail", "t", asked), false);
   assert.deepEqual(answered, []);
 });

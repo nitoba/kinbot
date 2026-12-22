@@ -169,6 +169,35 @@ const FROZEN = `
 
 const BOT = "bot:";
 
+/** The kinds whose subject is a room, by name and id. */
+const ROOM_SUBJECT = new Set<LogKind>(["privacy.room", "privacy.members-approve"]);
+/**
+ * (stage 4) An entry as someone who doesn't read every room is shown it: a room they don't read has no id, name or limit, and is
+ * `""` where the entry names it (the app says "a room"); how many of them there were isn't told either. `reads` answers by id,
+ * `names` are the rooms they read as they are called now: an entry that keeps only a name is told by it.
+ */
+export function withoutRooms(
+  entry: LogEntryView,
+  { reads, names }: { reads: (roomId: string) => boolean; names: ReadonlySet<string> },
+): LogEntryView {
+  const { details, subject, kind } = entry;
+  const out: LogEntryView = { ...entry, details: { ...details } };
+  if (details.room !== undefined && !names.has(details.room)) out.details.room = "";
+  if (details.rooms) {
+    const seen = details.rooms.filter((name) => names.has(name));
+    out.details.rooms = seen.length < details.rooms.length ? [...seen, ""] : seen;
+  }
+  if (ROOM_SUBJECT.has(kind) || (kind === "limit.set" && details.scope === "room")) {
+    const known = subject?.id !== undefined ? reads(subject.id) : names.has(subject?.name ?? "");
+    if (!known) {
+      out.subject = null;
+      delete out.details.from;
+      delete out.details.to;
+    }
+  }
+  return out;
+}
+
 /** A row as the app reads it. */
 const view = (row: Row): LogEntryView => {
   let details: LogDetails = {};

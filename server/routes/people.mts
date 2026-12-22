@@ -24,12 +24,12 @@
 // Every change these routes make is written to that log (action-log.mts).
 import type { IncomingMessage } from "node:http";
 import type { InviteReach, InviteView, PersonView, PeopleErrorCode, RolesView } from "../../shared/people.mts";
-import { isAll, scopeHas } from "../../shared/permissions.mts";
+import { effectivePermissions, isAll, scopeHas } from "../../shared/permissions.mts";
 import { can } from "../permission-check.mts";
 import type { LimitInput, LimitScope } from "../../shared/org-spend.mts";
 import { usageSeenBy, type OrgSpend } from "../org-spend.mts";
 import { isLogCategory, type LogRole } from "../../shared/action-log.mts";
-import { actorRef, logEvent, type ActionLog, type LogEvent } from "../action-log.mts";
+import { actorRef, logEvent, withoutRooms, type ActionLog, type LogEvent } from "../action-log.mts";
 import type { People } from "../people.mts";
 import { PeopleError, type Actor } from "../people-store.mts";
 import type { InviteRow } from "../people-store.mts";
@@ -491,16 +491,19 @@ export function createPeopleRoutes({
       route(async ({ res, actor, org, url }) => {
         // Someone with no role here (or an organization that isn't there) is told nothing exists; a role without `org.log` is
         // told no. The gatekeeper has refused both with a 404 before this.
-        if (!people.store.roleOf(actor, org)) throw new PeopleError("not-found");
-        if (actor.kind === "person") {
-          const membership = people.store.membership(actor.personId, org);
-          if (membership && !can(membership, "org.log")) throw new PeopleError("forbidden");
-        }
+        const mine = people.store.managing(actor, org, "org.log");
         const filters = logFilters(url.searchParams);
         if (!filters)
           return send(res, 400, { error: "That filter isn't one the log has.", code: "bad-filter" }, NO_STORE);
         const display = (await usage?.spend.display(actor.kind === "server-owner")) ?? null;
-        return send(res, 200, { ...actionLog.page(org, filters), display }, NO_STORE);
+        const page = actionLog.page(org, filters);
+        // A role that doesn't read every room is told of the others only that there was one.
+        if (!isAll(effectivePermissions(mine).rooms.read)) {
+          const reads = (room: string) => can(mine, "rooms.read", room);
+          const names = new Set(people.roomNames(people.roomIds(org).filter(reads)));
+          page.entries = page.entries.map((entry) => withoutRooms(entry, { reads, names }));
+        }
+        return send(res, 200, { ...page, display }, NO_STORE);
       }),
     );
 

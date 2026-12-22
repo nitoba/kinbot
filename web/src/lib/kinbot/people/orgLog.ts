@@ -93,12 +93,14 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
   const person = named(entry.subject?.name, "orgLog.someone");
   const bot = named(details.bot, "orgLog.aBot");
   const name = entry.subject?.name;
-  const rooms = fmt.list((details.rooms ?? []).map((room) => given(`#${room}`)));
+  /** A room by its name, or "a room" for one the gateway didn't name (the reader's role doesn't read it). */
+  const roomNamed = (value: string | undefined) => (value ? given(`#${value}`) : t("orgLog.aRoom"));
+  const rooms = fmt.list((details.rooms ?? []).map(roomNamed));
   const role = (value: unknown) => {
     const text = roleText(value);
     return value && typeof value === "object" && "name" in value ? given(text) : text;
   };
-  const channel = named(name, "orgLog.aRoom");
+  const channel = roomNamed(name);
   const item = named(name, details.item === "contact" ? "orgLog.aContact" : "orgLog.anItem");
   const subjectBot = named(name, "orgLog.aBot");
   /** A custom role's own name: the subject of a role's line is never a built-in one. */
@@ -140,7 +142,7 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
       });
     case "approval.approved":
     case "approval.denied": {
-      const room = details.room;
+      const room = details.room !== undefined;
       const key =
         kind === "approval.denied"
           ? room
@@ -156,7 +158,7 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
       return say(key, {
         what: t("orgLog.what", { what: details.what ?? "other" }),
         bot,
-        room: room ? given(room) : "",
+        room: room ? roomNamed(details.room) : "",
       });
     }
     case "approval.private":
@@ -173,13 +175,15 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
             : t("orgLog.limit.person", { name: person });
       const { from, to } = details;
       const key =
-        typeof to !== "number"
-          ? "orgLog.limit.removed"
-          : typeof from !== "number"
-            ? "orgLog.limit.added"
-            : to > from
-              ? "orgLog.limit.raised"
-              : "orgLog.limit.lowered";
+        from === undefined && to === undefined
+          ? "orgLog.limit.changed"
+          : typeof to !== "number"
+            ? "orgLog.limit.removed"
+            : typeof from !== "number"
+              ? "orgLog.limit.added"
+              : to > from
+                ? "orgLog.limit.raised"
+                : "orgLog.limit.lowered";
       return say(key, { target, from: money(from), to: money(to) });
     }
     case "privacy.bot":

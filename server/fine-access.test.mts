@@ -140,6 +140,25 @@ test("a request is only for who may approve in every conversation it may come fr
   assert.deepEqual(await seenBy([], "7"), ["admin"], "nobody can tell where");
 });
 
+test("a login's request is only for who may use the Vault, whatever else they approve", async (t) => {
+  const admin = builtInPermissions("admin");
+  const held: Record<string, Held> = {
+    noVault: { role: "admin", custom: { ...admin, org: { ...admin.org, vault: false } } },
+    onlyVault: { role: "visitor", custom: { ...builtInPermissions("visitor"), org: { ...admin.org, vault: true } } },
+    everywhere: PEOPLE.everywhere!,
+  };
+  const { access, pushed, page } = await setup(t, {
+    rights: (personId) => held[personId] ?? null,
+    organizationPeople: () => Object.keys(held),
+  });
+  await page("PUT", "/api/vault/bank/ask", { ask: true });
+  await access.askUse("notas", { id: "bank", title: "Banco" }, "password", "bank.example");
+  const waiting = () => pushed.filter((one) => one.kind === "waiting").at(-1)!.people;
+  assert.deepEqual(waiting(), ["onlyVault"]);
+  await ask(access, "ana");
+  assert.ok(waiting().includes("noVault"), "an app's request is another thing");
+});
+
 test("a late yes is told where it was asked, with the values that were approved", async (t) => {
   const { access, told, state } = await setup(t);
   state.from = [room("finance")];

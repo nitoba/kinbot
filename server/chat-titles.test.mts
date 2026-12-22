@@ -65,7 +65,8 @@ const chat = (id: string, over: Partial<NameableThread> = {}): NameableThread =>
   ...over,
 });
 
-function tools(t: TestContext, threads: NameableThread[]) {
+/** `theirs`: the chats a person is being answered in; none given, the server owner's turn. */
+function tools(t: TestContext, threads: NameableThread[], theirs?: string[]) {
   const renamed: [string, string][] = [];
   const titles = createChatTitles({ file: tempFile(t) });
   const call = createChatNameTools({
@@ -73,6 +74,7 @@ function tools(t: TestContext, threads: NameableThread[]) {
     getBot: async (slug) => (slug === "atlas" ? bot : null),
     threads: async () => threads,
     rename: async (id, title) => void renamed.push([id, title]),
+    theirs: async () => (theirs ? async (id) => theirs.includes(id) : null),
   });
   const run = async (args: Record<string, unknown>, slug: string | null = "atlas") => {
     const result = await call("chat_name_set", args, { auth: { botSlug: slug } });
@@ -123,6 +125,20 @@ test("not the main conversation, not another bot's chat, not an archived or side
   assert.match(unsure.text, /threadId/u);
   assert.equal((await two.run({ title: "X", threadId: "b" })).error, false);
   assert.deepEqual(two.renamed, [["b", "X"]]);
+});
+
+test("in a person's turn only the chat they are answered in is named; any other is as one that isn't there", async (t) => {
+  const mine = tools(t, [chat("owners"), chat("hers")], ["hers"]);
+  const hidden = await mine.run({ title: "X", threadId: "owners" });
+  assert.equal(hidden.error, true);
+  assert.deepEqual(hidden, await mine.run({ title: "X", threadId: "nothing" }));
+  assert.equal((await mine.run({ title: "X" })).error, false, "one candidate: the owner's isn't counted");
+  assert.deepEqual(mine.renamed, [["hers", "X"]]);
+  const none = tools(t, [chat("owners")], []);
+  assert.deepEqual(await none.run({ title: "X" }), await tools(t, [], []).run({ title: "X" }));
+  assert.deepEqual(none.renamed, []);
+  const owner = tools(t, [chat("owners")]);
+  assert.equal((await owner.run({ title: "X" })).error, false, "the owner's turn: as before");
 });
 
 test("only a bot may name, the name must be something, and a refused rename gives the claim back", async (t) => {

@@ -314,7 +314,14 @@ import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
-import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
+import {
+  createGuestToolGuard,
+  EXECUTOR_NEED,
+  guestToolNeed,
+  managesEveryBot,
+  peopleOf,
+  type GuestTurn,
+} from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
@@ -1784,7 +1791,7 @@ const roomMcpTools = createRoomMcpTools({
     ((await privateChatsRef.current?.list()) ?? []).some(
       (chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"),
     ),
-  workingFor: (slug) => guestToolGuard.people(slug),
+  workingFor: async (auth) => peopleOf(await turnsOf(auth)),
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
@@ -1919,12 +1926,23 @@ const routineAuthors = createRoutineAuthors({
   freshTasks: async () => listScheduledTasks(await t3rpc()),
   projectOf: botProject,
   setEnabled: (id, enabled) => t3Adapter.call("scheduledTasks.setEnabled", { id, enabled }),
+  // At the start, before the organizations and the people are open, nobody holds anything: that isn't having left.
+  ready: () => organizationsLink.store() !== null && Boolean(peopleWire),
+  onMissed: (task, at) => {
+    void dashboard.noticeMissed(task.id, at).catch(() => {});
+    const { title } = task as { title?: string };
+    void notifyMissed?.({ ...task, title: title ?? "A routine" } as Parameters<typeof notifyMissed>[0], at).catch(
+      (error: Error) => console.error("push: missed run", error.message),
+    );
+  },
   mayResume: async (id) => (await spendGuard.mayRun(id)).ok,
   stopRuns: async (ids) => {
     const projects = new Set(routineTasks.filter((task) => ids.has(task.id)).map((task) => String(task.projectId)));
     const client = await t3rpc();
     for (const run of await lateWork.runsOf(ids, projects))
-      await client.dispatch({ commandId: randomUUID(), type: "run.interrupt", ...run });
+      await client
+        .dispatch({ commandId: randomUUID(), type: "run.interrupt", ...run })
+        .catch((error: Error) => console.error("routine authors: couldn't stop a run:", error.message));
   },
   onChange: () => events.emit("routine-health"),
 });
@@ -1936,12 +1954,37 @@ const lateWork = createLateWork({
   projectOf: botProject,
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  readers: async (room) => {
+    const org = organizationsLink.store()?.roomOrganization(room.parentId ?? room.id);
+    if (!org || !peopleWire) return null;
+    return peopleWire.people.store
+      .roster(org)
+      .filter((row) => [room.id, room.parentId].some((id) => id && can(row, "rooms.read", id)))
+      .map(({ personId, role }) => ({ personId, name: "", serverOwner: false, role }));
+  },
+  roleOf: (personId, slug) => botRights(personId, slug)?.role ?? null,
+  // An account is never deleted, only taken out of an organization. None at all is only believed where there never was one.
+  onlyOwner: () => {
+    const accounts = account?.store.users().length;
+    return accounts === 1 || (accounts === 0 && !existsSync(hadAccountFile));
+  },
 });
+/**
+ * The people's turns a call to the bots' own server is for, asked once for each request (`McpAuth` is one's own): what it may do, what it
+ * reaches and whose what it writes is are decided for the same people.
+ */
+const askedTurns = new WeakMap<McpAuth, Promise<GuestTurn[]>>();
+function turnsOf(auth: McpAuth): Promise<GuestTurn[]> {
+  const asked = askedTurns.get(auth) ?? guestToolGuard.working(auth.botSlug);
+  askedTurns.set(auth, asked);
+  return asked;
+}
 /** The person a bot's tool call is for, null for the server owner's. Throws when that can't be told, or is more than one person. */
-async function callingPerson(slug: string) {
-  const people = await guestToolGuard.people(slug);
+function callingPerson(slug: string, turns: readonly GuestTurn[]) {
+  const people = peopleOf(turns);
   if (people.length > 1) throw new Error("more than one person is being answered");
   if (!people[0]) return null;
+  if (!people[0].personId) throw new Error("who is being answered can't be told");
   const author = routineAuthors.author(people[0].personId, people[0].name, slug);
   if (!author) throw new Error("the bot is in no organization");
   return author;
@@ -1950,7 +1993,8 @@ const routineCheckTools = {
   tools: ROUTINE_CHECK_TOOLS,
   call: createRoutineCheckTools({
     gate: routineGate,
-    wrote: async (taskId, slug) => routineAuthors.changed(taskId, await callingPerson(slug)),
+    wrote: async (taskId, slug, auth) =>
+      routineAuthors.changed(taskId, callingPerson(slug, await turnsOf(auth ?? { botSlug: slug }))),
     tasks: () => routineTasks,
     ownerOf: async (task) => (await routineOwnerOf(task))?.slug ?? null,
     log: (line) => console.log(line),
@@ -4281,7 +4325,14 @@ const helperBotTools = createHelperBotTools({
 
 const routineProgressTools = {
   tools: ROUTINE_PROGRESS_TOOLS,
-  call: createRoutineProgressTools({ log: (line) => console.log(line) }),
+  call: createRoutineProgressTools({
+    log: (line) => console.log(line),
+    mayWrite: async (routineId, auth) => {
+      if (!auth) return false;
+      const people = peopleOf(await turnsOf(auth));
+      return people.every(({ personId }) => personId === routineAuthors.authorOf(routineId)?.personId);
+    },
+  }),
   instructions:
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
 };
@@ -4296,6 +4347,15 @@ const chatNameTools = {
       await (
         await t3rpc()
       ).dispatch({ commandId: randomUUID(), type: "thread.metadata.update", threadId, title }, { timeoutMs: 15_000 });
+    },
+    theirs: async (auth) => {
+      const turns = await turnsOf(auth);
+      const person = await guestReads(auth.botSlug, null, turns);
+      return (
+        person &&
+        (async (threadId) =>
+          turns.some((turn) => turn.threadId === threadId) && (await person.conversation(threadId)) !== null)
+      );
     },
     log: (line) => console.log(line),
   }),
@@ -4446,7 +4506,6 @@ const t3Ownership = createT3Ownership({
   resolve: canonicalPath,
 });
 const guestReads = createGuestReads({
-  working: (slug) => guestToolGuard.working(slug),
   rooms: () => threadRooms(),
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -4464,10 +4523,12 @@ async function routineBoundTo(id: string): Promise<string | null | undefined> {
 const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
-  guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
+  working: (slug, threadId) => guestToolGuard.working(slug, threadId),
+  guard: (slug, name, turns) =>
+    guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns),
   reader: guestReads,
   boundTo: routineBoundTo,
-  routineCall: async (slug, name, args) => routineAuthors.calling(name, args, await callingPerson(slug)),
+  routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
@@ -4619,9 +4680,9 @@ const findThreadOwner = createThreadOwnerFinder({
 const botTools = createBotTools({
   // (stage 3) a private chat may ask to remember
   guard: async (name, auth, args) =>
-    (await guestToolGuard(auth.botSlug, guestToolNeed(name), name)) ??
+    (await guestToolGuard(auth.botSlug, guestToolNeed(name), name, undefined, undefined, () => turnsOf(auth))) ??
     (await guestReadRefusal(args, {
-      reader: () => guestReads(auth.botSlug, null),
+      reader: async () => guestReads(auth.botSlug, null, await turnsOf(auth)),
       boundTo: routineBoundTo,
       main: async () => (await getBot(auth.botSlug))?.mainThreadId ?? "",
     })),
@@ -6324,7 +6385,7 @@ function botRights(personId: string, slug: string) {
   return org ? (peopleWire?.people.store.rights(personId, org) ?? null) : null;
 }
 guestToolGuard.readsRights(botRights);
-guestToolGuard.readsLateWork((slug) => lateWork.working(slug));
+guestToolGuard.readsLateWork(lateWork);
 const accountRoutes =
   account &&
   createAccountRoutes({

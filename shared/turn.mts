@@ -34,6 +34,9 @@ const NOT_WORK = new Set([
   "secret_request",
 ]);
 
+/** Whether an item of this kind is not the bot doing something. */
+export const didNothing = (type: unknown): boolean => typeof type === "string" && NOT_WORK.has(type);
+
 /**
  * Whether the run did something: a tool call, a command, a file change, a search, a subagent. A turn like that is not
  * "no reply": it has an effect, and sending the message again would do it a second time.

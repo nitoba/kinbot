@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createGuestReads, guestReadRefusal, type ReadProjection } from "./guest-reads.mts";
-import { createGuestToolGuard, type GuestTurn } from "./guest-turn-tools.mts";
+import { createGuestToolGuard, guestTurns, type GuestTurn } from "./guest-turn-tools.mts";
 import type { Held } from "../shared/permissions.mts";
 import type { RoutineAuthor } from "./routine-authors.mts";
 import { createT3Ownership } from "./t3-tools-owner.mts";
@@ -13,12 +13,15 @@ const ORG = "org-1";
 const person = (personId: string) => ({ personId, name: personId, serverOwner: false, role: "member" as const });
 const OWNER = { personId: "bruno", name: "Bruno", serverOwner: true, role: null };
 const member = (threadId: string) => ({ slug: "ops", threadId });
-type Turn = { status: string; author?: unknown; runs?: object[] };
+type Turn = { status: string; at?: string; author?: unknown; runs?: object[] };
+/** When the rooms' messages were written, and what a thread's own say of that. */
+const AT = "2026-12-01T00:00:00Z";
+const LATER = { updatedAt: "2026-12-02T00:00:00Z" };
 const room = (id: string, threadId: string, turns: Turn[] = [], more: object = {}) => ({
   id,
   members: [member(threadId)],
   formerMembers: [],
-  turns: turns.map((turn) => ({ runs: [], ...turn })),
+  turns: turns.map((turn) => ({ runs: [], at: AT, ...turn })),
   ...more,
 });
 const chat = (personId: string, threadId: string, turns: Turn[] = [], more: object = {}) =>
@@ -75,14 +78,17 @@ function kit() {
       room("talk", "t-casa-talk", [], { parentId: "casa" }),
       room("obra", "t-obra"),
       room("far", "t-far"),
-      chat("mia", "t-mia"),
-      chat("ana", "t-ana"),
+      chat("mia", "t-mia", [{ status: "done", author: person("mia") }]),
+      chat("ana", "t-ana", [{ status: "done", author: person("ana") }]),
     ];
   };
   asked("mia");
   const guard = createGuestToolGuard(async () => world.rooms as never);
   guard.readsRights((id) => world.held[id] ?? null);
-  guard.readsLateWork(async () => world.late);
+  guard.readsLateWork({
+    working: async () => ({ turns: world.late, parked: new Set() }),
+    calling: async () => [...guestTurns(world.rooms as never, "ops"), ...world.late],
+  });
   const bots = ["ops", "beta"].map((slug) => ({ slug, workspaceRoot: `/bots/${slug}`, mainThreadId: `${slug}-main` }));
   const ownership = createT3Ownership({
     bots: async () => bots,
@@ -93,8 +99,7 @@ function kit() {
     routines: async () => Object.keys(BOUND).map((id) => ({ id, projectId: "p-ops" })),
     instances: () => ["claude"],
   });
-  const reads = createGuestReads({
-    working: guard.working,
+  const readerFor = createGuestReads({
     rooms: async () => world.rooms as never,
     roomOrg: (id) => world.roomOrgs[id] ?? ORG,
     botOrg: () => ORG,
@@ -106,6 +111,8 @@ function kit() {
       authorOf: (id: string) => (world.routineAuthors[id] ? author(world.routineAuthors[id]) : null) as RoutineAuthor,
     },
   });
+  const reads = async (slug: string, caller: string | null) =>
+    readerFor(slug, caller, await guard.working(slug, caller));
   const contextFor = async (name: string, caller: string) => {
     const base = await ownership.context(bots[0]!, () => ({ refused: "" }));
     const reader = await reads("ops", caller);
@@ -167,11 +174,11 @@ test("what a person reads is what they may now, and what everyone being answered
   assert.deepEqual(await k.readable(), ["t-casa"], "removed");
   k.asked("ada");
   k.world.held.mia = { role: "member", rooms: ["casa"] } as never;
-  k.world.rooms[4]!.turns = [{ status: "running", author: person("mia"), runs: [] }];
+  k.world.rooms[4]!.turns = [{ status: "running", author: person("mia"), runs: [], at: AT }];
   assert.deepEqual(await k.readable(), ["t-casa", "t-casa-talk"], "with Mia answered elsewhere at once, what both may");
   // A routine's run, or a helper that outlived the turn: the same person, with no turn running.
   k.world.rooms.forEach((one) => one.turns.forEach((turn) => (turn.status = "done")));
-  k.world.late = [{ author: person("mia"), roomId: "casa", privateChat: false, orgId: null }];
+  k.world.late = [{ author: person("mia"), roomId: "casa", privateChat: false, orgId: null, threadId: null }];
   assert.ok(!(await k.may("t3_thread_read", { threadId: "main" }, "kinbot-routine:r1")));
   assert.ok(await k.may("t3_thread_read", { threadId: "kinbot-routine:r1" }, "kinbot-routine:r1"));
   // A chat marked for another organization, or another bot, is not this one.
@@ -266,7 +273,12 @@ test("a list or a search shows nothing of what is hidden: no title, id, snippet 
       name,
       { query: "x", cursor: 10, limit: 1 },
       {
-        [key]: ids.map((threadId) => ({ threadId, projectId: "p-ops", title: `SECRET ${threadId}` })),
+        [key]: ids.map((threadId) => ({
+          threadId,
+          projectId: "p-ops",
+          title: `SECRET ${threadId}`,
+          messageCreatedAt: LATER.updatedAt,
+        })),
         nextCursor: 10,
         ...(key === "threads" ? { total: 6 } : {}),
       },
@@ -290,10 +302,10 @@ test("another conversation is read as its room shows it: its messages, not what 
     thread: { threadId: "t-mia", title: "chat", pendingQuestionRequestIds: ["q"], worktreePath: "/x" },
     recentRuns: [{ runId: "r" }],
     items: [
-      { type: "user_message", text: "hi" },
-      { type: "dynamic_tool", output: "TOOL OUTPUT" },
-      { type: "reasoning", text: "THOUGHT" },
-      { type: "assistant_message", text: "hello" },
+      { type: "user_message", text: "hi", ...LATER },
+      { type: "dynamic_tool", output: "TOOL OUTPUT", ...LATER },
+      { type: "reasoning", text: "THOUGHT", ...LATER },
+      { type: "assistant_message", text: "hello", ...LATER },
     ],
     nextPosition: 4,
   };
@@ -307,6 +319,53 @@ test("another conversation is read as its room shows it: its messages, not what 
   assert.equal((await k.answer("t3_thread_read", { threadId: "t-mia" }, "changed")).result.isError, true);
   assert.ok(!(await k.may("t3_thread_read", { threadId: "t-mia", view: "activity" })));
   assert.ok(await k.may("t3_thread_read", { threadId: "t-casa", view: "activity" }), "its own, as before");
+});
+
+test("what a room said before it was started over isn't read from its thread, not even from there", async () => {
+  const k = kit();
+  const before = { updatedAt: "2026-11-01T00:00:00Z", requestedAt: "2026-11-01T00:00:00Z" };
+  const after = { ...LATER, requestedAt: LATER.updatedAt };
+  const data = {
+    thread: { threadId: "x" },
+    recentRuns: [
+      { runId: "old", ...before },
+      { runId: "new", ...after },
+    ],
+    items: [
+      { type: "assistant_message", text: "OLD WORDS", ...before },
+      { type: "assistant_message", text: "undated" },
+      { type: "assistant_message", text: "new words", ...after },
+    ],
+  };
+  for (const threadId of ["t-casa", "t-mia"]) {
+    const { result } = await k.answer("t3_thread_read", { threadId }, data);
+    assert.deepEqual(result.structuredContent.items, [data.items[2]], threadId);
+    assert.doesNotMatch(JSON.stringify(result), /OLD WORDS|undated|"old"/, threadId);
+  }
+  const found = await k.answer(
+    "t3_thread_search",
+    { query: "words" },
+    {
+      matches: [before, after].map(({ updatedAt }) => ({
+        threadId: "t-casa",
+        projectId: "p-ops",
+        snippet: updatedAt,
+        messageCreatedAt: updatedAt,
+      })),
+    },
+  );
+  assert.deepEqual(
+    found.result.structuredContent.matches.map((one: { snippet: string }) => one.snippet),
+    [LATER.updatedAt],
+  );
+  // No message left: nothing of it, its last answer included.
+  k.world.rooms.find(({ id }) => id === "dm_mia")!.turns = [];
+  const { result } = await k.answer("t3_thread_read", { threadId: "t-mia" }, data);
+  assert.deepEqual(result.structuredContent.items, []);
+  assert.ok(!(await k.may("t3_thread_wait", { threadId: "t-mia" })));
+  // The server owner's turn reads it all, as before.
+  k.world.rooms[0]!.turns.at(-1)!.author = OWNER;
+  assert.equal((await k.answer("t3_thread_read", { threadId: "t-casa" }, data)).result, null);
 });
 
 test("a routine is seen with the conversation it posts to, by T3's tools and the bot's own", async () => {
@@ -354,7 +413,11 @@ test("a routine is seen with the conversation it posts to, by T3's tools and the
 
 test("when who is being answered can't be told, nothing is read", async () => {
   const k = kit();
-  Object.defineProperty(k.world, "late", { get: () => Promise.reject(new Error("T3")) });
+  Object.defineProperty(k.world, "late", {
+    get() {
+      throw new Error("T3");
+    },
+  });
   await assert.rejects(k.readable());
   assert.match(
     (await guestReadRefusal(

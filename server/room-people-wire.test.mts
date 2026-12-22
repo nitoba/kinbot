@@ -52,12 +52,12 @@ test("(stage 3) the guard that holds a person's tools also holds the routines th
 test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", () => {
   assert.match(
     gateway,
-    /createBotTools\(\{[\s\S]{0,80}guard: async \(name, auth, args\) =>\s*\(await guestToolGuard\(auth\.botSlug, guestToolNeed\(name\), name\)\) \?\?\s*\(await guestReadRefusal\(args, \{\s*reader: \(\) => guestReads\(auth\.botSlug, null\)/,
+    /createBotTools\(\{[\s\S]{0,80}guard: async \(name, auth, args\) =>\s*\(await guestToolGuard\(auth\.botSlug, guestToolNeed\(name\), name, undefined, undefined, \(\) => turnsOf\(auth\)\)\) \?\?\s*\(await guestReadRefusal\(args, \{\s*reader: async \(\) => guestReads\(auth\.botSlug, null, await turnsOf\(auth\)\)/,
   );
   assert.match(gateway, /createExecutorProxy\(\{[\s\S]{0,800}guard: \(slug\) => guestToolGuard\(slug, EXECUTOR_NEED\)/);
   assert.match(
     gateway,
-    /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name\) => guestToolGuard\(slug, guestToolNeed\(name\), name\)/,
+    /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name, turns\) =>\s*guestToolGuard\(slug, guestToolNeed\(name\), name, undefined, undefined, async \(\) => turns\)/,
   );
 });
 

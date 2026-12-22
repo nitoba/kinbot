@@ -10,7 +10,7 @@ import type { RoomDiscussionFlow } from "./room-routes.mts";
 import { isResolved, type RoomDiscussions } from "./room-discussions.mts";
 import { ROOM_RUN_OVER, type ChainRun } from "./room-lines.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
-import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
+import { isGuest, turnAuthor, type MessageAuthor } from "./room-author.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
@@ -104,6 +104,12 @@ async function answeringNow(
 const botOf = (auth: McpAuth): string | ToolResult =>
   auth.botSlug || toolError("Room tools need your own workspace credentials: they say which Bot you are.");
 
+/** The person whose message this bot is answering in the room; null for the owner's, a program's, or none. */
+const writerOf = (room: Room, slug: string) => {
+  const turn = answeringTurn(room, slug);
+  return turn ? (turnAuthor(room, turn)?.personId ?? null) : null;
+};
+
 export function createRoomMcpTools({
   rooms,
   discussions,
@@ -139,9 +145,9 @@ export function createRoomMcpTools({
   privateRunning?: (slug: string) => Promise<boolean>;
   /**
    * (custom roles) Everyone this bot may be working for now, a routine's author included. The call can't be told apart from what it does
-   * for them, so a discussion is opened only when each of them is who wrote the message.
+   * for them, so a discussion is opened, or resolved, only when each of them is who wrote the message.
    */
-  workingFor?: (slug: string) => Promise<readonly MessageAuthor[]>;
+  workingFor?: (auth: McpAuth) => Promise<readonly MessageAuthor[]>;
   log?: (line: string) => void;
 }): ExtraTools {
   const answeringIn = async (candidates: Room[], slug: string) =>
@@ -149,7 +155,7 @@ export function createRoomMcpTools({
       await Promise.all(candidates.map(async (room) => ((await answeringNow(room, slug, projection)) ? room : null)))
     ).filter((room) => room !== null);
 
-  async function open(slug: string, args: Record<string, unknown>): Promise<ToolResult> {
+  async function open(slug: string, args: Record<string, unknown>, auth: McpAuth): Promise<ToolResult> {
     if (privateRunning && (await privateRunning(slug).catch(() => true)))
       return toolError(
         "You are answering a private conversation right now: a discussion can't be opened while it runs. Carry on without one.",
@@ -157,7 +163,18 @@ export function createRoomMcpTools({
     const all = await rooms.list();
     const mine = all.filter((room) => room.members.some((member) => member.slug === slug));
     const wanted = typeof args.room === "string" && args.room.trim() ? args.room : null;
-    if (wanted) {
+    const people = await workingFor(auth);
+    if (wanted && people.length) {
+      // In a person's turn, a room that isn't the one they wrote in is answered the same whether it is there or not.
+      const theirs = mine.filter(
+        (room) =>
+          !room.parentId &&
+          same(room.name, wanted) &&
+          people.every(({ personId }) => personId === writerOf(room, slug)),
+      );
+      if (!(await answeringIn(theirs, slug)).length)
+        return toolError(`You are not answering the person you are working for in a room called ${wanted}.`);
+    } else if (wanted) {
       const named = mine.find((room) => same(room.name, wanted));
       if (!named) return toolError(`You are not a member of a room called ${wanted}.`);
       if (named.parentId) return toolError("A discussion can't open another discussion; keep the work in this one.");
@@ -171,7 +188,7 @@ export function createRoomMcpTools({
         "You are not answering a message in a room right now; only the Bot that is answering can open a discussion.",
       );
     // Not their names in a person's turn: they may not read all of them.
-    if (answering.length > 1 && (await workingFor(slug)).length > 0)
+    if (answering.length > 1 && people.length > 0)
       return toolError("You are answering in more than one room; pass room, the name of this one.");
     if (answering.length > 1)
       return toolError(
@@ -180,8 +197,9 @@ export function createRoomMcpTools({
     const [channel] = answering;
     const turn = answeringTurn(channel, slug)!;
 
-    const author = turn.fromKey ? null : readAuthor(turn.author);
-    if ((await workingFor(slug)).some((other) => other.personId !== author?.personId))
+    const author = turnAuthor(channel, turn);
+    if (author && !author.personId) return toolError("Kinbot can't tell whose message you are answering.");
+    if (people.some((other) => other.personId !== author?.personId))
       return toolError(
         "You are also working for someone else right now, so a discussion can't be opened for this message. Carry on without one.",
       );
@@ -252,10 +270,16 @@ export function createRoomMcpTools({
     }
   }
 
-  async function resolve(slug: string, args: Record<string, unknown>): Promise<ToolResult> {
+  async function resolve(slug: string, args: Record<string, unknown>, auth: McpAuth): Promise<ToolResult> {
+    const people = await workingFor(auth);
     const wanted = typeof args.discussion === "string" && args.discussion.trim() ? args.discussion : null;
     const mine = await answeringIn(
-      (await rooms.list()).filter((room) => room.parentId && room.members.some((member) => member.slug === slug)),
+      (await rooms.list()).filter(
+        (room) =>
+          room.parentId &&
+          room.members.some((member) => member.slug === slug) &&
+          people.every(({ personId }) => personId === writerOf(room, slug)),
+      ),
       slug,
     );
     if (mine.length === 0)
@@ -269,7 +293,7 @@ export function createRoomMcpTools({
       ? found.filter(({ room, discussion }) => same(discussion.title, wanted) || same(room.name, wanted))
       : found;
     if (candidates.length === 0) return toolError(`You are not answering in a discussion called ${wanted}.`);
-    if (candidates.length > 1 && (await workingFor(slug)).length > 0)
+    if (candidates.length > 1 && people.length > 0)
       return toolError("You are answering in more than one discussion; pass discussion, the title of this one.");
     if (candidates.length > 1)
       return toolError(
@@ -297,8 +321,8 @@ export function createRoomMcpTools({
       const slug = botOf(auth);
       if (typeof slug !== "string") return slug;
       try {
-        if (name === "room_discussion_open") return await open(slug, args);
-        if (name === "room_discussion_resolve") return await resolve(slug, args);
+        if (name === "room_discussion_open") return await open(slug, args, auth);
+        if (name === "room_discussion_resolve") return await resolve(slug, args, auth);
         return toolError(`Unknown tool ${name}`);
       } catch (err) {
         return toolError(String((err as Error)?.message ?? err));

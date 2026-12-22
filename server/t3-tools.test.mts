@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
+import type { GuestTurn } from "./guest-turn-tools.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { rewriteLine } from "./t3-tools-relay.mts";
 import { checkT3Call, filterT3Result, filterT3Tools } from "./t3-tools-rules.mts";
@@ -494,7 +495,8 @@ const post = (url: string, bearer: string, body: unknown, headers = {}) =>
   });
 
 /** A T3 that says what reached it, the proxy in front of it, and how to ask the proxy. */
-async function serve(t: TestContext, guard?: (slug: string, name: string) => Promise<string | null>) {
+type ProxyOptions = Parameters<typeof createT3ToolsProxy>[0];
+async function serve(t: TestContext, guard?: ProxyOptions["guard"], more: Partial<ProxyOptions> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const folder = path.join(root, "alpha");
@@ -555,6 +557,7 @@ async function serve(t: TestContext, guard?: (slug: string, name: string) => Pro
     log: (line) => logged.push(line),
     now: () => now,
     ...(guard ? { guard } : {}),
+    ...more,
   });
   const gateway = http.createServer((req, res) => void proxy.handle(req, res, new URL(req.url!, "http://x").pathname));
   const t3Port = await listen(t3);
@@ -639,6 +642,37 @@ test("(stage 2.11) in a person's turn a tool their role doesn't allow is refused
   assert.match(refused.result.content[0].text, /only an admin/);
   assert.equal(s.seen.length, reached, "T3 never got the call");
   assert.deepEqual(asked, ["alpha:t3_thread_read"]);
+});
+
+const turn = (personId: string): GuestTurn => ({
+  author: { personId, name: personId, serverOwner: false, role: "admin" },
+  roomId: null,
+  privateChat: false,
+  orgId: "org",
+  threadId: "a-main",
+});
+test("(custom roles) whom a call is for is asked once, by its conversation: what it may do, reads and makes go by one answer", async (t) => {
+  const asked: unknown[] = [];
+  const given: string[][] = [];
+  const saw = (turns: readonly GuestTurn[]) => void given.push(turns.map(({ author }) => author.personId));
+  let answers: GuestTurn[][] | null = [[turn("rita")], []]; // Her turn ends right after the first question
+  const { open, call } = await serve(t, async (_slug, _name, turns) => (saw(turns), null), {
+    working: async (slug, threadId) => {
+      asked.push([slug, threadId]);
+      if (!answers) throw new Error("T3 is away");
+      return answers.shift()!;
+    },
+    reader: async (_slug, _threadId, turns) => (saw(turns), null),
+    routineCall: async (_slug, _name, _args, turns) => (saw(turns), null),
+  });
+  assert.equal((await open()).status, 200);
+  await call("schedule_task", { prompt: "x", schedule: { type: "interval", everyMs: 3_600_000 } });
+  assert.deepEqual(asked, [["alpha", "a-main"]]);
+  assert.deepEqual(given, [["rita"], ["rita"], ["rita"]]);
+  answers = null;
+  given.length = 0;
+  assert.match(JSON.stringify(await call("t3_thread_list", {})), /couldn't check/);
+  assert.deepEqual(given, []);
 });
 
 test("a secret the person typed is put where the session that asked reads it; a page reaches T3 with no file named (#178)", async (t) => {

@@ -33,6 +33,8 @@ const OWNERS = "thread-alpha";
 const SHARED = "thread-routine-digest";
 const CALLER = "thread-routine-sweep";
 const OTHER_BOT = "thread-dev";
+/** When what is read was said, after the room's oldest message. */
+const SAID = "2026-12-02T00:00:00Z";
 const words = (threadId: string) => `SENTINEL of ${threadId}`;
 
 test("a bot reads for a person only what that person may read", { timeout: 240_000 }, async () => {
@@ -49,7 +51,10 @@ test("a bot reads for a person only what that person may read", { timeout: 240_0
     const answers: Record<string, unknown> = {
       t3_thread_read: {
         thread: { threadId: params.arguments.threadId },
-        items: [{ type: "assistant_message", text: words(params.arguments.threadId) }],
+        items: [
+          { type: "assistant_message", text: words(params.arguments.threadId), updatedAt: SAID },
+          { type: "assistant_message", text: "BEFORE THE START OVER", updatedAt: "2020-01-01T00:00:00Z" },
+        ],
       },
       t3_thread_list: {
         projectId: "project-alpha",
@@ -57,7 +62,9 @@ test("a bot reads for a person only what that person may read", { timeout: 240_0
         nextCursor: 10,
         total: 41,
       },
-      t3_thread_search: { matches: threads.map((one) => ({ ...one, snippet: words(one.threadId) })) },
+      t3_thread_search: {
+        matches: threads.map((one) => ({ ...one, snippet: words(one.threadId), messageCreatedAt: SAID })),
+      },
       list_scheduled_tasks: {
         tasks: threads.map(({ threadId, projectId }) => ({
           scheduledTaskId: `task-${threadId}`,
@@ -140,13 +147,22 @@ test("a bot reads for a person only what that person may read", { timeout: 240_0
       const { data } = db.prepare("SELECT data FROM rooms WHERE id = ?").get(room) as { data: string };
       const kept = JSON.parse(data);
       kept.members[0].threadId = as === "room" ? SHARED : null;
+      const turn = {
+        id: "t-1",
+        at: "2026-12-01T00:00:00Z",
+        text: "hi",
+        mentions: [],
+        replyTo: null,
+        status: "done",
+        runs: [],
+      };
+      kept.turns = [turn];
       db.prepare("UPDATE rooms SET data = ? WHERE id = ?").run(JSON.stringify(kept), room);
       db.close();
       const chat = as !== "room" && {
         ...kept,
         id: "dm_0123456789",
         members: [{ ...kept.members[0], threadId: SHARED }],
-        turns: [],
         privateChat: { orgId: org, personId: as.privateOf, personName: "x", slug: "alpha" },
       };
       writeFileSync(path.join(appDir, "private-chats.json"), JSON.stringify({ version: 1, rooms: chat ? [chat] : [] }));
@@ -226,6 +242,7 @@ test("a bot reads for a person only what that person may read", { timeout: 240_0
     });
     assert.equal(wider.status, 200, JSON.stringify(wider.body));
     assert.deepEqual(await sees("the same room, given"), [SHARED, CALLER], "as her role is now");
+    assert.doesNotMatch(await call("t3_thread_read", { threadId: SHARED }), /BEFORE THE START OVER/);
     reached.length = 0;
     assert.match(await call("t3_thread_read", { threadId: SHARED, view: "activity" }), /only the messages/);
     assert.deepEqual(reached, [], "T3 never got it");

@@ -10,9 +10,10 @@
 // judged as that person's turn is, by what they hold at that moment (`late-work.mts`, `routine-authors.mts`). What would run where
 // nobody can say whose it is (a message to another conversation, a watch on a pull request) only an admin may start.
 //
-// A bot that answers a person in a room and, at the same moment, its owner elsewhere is held to the person's role for both:
-// the tool server can't tell which conversation a call comes from, and the stricter answer is the safe one.
-import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
+// T3's tools say which conversation calls, and only whom that one works for counts. The bot's own server and Executor can't tell: there,
+// a bot that answers a person in a room and, at the same moment, its owner elsewhere is held to the person's role for both, as the
+// stricter answer is the safe one. A conversation that only waits for an answer isn't counted (`late-work.mts`).
+import { isGuest, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { effectivePermissions, isAll, type Held, type Perm } from "../shared/permissions.mts";
 import { can } from "./permission-check.mts";
@@ -187,7 +188,7 @@ const rankOf = (author: MessageAuthor) => (author.role ? RANK[author.role] : -1)
 type RoomsView = ReadonlyArray<{
   id: string;
   parentId?: string | null;
-  members: ReadonlyArray<{ slug: string }>;
+  members: ReadonlyArray<{ slug: string; threadId?: string | null }>;
   /** (stage 3) Set on a private chat's record (private-chats.mts). */
   privateChat?: unknown;
   turns: ReadonlyArray<{ status: string; author?: unknown; fromKey?: string }>;
@@ -195,9 +196,26 @@ type RoomsView = ReadonlyArray<{
 
 /**
  * Whose a running turn is, for the spend gate: the person, and the room it counts for, or (a private chat) the organization of the
- * chat with no room.
+ * chat with no room. `threadId`: the conversation it goes on in, null when it is in none (a routine's check) or not known yet.
  */
-export type GuestTurn = { author: MessageAuthor; roomId: string | null; privateChat: boolean; orgId: string | null };
+export type GuestTurn = {
+  author: MessageAuthor;
+  roomId: string | null;
+  privateChat: boolean;
+  orgId: string | null;
+  threadId: string | null;
+};
+/** Everyone in these turns, each once. */
+export const peopleOf = (turns: readonly GuestTurn[]): MessageAuthor[] => [
+  ...new Map(turns.map(({ author }) => [author.personId, author])).values(),
+];
+/** What goes on after a person's turn (`late-work.mts`). Both throw when it can't be told. */
+export type LateWorkReader = {
+  /** Whose work the bot is doing besides the rooms' running turns, and the conversations that only wait for an answer. */
+  working: (slug: string) => Promise<{ turns: GuestTurn[]; parked: ReadonlySet<string> }>;
+  /** Whose work this conversation is doing. */
+  calling: (slug: string, threadId: string) => Promise<GuestTurn[]>;
+};
 const privateChatOrg = (mark: unknown): string | null => {
   const orgId = (mark as { orgId?: unknown } | null | undefined)?.orgId;
   return typeof orgId === "string" && orgId ? orgId : null;
@@ -235,18 +253,20 @@ export function guestTurns(
 ): GuestTurn[] {
   const found: GuestTurn[] = [];
   for (const room of rooms) {
-    if (!room.members.some((member) => member.slug === slug)) continue;
+    const member = room.members.find((one) => one.slug === slug);
+    if (!member) continue;
+    const threadId = member.threadId ?? null;
     if (ignorePrivate && room.privateChat) continue;
     for (const turn of room.turns) {
-      if (turn.status !== "running" || turn.fromKey) continue;
-      const author = readAuthor(turn.author);
+      if (turn.status !== "running") continue;
+      const author = turnAuthor(room, turn);
       if (!isGuest(author)) continue;
       const chatOrg = privateChatOrg(room.privateChat);
       // A private chat counts for its organization and its person, never a room (an unreadable mark counts for no one: refused below).
       found.push(
         room.privateChat
-          ? { author, roomId: null, privateChat: true, orgId: chatOrg }
-          : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null },
+          ? { author, roomId: null, privateChat: true, orgId: chatOrg, threadId }
+          : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null, threadId },
       );
     }
   }
@@ -319,25 +339,35 @@ export function createGuestToolGuard(
   spend?: { check: (attribution: TurnAttribution) => Promise<SpendDecision>; orgOf: (roomId: string) => string | null },
 ) {
   let rights: GuestRights | undefined;
-  let lateWork: ((slug: string) => Promise<GuestTurn[]>) | undefined;
-  /** Every person whose work the bot may be doing now: the turns it answers, and what goes on after one. Throws when it can't be told. */
-  const working = async (slug: string, ignorePrivate = false): Promise<GuestTurn[]> => [
-    ...guestTurns(await rooms(), slug, { ignorePrivate }),
-    ...((await lateWork?.(slug)) ?? []).filter((turn) => !(ignorePrivate && turn.privateChat)),
-  ];
-  /** `perm`: what an admin's tool takes, when it isn't told by the tool's own name (`guestToolPerm`). */
+  let lateWork: LateWorkReader | undefined;
+  /**
+   * Every person whose work a call is for: what `caller`, the conversation it comes from, is doing, or with none known, what the bot is
+   * doing anywhere. Asked once for each call, so everything decided in it is about the same people. Throws when it can't be told.
+   */
+  const working = async (slug: string, caller: string | null = null): Promise<GuestTurn[]> => {
+    if (caller && lateWork) return lateWork.calling(slug, caller);
+    const running = guestTurns(await rooms(), slug);
+    const late = await lateWork?.working(slug);
+    return [...running.filter(({ threadId }) => !(threadId && late?.parked.has(threadId))), ...(late?.turns ?? [])];
+  };
+  /**
+   * `perm`: what an admin's tool takes, when it isn't told by the tool's own name (`guestToolPerm`). `asked`: whose work the call is for,
+   * when that was asked for more than this check.
+   */
   const guard = async (
     slug: string,
     need: GuestToolNeed | undefined,
     tool?: string,
     perm: Perm = guestToolPerm(tool),
     everyBot = false,
+    asked: () => Promise<readonly GuestTurn[]> = () => working(slug),
   ): Promise<string | null> => {
     const starts = tool !== undefined && STARTS_WORK.has(tool) && spend !== undefined;
     if ((!need || need === "anyone") && !starts) return null;
     let turns: GuestTurn[];
     try {
-      turns = await working(slug, tool !== undefined && PRIVATE_CHAT_OK.has(tool));
+      const held = tool !== undefined && PRIVATE_CHAT_OK.has(tool);
+      turns = (await asked()).filter((turn) => !(held && turn.privateChat));
     } catch {
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
@@ -361,19 +391,14 @@ export function createGuestToolGuard(
     return decision.ok ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
   };
   return Object.assign(guard, {
-    /** Everyone whose work the bot may be doing now. Throws when it can't be told. */
-    working: (slug: string) => working(slug),
+    working,
     /** (stage 4) Where what a person holds now is read from. */
     readsRights(read: GuestRights) {
       rights = read;
     },
     /** (stage 4) Where the work that outlived a person's turn is read from (`late-work.mts`). */
-    readsLateWork(read: (slug: string) => Promise<GuestTurn[]>) {
+    readsLateWork(read: LateWorkReader) {
       lateWork = read;
-    },
-    /** The people whose work the bot may be doing now, each once. Throws when it can't be told. */
-    async people(slug: string): Promise<MessageAuthor[]> {
-      return [...new Map((await working(slug)).map(({ author }) => [author.personId, author])).values()];
     },
   });
 }

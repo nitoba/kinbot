@@ -308,6 +308,8 @@ export function forPerson(
 ): T3ToolContext {
   const reaches = async (id: string) => {
     const reach = await person.conversation(id);
+    // A room with no message left has no last answer to wait for either: T3's would be one from before its start over.
+    if (name === "t3_thread_wait" && person.since(id) === Infinity) return false;
     return reach === "own" || (reach === "other" && READS_CONVERSATIONS.has(name));
   };
   return {
@@ -325,8 +327,10 @@ export function forPerson(
 
 /** Whether a person may know of an item of a list: a conversation of `threads` and `matches`, or a routine of `tasks`. */
 async function personSees(key: string, item: Args, person: GuestReader): Promise<boolean> {
-  if (key === "threads" || key === "matches")
-    return typeof item.threadId === "string" && (await person.conversation(item.threadId)) !== null;
+  if (key === "threads" || key === "matches") {
+    if (typeof item.threadId !== "string" || (await person.conversation(item.threadId)) === null) return false;
+    return key === "threads" || isSince(item.messageCreatedAt, person.since(item.threadId));
+  }
   if (key !== "tasks") return true;
   const { scheduledTaskId: id, boundThreadId: threadId } = item;
   return typeof id === "string" && (threadId === null || typeof threadId === "string")
@@ -344,6 +348,18 @@ const PERSON_LIST_NOTE = "Only what the person you are working for may read. It 
 const MESSAGES = new Set(["user_message", "assistant_message"]);
 const THREAD_FIELDS = ["threadId", "title", "link", "status", "createdAt", "updatedAt"];
 const ONLY_MESSAGES = "You can read only the messages of another conversation here: leave view out.";
+const isSince = (at: unknown, since: number | null) => since === null || Date.parse(String(at ?? "")) >= since;
+/** What T3 gave of a conversation, without what is from before `since`. */
+function onlySince(result: unknown, since: number): unknown {
+  if (!isRecord(result)) return unknownAnswer();
+  if (result.isError === true) return errorResult("T3 Code couldn't read it.");
+  const data = dataOf(result);
+  if (!isRecord(data) || !Array.isArray(data.items)) return unknownAnswer();
+  const read: Args = { ...data, items: data.items.filter((item) => isRecord(item) && isSince(item.updatedAt, since)) };
+  if (Array.isArray(data.recentRuns))
+    read.recentRuns = data.recentRuns.filter((run) => isRecord(run) && isSince(run.requestedAt, since));
+  return { isError: false, structuredContent: read, content: [{ type: "text", text: JSON.stringify(read) }] };
+}
 const unknownAnswer = () =>
   errorResult("T3 Code answered in a way Kinbot doesn't know, so it can't tell what is yours in it.");
 function dataOf(result: Args): unknown {
@@ -403,7 +419,11 @@ export async function t3ResultFilter(
   context: T3ToolContext,
 ): Promise<((result: unknown) => unknown) | undefined> {
   if (T3_TOOL_RULES[name]?.list) return (result) => filterT3Result(name, result, context);
-  return (await readsOther(name, args, context)) ? messagesOnly : undefined;
+  if (name !== "t3_thread_read" || !context.person) return undefined;
+  const other = await readsOther(name, args, context);
+  const since = context.person.since(String(args.threadId));
+  if (since === null) return other ? messagesOnly : undefined;
+  return (result) => (other ? messagesOnly(onlySince(result, since)) : onlySince(result, since));
 }
 
 /** A list tool's result with only the bot's own in it, in both copies MCP sends (the data, and its text). */

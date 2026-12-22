@@ -7,7 +7,7 @@ import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
-import type { MessageAuthor } from "./room-author.mts";
+import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -171,6 +171,11 @@ export type Room = {
   /** Members that were removed; their threads are read-only history, never addressed. */
   formerMembers: FormerMember[];
   turns: RoomTurn[];
+  /**
+   * (custom roles) The people who wrote the messages the room no longer has (a start over, the oldest ones), each once: its threads may
+   * still be at work for them (late-work.mts). Never shown. Missing in a room from before this, until its messages are next forgotten.
+   */
+  spokeBefore?: MessageAuthor[];
   /** Set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
   parentId?: string | null;
   /**
@@ -196,6 +201,19 @@ export class RoomsError extends Error {
 }
 
 type RoomsFile = { version: 1; rooms: Room[] };
+
+/** The room keeps only these messages, and who wrote the others. */
+function keepTurns(room: Room, kept: RoomTurn[]) {
+  if (!room.turns.length) return;
+  const still = new Set(kept);
+  const people = new Map((room.spokeBefore ?? []).map((author) => [author.personId, author]));
+  for (const turn of room.turns) {
+    const author = still.has(turn) ? null : readAuthor(turn.author);
+    if (isGuest(author)) people.set(author.personId, author);
+  }
+  room.spokeBefore = [...people.values()];
+  room.turns = kept;
+}
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 const int = (value: unknown, min: number, max: number): number => {
@@ -557,6 +575,7 @@ export function createRooms({
           members,
           formerMembers: [],
           turns: [],
+          spokeBefore: [],
           ...(input.routing && typeof input.routing === "object"
             ? { routing: routingLines(input.routing, members) }
             : {}),
@@ -682,7 +701,8 @@ export function createRooms({
             MAX_KEY_TURNS,
           ),
         ]);
-        room.turns = room.turns.filter((each) => kept.has(each));
+        const left = room.turns.filter((each) => kept.has(each));
+        if (left.length < room.turns.length) keepTurns(room, left);
         await save(state);
         return clone(room);
       });
@@ -692,7 +712,7 @@ export function createRooms({
       return serialize(async (state) => {
         const room = state.rooms.find((candidate) => candidate.id === id);
         if (!room) throw new RoomsError("no such room", 404);
-        room.turns = [];
+        keepTurns(room, []);
         // Every member starts from zero: the next prompt carries the whole (new) index.
         for (const member of room.members) member.lastTurnAt = null;
         await save(state);

@@ -102,16 +102,18 @@ test(
       const session = {
         token: "c".repeat(64),
         cwd: path.join(fixture.root, "bots", "alpha"),
-        threadId: "thread-alpha",
+        threadId: "thread-routine-sweep",
         endpoint: `http://127.0.0.1:${(tools.address() as AddressInfo).port}/mcp`,
         authorization: "Bearer T3",
         up: [],
       };
-      assert.equal((await post(`${relay.url}/session`, relay.secret, session)).status, 200);
-      const call = async (name: string, args: object) =>
+      const owners = { ...session, token: "d".repeat(64), threadId: "thread-alpha" };
+      for (const one of [session, owners])
+        assert.equal((await post(`${relay.url}/session`, relay.secret, one)).status, 200);
+      const call = async (name: string, args: object, as = session) =>
         (
           await (
-            await post(relay.url, session.token, {
+            await post(relay.url, as.token, {
               jsonrpc: "2.0",
               id: 1,
               method: "tools/call",
@@ -122,6 +124,9 @@ test(
       const refused = await call("watch_pull_request", { number: 1 });
       assert.match(refused.content?.[0]?.text ?? "", /only an admin of the organization/, "what Bruno may not start");
       assert.deepEqual(reached, []);
+      const beside = await call("watch_pull_request", { number: 1 }, owners);
+      assert.ok(!beside.isError, `the owner's own conversation at the same moment: ${JSON.stringify(beside)}`);
+      reached.length = 0;
       const saved = await call("schedule_task", {
         prompt: "Every hour",
         schedule: { type: "interval", everyMs: 3_600_000 },
@@ -144,8 +149,22 @@ test(
       assert.equal(taken.status, 200, JSON.stringify(taken.body));
       assert.equal(taken.body.tasks["routine-sweep"], undefined);
       assert.equal(await sweep(), true);
-      const allowed = await call("watch_pull_request", { number: 1 });
-      assert.ok(!allowed.isError, "the owner's routine: as before");
+      // The run T3 still has going was fired while it was Bruno's: taking the routine over doesn't make that run the owner's.
+      reached.length = 0;
+      const after = async () => (await call("watch_pull_request", { number: 1 })).content?.[0]?.text ?? "";
+      assert.match(await after(), /only an admin of the organization/, "his run, after the routine is the owner's");
+      await fixture.restart();
+      const again = JSON.parse(readFileSync(path.join(home, info!), "utf8")) as { url: string; secret: string };
+      relay.url = again.url;
+      for (const one of [session, owners])
+        await until(async () => (await post(`${again.url}/session`, again.secret, one)).status === 200, "the session");
+      await until(async () => (await owner.get(roles)).status === 200, "the organizations again");
+      assert.match(await after(), /only an admin of the organization/, "and after a restart");
+      assert.deepEqual(reached, []);
+      assert.ok(
+        !(await call("watch_pull_request", { number: 1 }, owners)).isError,
+        "the owner's conversation: as before",
+      );
     } finally {
       tools.closeAllConnections();
       tools.close();

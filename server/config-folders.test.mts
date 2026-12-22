@@ -30,6 +30,7 @@ import { readStartedEmpty, recordStartedEmpty, STARTED_EMPTY } from "./keys-kept
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, linkFix } from "./link-fix.mts";
 import { checkFoldersBelow, replaceFile, replaceFileSync, unlinkedDatabase } from "./safe-write.mts";
+import { translate } from "../shared/i18n/index.mts";
 import { createCloudTranscription } from "./cloud-transcription.mts";
 import { encrypt, firstSealed, loadOrCreateKey, refuseNewKeys } from "./vault.mts";
 
@@ -480,4 +481,22 @@ test("#175: Health lists a renamed copy of a hidden folder or file, and nothing 
   const [row] = foldersChecks({ keysDir: "/k", lost: null, leftovers: found });
   assert.equal(row?.id, "hidden-copies");
   assert.deepEqual(row?.guide?.slice(0, 3), found);
+});
+
+test("Health names each file above the bots' folders with what it does, in both languages, and never as a fault of the owner's own", () => {
+  const above = {
+    planted: [
+      { file: "/home/me/.kinbot/CLAUDE.md", does: "obeyed" as const },
+      { file: "/home/me/.t3/.mcp.json", does: "runs" as const },
+    ],
+    yours: [{ file: "/home/me/CLAUDE.md", does: "obeyed" as const }],
+  };
+  assert.deepEqual(foldersChecks({ keysDir: "/k", lost: null, leftovers: [], above: { planted: [], yours: [] } }), []);
+  const [bad, mine] = foldersChecks({ keysDir: "/k", lost: null, leftovers: [], above });
+  assert.deepEqual([bad?.id, bad?.state, bad?.needsYou], ["files-above", "warn", true]);
+  assert.match(bad!.guide![0]!, /^\/home\/me\/\.kinbot\/CLAUDE\.md \(every bot reads it/);
+  assert.match(bad!.guide![1]!, /^\/home\/me\/\.t3\/\.mcp\.json \(it can start a program/);
+  assert.deepEqual([mine?.id, mine?.state, mine?.needsYou], ["files-above-yours", "optional", undefined]);
+  for (const count of [1, 2])
+    assert.doesNotMatch(translate("pt-BR", "health.above.message", { count, product: "Kinbot" }), /[{}#]/);
 });

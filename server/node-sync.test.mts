@@ -4,6 +4,8 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
+import { writeOver } from "./safe-write.mts";
+import { createWriteOver } from "./written-over.mts";
 
 async function makeNode(prefix: string) {
   const root = await mkdtemp(path.join(tmpdir(), prefix));
@@ -153,6 +155,27 @@ test("a settings.json from another machine may lower this one's default access, 
     assert.equal(await receive({ autoReview: true }, base + 4000), true);
     assert.equal((await local()).autoReview, true);
   } finally {
+    await rm(node.root, { recursive: true });
+  }
+});
+
+test("an AGENTS.md from another machine is written over the one the bot's sessions have mounted, at the sender's time", async () => {
+  const node = await makeNode("node-agents-");
+  try {
+    const file = path.join(node.root, "alpha", "AGENTS.md");
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, "mine, and longer\n");
+    writeOver(createWriteOver({ which: (one) => one === file, keep: path.join(node.root, "saves") }));
+    const sync = createNodeSync({ botsRoot: node.root, ...node });
+    const { ino } = await stat(file);
+    const at = Date.now() + 60_000;
+    assert.equal(await sync.applyIncomingFile("alpha/AGENTS.md", Buffer.from("theirs\n"), at), true);
+    assert.equal(await readFile(file, "utf8"), "theirs\n");
+    const now = await stat(file);
+    assert.equal(now.ino, ino);
+    assert.equal(Math.round(now.mtimeMs), at);
+  } finally {
+    writeOver(null);
     await rm(node.root, { recursive: true });
   }
 });

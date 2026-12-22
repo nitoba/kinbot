@@ -16,6 +16,8 @@ import {
   type HardeningOptions,
   type IsolationPaths,
 } from "./isolation.mts";
+import { peopleSettings } from "./people-lock.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { testDir } from "./testdirs.mts";
 
 export type ScriptedCall = { name: string; input: Record<string, unknown> };
@@ -150,18 +152,26 @@ export async function isolatedBot(
   const wrapper = installWrapper({
     binDir: path.join(kinbotHome, "bin"),
     script: renderWrapper({ bwrap, claude, plan }),
+    people: peopleSettings(botsRoot),
   });
+  ownersConversations(plan);
   const api = await fakeClaudeApi();
   t.after(() => {
     api.close();
     rmSync(root, { recursive: true, force: true });
   });
   /** One session with these calls; what Claude printed, a message each. */
-  function run(args: string[], calls: ScriptedCall[] = [], env: NodeJS.ProcessEnv = {}): Promise<any[]> {
+  function run(
+    args: string[],
+    calls: ScriptedCall[] = [],
+    env: NodeJS.ProcessEnv = {},
+    /** Claude itself in place of the wrapper, for what its own settings hold. */
+    program: string = wrapper,
+  ): Promise<any[]> {
     api.script(calls);
     return new Promise((resolve, reject) => {
       const child = spawn(
-        wrapper,
+        program,
         ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", ...args],
         {
           cwd: bot,
@@ -190,5 +200,5 @@ export async function isolatedBot(
       });
     });
   }
-  return { home, kinbotHome, bot, api, run };
+  return { home, kinbotHome, bot, plan, api, run };
 }

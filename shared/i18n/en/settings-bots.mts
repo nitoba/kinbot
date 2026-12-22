@@ -86,6 +86,9 @@ export const EN_SETTINGS_BOTS = {
   "sessions.reason.older": "Partly protected: it started with an earlier version of the sandbox.",
   "sessions.reason.unrecognized":
     "Partly protected: the sandbox didn't recognize it as this bot's, so it hides less from it.",
+  "sessions.reason.writable": "Other people are in this conversation, and it can still change the bot's instructions.",
+  "sessions.reason.read-only":
+    "Can't change the bot's instructions or memory files, though the conversation is only yours.",
   "sessions.reason.containers": "Can still use Podman and Docker, and leave the sandbox through them.",
   "sessions.reason.no-containers": "Can't use Podman and Docker yet.",
   "sessions.reason.still-isolated": "Still in the sandbox, from when isolation was on.",

@@ -18,6 +18,7 @@ import { Modal, Pill, Switch } from "./ui";
 import { Bone, Chip, Empty, ErrorNote, Loading, Note, Row, Rows, Tile } from "./kinbot/finish";
 import { BotsOn, Faces } from "./kinbot/ConnectorParts";
 import { useExecutorBots } from "./kinbot/useExecutorBots";
+import { botsAnAppLimits } from "../lib/kinbot/toolAccess";
 import { ProgramsNote } from "./kinbot/ProgramsNote";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
@@ -403,6 +404,12 @@ export function ConnectApps({
         setView({ kind: "app", app });
       },
     );
+  /** From the list there is no room to say what a new app takes from some bots: then its page, which says it, comes first. */
+  const addFromList = (entry: CatalogEntry) =>
+    void botsAnAppLimits([entry.id]).then(
+      (bots) => alive.current && (bots.length ? openEntry(entry) : addApp(entry)),
+      () => alive.current && addApp(entry),
+    );
   const openEntry = (entry: CatalogEntry) => {
     detailScroll.current = catalogScroll.current?.scrollTop ?? 0;
     navigate({ kind: "catalog", entry });
@@ -444,7 +451,7 @@ export function ConnectApps({
             variant="soft"
             disabled={busy !== null}
             loading={!app && entry ? busy === `install:${entry.id}` : false}
-            onClick={() => (app ? showApp(app) : entry && addApp(entry))}
+            onClick={() => (app ? showApp(app) : entry && addFromList(entry))}
             aria-label={app ? undefined : t("apps.connectNamed", { name })}
           >
             {app ? (

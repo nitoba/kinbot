@@ -217,6 +217,53 @@ test("a folder above that became a link since the wrapper was written stops a bo
   assert.match(said, /code became a link/);
 });
 
+test(
+  "a project in a folder with a dot leaves what is beside it writable, and Claude's login",
+  needsBwrap,
+  async (t) => {
+    const projects = [".claude/skills/foo", ".local/share/dots", ".cache/x/proj"];
+    const l = await install(t, undefined, {
+      adopted: projects,
+      before: (home) => {
+        const beside = [
+          ".local/share/uv",
+          ".local/share/.tool",
+          ".local/share/.cargo",
+          ".cache/pip",
+          ".claude/skills/bar",
+        ];
+        for (const dir of [...projects, ...beside]) mkdirSync(path.join(home, dir), { recursive: true });
+        writeFileSync(path.join(home, ".claude/.credentials.json"), "{}");
+      },
+    });
+    ownersConversations(l.plan);
+    const at = (name: string) => path.join(l.home, name);
+    const work = {
+      login: `echo '{"new":1}' > ${at(".claude/c.tmp")} && mv ${at(".claude/c.tmp")} ${at(".claude/.credentials.json")}`,
+      uv: `echo x > ${at(".local/share/uv/a")}`,
+      dotted: `echo x > ${at(".local/share/.tool/a")}`,
+      pip: `echo x > ${at(".cache/pip/a")}`,
+    };
+    const plants = {
+      share: `echo PLANT > ${at(".local/share/CLAUDE.md")}`,
+      local: `echo PLANT > ${at(".local/.mcp.json")}`,
+      cache: `echo PLANT > ${at(".cache/x/AGENTS.md")}`,
+      cargo: `echo PLANT > ${at(".local/share/.cargo/config.toml")}`,
+      rules: `mkdir -p ${at(".local/share/.claude/rules")}`,
+      skills: `echo PLANT > ${at(".claude/skills/CLAUDE.md")}`,
+      skill: `echo PLANT > ${at(".claude/skills/bar/SKILL.md")}`,
+    };
+    for (const cwd of [l.bot, ...projects.map(at)]) {
+      writeFileSync(at(".claude/.credentials.json"), "{}");
+      const { out, said } = await l.start(tries({ ...work, ...plants, own: "echo x > work.txt" }), { cwd });
+      // `~/.claude/skills` is read-only for every session, one in it too.
+      const own = cwd === at(projects[0]!) ? [] : ["own"];
+      assert.deepEqual(could(out), [...Object.keys(work), ...own], `${cwd} ${said}`);
+      assert.equal(readFileSync(at(".claude/.credentials.json"), "utf8"), '{"new":1}\n', cwd);
+    }
+  },
+);
+
 test("the tools a bot installs, npm's and Bun's caches, git and its worktrees go on working", needsBwrap, async (t) => {
   const l = await install(t, undefined, {
     before: (home) => {
@@ -355,6 +402,10 @@ const tops = (projects: string[] = [], bots = at(".kinbot", "bots")) => ({
   home: HOME,
   own: [at(".kinbot"), at(".t3", "worktrees")],
   tops: [bots, ...projects.map((dir) => path.dirname(dir))],
+  claude: {
+    accounts: [at(".claude"), at(".claude-work")],
+    locked: [at(".claude", "skills"), at(".claude-work", "skills")],
+  },
 });
 
 test("the folders above go up to the home folder, or to the root outside it, the outer ones first", () => {
@@ -375,6 +426,18 @@ test("the folders above go up to the home folder, or to the root outside it, the
     foldersAbove(tops([HOME])).filter(({ whole }) => !whole),
     [],
     "nothing above the home folder",
+  );
+  // Only Kinbot's and T3's folders are held whole, and what every bot's session has read-only anyway; Claude's own never are.
+  const dotted = [".local/share/dots", ".claude/skills/one", ".claude-work/two", ".agents/skills/three"];
+  assert.deepEqual(
+    foldersAbove(tops(dotted.map((dir) => at(dir)))).filter(({ dir }) => !/kinbot|t3/.test(dir)),
+    [
+      { dir: at(".agents"), whole: true },
+      { dir: at(".local"), whole: false },
+      { dir: at(".agents", "skills"), whole: true },
+      { dir: at(".claude", "skills"), whole: true },
+      { dir: at(".local", "share"), whole: false },
+    ],
   );
 });
 

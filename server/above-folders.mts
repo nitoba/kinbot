@@ -7,9 +7,10 @@
 // under them is put back by the wrapper, and only that:
 //   - under a folder of Kinbot's or T3's (`whole`), what the wrapper mounts for the session by name (`isolation.mts`), and the worktrees of
 //     the projects bots were made from in a session of one of those;
-//   - under any other (`~/Documents/repos`, above a project a bot was made from), the folders that were there when the session started,
-//     but for the ones programs look for on the way up (a name with a dot, `node_modules`).
-// The home folder can't be held like that, since the caches and Claude's own state are in it: its files are, and `ABOVE_DIRS`.
+//   - under any other (`~/Documents/repos`, `~/.local/share`, above a project a bot was made from), the folders that were there when the
+//     session started, but for the ones programs look for on the way up (`SEARCHED`).
+// The home folder can't be held like that, since the caches and Claude's own state are in it: its files are, and `ABOVE_DIRS`. Nor can an
+// account's folder of Claude's (`~/.claude`), where Claude saves its login by a rename: what is obeyed in it is held by `lockStep`.
 // The rules for the file tools (`aboveRules`) say the names again, for a session whose mounts something undid.
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -61,6 +62,24 @@ export const ABOVE_DIRS = [
   ".husky",
   "node_modules",
 ];
+/** The folders programs look for on the way up, which a session is never given back in a folder above. */
+const SEARCHED = [
+  ...ABOVE_DIRS,
+  ".claude",
+  ".cargo",
+  ".config",
+  ".continue",
+  ".devcontainer",
+  ".direnv",
+  ".github",
+  ".idea",
+  ".mise",
+  ".roo",
+  ".venv",
+  ".windsurf",
+  ".yarn",
+  ".zed",
+];
 /** Claude's own file in the home folder, which it writes all the time: the wrapper gives a bot's session a copy, and no tool writes it. */
 const HOME_WRITTEN = ".claude.json*";
 
@@ -75,22 +94,28 @@ export type AboveTops = {
   own: string[];
   /** The other folders that hold a bot's: the bots' one, and each one a bot's project is in. */
   tops: string[];
+  /** Claude's accounts (`~/.claude`), which Claude writes itself, and the folders in them it reads programs and instructions from. */
+  claude: { accounts: string[]; locked: string[] };
 };
 
+/** Kinbot's folders and T3's: nobody else keeps anything there. */
+const ours = ({ own }: AboveTops, dir: string) =>
+  own.some((one) => within(one, dir)) || own.slice(1).some((worktrees) => path.dirname(worktrees) === dir);
+
 /** `tops` and what is above them, up to the home folder (or to the root, outside it), the outer ones first. */
-export function foldersAbove({ home, own, tops }: AboveTops): Above[] {
+export function foldersAbove(all: AboveTops): Above[] {
+  const { home, own, tops, claude } = all;
   const found = new Set<string>();
   for (const top of [...own, ...tops])
     for (let dir = top; dir !== path.dirname(dir) && !within(dir, home); dir = path.dirname(dir)) found.add(dir);
+  const locked = (dir: string) => claude.locked.some((one) => within(one, dir));
   const whole = (dir: string) =>
-    own.some((one) => within(one, dir)) ||
-    // `~/.t3`, `~/.kinbot`: a program's folder, not one anybody keeps projects in.
-    (within(home, dir) &&
-      path
-        .relative(home, dir)
-        .split(path.sep)
-        .some((part) => part.startsWith(".")));
+    ours(all, dir) ||
+    locked(dir) ||
+    // Read-only in every bot's session, with a project in it or not (`homeHeld`).
+    ABOVE_DIRS.some((name) => within(path.join(home, name), dir));
   return [...found]
+    .filter((dir) => locked(dir) || !claude.accounts.some((one) => within(one, dir)))
     .toSorted((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b))
     .map((dir) => ({ dir, whole: whole(dir) }));
 }
@@ -100,6 +125,7 @@ export function foldersAbove({ home, own, tops }: AboveTops): Above[] {
 /** Every name in a folder, as `isolation.mts` lists them. */
 const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
 const DIR_NAMES = ABOVE_DIRS.join(" | ");
+const SEARCHED_NAMES = SEARCHED.join(" | ");
 
 /**
  * `above`: whether the folder $1 is held in this session: a bot's, or one in a project a bot was made from (`xj`) that doesn't hold it. One
@@ -144,7 +170,7 @@ export function aboveSteps(
     const became = `[ -n "$k$q" ] && [ -L ${at} ] && fail ${quote(`${dir} became a link.`)};`;
     if (whole) return `${became} above ${at} 1 && { ${noServers(at, true)} set -- --ro-bind ${at} ${at} "$@"; }`;
     return (
-      `${became} above ${at} && { ${noServers(at)} xd=${at}; xe=; xl=; for f in ${every("$xd")}; do case "\${f##*/}" in *"$N"*) continue ;; .* | node_modules) xn=1 ;; *) xn= ;; esac; ` +
+      `${became} above ${at} && { ${noServers(at)} xd=${at}; xe=; xl=; for f in ${every("$xd")}; do case "\${f##*/}" in *"$N"*) continue ;; ${SEARCHED_NAMES}) xn=1 ;; *) xn= ;; esac; ` +
       `if [ -L "$f" ]; then { [ -n "$xn" ] || [ -f "$f" ]; } && leads "$f"; elif [ -z "$xn" ] && [ -d "$f" ]; then xe=$xe--bind-try$N$f$N$f$N; fi; done; ` +
       `${splitInto("$xe $xl")} set -- --ro-bind ${at} ${at} "$@"; }`
     );
@@ -193,13 +219,17 @@ export function aboveGlobs(tops: AboveTops, botDir: string, kept: readonly strin
   const { home, own } = tops;
   const dotted = (dir: string) =>
     [botDir, ...kept].some((one) => within(dir, one) && path.relative(dir, one).split(path.sep)[0]!.startsWith("."));
-  const held = foldersAbove(tops).flatMap(({ dir, whole }) => (!whole && within(botDir, dir) ? [] : [dir]));
+  const searched = (dir: string) =>
+    SEARCHED.map((name) => path.join(dir, name))
+      .filter((one) => ![botDir, ...kept].some((writes) => within(one, writes)))
+      .map((one) => path.join(one, "**"));
+  const held = foldersAbove(tops).filter(({ dir, whole }) => whole || !within(botDir, dir));
   // Each project's folder in T3's worktrees is above them too.
-  const inside = own.slice(1).map((dir) => path.join(dir, "*"));
+  const inside = own.slice(1).map((dir) => ({ dir: path.join(dir, "*"), whole: true }));
   return [
-    ...[...held, ...inside].flatMap((dir) => [
+    ...[...held, ...inside].flatMap(({ dir, whole }) => [
       ...names(dir),
-      dotted(dir) ? path.join(dir, ".claude", "**") : path.join(dir, ".*"),
+      ...(whole && !dotted(dir) ? [path.join(dir, ".*")] : searched(dir)),
     ]),
     ...(within(botDir, home)
       ? []
@@ -277,8 +307,8 @@ export function findAbove(tops: AboveTops, claudeDir: string): { planted: FoundA
   });
   const ofClaude = (file: string) => within(claudeDir, file); // the owner's own Claude settings, which every session of theirs reads
   return {
-    planted: foundIn([...all.filter(({ whole }) => whole).map(({ dir }) => dir), ...projects]),
-    yours: foundIn([...all.filter(({ whole }) => !whole).map(({ dir }) => dir), tops.home]).filter(
+    planted: foundIn([...all.filter(({ dir }) => ours(tops, dir)).map(({ dir }) => dir), ...projects]),
+    yours: foundIn([...all.filter(({ dir }) => !ours(tops, dir)).map(({ dir }) => dir), tops.home]).filter(
       ({ file }) =>
         !ofClaude(file) &&
         (/\.(md|local\.md)$|\.mcp\.json$/.test(file) || file.includes(`${path.sep}.claude${path.sep}`)),

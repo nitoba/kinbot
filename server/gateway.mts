@@ -1768,7 +1768,7 @@ const withThreadAccess: WithThreadAccess = (slug, threadId, send) =>
       // One T3 couldn't answer for is asked about again: as people's, it would lose what its session has running.
       let whose = await whoseConversation(slug, threadId);
       if (whose === "unknown") whose = await whoseConversation(slug, threadId);
-      if (whose !== "owner") await botSessions.settle(slug, threadId);
+      if (whose !== "owner") await botSessions.settle(slug, threadId, whose !== "people");
     }
     return send(mode);
   });

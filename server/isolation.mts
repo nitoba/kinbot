@@ -725,6 +725,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       home: p.home,
       own: [p.kinbotHome, path.join(path.dirname(userdata), "worktrees")],
       tops: [p.botsRoot, ...(p.adoptedProjects ?? []).map((dir) => path.dirname(dir))],
+      claude: { accounts: [claudeDir, ...botClaude.others], locked: claudeLockedPaths(botClaude).dirs },
     },
     containers,
     botLockedDirs,
@@ -1255,6 +1256,7 @@ const canonicalAbove = (plan: IsolationPlan): AboveTops => ({
   home: canonicalPath(plan.home),
   own: real(plan.above.own),
   tops: [canonicalPath(plan.botsRoot), ...real(plan.adoptedProjects).map((dir) => path.dirname(dir))],
+  claude: { accounts: real(plan.above.claude.accounts), locked: real(plan.above.claude.locked) },
 });
 
 /** The plan with every path as the wrapper sees it: resolved where it is fixed now, as given where it is resolved when a session starts. */
@@ -2047,6 +2049,19 @@ const gitDenied = (plan: IsolationPlan, botDir: string) => [
     .flatMap((root) => [`Edit(${ruleAbsolute(root)}/**/.git)`, `Edit(${ruleAbsolute(root)}/**/.git/**)`]),
 ];
 
+/**
+ * A bot's instructions come from its own root: the files Claude would load as such from the folders inside are left out. What the bot's own
+ * (`CLAUDE.md`, `.claude`) import goes on loading, so these are names and not all there is in a subfolder: the exclusion is for imports
+ * too. Claude offers no skill of a subfolder while its sandbox is on.
+ */
+function nestedInstructions(botDir: string): string[] {
+  const dirs = [...new Set([botDir, canonicalPath(botDir)])];
+  return dirs.flatMap((dir) => {
+    const root = dir.replaceAll(path.sep, "/").replace(/[[\](){}!*?+@|\\]/g, "\\$&");
+    return ["CLAUDE.md", "CLAUDE.local.md", ".claude/**"].map((name) => `${root}/!(.claude)/**/${name}`);
+  });
+}
+
 /** Nor what is above its folder, as the paths are written and as they resolve (`above-folders.mts`). */
 function aboveRules(plan: IsolationPlan, botDir: string): string[] {
   const written = [plan.botsRoot, ...plan.above.own, ...plan.adoptedProjects];
@@ -2176,6 +2191,8 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...memory["permissions.deny"],
       ],
       deniedMcpServers: memory.deniedMcpServers,
+      // Not in a project, whose folders have instructions of the owner's.
+      claudeMdExcludes: privacy ? nestedInstructions(botDir) : [],
       "hooks.PreToolUse": [
         ...(guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : []),
         // Not in a project, whose file the owner's own sessions read: a bot made from one never works for anybody else.
@@ -2327,7 +2344,7 @@ async function serversIn(dir: string, own = false): Promise<string[]> {
   }
 }
 async function serversAround(plan: IsolationPlan, botDir: string) {
-  const dirs = [plan.home, ...foldersAbove(canonicalAbove(plan)).map(({ dir }) => dir)];
+  const dirs = [plan.home, ...plan.above.claude.accounts, ...foldersAbove(canonicalAbove(plan)).map(({ dir }) => dir)];
   const above = await Promise.all(dirs.filter((dir) => dir !== canonicalPath(botDir)).map((dir) => serversIn(dir)));
   return { own: await serversIn(botDir, true), above: above.flat() };
 }

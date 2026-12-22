@@ -167,6 +167,8 @@ export async function isolatedBot(
     env: NodeJS.ProcessEnv = {},
     /** Claude itself in place of the wrapper, for what its own settings hold. */
     program: string = wrapper,
+    /** Where it starts: the bot's folder. */
+    cwd: string = bot,
   ): Promise<any[]> {
     api.script(calls);
     return new Promise((resolve, reject) => {
@@ -174,7 +176,7 @@ export async function isolatedBot(
         program,
         ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", ...args],
         {
-          cwd: bot,
+          cwd,
           stdio: ["ignore", "pipe", "pipe"],
           env: {
             PATH: process.env.PATH,
@@ -200,5 +202,5 @@ export async function isolatedBot(
       });
     });
   }
-  return { home, kinbotHome, bot, plan, api, run };
+  return { home, kinbotHome, bot, paths, plan, api, run };
 }

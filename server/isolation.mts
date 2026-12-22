@@ -31,6 +31,8 @@ import {
   BOT_SESSIONS_DIR,
   claudeConfigPaths,
   claudeConversationRules,
+  sessionIdStep,
+  tempStep,
   claudeFilePaths,
   claudeFolderStep,
   claudeStatePaths,
@@ -1494,6 +1496,7 @@ export function renderWrapper({
     ...c.botKeepDirs.map(({ dir, view }) => threadViewStep(dir, view)),
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
     accountsStep(c.botClaude, c.botUserSettings, relay),
+    tempStep,
   ].join(" ");
   // Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), and the import's backups (`botImportBackups`),
   // hidden in a bot's session and in one of a bot made from a project. A file that isn't there is left alone.
@@ -1625,6 +1628,7 @@ ${links.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
+${sessionIdStep}
 set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
 ${holdStep}

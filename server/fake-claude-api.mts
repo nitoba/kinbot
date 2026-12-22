@@ -36,6 +36,8 @@ const wordsOf = (content: unknown): string =>
 export async function fakeClaudeApi() {
   let calls: ScriptedCall[] = [];
   let next = 0;
+  /** In the calls' ids: a conversation that goes on has the ones of its sessions before. */
+  let session = 0;
   const results = new Map<string, { text: string; error: boolean }>();
   const asked: { system: string; messages: string; tools: string[] }[] = [];
   const server = http.createServer((req, res) => {
@@ -60,7 +62,7 @@ export async function fakeClaudeApi() {
       if (main) asked.push({ system: wordsOf(body.system), messages: JSON.stringify(body.messages), tools });
       const call = main ? calls[next] : undefined;
       const block = call
-        ? { type: "tool_use", id: `toolu_${next++}`, name: call.name, input: call.input }
+        ? { type: "tool_use", id: `toolu_${session}_${next++}`, name: call.name, input: call.input }
         : { type: "text", text: "All done here." };
       const usage = { input_tokens: 10, output_tokens: 5 };
       const message = { id: `msg_${Date.now()}_${next}`, type: "message", role: "assistant", model: body.model };
@@ -94,11 +96,12 @@ export async function fakeClaudeApi() {
     script(list: ScriptedCall[]) {
       calls = list;
       next = 0;
+      session++;
       results.clear();
       asked.length = 0;
     },
     /** What Claude gave back for the call at `index`. */
-    result: (index: number) => results.get(`toolu_${index}`),
+    result: (index: number) => results.get(`toolu_${session}_${index}`),
     close: () => {
       server.closeAllConnections();
       server.close();

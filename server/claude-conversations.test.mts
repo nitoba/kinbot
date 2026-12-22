@@ -1,7 +1,7 @@
 // What a bot in the bots' folder can read of its own other conversations, the owner's among them, with the Claude installed here: its
 // shell and its file tools read none of it, and Claude itself goes on (a long output read back, resuming, `/compact`, a plan).
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { findBinary } from "./binaries.mts";
@@ -131,6 +131,81 @@ test(
       [{ name: "Write", input: { file_path: plan, content: "# Plan\n" } }],
     );
     assert.equal(api.result(0)!.error, false, api.result(0)!.text);
+  },
+);
+
+test(
+  "a session reads no other's temporary files, and its own are there for it and for T3; a plan is its conversation's",
+  { skip, timeout: 300_000 },
+  async (t) => {
+    const { home, kinbotHome, bot, api, run } = await isolatedBot(t, {
+      claude: claude!,
+      bwrap: bwrap.ok ? bwrap.bwrap : "",
+    });
+    const uid = process.getuid!();
+    // Where Claude keeps them is `/tmp` by itself: the owner's own is there, so the test has a folder of its own.
+    const tmp = path.join(home, "tmp");
+    const parts = path.join(tmp, `claude-${uid}`);
+    const [mine, theirs] = ["1".repeat(8), "2".repeat(8)].map((start) => `${start}-1111-4111-8111-111111111111`);
+    const env = (thread: string) => ({ CLAUDE_CODE_TMPDIR: tmp, T3CODE_THREAD_ID: thread });
+    const folder = bot.replace(/[^A-Za-z0-9]/g, "-");
+    const others = [
+      path.join(parts, folder, theirs!, "tasks", "b1.output"),
+      path.join(parts, "-home-owner-repo", mine!, "tasks", "b1.output"),
+      path.join(tmp, `t3code-${uid}`, "1", "pty.txt"),
+      path.join(tmp, `opencode-pty-${uid}`, "pty.txt"),
+      path.join(tmp, "cc-socks", "1.txt"),
+      path.join(tmp, "claude-paste-0a", "a.txt"),
+      path.join(tmp, "claude-upload-abcdef"),
+    ];
+    for (const file of others) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, OWNERS);
+    }
+    writeFileSync(path.join(tmp, "shared.txt"), "SHARED");
+    const calls = [
+      ...others.flatMap((file) => [
+        { name: "Bash", input: { command: `cat ${file}` } },
+        { name: "Read", input: { file_path: file } },
+      ]),
+      { name: "Bash", input: { command: `grep -rs OWNER-ONLY ${tmp}; ls -A /tmp/claude-${uid} ${parts}` } },
+      { name: "Read", input: { file_path: path.join(tmp, "shared.txt") } },
+      { name: "Bash", input: { command: "echo FROM-BEHIND", run_in_background: true } },
+    ];
+    await run([`see @${parts}/ @${others[0]} @${others[1]}`, `--session-id=${mine}`], calls, env("t-one"));
+    assert.ok(!api.asked.some((one) => one.messages.includes(OWNERS)), "not by a tool, nor by @");
+    const searched = api.result(others.length * 2)!.text;
+    assert.doesNotMatch(searched, /owner-repo/);
+    const real = `/tmp/claude-${uid}`;
+    for (const name of existsSync(real) ? readdirSync(real).filter((one) => one.startsWith("-")) : [])
+      assert.ok(!searched.includes(name), `the real one: ${name}`);
+    assert.match(api.result(others.length * 2 + 1)!.text, /SHARED/, "the rest of the folder is as it was");
+    const output = /written to: (\S+\.output)/.exec(api.result(others.length * 2 + 2)!.text)?.[1];
+    assert.ok(output?.startsWith(path.join(parts, folder, mine!)), "Claude's own background output");
+    assert.match(readFileSync(output!, "utf8"), /FROM-BEHIND/, "at the same path outside, where T3 is");
+    assert.equal(
+      readlinkSync(path.join(kinbotHome, "bot-sessions", "threads", "t-one", "tmp")),
+      path.dirname(path.dirname(output!)),
+    );
+    await run([`--resume=${mine}`, "go on"], [{ name: "Read", input: { file_path: output } }], env("t-one"));
+    assert.match(api.result(0)!.text, /FROM-BEHIND/, "still there when the conversation goes on");
+    await run(["go", `--session-id=${theirs}`], [{ name: "Read", input: { file_path: output } }], env("t-two"));
+    assert.ok(api.result(0)!.error, "and not in another");
+
+    // A plan.
+    await run([`--resume=${mine}`, "plan", "--permission-mode", "plan"], [], env("t-one"));
+    const plan = /(\/\S+\/plans\/[\w-]+\.md)/.exec(api.asked.at(-1)!.messages + api.asked.at(-1)!.system)?.[1];
+    assert.ok(plan, "Claude names the plan's file");
+    const write = { name: "Write", input: { file_path: plan, content: `# ${OWNERS}\n` } };
+    await run([`--resume=${mine}`, "go on", "--permission-mode", "plan"], [write], env("t-one"));
+    assert.equal(api.result(0)!.error, false, api.result(0)!.text);
+    const read = [{ name: "Read", input: { file_path: plan } }];
+    await run([`--resume=${mine}`, "and"], read, env("t-one"));
+    assert.match(api.result(0)!.text, new RegExp(OWNERS), "its own");
+    await run([`see @~/.claude/plans/ and @${plan}`, `--resume=${theirs}`], read, env("t-two"));
+    assert.ok(api.result(0)!.error);
+    const listed = (one: { messages: string }) => one.messages.includes(`${path.basename(plan)}\\n`);
+    assert.ok(!api.asked.some((one) => listed(one) || one.messages.includes(OWNERS)), "another's is not even listed");
   },
 );
 

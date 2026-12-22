@@ -141,7 +141,7 @@ export const EN_FINE_ACCESS = {
   "call.warn.recipients-hidden":
     "{count, plural, one {# recipient doesn't fit here} other {# recipients don't fit here}}. Refuse if you don't know who they are.",
   "call.warn.recipients-raw":
-    "Part of who this goes to isn't a plain address, so it is shown as it was written. Check it before you approve.",
+    "Part of the list of recipients isn't a plain address, so it is shown as it was written. Check it before you approve.",
   "call.warn.too-big":
     "This request has more than {count} values, too many for Kinbot to check. Only the first ones are in Details. Refuse if you weren't expecting it.",
   "call.warn.mail-beyond-text":

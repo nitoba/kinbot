@@ -10,7 +10,7 @@
 // the tool server can't tell which conversation a call comes from, and the stricter answer is the safe one.
 import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
-import type { Held, Perm } from "../shared/permissions.mts";
+import { effectivePermissions, isAll, type Held, type Perm } from "../shared/permissions.mts";
 import { can } from "./permission-check.mts";
 
 type OrgRole = NonNullable<MessageAuthor["role"]>;
@@ -156,17 +156,22 @@ export function guestTurns(
  */
 export type GuestRights = (personId: string, slug: string) => Held | null;
 
+/** Whether a role manages every bot of the organization: what changing the memory they all read takes from a custom one. */
+export const managesEveryBot = (held: Held) => isAll(effectivePermissions(held).bots.manage);
+
 /**
  * Whether this author's turn may have an admin's tool run: the role the message was written with, and what they hold now
- * (`rights`). A custom role is judged by what it says now, for this tool and this bot.
+ * (`rights`). A custom role is judged by what it says now, for this tool and this bot; for what reaches every bot of the
+ * organization (`everyBot`, its shared memory), it must manage them all.
  */
-function mayRunTool(author: MessageAuthor, slug: string, perm: Perm, rights?: GuestRights): boolean {
+function mayRunTool(author: MessageAuthor, slug: string, perm: Perm, rights?: GuestRights, everyBot = false): boolean {
   const written = rankOf(author) >= RANK.admin;
   if (!rights) return written;
   const now = rights(author.personId, slug);
   if (!now) return false;
   const allowed = can(now, perm, perm === "bots.manage" ? slug : undefined);
-  return now.custom ? allowed : written && allowed;
+  if (!now.custom) return written && allowed;
+  return allowed && (!everyBot || managesEveryBot(now));
 }
 
 /** Why the tool can't run in this person's turn, as the bot reads it; null when it can (or the turn is nobody's but the owner's). */
@@ -207,6 +212,7 @@ export function createGuestToolGuard(
     need: GuestToolNeed | undefined,
     tool?: string,
     perm: Perm = guestToolPerm(tool),
+    everyBot = false,
   ): Promise<string | null> => {
     const starts = tool !== undefined && STARTS_WORK.has(tool) && spend !== undefined;
     if (!need && !starts) return null;
@@ -218,7 +224,7 @@ export function createGuestToolGuard(
     }
     // Every person the bot is answering must be allowed: the tool server can't tell which of them it is calling for.
     for (const each of turns) {
-      const refused = guestToolRefusal(need, each.author, (author) => mayRunTool(author, slug, perm, rights));
+      const refused = guestToolRefusal(need, each.author, (author) => mayRunTool(author, slug, perm, rights, everyBot));
       if (refused) return refused;
     }
     let turn: GuestTurn | null = null;

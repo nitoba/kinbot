@@ -63,6 +63,8 @@ export type GateWorld = {
    */
   botRooms?(slug: string): Maybe<readonly string[]>;
   threadBot?(threadId: string): Maybe<string | null>;
+  /** The room a conversation is a member's in, or null for a bot's own: a custom role that doesn't read the room has neither. */
+  threadRoom?(threadId: string): Maybe<{ id: string; parentId?: string | null } | null>;
 };
 
 /** What a person who got in may see: the organizations their role allows the route, and the rooms they may open. */
@@ -226,6 +228,11 @@ export function createGate({
     const ofBots = ACTION_PERMISSION[action]?.includes(botPerm) || (action === "vault.manage" && of === "bot");
     if (!ofBots) return null;
     if (of === "bot") return can(membership, botPerm, value) ? null : "a bot outside the role";
+    if (of === "thread") {
+      const room = await world.threadRoom?.(value);
+      if (room && !(await inRoom(membership, "rooms.read", orgId, room.id, room.parentId ?? null)))
+        return "a conversation of a room the role doesn't read";
+    }
     if (isAll(effectivePermissions(membership).bots.manage)) return null;
     const slug = of === "thread" ? await world.threadBot?.(value) : null;
     return slug && can(membership, "bots.manage", slug) ? null : "not a bot of the role's";
@@ -426,17 +433,48 @@ export function threadBotIn(claims: ReadonlyMap<string, ReadonlySet<string>>, id
   return new Set(found).size === 1 ? found[0]! : null;
 }
 
+type ThreadRoom = { id: string; parentId: string | null };
+/** The room each member's conversation is in, those of members that left included. */
+export function threadRoomsOf(
+  rooms: ReadonlyArray<{
+    id: string;
+    parentId?: string | null;
+    members: ReadonlyArray<{ threadId?: string | null }>;
+    formerMembers?: ReadonlyArray<{ threadId?: string | null }>;
+  }>,
+): ReadonlyMap<string, ThreadRoom> {
+  const found = new Map<string, ThreadRoom>();
+  for (const room of rooms)
+    for (const member of [...(room.formerMembers ?? []), ...room.members])
+      if (member.threadId) found.set(member.threadId, { id: room.id, parentId: room.parentId ?? null });
+  return found;
+}
+/** The room a conversation (named with or without its `%3A`) is in, or null. */
+export const threadRoomIn = (rooms: ReadonlyMap<string, ThreadRoom>, id: string): ThreadRoom | null =>
+  rooms.get(id) ?? rooms.get(decoded(id)) ?? null;
+/** Whether a role reads a room, or the channel a discussion of it was opened from. */
+export const readsRoom = (membership: Membership, room: ThreadRoom): boolean =>
+  can(membership, "rooms.read", room.id) || (room.parentId !== null && can(membership, "rooms.read", room.parentId));
+
 /**
- * Which chats a person's request may see: those of a conversation in an organization the gate's scope names, and, for a role
- * that manages only some bots, of one of them.
+ * Which chats a person's request may see: those of a conversation in an organization the gate's scope names, and, for a custom
+ * role, of a bot it manages and (a room's) in a room it reads.
  */
 export const chatsInScope =
-  (scope: GateScope, claims: ThreadClaims, bots?: ReadonlyMap<string, ReadonlySet<string>>) =>
+  (
+    scope: GateScope,
+    claims: ThreadClaims,
+    bots?: ReadonlyMap<string, ReadonlySet<string>>,
+    rooms?: ReadonlyMap<string, ThreadRoom>,
+  ) =>
   (threadId: string): boolean => {
     const org = threadOrgIn(claims, threadId);
     const membership = org === null ? undefined : scope.orgs.get(org);
     if (!membership) return false;
-    if (!membership.custom || isAll(effectivePermissions(membership).bots.manage)) return true;
+    if (!membership.custom) return true;
+    const room = rooms ? threadRoomIn(rooms, threadId) : null;
+    if (room && !readsRoom(membership, room)) return false;
+    if (isAll(effectivePermissions(membership).bots.manage)) return true;
     const slug = bots ? threadBotIn(bots, threadId) : null;
     return slug !== null && can(membership, "bots.manage", slug);
   };

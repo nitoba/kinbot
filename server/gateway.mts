@@ -296,6 +296,9 @@ import {
   listedRoom,
   threadClaimsOf,
   threadOrgIn,
+  threadRoomIn,
+  threadRoomsOf,
+  readsRoom,
   type GateScope,
   type GateVerdict,
   type ThreadClaims,
@@ -308,7 +311,7 @@ import { createRoomDiscussions, followNotify, roomHasPending } from "./room-disc
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
-import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed } from "./guest-turn-tools.mts";
+import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
@@ -394,7 +397,7 @@ import { createDmRoutes } from "./dm-routes.mts";
 import { createPrivateNotifier } from "./private-chat-push.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { createPersonSeen } from "./person-seen.mts";
-import { peopleDirectory } from "./room-directory.mts";
+import { authorMayPost, mayAddBot, peopleDirectory } from "./room-directory.mts";
 import {
   createAccessKeys,
   createKeyPace,
@@ -466,7 +469,7 @@ import { createProviderAccounts } from "./provider-accounts.mts";
 import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
-import { createMemoryReview } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
+import { createMemoryReview, type MemoryLimits } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
 import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
 import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
@@ -1753,6 +1756,7 @@ const roomMcpTools = createRoomMcpTools({
   projection: (threadId) =>
     withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
   guestBlockers: botGuestBlockers, // (stage 2.11) a person's turn opens a discussion only with bots that can work for them
+  guestMayAdd: (author, slug, channel) => guestMayAdd(author.personId, slug, channel.id),
   // (stage 3, security) never while a private chat of the bot runs: the call can't be told apart from that chat's
   privateRunning: async (slug) =>
     ((await privateChatsRef.current?.list()) ?? []).some(
@@ -4494,7 +4498,9 @@ const memoryReview = createMemoryReview({
   keysDir,
   privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },
   // (security) Not held for a chat: the guard again without the private chat's exception, every person's running turn counted.
-  guestCheck: (slug) => guestToolGuard(slug, guestToolNeed("memory_remember"), undefined, "bots.manage"),
+  guestCheck: (slug, everyBot) =>
+    guestToolGuard(slug, guestToolNeed("memory_remember"), undefined, "bots.manage", everyBot),
+  limitsOf: memoryLimitsOf, // (stage 4) what a custom role is told of where a memory came from
   sharedFile: path.join(appDir, "shared-memory.md"),
   sharedFileFor: (slug) => sharedMemoryPlaces.fileFor(slug), // (#306) everyBot goes in the bot's organization's
   beforeWrite: checkKeys,
@@ -6765,6 +6771,7 @@ const gateWorld: GateWorld = {
       .filter((room) => room.members.some((member) => member.slug === slug))
       .map((room) => room.parentId ?? room.id),
   threadBot: async (id) => threadBotIn(await threadBots(), id),
+  threadRoom: async (id) => threadRoomIn(threadRoomsOf(await rooms.list()), id),
   ownsExecutor: (id) => connectionsLink.ownsExecutor(id),
   // (stage 3) A private chat is its person's alone. It is not a room and not in `threadClaims`: nobody else's request names it.
   dmChat: (id) => {
@@ -6790,7 +6797,48 @@ async function threadBots() {
 /** (#306) The chats a person's request may see: those of the organizations the gate's scope names. Null for the server's owner. */
 async function visibleChats(req: IncomingMessage): Promise<((threadId: string) => boolean) | null> {
   const scope = gateScopeOf(req);
-  return scope ? chatsInScope(scope, await threadClaims(), await threadBots()) : null;
+  return scope
+    ? chatsInScope(scope, await threadClaims(), await threadBots(), threadRoomsOf(await rooms.list()))
+    : null;
+}
+/**
+ * (stage 4) What a custom role is shown and may change of a bot's memory: where a memory came from only for a room it reads or
+ * the person's own private chat, and the memory every bot reads only when it manages them all. Null for everyone else.
+ */
+async function memoryLimitsOf(req: IncomingMessage, slug: string): Promise<MemoryLimits | null> {
+  const principal = gatePrincipalOf(req);
+  if (principal?.kind !== "person") return null;
+  const org = organizationsLink.store()?.botOrganization(slug) ?? null;
+  const held = principal.memberships.find((membership) => membership.orgId === org);
+  if (!held?.custom) return null;
+  const threads = threadRoomsOf(await rooms.list());
+  const own = threadRoomsOf(
+    ((await privateChatsRef.current?.list()) ?? []).filter(
+      (chat) => chat.privateChat?.personId === principal.personId && chat.privateChat.orgId === org,
+    ),
+  );
+  return {
+    reads: (threadId) => {
+      const room = threadRoomIn(threads, threadId);
+      return room ? readsRoom(held, room) : threadRoomIn(own, threadId) !== null;
+    },
+    shared: managesEveryBot(held),
+  };
+}
+/** (stage 4) Whether this person may bring the bot into a room of the organization, as they stand now. */
+const guestMayAdd = (personId: string, slug: string, roomId: string): boolean => {
+  const store = organizationsLink.store();
+  const org = store?.roomOrganization(roomId) ?? null;
+  const held = org ? (peopleWire?.people.store.rights(personId, org) ?? null) : null;
+  return mayAddBot(held, slug, (each) => store?.botOrganization(each) ?? null);
+};
+/** The bots a request may add to a room (rooms-routes.mts `mayAdd`); null for the server's owner, who adds any. */
+function mayAddFor(req: IncomingMessage): ((slug: string, room: { id: string } | null) => boolean) | null {
+  const principal = gatePrincipalOf(req);
+  // A person makes no room (the gate keeps that to the server's owner): with no room there is none they may add.
+  return principal?.kind === "person"
+    ? (slug, room) => room !== null && guestMayAdd(principal.personId, slug, room.id)
+    : null;
 }
 // Who asks (people.mts `createPrincipalResolver`): a bot's bearer on this computer, the server's owner (the install's first
 // account, by `who`), a person with the memberships they have now, or nobody. Without a readable account there are no people.
@@ -7034,6 +7082,10 @@ const privateMemory = createPrivateMemory({
     return roomBusy || (await botThreadsNow(slug)).some((thread) => thread.live && thread.id !== own);
   },
   remember: (slug, args, by) => memoryReview.rememberConfirmed(slug, args, by),
+  mayShare: ({ privateChat: mark }) => {
+    const held = mark ? peopleWire?.people.store.rights(mark.personId, mark.orgId) : null;
+    return !held?.custom || managesEveryBot(held);
+  },
   onChange: (id) => privateLive.poke(id),
 });
 privateMemoryRef.current = privateMemory;
@@ -7964,6 +8016,7 @@ const server = http.createServer(async (req, res) => {
         only: roomFilter(gateScopeOf(req)),
         author,
         person: personPresenterFor(req),
+        mayAdd: mayAddFor(req),
       })
     )
       return;
@@ -8037,23 +8090,33 @@ const server = http.createServer(async (req, res) => {
       const hostedOn = bot.environmentId ?? "local";
       if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null)))
         return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
+      const asking = gatePrincipalOf(req);
+      const org = organizationsLink.store()?.botOrganization(bot.slug);
+      const seesRoutines =
+        asking?.kind !== "person" ||
+        can(
+          asking.memberships.find((membership) => membership.orgId === org),
+          "org.routines",
+        );
       // Its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
-      const routines = bot.projectId
-        ? // (#89) An adopted Bot takes only the routines that are its own, never the ones the person made in that project
-          await listScheduledTasks(await t3rpc()).then(
-            async (tasks) => {
-              const bots = await listBots();
-              return exportedRoutines(tasks, bot, async (task) =>
-                routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null)),
-              );
-            },
-            () => ({
-              routines: [],
-              skipped: [],
-              warning: "Routines weren't included: T3 didn't answer. Try again when it is connected.",
-            }),
-          )
-        : undefined;
+      const routines = !seesRoutines
+        ? { routines: [], skipped: [], warning: "Routines weren't included: your role doesn't manage routines." }
+        : bot.projectId
+          ? // (#89) An adopted Bot takes only the routines that are its own, never the ones the person made in that project
+            await listScheduledTasks(await t3rpc()).then(
+              async (tasks) => {
+                const bots = await listBots();
+                return exportedRoutines(tasks, bot, async (task) =>
+                  routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null)),
+                );
+              },
+              () => ({
+                routines: [],
+                skipped: [],
+                warning: "Routines weren't included: T3 didn't answer. Try again when it is connected.",
+              }),
+            )
+          : undefined;
       const archive = await exportBotArchive(bot, routines);
       return send(res, 200, archive.bytes, {
         "content-type": "application/zip",

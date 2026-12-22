@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { ANA, browser } from "./account-testkit.mts";
 import { appKeysDir } from "./app-keys.mts";
+import { readBotArchive } from "./bot-archive.mts";
 import { ORGANIZATIONS_DB, openOrganizationsStore } from "./organizations-store.mts";
 import { testDir } from "./testdirs.mts";
 
@@ -441,5 +442,126 @@ test(
     const released = await owner.post("/api/bots/app/release", {});
     assert.equal(released.status, 200, JSON.stringify(released.body));
     assert.deepEqual(stored().bots, ["contas"], "a released bot");
+  },
+);
+
+/** A memory of a bot that waits, from a conversation. */
+const memory = (id: string, threadId: string, extra: object = {}) => ({
+  id,
+  text: `fact ${id}`,
+  label: null,
+  group: null,
+  author: "bot",
+  status: "pending",
+  source: { kind: "chat", label: `label ${id}`, threadId, messageId: null, quote: `quote ${id}`, quoteAt: null },
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  ...extra,
+});
+
+test(
+  "a role that manages bots and settings is told of no other bot, room or routine, through the real gateway",
+  posix,
+  async (t) => {
+    const pc = await machine(t);
+    // One memory of contas came from a room Bruno reads, one from a room he doesn't, one is for every bot.
+    const rooms = JSON.parse(readFileSync(path.join(pc.bots, ".botapp", "rooms.json"), "utf8"));
+    const inRoom = (id: string, slug: string, threadId: string) => {
+      const found = rooms.rooms.find((one: { id: string }) => one.id === id);
+      found.members = found.members.filter((one: { slug: string }) => one.slug !== slug);
+      found.members.push({ ...room(id, id, [slug]).members[0], threadId, status: "ready" });
+    };
+    inRoom(FIN, "contas", "thread-fin");
+    inRoom(REL, "contas", "thread-rel");
+    writeFileSync(path.join(pc.bots, ".botapp", "rooms.json"), JSON.stringify(rooms));
+    mkdirSync(path.join(pc.keys, "memory-ledger"), { recursive: true });
+    writeFileSync(
+      path.join(pc.keys, "memory-ledger", "contas.json"),
+      JSON.stringify({
+        version: 1,
+        revision: 1,
+        entries: [memory("seen", "thread-fin"), memory("hidden", "thread-rel", { scope: "shared" })],
+        blocks: [],
+        notes: [],
+        threads: {},
+      }),
+    );
+    const gateway = await pc.start();
+    const owner = gateway.page();
+    const setup = pc.cli("setup-link");
+    assert.equal(setup.status, 0, setup.stderr);
+    const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    for (let waited = 0; (await owner.get(`/api/organizations/${org}/roles`)).status !== 200; waited += 100) {
+      assert.ok(waited < 20_000, "the organizations are read");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const mine = { only: ["contas", "notas"] };
+    const permissions = {
+      rooms: { read: { only: [FIN] }, post: { only: [FIN] } },
+      bots: { private: mine, manage: mine, delete: { only: ["notas"] } },
+      org: { settings: true },
+    };
+    const role = await owner.post(`/api/organizations/${org}/roles`, { name: "Gerente", color: "teal", permissions });
+    assert.equal(role.status, 201, JSON.stringify(role.body));
+    const link = await owner.post(`/api/organizations/${org}/invites`, {
+      roleId: role.body.role.id,
+      validityMs: 3600_000,
+      uses: 1,
+    });
+    const bruno = gateway.page();
+    const joined = await bruno.post("/api/invites/accept", {
+      secret: (link.body.link as string).split("#invite=")[1]!,
+      ...BRUNO,
+      password2: BRUNO.password,
+    });
+    assert.equal(joined.status, 201, JSON.stringify(joined.body));
+
+    // A room's members: a bot outside the role is answered as one that isn't there.
+    const members = (...slugs: string[]) => bruno.patch(`/api/rooms/${FIN}`, { members: slugs });
+    const hidden = await members("contas", "notas", "loja");
+    const ghost = await members("contas", "notas", "ghost");
+    assert.deepEqual([hidden.status, hidden.body], [400, { error: "unknown Bot: loja" }]);
+    assert.deepEqual([ghost.status, ghost.body], [400, { error: "unknown Bot: ghost" }]);
+    assert.equal((await members("contas", "notas")).status, 200);
+
+    // Where a memory came from: only the room he reads; the memory for every bot isn't his to change.
+    const review = await bruno.get("/api/bots/contas/memory/review");
+    assert.equal(review.status, 200, JSON.stringify(review.body));
+    const [seen, other] = ["seen", "hidden"].map((id) => review.body.entries.find((one: any) => one.id === id));
+    assert.deepEqual([seen.source.label, seen.source.quote], ["label seen", "quote seen"]);
+    assert.doesNotMatch(JSON.stringify(other), /label hidden|quote hidden|thread-rel/);
+    const kept = await bruno.post("/api/bots/contas/memory/entries/hidden/keep", {});
+    assert.deepEqual([kept.status, kept.body.code], [403, "shared-memory"]);
+    assert.match(JSON.stringify((await owner.get("/api/bots/contas/memory/review")).body), /quote hidden/);
+    // Nor a conversation of that room by its id.
+    assert.equal((await bruno.get("/api/thread-meta?thread=thread-fin")).status, 200);
+    assert.equal((await bruno.get("/api/thread-meta?thread=thread-rel")).status, 404);
+
+    // The ZIP leaves the routines out, and says so.
+    const report = async (page: typeof bruno) => {
+      const zip = await fetch(`${gateway.base}/api/bots/contas/export`, {
+        headers: { cookie: page.cookie(), ...(page.key() ? { "x-kinbot-key": page.key()! } : {}) },
+      });
+      assert.equal(zip.status, 200);
+      const files = await readBotArchive(Buffer.from(await zip.arrayBuffer()));
+      return JSON.parse(files.get("kinbot-export.json")!.toString("utf8")).report.warnings.join(" ") as string;
+    };
+    assert.match(await report(bruno), /your role doesn't manage routines/);
+    assert.doesNotMatch(await report(owner), /your role/);
+    const saved = await owner.patch(`/api/organizations/${org}/roles/${role.body.role.id}`, {
+      permissions: { ...permissions, org: { settings: true, routines: true } },
+      version: 1,
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.doesNotMatch(await report(bruno), /your role/);
+
+    // Deleting a bot answers with nothing of the others; the server owner's app gets its list.
+    const deleted = await bruno.delete("/api/bots/notas", {});
+    assert.deepEqual([deleted.status, deleted.body], [200, { ok: true }]);
+    const owners = await owner.delete("/api/bots/rel", {});
+    assert.equal(owners.status, 200);
+    assert.deepEqual(owners.body.bots.map((bot: { slug: string }) => bot.slug).toSorted(), ["contas", "loja"]);
   },
 );

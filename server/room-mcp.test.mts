@@ -28,6 +28,7 @@ async function setup(
   {
     projection,
     guestBlockers,
+    guestMayAdd,
     privateRunning,
     ...options
   }: {
@@ -35,6 +36,7 @@ async function setup(
     privateRunning?: (slug: string) => Promise<boolean>;
     projection?: (threadId: string) => Promise<unknown>;
     guestBlockers?: (slug: string) => Promise<string[]>;
+    guestMayAdd?: (author: MessageAuthor, slug: string, channel: Room) => boolean;
   } = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "room-mcp-"));
@@ -83,6 +85,7 @@ async function setup(
     roster: async () => bots,
     projection: projection ?? ((threadId) => rpc.call("orchestration.getThreadProjection", { threadId })),
     ...(guestBlockers ? { guestBlockers } : {}),
+    ...(guestMayAdd ? { guestMayAdd } : {}),
     ...(privateRunning ? { privateRunning } : {}),
   });
   const call = async (name: string, args: Record<string, unknown>, auth: { botSlug: string } = BOT("alpha")) => {
@@ -476,4 +479,23 @@ test("the Bot's own run counts as answering before the room has recorded it", as
   );
   await settled();
   assert.equal(opened.error, false, opened.text);
+});
+
+test("a person's turn brings into a discussion only the channel's bots and those their role may add; the rest aren't there", async (t) => {
+  const asked: unknown[] = [];
+  let may = false;
+  const { call, channelAnswering, rooms, sent } = await setup(t, {
+    guestBlockers: async () => [],
+    guestMayAdd: (author, slug, channel) => (asked.push([author.personId, slug, channel.name]), may),
+  });
+  await channelAnswering("infra", "alpha", "Bring Gamma in", ANA);
+  const hidden = await call("room_discussion_open", { title: "Work", with: ["Gamma"] });
+  const ghost = await call("room_discussion_open", { title: "Work", with: ["Ghost"] });
+  assert.deepEqual([hidden.error, hidden.text], [true, "There is no Bot called Gamma."]);
+  assert.deepEqual([ghost.error, ghost.text], [true, "There is no Bot called Ghost."]);
+  assert.deepEqual([sent.length, (await rooms.list()).length], [0, 1]);
+  assert.deepEqual(asked[0], [ANA.personId, "gamma", "infra"]);
+  assert.equal((await call("room_discussion_open", { title: "Ours", with: ["Beta"] })).error, false);
+  may = true;
+  assert.equal((await call("room_discussion_open", { title: "Work", with: ["Gamma"] })).error, false);
 });

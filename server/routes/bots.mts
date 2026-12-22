@@ -425,7 +425,8 @@ export function createBotRoutes({
       return send(res, 400, { error: "Only the server's owner deletes the Main Bot.", code: "bot-field-not-yours" });
     const bots = await removeBot(match![1]);
     events.emit("bots", { action: "deleted", slug: match![1] });
-    return send(res, 200, { ok: true, bots });
+    // The list is every bot of the server: a person is told only that theirs is gone.
+    return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? { ok: true } : { ok: true, bots });
   });
 
   return { handle: router.handle };

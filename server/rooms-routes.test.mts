@@ -610,3 +610,36 @@ test("(#204) a room message can name the card it answers; a malformed reference 
   }
   await done();
 });
+
+test("a bot the one who asks may not add is answered as one that isn't there, and nothing changes; members already in stay", async () => {
+  const { routes, rooms, done } = await setup();
+  const room = await rooms.create({
+    name: "Design",
+    members: [
+      { slug: "alpha", name: "Alpha" },
+      { slug: "beta", name: "Beta" },
+    ],
+  });
+  // They may add gamma, and not beta, which is in the room already.
+  const ask = async (method: string, path: string, body: object, may: string[]) => {
+    const res: FakeResponse = { status: 0, body: null, headers: {} };
+    await routes.handle(request({ method, body }) as never, res as never, url(path), {
+      mayAdd: (slug) => may.includes(slug),
+    });
+    return res;
+  };
+  const refused = await ask("PATCH", `/api/rooms/${room.id}`, { members: ["alpha", "beta", "gamma"] }, []);
+  const nobody = await ask("PATCH", `/api/rooms/${room.id}`, { members: ["alpha", "beta", "ghost"] }, []);
+  assert.deepEqual([refused.status, refused.body], [400, { error: "unknown Bot: gamma" }]);
+  assert.deepEqual([nobody.status, nobody.body], [400, { error: "unknown Bot: ghost" }]);
+  assert.equal((await rooms.get(room.id))!.members.length, 2);
+  const made = await ask("POST", "/api/rooms", { name: "Nova", members: ["alpha", "gamma"] }, ["alpha"]);
+  assert.deepEqual([made.status, made.body], [400, { error: "unknown Bot: gamma" }]);
+  assert.equal((await rooms.list()).length, 1);
+  const added = await ask("PATCH", `/api/rooms/${room.id}`, { members: ["beta", "gamma"] }, ["gamma"]);
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  // One that left the room is added again like any other.
+  const back = await ask("PATCH", `/api/rooms/${room.id}`, { members: ["alpha", "beta", "gamma"] }, ["gamma"]);
+  assert.deepEqual([back.status, back.body], [400, { error: "unknown Bot: alpha" }]);
+  await done();
+});

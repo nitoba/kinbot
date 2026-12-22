@@ -2,7 +2,7 @@
 // to its permissions and to the rooms and bots its scope names, on every kind of thing a request can name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatsInScope, threadBotsOf, type GateWorld } from "./gate.mts";
+import { chatsInScope, threadBotsOf, threadRoomsOf, type GateWorld } from "./gate.mts";
 import { gated, gateFor, membership, ORG_A, ORG_B, person, world } from "./fake-gate.mts";
 import { can } from "./permission-check.mts";
 import { ACTION_PERMISSION, ACTION_ROLE, roleRank, type OrgAction } from "./route-classes.mts";
@@ -253,4 +253,55 @@ test("deleting a bot is its own permission, inside managing it: managing alone d
     { bots: { manage: { only: ["alpha"] }, delete: { all: true } } },
   ])
     assert.deepEqual(parsePermissions(outside), { ok: false, code: "bad-permissions" }, JSON.stringify(outside));
+});
+
+const readsThread = async (held: Membership, at: GateWorld) =>
+  (await gateFor(person(held), { world: at }).ask("GET", "/api/thread-meta?thread=thread%3Aa")).allow;
+const managing = (bots: Permissions["bots"]["manage"], rooms: Permissions["rooms"]["read"]) =>
+  custom((p) => {
+    p.bots.manage = bots;
+    p.rooms.read = rooms;
+  });
+
+test("a role that manages a bot has none of its conversations in rooms it doesn't read, whatever bots it manages", async () => {
+  const roomOf = (id: string, parentId: string | null = null) => ({
+    ...custumWorld,
+    threadRoom: () => ({ id, parentId }),
+  });
+  for (const bots of [{ only: ["alpha"] }, { all: true as const }]) {
+    assert.equal(await readsThread(managing(bots, { only: ["roomA1"] }), roomOf("roomA1")), true);
+    assert.equal(await readsThread(managing(bots, { only: ["roomA1"] }), roomOf("roomD1", "roomA1")), true);
+    assert.equal(await readsThread(managing(bots, { only: ["roomA2"] }), roomOf("roomA1")), false);
+    assert.equal(
+      await readsThread(managing(bots, null), { ...custumWorld, threadRoom: () => null }),
+      true,
+      "the bot's own chat",
+    );
+  }
+  assert.equal(await readsThread(membership(ORG_A, "admin"), roomOf("roomA1")), true);
+  // The lists of chats keep to the same.
+  const rooms = [
+    { id: "roomA1", members: [{ slug: "alpha", threadId: "t1" }] },
+    { id: "roomD1", parentId: "roomA1", members: [{ slug: "alpha", threadId: "t2" }] },
+    { id: "roomA2", members: [{ slug: "alpha", threadId: "t3" }] },
+  ];
+  const claims = new Map(["t1", "t2", "t3", "main"].map((id) => [id, [ORG_A]] as const));
+  const bots = threadBotsOf({ bots: [{ slug: "alpha", mainThreadId: "main" }], rooms });
+  const { verdict } = await gated(person(managing({ all: true }, { only: ["roomA1"] })), "GET", "/api/chat-titles", {
+    world: custumWorld,
+  });
+  assert.ok(verdict.allow && verdict.scope);
+  const sees = chatsInScope(verdict.scope, claims, bots, threadRoomsOf(rooms));
+  assert.deepEqual(["t1", "t2", "t3", "main"].filter(sees), ["t1", "t2", "main"]);
+});
+
+test("a person opens no room and no discussion of the owner's kind: those routes stay the server owner's", async () => {
+  const held = custom((p) => {
+    p.rooms = { read: { all: true }, post: { all: true }, approve: { all: true } };
+    p.bots = { private: { all: true }, manage: { all: true }, delete: { all: true } };
+    p.org.settings = true;
+  });
+  assert.equal(await allowed(held, "PATCH", "/api/rooms/roomA1"), true);
+  assert.equal(await allowed(held, "POST", "/api/rooms"), false);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA1/discussions"), false);
 });

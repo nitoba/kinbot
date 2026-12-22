@@ -900,6 +900,12 @@ export function createMemoryLedger({
         return { ok: true, entry };
       }),
 
+    /** Whether an entry is a fact for every bot, kept in the organization's shared memory. */
+    isShared: async (bot: LedgerBot, id: string): Promise<boolean> => {
+      const ledger = await readLedger(bot.slug);
+      return Boolean(ledger?.entries.find((entry) => entry.id === id)?.scope === "shared");
+    },
+
     /** What a chat's turn saved and what it left waiting, for the chips under the answer. */
     forRun: async (bot: LedgerBot, threadId: string, runId: string | null): Promise<MemoryEntry[]> => {
       const ledger = await readLedger(bot.slug);

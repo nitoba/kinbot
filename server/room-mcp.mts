@@ -10,7 +10,7 @@ import type { RoomDiscussionFlow } from "./room-routes.mts";
 import { isResolved, type RoomDiscussions } from "./room-discussions.mts";
 import { ROOM_RUN_OVER, type ChainRun } from "./room-lines.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
-import { isGuest, readAuthor } from "./room-author.mts";
+import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
@@ -111,6 +111,7 @@ export function createRoomMcpTools({
   roster,
   projection,
   guestBlockers,
+  guestMayAdd = () => true,
   privateRunning,
   log = () => {},
 }: {
@@ -125,6 +126,11 @@ export function createRoomMcpTools({
    * brings in only bots that can be shared with people; without it, a person's turn opens none.
    */
   guestBlockers?: (slug: string) => Promise<string[]>;
+  /**
+   * (stage 4) Whether the person whose turn it is may bring this bot into a discussion of the channel: a custom role only one
+   * it talks alone with or manages. One it may not is answered as one that isn't there.
+   */
+  guestMayAdd?: (author: MessageAuthor, slug: string, channel: Room) => boolean;
   /**
    * (stage 3, security) Whether a private chat of this bot is running (private-chats.mts). The tool server isn't told which thread
    * called, so while one is, no discussion opens: a person's private words would be carried into a room others read.
@@ -165,7 +171,11 @@ export function createRoomMcpTools({
     const [channel] = answering;
     const turn = answeringTurn(channel, slug)!;
 
-    const bots = await roster();
+    const author = turn.fromKey ? null : readAuthor(turn.author);
+    const inChannel = new Set(channel.members.map((member) => member.slug));
+    const bots = (await roster()).filter(
+      (bot) => !isGuest(author) || inChannel.has(bot.slug) || guestMayAdd(author, bot.slug, channel),
+    );
     const teammates: string[] = [];
     for (const wantedBot of Array.isArray(args.with) ? args.with : []) {
       const label = String(wantedBot ?? "").trim();
@@ -184,7 +194,6 @@ export function createRoomMcpTools({
     );
     // (stage 2.11) The person's words go on in the discussion as theirs: every bot in it must be one that can run for them,
     // or the discussion would be a way round the lock the channel keeps (a teammate the person could not reach there).
-    const author = turn.fromKey ? null : readAuthor(turn.author);
     if (isGuest(author)) {
       const blocked: string[] = [];
       for (const bot of [slug, ...teammates]) {

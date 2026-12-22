@@ -17,6 +17,7 @@ import {
   parseMemorySettings,
   type MemoryEntry,
   type MemoryReviewEvent,
+  type MemorySource,
   type MemorySettings,
   type MemoryTurnSummary,
 } from "../shared/memory-review.mts";
@@ -83,6 +84,31 @@ type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean
 const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const toolError = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+/**
+ * (stage 4) What a request may see and change of a bot's memory, for a custom role; null for everyone else. `reads`: whether
+ * the conversation is one the person reads (a room of theirs, their own private chat). `shared`: whether they may change the
+ * memory every bot of the organization reads.
+ */
+export type MemoryLimits = { reads: (threadId: string) => boolean; shared: boolean };
+const HIDDEN_SOURCE = "A conversation";
+/** A source without what tells of a conversation the person doesn't read: only its kind is left. */
+function shownSource(source: MemorySource, reads: MemoryLimits["reads"]): MemorySource {
+  if (source.kind === "owner" || source.kind === "earlier" || (source.threadId && reads(source.threadId)))
+    return source;
+  return { kind: source.kind, ...(source.outside ? { outside: source.outside } : {}), label: HIDDEN_SOURCE };
+}
+export function shownEntry(entry: MemoryEntry, limits: MemoryLimits | null): MemoryEntry {
+  if (!limits) return entry;
+  // The run is the conversation it was saved in: an edited memory's is the one it had before.
+  const saved = (entry.from ?? entry.source).threadId;
+  return {
+    ...entry,
+    source: shownSource(entry.source, limits.reads),
+    ...(entry.from ? { from: shownSource(entry.from, limits.reads) } : {}),
+    ...(saved && limits.reads(saved) ? {} : { runId: null }),
+  };
+}
+
 export const MEMORY_REMEMBER_TOOL = {
   name: "memory_remember",
   title: "Remember something",
@@ -134,6 +160,7 @@ export function createMemoryReview({
   restore = (value) => value,
   privateHold,
   guestCheck,
+  limitsOf = async () => null,
 }: {
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
@@ -168,9 +195,11 @@ export function createMemoryReview({
    * (stage 3, security) The tool guard let this call through because a private chat may ask to remember (guest-turn-tools.mts
    * `PRIVATE_CHAT_OK`). When the call was not held for a chat after all (its turn ended, it couldn't be told apart), the same guard is
    * asked again as for any other tool, private chats counted: a Member's turn anywhere still may not have the bot write its memory.
-   * Says why not, or null.
+   * Says why not, or null. `everyBot`: it is for the shared memory, which a custom role changes only when it manages every bot.
    */
-  guestCheck?: (slug: string) => Promise<string | null>;
+  guestCheck?: (slug: string, everyBot: boolean) => Promise<string | null>;
+  /** (stage 4) What the one who asks may see and change of this bot's memory; null: all of it. */
+  limitsOf?: (req: IncomingMessage, slug: string) => Promise<MemoryLimits | null>;
 }) {
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({
@@ -205,7 +234,7 @@ export function createMemoryReview({
         if (!bot) return toolError("No such bot.");
         const held = await privateHold?.(bot.slug, args as Record<string, unknown>);
         if (held?.held) return toolJson({ result: held.refused ? "refused" : "pending", message: held.message });
-        const refusal = await guestCheck?.(bot.slug);
+        const refusal = await guestCheck?.(bot.slug, args.everyBot === true);
         if (refusal) return toolError(refusal);
         const current = await settings.get(bot.slug);
         const result = await ledger.remember(
@@ -226,8 +255,8 @@ export function createMemoryReview({
   const BASE =
     /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u;
 
-  const answer = (res: ServerResponse, result: LedgerResult, status = 200) => {
-    if (result.ok) return send(res, status, { entry: mask(result.entry) }, noStore);
+  const answer = (res: ServerResponse, result: LedgerResult, limits: MemoryLimits | null, status = 200) => {
+    if (result.ok) return send(res, status, { entry: mask(shownEntry(result.entry, limits)) }, noStore);
     const http = result.code === "not-found" ? 404 : result.code === "invalid" || result.code === "secret" ? 400 : 409;
     return send(
       res,
@@ -236,7 +265,7 @@ export function createMemoryReview({
         error: result.message,
         code: result.code,
         ...(result.found ? { found: result.found } : {}),
-        ...(result.entry ? { entry: result.entry } : {}),
+        ...(result.entry ? { entry: shownEntry(result.entry, limits) } : {}),
       }),
       noStore,
     );
@@ -361,20 +390,19 @@ export function createMemoryReview({
       const bot = await botOf(slug);
       if (!bot) return (send(res, 404, { error: "No such bot." }, noStore), true);
       try {
+        const limits = await limitsOf(req, slug);
         if (reads && part === "review") {
           const current = await settings.get(slug);
-          return (send(res, 200, mask(await ledger.review(bot, current, fileEvidence(slug))), noStore), true);
+          const found = await ledger.review(bot, current, fileEvidence(slug));
+          const entries = found.entries.map((entry) => shownEntry(entry, limits));
+          return (send(res, 200, mask({ ...found, entries }), noStore), true);
         }
-        if (reads)
-          return (
-            send(
-              res,
-              200,
-              mask(await turn(bot, url.searchParams.get("thread") ?? "", url.searchParams.get("run") || null)),
-              noStore,
-            ),
-            true
-          );
+        if (reads) {
+          const thread = url.searchParams.get("thread") ?? "";
+          // A conversation the person doesn't read saved nothing, as far as they are told.
+          const asked = limits && !limits.reads(thread) ? "" : thread;
+          return (send(res, 200, mask(await turn(bot, asked, url.searchParams.get("run") || null)), noStore), true);
+        }
         requireJson(req);
         const body = (await readBody(req, 16 << 10)) ?? {};
         if (part === "settings") {
@@ -389,13 +417,27 @@ export function createMemoryReview({
           emit({ slug, action: "settings" });
           return (send(res, 200, { settings: next }, noStore), true);
         }
-        if (!id) return (answer(res, await ledger.add(bot, body), 201), true);
-        if (action)
+        if (!id) return (answer(res, await ledger.add(bot, body), limits, 201), true);
+        if (limits && !limits.shared && (await ledger.isShared(bot, decodeURIComponent(id))))
           return (
-            answer(res, await ledger[action as "keep" | "decline" | "forget" | "restore"](bot, decodeURIComponent(id))),
+            send(
+              res,
+              403,
+              { error: "Only who manages every bot changes the memory they all read.", code: "shared-memory" },
+              noStore,
+            ),
             true
           );
-        return (answer(res, await ledger.edit(bot, decodeURIComponent(id), body, { asStored: restore })), true);
+        if (action)
+          return (
+            answer(
+              res,
+              await ledger[action as "keep" | "decline" | "forget" | "restore"](bot, decodeURIComponent(id)),
+              limits,
+            ),
+            true
+          );
+        return (answer(res, await ledger.edit(bot, decodeURIComponent(id), body, { asStored: restore }), limits), true);
       } catch (error) {
         const failed = error as { status?: number; message?: string };
         if (failed.status) return (send(res, failed.status, { error: failed.message }, noStore), true);

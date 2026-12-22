@@ -276,14 +276,8 @@ export function createFineAccess(deps: FineAccessDeps) {
     upGate: { server: gate.server, saw: access.sawServer },
     handle: async (req: IncomingMessage, res: ServerResponse, url: URL) =>
       (await toolRoutes.handle(req, res, url)) || (await approvalRoutes.handle(req, res, url)),
-    /** At the start: the bots and the MCP servers there are, and behind that what each Executor has. */
-    seed: async () => {
-      await access.seed();
-      void deps
-        .existingBots()
-        .then(access.baseline)
-        .catch(() => {});
-    },
+    /** At the start: the bots and the MCP servers there are. No Executor is asked anything until something needs it. */
+    seed: () => access.seed(),
     /**
      * Before Kinbot changes what is connected (Executor, MCP servers): what is connected now is written down. The change waits only a
      * moment for one that doesn't answer: it may be how the owner fixes it. The answer is whether that could be done for `at`, the

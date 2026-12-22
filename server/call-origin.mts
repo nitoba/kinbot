@@ -8,15 +8,19 @@ export function createCallOrigin({
   rooms,
   threads,
   projectOf,
+  mainOf,
 }: {
   rooms: () => Promise<readonly LateRoom[]>;
-  /** Every thread T3 has, helpers too, as they are now. */
-  threads: () => Promise<readonly LateThread[]>;
+  /** Every thread there is where this bot lives, helpers too, as they are now. It throws when a machine can't say. */
+  threads: (slug: string) => Promise<readonly LateThread[]>;
   projectOf: (slug: string) => Promise<string | null>;
+  mainOf: (slug: string) => Promise<string | null>;
 }) {
   return async (slug: string, threadId: string | null = null): Promise<CallPlace[]> => {
-    const [inRooms, all, projectId] = await Promise.all([rooms(), threads(), projectOf(slug)]);
+    const [inRooms, all, projectId, main] = await Promise.all([rooms(), threads(slug), projectOf(slug), mainOf(slug)]);
     const byId = new Map(all.map((thread) => [thread.id, thread]));
+    // A list without the bot's own main conversation isn't the whole of where it talks.
+    if (main && !byId.has(main)) return [];
     const roomOf = new Map<string, LateRoom>();
     const found = new Set<string>();
     for (const room of inRooms) {
@@ -34,8 +38,11 @@ export function createCallOrigin({
       for (const thread of all) {
         if (!isLive(thread)) continue;
         const root = rootOf(thread.id);
+        // Work going on for a conversation that isn't in the list may be for this bot's.
+        if (!byId.has(root)) return [];
         if (roomOf.has(root) || (projectId && byId.get(root)?.projectId === projectId)) found.add(root);
       }
+    if ([...found].some((id) => !byId.has(id))) return [];
     return [...found].map((id) => {
       const room = roomOf.get(id);
       return {

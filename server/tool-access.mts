@@ -36,6 +36,7 @@ import {
 import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
 import { createExistedMark } from "./existed-mark.mts";
 import { replaceFile } from "./safe-write.mts";
+import { withTimeout } from "./timeout.mts";
 
 const failure = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -50,6 +51,13 @@ export type AccessFile = {
   bots: string[];
   /** Per Executor, the apps it had at its first list, in any state (one with its sign-in run out was there too); "mcp": the owner's MCP servers at the first start. */
   baselines: Record<string, string[]>;
+  /**
+   * Bots there were when the owner started over: they stand at the defaults, and what they were before that nobody can say any more,
+   * so an app that was there may be put back as it was by hand.
+   */
+  startedOver: string[];
+  /** Per such bot, the apps the owner put back as they were. */
+  free: Record<string, string[]>;
   /** Of those, the ones not signed in then and not seen signed in since: nothing says they ever were, so the page leaves them out. */
   idle: Record<string, string[]>;
   /** Per Executor, the apps seen connected after that: they stay limited for a bot of before even while the list can't be read. */
@@ -88,6 +96,8 @@ function parseFile(value: unknown): AccessFile | null {
     seededAt: value.seededAt,
     bots: value.bots,
     baselines: value.baselines,
+    startedOver: strings(value.startedOver) ? value.startedOver : [],
+    free: lists(value.free) ? value.free : {},
     idle: lists(value.idle) ? value.idle : {},
     later: lists(value.later) ? value.later : {},
     settings,
@@ -95,21 +105,31 @@ function parseFile(value: unknown): AccessFile | null {
   };
 }
 
-const emptyFile = async (bots: readonly string[]): Promise<AccessFile> => ({
+const emptyFile = (bots: readonly string[], startedOver: readonly string[] = []): AccessFile => ({
   version: 1,
   seededAt: new Date().toISOString(),
   bots: [...bots],
   baselines: {},
+  startedOver: [...startedOver],
+  free: {},
   idle: {},
   later: {},
   settings: {},
   routed: {},
 });
 
+/** Whether the file holds a limit: one that only says what was there is no loss. */
+const decided = (file: AccessFile) =>
+  file.startedOver.length > 0 ||
+  [file.settings, file.later].some((part) => Object.values(part).some((one) => size(one) > 0));
+const size = (value: BotAccess | readonly unknown[]) =>
+  Array.isArray(value) ? value.length : Object.keys((value as BotAccess).apps).length;
+
 export function createToolAccessStore({
   file,
   existingBots,
   markFile,
+  readOnly = false,
   beforeWrite = () => {},
   log = () => {},
 }: {
@@ -117,6 +137,8 @@ export function createToolAccessStore({
   /** Where it is written, away from `file`, that `file` was made once. */
   markFile?: string;
   existingBots: () => Promise<readonly string[]>;
+  /** Another profile's, only read: nothing is made there. */
+  readOnly?: boolean;
   beforeWrite?: () => void;
   log?: (line: string) => void;
 }) {
@@ -144,7 +166,7 @@ export function createToolAccessStore({
     try {
       const parsed = parseFile(JSON.parse(text));
       if (parsed) {
-        await mark.put();
+        if (!readOnly && decided(parsed)) await mark.put();
         return parsed;
       }
     } catch {}
@@ -156,20 +178,23 @@ export function createToolAccessStore({
     beforeWrite();
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
-    await mark.put();
+    if (decided(next)) await mark.put();
   }
 
   /** The file, written at the first use when there is none. */
   async function seeded(): Promise<Read> {
     const found = await load();
     if (found !== null) return found;
-    const made = await emptyFile(await existingBots());
+    const made = emptyFile(await existingBots());
+    if (readOnly) return made;
     await save(made);
     return made;
   }
 
   return {
     read: (): Promise<Read> => exclusive(seeded),
+    /** A bot made after the first start is limited with nothing written about it: that must not be lost quietly either. */
+    noteLimit: () => mark.put(),
     /** Whether what can't be read is a file that was there and is gone. */
     missing: () =>
       exclusive(async () => {
@@ -194,7 +219,7 @@ export function createToolAccessStore({
     reset: () =>
       exclusive(async () => {
         await fs.rename(file, `${file}.unreadable-${Date.now()}`).catch(() => {});
-        await save(await emptyFile([]));
+        await save(emptyFile([], await existingBots().catch(() => [])));
       }),
   };
 }
@@ -204,9 +229,14 @@ export type ToolAccessStore = ReturnType<typeof createToolAccessStore>;
 export function stateOf(file: AccessFile, slug: string, key: string, app: string): AppState | "default" {
   const stored = file.settings[slug]?.apps;
   if (stored && Object.hasOwn(stored, app)) return stored[app]!;
+  if (file.free[slug]?.includes(app)) return "unchanged";
   const before = file.baselines[key];
   return file.bots.includes(slug) && (!before || before.includes(app)) ? "unchanged" : "default";
 }
+
+/** Whether "as before" can be said of this app for this bot. */
+const wasHere = (file: AccessFile, slug: string, key: string, id: string) =>
+  (file.bots.includes(slug) || file.startedOver.includes(slug)) && (file.baselines[key]?.includes(id) ?? key === "mcp");
 
 // ---------- what the apps have ----------
 
@@ -336,6 +366,7 @@ export function createToolAccess({
   store,
   catalog,
   executorOn,
+  listMs = 2_000,
   mcpServers = async () => [],
   allServers,
   always = async () => [],
@@ -347,6 +378,8 @@ export function createToolAccess({
   catalog: ToolCatalog;
   /** Whether this bot gets Executor at all. */
   executorOn: (slug: string) => boolean;
+  /** How long a call of a bot nobody limited waits for the apps' list, before it is taken as one that can't be read. */
+  listMs?: number;
   /** Every MCP server of the owner's there is now, for the first list; it throws when that can't be told. */
   allServers?: () => Promise<readonly string[]>;
   /** The owner's MCP servers this bot has. */
@@ -362,11 +395,41 @@ export function createToolAccess({
   const served = new Map<string, ToolFacts[]>();
   /** A list an MCP server gives in pages, until its last one: a part is never taken for the whole. */
   const pages = new Map<string, { tools: ToolFacts[]; next: string }>();
+  /** The Executors whose list came empty: read, with nothing to write down. */
+  const empty = new Set<string>();
+  /** Whether T3 said it can't list MCP servers at all. */
+  let noServers = false;
+  /**
+   * An Executor whose address alone changed (the same organization, and no bot at the old address any more) is the one there was: what
+   * was written of it holds at the new one.
+   */
+  async function sameExecutor(key: string) {
+    const file = await store.read();
+    if (file === "unreadable" || file.baselines[key]) return;
+    const organization = key.slice(key.lastIndexOf("|"));
+    const inUse = new Set(file.bots.map((slug) => catalog.key(slug)));
+    const old = Object.keys(file.baselines).findLast(
+      (one) => one !== "mcp" && one.includes("|") && one.endsWith(organization) && !inUse.has(one),
+    );
+    if (!old) return;
+    await store.change((next) => {
+      if (next.baselines[key] || !next.baselines[old]) return false;
+      for (const part of [next.baselines, next.idle, next.later])
+        if (part[old]) {
+          part[key] = part[old];
+          delete part[old];
+        }
+    });
+  }
+
   /** The apps of the bot's Executor, with what was there at their first list written down. */
   async function apps(slug: string): Promise<CatalogApp[] | null> {
     const key = catalog.key(slug);
+    if (key) await sameExecutor(key);
     const list = await catalog.apps(slug);
     if (!key || !list) return null;
+    // An Executor with nothing in it says nothing of what was there: it may be one that isn't ready yet.
+    if (!list.length) return (empty.add(key), list);
     const file = await store.read();
     if (file === "unreadable") return list;
     const connected = list.filter((app) => app.connected).map((app) => app.id);
@@ -389,15 +452,20 @@ export function createToolAccess({
   }
 
   /** Whether the bot is limited by what is written down alone, with no question to Executor. */
-  const knownLimited = (file: AccessFile, slug: string) =>
-    Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:")) ||
-    !file.bots.includes(slug) ||
-    Boolean(file.later[catalog.key(slug) ?? ""]?.length);
+  const knownLimited = (file: AccessFile, slug: string) => {
+    const key = catalog.key(slug) ?? "";
+    if (Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:"))) return true;
+    const apart = (id: string) => !file.free[slug]?.includes(id);
+    if (file.later[key]?.some(apart)) return true;
+    // Started over: free only when every app was put back.
+    return !file.bots.includes(slug) && (!file.baselines[key] || file.baselines[key].some(apart));
+  };
 
   /** The bots of before that would lose Executor's programs if this app, of any of these names, were connected to it now. */
   async function wouldLimit(key: string, ids: readonly string[]): Promise<string[]> {
     const file = await store.read();
-    if (file === "unreadable") return [];
+    // With nothing written down yet, what is connected now will count as there before.
+    if (file === "unreadable" || !file.baselines[key]) return [];
     if (ids.some((id) => file.baselines[key]?.includes(id) || file.later[key]?.includes(id))) return [];
     return file.bots.filter((slug) => executorOn(slug) && catalog.key(slug) === key && !knownLimited(file, slug));
   }
@@ -410,10 +478,16 @@ export function createToolAccess({
     const file = await store.read();
     if (file === "unreadable") return true;
     if (Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:"))) return true;
-    if (!file.bots.includes(slug)) return true;
-    const list = await apps(slug).catch(() => undefined);
+    if (!file.bots.includes(slug) && !file.free[slug]?.length) {
+      await store.noteLimit();
+      return true;
+    }
+    const list = await withTimeout(apps(slug), listMs, "Executor didn't list its apps in time").catch(() => undefined);
     // Unlistable, and nobody limited this bot: it stays as it was, unless an app was already connected since.
-    if (!list) return Boolean(file.later[catalog.key(slug) ?? ""]?.length);
+    if (!list) {
+      const known = await store.read();
+      return known === "unreadable" || knownLimited(known, slug);
+    }
     const after = await store.read();
     if (after === "unreadable") return true;
     const key = catalog.key(slug)!;
@@ -523,7 +597,10 @@ export function createToolAccess({
   async function ensureServers() {
     const file = await store.read();
     if (!allServers || file === "unreadable" || file.baselines.mcp) return;
-    const names = await allServers().catch(() => null);
+    const names = await allServers().catch((error: { unsupported?: unknown }) => {
+      noServers = error?.unsupported === true;
+      return null;
+    });
     if (names)
       await store.change((next) => {
         if (next.baselines.mcp) return false;
@@ -566,7 +643,7 @@ export function createToolAccess({
         ...(app.icon ? { icon: app.icon } : {}),
         ...(app.domain ? { domain: app.domain } : {}),
         level: state === "unchanged" ? null : state.level,
-        wasHere: file.bots.includes(slug) && (file.baselines[key]?.includes(app.id) ?? false),
+        wasHere: wasHere(file, slug, key, app.id),
         connected: app.connected,
         limitable: true,
         tools:
@@ -590,7 +667,7 @@ export function createToolAccess({
         id,
         name,
         level: !limitable || shown === "unchanged" ? null : shown.level,
-        wasHere: file.bots.includes(slug) && (file.baselines.mcp?.includes(id) ?? true),
+        wasHere: wasHere(file, slug, "mcp", id),
         connected: true,
         limitable,
         tools:
@@ -642,7 +719,7 @@ export function createToolAccess({
           throw failure("That tool isn't in the app.", 404, "no-tool");
         after = withTool(before, choice.tool, choice.level, tools, now().toISOString());
       } else if (choice.level === null) {
-        if (!(file.bots.includes(slug) && (file.baselines[key]?.includes(id) ?? key === "mcp")))
+        if (!wasHere(file, slug, key, id))
           throw failure("This app wasn't there before, so there is no way it was.", 409, "not-before");
         after = "unchanged";
       } else after = withLevel(before, choice.level, tools, now().toISOString());
@@ -651,8 +728,13 @@ export function createToolAccess({
       // Taking the change back would let the bot do more: something of what it could do is gone.
       result = { before, after, tightened: loosens(after, before, tools) };
       const own = (file.settings[slug] ??= { apps: {} });
-      if (after === "unchanged") delete own.apps[id];
-      else own.apps[id] = after;
+      const free = (file.free[slug] ?? []).filter((one) => one !== id);
+      if (after === "unchanged") {
+        delete own.apps[id];
+        if (!file.bots.includes(slug)) free.push(id);
+      } else own.apps[id] = after;
+      if (free.length) file.free[slug] = free;
+      else delete file.free[slug];
     });
     onChange(slug);
     return result;
@@ -691,13 +773,33 @@ export function createToolAccess({
       }
       await Promise.all([ensureServers(), ...[...firstOf.values()].map((slug) => apps(slug).catch(() => {}))]);
     },
+    /**
+     * Whether what there is now is written down, so that what is added next can be told from it: of this Executor, or of the MCP
+     * servers ("mcp"). One with nothing in it, or a T3 that has no such list, has nothing to tell.
+     */
+    ready: async (key: string) => {
+      const file = await store.read();
+      return file === "unreadable" || Boolean(file.baselines[key]) || (key === "mcp" ? noServers : empty.has(key));
+    },
+    /** The levels of a bot that comes from another profile, as they were there; one of before there stays so here. */
+    adopt: (slug: string, from: BotAccess) =>
+      store.change((next) => {
+        next.settings[slug] = { apps: { ...from.apps, ...next.settings[slug]?.apps } };
+      }),
     /** A bot that goes takes its settings with it, or one made later with its name would have them. */
     forget: (slug: string) =>
       store
         .change((next) => {
-          const had = next.bots.includes(slug) || next.settings[slug] || next.routed[slug];
+          const had =
+            next.bots.includes(slug) ||
+            next.startedOver.includes(slug) ||
+            next.settings[slug] ||
+            next.routed[slug] ||
+            next.free[slug];
           if (!had) return false;
           next.bots = next.bots.filter((one) => one !== slug);
+          next.startedOver = next.startedOver.filter((one) => one !== slug);
+          delete next.free[slug];
           delete next.settings[slug];
           delete next.routed[slug];
         })

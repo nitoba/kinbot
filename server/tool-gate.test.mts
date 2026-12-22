@@ -12,7 +12,7 @@ import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate, parseToolPath } from "./tool-gate.mts";
-import { classifyTool, loosens, signature, withLevel, type ToolFacts } from "../shared/tool-access.mts";
+import { classifyTool, loosens, presetLevel, signature, withLevel, type ToolFacts } from "../shared/tool-access.mts";
 
 const TOOLS: ToolFacts[] = [
   { name: "messages.list", description: "List e-mails", readOnly: true },
@@ -73,6 +73,7 @@ type Options = {
   dir?: string;
   servers?: () => Promise<string[]>;
   markFile?: string;
+  listMs?: number;
 };
 
 async function setup(t: TestContext, options: Options = {}) {
@@ -85,10 +86,12 @@ async function setup(t: TestContext, options: Options = {}) {
   const executor = await fakeExecutor(t);
   const apps = [{ id: "app_1", slug: "gmail", name: "Gmail", status: "connected" }];
   const tools = new Map<string, ToolFacts[]>([["app_1", [...TOOLS]]]);
+  /** Which Executor it is, and what its list waits for. */
+  const where: { key: string; hold: Promise<void> | null } = { key: "executor|org", hold: null };
   const catalog = createToolCatalog({
     source: () => ({
-      key: "executor|org",
-      apps: async () => apps,
+      key: where.key,
+      apps: async () => (await where.hold, apps),
       tools: async (id) => tools.get(id) ?? [],
     }),
   });
@@ -102,6 +105,7 @@ async function setup(t: TestContext, options: Options = {}) {
     catalog,
     executorOn: () => true,
     allServers: options.servers,
+    ...(options.listMs ? { listMs: options.listMs } : {}),
   });
   const asked: string[] = [];
   const approvals = createCallApprovals({
@@ -170,6 +174,7 @@ async function setup(t: TestContext, options: Options = {}) {
     apps,
     tools,
     catalog,
+    where,
     access,
     accessFile,
     approvals,
@@ -599,6 +604,92 @@ test("a levels file that is gone refuses as an unreadable one does, and says so;
   assert.equal((await again.access.view("notas", false)).missing, false, "one that is there but damaged isn't gone");
 });
 
+test("a lost file with nothing decided in it is no loss: everything is as before", async (t) => {
+  const mark = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-mark-"));
+  t.after(() => fs.rm(mark, { recursive: true, force: true }));
+  const markFile = path.join(mark, "tool-access-made");
+  const { tool, access, accessFile, dir } = await setup(t, { old: ["notas"], markFile });
+  await access.baseline(["notas"]);
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  await fs.rm(accessFile);
+  const moved = await setup(t, { old: ["notas"], markFile, dir });
+  assert.equal((await moved.access.view("notas", false)).unreadable, false);
+  assert.equal((await moved.tool("notas", "execute", { code: "1" })).said, "ran");
+  // A bot made since is limited, with nothing written about it yet: losing that is a loss.
+  assert.match((await moved.tool("nova", "execute", { code: "1" })).said, /programs can't be checked/);
+  await fs.rm(accessFile);
+  const lost = await setup(t, { old: ["notas", "nova"], markFile, dir });
+  assert.match((await lost.tool("nova", "execute", { code: "1" })).said, /programs can't be checked/);
+  assert.equal((await lost.access.view("nova", false)).missing, true);
+});
+
+test("after starting over every bot is limited, and an app that was there can be put back as before", async (t) => {
+  const { apps, tools, catalog, tool, call, access, accessFile } = await setup(t, { old: ["notas"], holdMs: 10 });
+  await fs.writeFile(accessFile, "{ broken");
+  await access.reset();
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /Waiting/);
+  const gmail = async () => (await access.view("notas", false)).apps[0]!;
+  assert.deepEqual([(await gmail()).level, (await gmail()).wasHere], ["write", true]);
+  await assert.rejects(access.set("notas", "gmail", { level: null }, { tightenOnly: true }), { status: 403 });
+  await access.set("notas", "gmail", { level: null });
+  assert.equal((await gmail()).level, null);
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran", "every app of its is as before");
+  assert.equal((await call("notas", "tools.gmail.messages.send", input)).said, "ran");
+  // An app connected after that is new, and a level picked again counts.
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  await assert.rejects(access.set("notas", "bank", { level: null }), { status: 409 });
+  await access.set("notas", "gmail", { level: "none" });
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /No access/);
+});
+
+test("an Executor whose first list is empty has nothing written of it, and limits nobody when its apps show up", async (t) => {
+  const { apps, catalog, tool, access } = await setup(t, { old: ["notas"] });
+  const [gmail] = apps.splice(0);
+  await access.baseline(["notas"]);
+  assert.equal(await access.ready("executor|org"), true, "it did answer");
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  apps.push(gmail!);
+  catalog.invalidate();
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  assert.deepEqual(await access.wouldLimit("executor|org", ["bank"]), ["notas"], "and it is written down now");
+});
+
+test("another address for the same Executor keeps what was written of it", async (t) => {
+  const { apps, tools, catalog, where, tool, access } = await setup(t, { old: ["notas"] });
+  await access.baseline(["notas"]);
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  where.key = "https://new.example|org";
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  // Another organization's is another Executor: what it has now is what was there.
+  where.key = "https://new.example|other";
+  catalog.invalidate();
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+});
+
+test("a bot nobody limited doesn't wait for an Executor slow to list its apps", async (t) => {
+  const { where, catalog, tool, access } = await setup(t, { old: ["notas"], listMs: 40 });
+  await access.baseline(["notas"]);
+  catalog.invalidate();
+  where.hold = new Promise(() => {});
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+});
+
+test("a bot that comes from another profile keeps the levels it had there", async (t) => {
+  const { access, call } = await setup(t);
+  const there = await setup(t, { old: ["notas"] });
+  await there.access.set("notas", "gmail", { level: "none" });
+  const { settings } = JSON.parse(await fs.readFile(there.accessFile, "utf8"));
+  await access.adopt("notas-2", settings.notas);
+  assert.match((await call("notas-2", "tools.gmail.messages.list", {})).said, /No access/);
+});
+
 test("a bot's yes to a question of Executor's passes only while it may still make the call it is about", async (t) => {
   const { executor, call, send, access } = await setup(t, { old: ["notas"] });
   await access.set("notas", "gmail", { level: "write" });
@@ -735,8 +826,8 @@ test("classification: the tool's own word first, else its name, and writing when
   assert.equal(sig("search_and_delete"), "w:deletes");
   assert.equal(sig("archive", { annotations: { destructiveHint: true } }), "w:deletes");
   assert.equal(sig("balance", { annotations: { readOnlyHint: true } }), "r");
-  assert.equal(sig("balance"), "w", "nothing says it only reads");
-  assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w");
+  assert.equal(sig("balance"), "w:unclear", "nothing says it only reads, nor what it writes");
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w:unclear");
 });
 
 test("classification: a reading word beside a writing one never makes a tool a read", () => {
@@ -751,11 +842,11 @@ test("classification: a reading word beside a writing one never makes a tool a r
     drop_view: "w:deletes",
     "lists.members.subscribe": "w",
     find_and_replace: "w",
-    query: "w",
-    run_query: "w",
+    query: "w:unclear",
+    run_query: "w:unclear",
     get_or_create_user: "w",
-    check_out: "w",
-    mailing_list: "w",
+    check_out: "w:unclear",
+    mailing_list: "w:unclear",
     list_and_delete: "w:deletes",
     read_forward_email: "w:sends",
     fetch_send_queue: "w:sends",
@@ -764,12 +855,49 @@ test("classification: a reading word beside a writing one never makes a tool a r
   for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
   for (const name of ["post_status", "trash_list", "read_and_forward_email"])
     assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
-  assert.equal(sig("get_report", { annotations: { readOnlyHint: false } }), "w", "the server says it writes");
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false } }), "w:unclear", "the server says it writes");
   assert.equal(sig("get_thing", { description: "Deletes the thing" }), "w:deletes");
   // What starts by getting or listing reads, whatever the thing is called; so does what its server says only reads.
   for (const name of ["get_payment", "list_transfers", "payments.list", "get_draft", "search_posts", "users.get_by_id"])
     assert.equal(sig(name), "r", name);
   assert.equal(sig("payment_status", { annotations: { readOnlyHint: true } }), "r");
+});
+
+test("classification: making a message is sending it, and what can't be told apart asks", () => {
+  const marked: Record<string, string> = {
+    create_message: "w:sends",
+    "messages.create": "w:sends",
+    conversations_add_message: "w:sends",
+    addComment: "w:sends",
+    comment_on_issue: "w:sends",
+    create_invitation: "w:sends",
+    "sms.create": "w:sends",
+    send2: "w:sends",
+    bulksend: "w:sends",
+    wire_funds: "w:pays",
+    donate: "w:pays",
+    deleteall: "w:deletes",
+    get_rid_of_user: "w:deletes",
+    execute_sql: "w:unclear",
+    run_script: "w:unclear",
+    frobnicate: "w:unclear",
+    check_off_task: "w:unclear",
+    check_item: "w:unclear",
+    list_item: "w:unclear",
+    "drafts.create": "w",
+    create_draft_message: "w",
+    create_page: "w",
+    update_payload: "w",
+    move_file: "w",
+  };
+  for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
+  assert.equal(sig("go", { description: "Creates a message in the channel" }), "w:sends", "told by its description");
+  for (const name of ["execute_sql", "get_rid_of_user", "deleteall", "send2"])
+    assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
+  for (const name of ["get_payload", "list_messages", "messages.list", "check_status", "list_items", "get_s3_file"])
+    assert.equal(sig(name), "r", name);
+  assert.equal(presetLevel("write", classifyTool({ name: "execute_sql" })), "ask");
+  assert.equal(presetLevel("read", classifyTool({ name: "execute_sql" })), "no");
 });
 
 test("a bot that only reads never gets to a tool that writes by its name", async (t) => {

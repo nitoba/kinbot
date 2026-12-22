@@ -173,14 +173,14 @@ test("levels that are gone say so, with the way out", async () => {
     existingBots: async () => [],
   });
   const gone = createToolAccess({ store, catalog, executorOn: () => true });
-  await gone.seed();
+  await gone.set("atlas", "gmail", { level: "read" });
   rmSync(join(lost, "a.json"));
   answer.routes = createToolAccessRoutes({ access: gone, ...common, knowsBot: async () => true }).handle;
   try {
     await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
     await until(() => text().includes("The access levels are gone"), "the card");
     await env.click(env.buttonNamed("Start over with safe defaults"));
-    assert.ok(text().includes("Every bot goes to the defaults"));
+    assert.match(text(), /Executor's programs, which do many steps at once, turn off/);
     await env.click(env.buttonNamed("Start over with safe defaults"));
     await until(() => radios("Access to Gmail").length > 0, "the page");
   } finally {

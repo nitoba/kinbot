@@ -149,6 +149,7 @@ import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createFineAccess } from "./fine-access.mts";
 import { createCallOrigin } from "./call-origin.mts";
+import { profilePlaces } from "./profile-move-read.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
@@ -4584,7 +4585,7 @@ const fineAccess = createFineAccess({
   allServers: async () => {
     const list = await mcpServers().list();
     // A T3 that can't say has not said "none".
-    if (!list.supported) throw new Error("This T3 Code can't list MCP servers.");
+    if (!list.supported) throw Object.assign(new Error("This T3 Code can't list MCP servers."), { unsupported: true });
     return [
       ...new Set([
         ...Object.keys(list.servers),
@@ -4595,8 +4596,14 @@ const fineAccess = createFineAccess({
   bot: async (slug) => getBot(slug),
   origin: createCallOrigin({
     rooms: () => threadRooms(),
-    threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
+    // A bot on another machine talks there; what it had here before it moved may still be going on.
+    threads: async (slug) => {
+      const here = ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[];
+      const at = [...(await botsByEnvironment())].find(([, bots]) => bots.some((bot) => bot.slug === slug))?.[0];
+      return !at || at === "local" ? here : [...((await shellThreads(false, at)) as LateThread[]), ...here];
+    },
     projectOf: botProject,
+    mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
   }),
   rights: (personId, slug) => botRights(personId, slug),
   organizationPeople: (slug) => {
@@ -4946,6 +4953,11 @@ const profileContext = () => ({
   reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
 });
 const profileMove = createProfileMove({
+  // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
+  carryToolLevels: async (id, from, to) => {
+    const { keysDir: theirKeys, appDir: theirData } = profilePlaces(profileRoot, homedir(), id);
+    await fineAccess.adopt({ keysDir: theirKeys, appDir: theirData, slug: from }, to);
+  },
   home: profileRoot,
   osHome: homedir(),
   primaryPort: cfg.port,
@@ -7735,7 +7747,12 @@ const server = http.createServer(async (req, res) => {
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
     // ("Acesso fino") Before a server is added or changed, what is connected now is written down.
-    if (url.pathname.startsWith("/api/mcp") && req.method !== "GET") await fineAccess.baseline();
+    // One that would be added while T3 can't say what there is waits: nobody could tell it from the ones of before.
+    if (url.pathname.startsWith("/api/mcp") && req.method !== "GET") {
+      const ready = await fineAccess.baseline("mcp");
+      if (!ready && req.method !== "DELETE" && url.pathname !== "/api/mcp/probe")
+        return send(res, 503, { error: tr("tools.notReady.servers"), code: "not-ready" });
+    }
     if (await mcpImportRoutes().handle(req, res, url)) return;
     if (await oauthRoutes().handle(req, res, url)) return;
     if (await mcpRoutes().handle(req, res, url)) {
@@ -7914,7 +7931,11 @@ const server = http.createServer(async (req, res) => {
     // (#306) The Executor of the organization the page is in.
     // ("Acesso fino") Before anything is connected or changed in Executor, what is connected now is written down.
     if (p.startsWith("/api/executor") && req.method !== "GET") {
-      await fineAccess.baseline();
+      const adds = p === "/api/executor/install" || p.startsWith("/api/executor/apps/");
+      const ready = await fineAccess.baseline(
+        adds ? connectionsLink.executorOfOrg(requestOrganization(req)).profile : null,
+      );
+      if (!ready) return send(res, 503, { error: tr("tools.notReady.apps"), code: "not-ready" });
       res.once("finish", () => fineAccess.access.invalidate()); // and what there is after it is read again
     }
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;

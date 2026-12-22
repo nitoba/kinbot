@@ -873,7 +873,7 @@ async function rollbackCommand(flags: Flags) {
     };
     await keysSettled();
     // ("Acesso fino") Said before the switch, while it can still be stopped with Ctrl-C.
-    const ignored = limitsIgnored(target, appKeysDir(homedir(), home));
+    const ignored = limitsIgnored(target, appKeysDir(homedir(), home), appDirOf());
     if (ignored.length) say(limitsWarning(path.basename(target), ignored));
     // (#85) The gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that
     // started an automatic update there would leave it pending, and the gateway that comes back would count it as failed.

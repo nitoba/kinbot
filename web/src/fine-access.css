@@ -470,6 +470,9 @@
   .kin-call-fields > div {
     grid-template-columns: minmax(72px, 110px) minmax(0, 1fr);
   }
+  .kin-call-fields > div[data-words] {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* A Vault login that asks before each use: the chip on its row and the panel under it. */

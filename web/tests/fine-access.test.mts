@@ -323,12 +323,13 @@ test("the Always of a bot is listed on its page and can be removed", async () =>
   assert.deepEqual((await access.view("atlas", false)).apps[0]!.always, []);
 });
 
+const toggle = () => document.querySelector('[role="switch"]')!;
+
 test("a Vault login's switch: turned on it says it asks and who approves; unreadable, only starting over helps", async () => {
   const store = createVaultAskStore({ file: join(folder, "vault-ask.json") });
   const vaultRoutes = createVaultAskRoutes({ store, ...common, loginIds: async () => ["bank"] });
   extra.handle = vaultRoutes.handle;
   await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
-  const toggle = () => document.querySelector('[role="switch"]')!;
   await until(() => toggle().getAttribute("aria-checked") === "false" && !toggle().hasAttribute("disabled"), "off");
   await env.click(toggle());
   await until(() => toggle().getAttribute("aria-checked") === "true", "on");

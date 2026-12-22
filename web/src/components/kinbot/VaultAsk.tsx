@@ -24,7 +24,6 @@ export function useVaultAsks(): VaultAsks {
   const [answer, setAnswer] = useState<VaultAsksAnswer | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const approvals = useCallApprovals((state) => state.requests);
   const reload = useCallback(() => {
     getVaultAsks().then(
       (next) => {
@@ -34,7 +33,11 @@ export function useVaultAsks(): VaultAsks {
       () => setFailed(true),
     );
   }, []);
-  useEffect(() => reload(), [reload, approvals]);
+  useEffect(() => {
+    reload();
+    // Read again when an approval changes: that is when the last use does.
+    return useCallApprovals.subscribe((state, before) => state.requests !== before.requests && reload());
+  }, [reload]);
   return {
     answer,
     failed,

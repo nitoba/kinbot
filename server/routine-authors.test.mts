@@ -49,6 +49,8 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
     /** Threads T3 kept of rooms that are gone. */
     left: undefined as ReturnType<typeof createLeftThreads> | undefined,
     reads: 0,
+    /** What happens once T3 switched a routine, before it answers. */
+    switched: async (_enabled: boolean): Promise<void> => {},
   };
   const make = () =>
     createRoutineAuthors({
@@ -63,6 +65,7 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
       setEnabled: async (id, enabled) => {
         if (world.stuck.includes(id)) throw new Error("T3 refused");
         world.tasks.find((task) => task.id === id)!.enabled = enabled;
+        await world.switched(enabled);
       },
       mayResume: async () => !world.spendHolds,
       stopRuns: async (ids) => void world.stopped.push(...ids),
@@ -242,6 +245,43 @@ test("a routine is paused when its author leaves or loses Routines, and says why
   assert.deepEqual(again.view(), {});
   await again.enforce();
   assert.equal(r1!.enabled, true);
+});
+
+test("a routine taken over stays on, whatever check of its old author runs at that moment", async (t) => {
+  const paused = async () => {
+    const k = kit(t);
+    k.world.tasks = [{ id: "r1", projectId: "p-ops", createdBy: "agent", enabled: true }];
+    await k.call("schedule_task", { scheduledTaskId: "r1", prompt: "x" }, "rita");
+    k.world.held.rita = null;
+    return k;
+  };
+  // T3 tells that it is on again before the take-over is over, and Kinbot checks at every change of T3's.
+  const told = await paused();
+  await told.authors.enforce();
+  assert.equal(told.world.tasks[0]!.enabled, false);
+  let checked: Promise<void> | undefined;
+  told.world.switched = async (enabled) => {
+    if (enabled) checked = told.authors.enforce();
+  };
+  assert.equal(await told.authors.takeOver("r1"), true);
+  await checked;
+  assert.equal(told.world.tasks[0]!.enabled, true, "on");
+  assert.deepEqual(told.authors.view(), {});
+
+  // The check that pauses it is still waiting for T3 when the owner takes it over.
+  const slow = await paused();
+  const answer = Promise.withResolvers<void>();
+  slow.world.switched = async (enabled) => {
+    if (!enabled) await answer.promise;
+  };
+  const pausing = slow.authors.enforce();
+  while (slow.world.tasks[0]!.enabled) await new Promise((resolve) => setImmediate(resolve));
+  const taken = slow.authors.takeOver("r1");
+  answer.resolve();
+  await Promise.all([pausing, taken]);
+  assert.equal(slow.world.tasks[0]!.enabled, true, "on after the pause that was under way");
+  await slow.authors.enforce();
+  assert.equal(slow.world.tasks[0]!.enabled, true);
 });
 
 test("a person with Routines takes a paused one over through a bot, by turning it on or changing it", async (t) => {

@@ -370,13 +370,25 @@ export function createRoutineAuthors({
     };
   }
 
+  let enforcing: Promise<void> | null = null;
+  let again = false;
+  /** The routines being taken over now: a check leaves them alone. */
+  const taking = new Set<string>();
+
   /** The server owner takes a routine over: from now on it is theirs, and it runs again if Kinbot had paused it. */
   async function takeOver(taskId: string): Promise<boolean> {
     usable();
     const entry = state.tasks[taskId];
     if (!entry || entry.gone) return false;
-    if (entry.held) await resume(taskId, await freshTasks());
-    await forget(taskId);
+    // T3 says at once that it is on again, and a check that still finds it the other person's would turn it off after that.
+    taking.add(taskId);
+    try {
+      await enforcing;
+      if (entry.held) await resume(taskId, await freshTasks());
+      await forget(taskId);
+    } finally {
+      taking.delete(taskId);
+    }
     return true;
   }
 
@@ -397,8 +409,6 @@ export function createRoutineAuthors({
     onChange();
   }
 
-  let enforcing: Promise<void> | null = null;
-  let again = false;
   async function pass() {
     if (!ready()) return;
     let dirty = false;
@@ -430,6 +440,7 @@ export function createRoutineAuthors({
         if (task.enabled !== true) return false;
         entry.held = true;
         await save(); // On disk before it is off, so a gateway that stops now still knows why
+        if (taking.has(task.id) || state.tasks[task.id] !== entry) return false; // Someone else's since
         await setEnabled(task.id, false);
         log(`routine authors: ${task.id} paused, its author may not run it any more`);
         return true;
@@ -440,7 +451,7 @@ export function createRoutineAuthors({
     }
     for (const task of tasks()) {
       const entry = state.tasks[task.id];
-      if (!entry || entry.gone) continue;
+      if (!entry || entry.gone || taking.has(task.id)) continue;
       try {
         if (await check(task, entry)) dirty = true;
       } catch (error) {

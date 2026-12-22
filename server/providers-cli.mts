@@ -263,6 +263,11 @@ export function spawnProcess({
   });
   void exited.then(() => {
     ended = true;
+    // What the CLI left running where nothing can end it (Windows has no groups; a helper can leave its own) still holds the other
+    // end of these: nobody reads them any more, and open they keep this process from ending.
+    child.stdin.destroy();
+    child.stdout.destroy();
+    child.stderr.destroy();
     if (registry && child.pid) registry.remove(child.pid);
   });
   const settled = (ms: number) =>

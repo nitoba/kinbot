@@ -79,7 +79,7 @@ type Headers = Map<string, string>;
 const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/;
 /** Whether a coded word of a header hides one of those: decoded and written out again, it would start another header. */
 const hidesControl = (value: string) =>
-  [...value.matchAll(/=\?([\w-]+)\?([BbQq])\?([^?]*)\?=/g)].some(([, charset, how, text]) => {
+  [...value.matchAll(/=\?([\w-]+)(?:\*[\w-]*)?\?([BbQq])\?([^?]*)\?=/g)].some(([, charset, how, text]) => {
     const bytes = /b/i.test(how!) ? Buffer.from(text!, "base64") : bytesOfQuoted(text!);
     return CONTROL.test(new TextDecoder(CHARSETS.test(charset!) ? charset : "latin1").decode(bytes));
   });
@@ -187,7 +187,7 @@ function checkPart(lines: readonly string[], count: Found, depth: number, versio
     throw refuse("one of its parts isn't written in clean quoted-printable");
   const kind = type.split(";")[0]!.trim().toLowerCase() || "text/plain";
   const invite = /^(text\/calendar|application\/ics)$/.test(kind);
-  const attached = /^attachment\b/i.test(headers.get("content-disposition") ?? "") && !invite;
+  const attached = /^attachment\s*(;|$)/i.test(headers.get("content-disposition") ?? "") && !invite;
   // A file's own alphabet is for who opens it; the ones of what is read are the ones every program has.
   const charset = kind.startsWith("text/") ? charsetOf(type) : "utf-8";
   if (kind.startsWith("text/") && !attached && !CHARSETS.test(charset))
@@ -238,7 +238,9 @@ const ALONE = new RegExp(`^(${ADDRESS})$`, "u");
 const NAMED = new RegExp(`^(?:"([^"\\\\]*)"|([\\p{L}\\p{N}][\\p{L}\\p{N} .'_-]*))?\\s*<(${ADDRESS})>$`, "u");
 const CODED_WORD = /^=\?([\w-]+)\?[BbQq]\?[!->@-~]*\?=$/;
 const PLAIN_WORD = /^[\p{L}\p{N}.'_-]+$/u;
-const CODE_MARK = /=\?|\?=/;
+export const CODE_MARK = /=\?|\?=/;
+/** An "@" as links write it: "ana%40x.com" is another address to who decodes it. */
+export const CODED_AT = /%40/i;
 
 /** A name with coded words in it, as libraries write one with an accent, alone or beside plain words; null when it isn't one. */
 function codedName(text: string): string | null {
@@ -270,7 +272,7 @@ export function recipientsIn(value: string, inMail = false): Recipient[] {
   return pieces.flatMap((piece): Recipient[] => {
     const text = piece.trim();
     if (!text) return [];
-    if (text.length <= 1_000) {
+    if (text.length <= 1_000 && !CODED_AT.test(text)) {
       const alone = ALONE.exec(text);
       if (alone) return [{ address: alone[1]!, name: "" }];
       const at = text.endsWith(">") ? text.lastIndexOf("<") : -1;
@@ -280,7 +282,9 @@ export function recipientsIn(value: string, inMail = false): Recipient[] {
       // A name too long to show, or that says an address or a code of its own, isn't one that can be shown clean. In an e-mail the
       // list is parted before a name is decoded, so a comma in one parts nothing.
       const odd = inMail ? /[<>"@;\p{Cc}\p{Zl}\p{Zp}]/u : /[<>"@,;\p{Cc}\p{Zl}\p{Zp}]/u;
-      const clean = name.length <= 80 && !CODE_MARK.test(name) && !(coded !== null && odd.test(name));
+      // A wide "＠" is one too.
+      const said = name.normalize("NFKC");
+      const clean = name.length <= 80 && !CODE_MARK.test(said) && !(coded !== null && odd.test(said));
       const address = coded === null ? named?.[3] : text.slice(at + 1, -1);
       if (address && clean) return [{ address, name }];
     }

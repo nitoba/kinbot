@@ -57,6 +57,8 @@ export type PeopleWireDeps = {
   usage?: ComponentProps<typeof createPeopleRoutes>["usage"];
   /** A person has no organization left: what is theirs outside the account goes with them (people.mts). */
   forgotten?: (personId: string) => void;
+  /** Whether a channel lets its Members approve (people.mts). */
+  membersApprove?: (roomId: string) => boolean;
   /** The organizations' action log (stage 4), behind Settings › Log. */
   actionLog?: ComponentProps<typeof createPeopleRoutes>["actionLog"];
 };
@@ -70,6 +72,7 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.implicitOwner === undefined ? {} : { implicitOwner: deps.implicitOwner }),
     ...(deps.forgotten ? { forgotten: deps.forgotten } : {}),
+    ...(deps.membersApprove ? { membersApprove: deps.membersApprove } : {}),
   });
   const principal = createPrincipalResolver({
     account,

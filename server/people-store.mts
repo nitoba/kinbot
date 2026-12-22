@@ -39,7 +39,7 @@ import {
   type Scope,
 } from "../shared/permissions.mts";
 import type { AccountStore, Ended } from "./account-store.mts";
-import { atLeast, isInviteRole, isRole, mayGive, seesEveryRoom } from "./people-rules.mts";
+import { atLeast, isInviteRole, isRole, mayGive, seesEveryRoom, type MemberReach } from "./people-rules.mts";
 import { createRoleRows, isRoleColor, roleName, type RoleRow } from "./people-roles.mts";
 import type { Membership } from "./principal.mts";
 
@@ -119,6 +119,8 @@ export type OrgFacts = {
   botOrg?(slug: string): string | null;
   /** The bots of these rooms: who a member given them talks alone with. */
   botsInRooms?(roomIds: readonly string[]): string[];
+  /** Of these rooms, the ones that let Members approve (an admin's switch on the room, or on a discussion's channel). */
+  membersApproveIn?(roomIds: readonly string[]): string[];
   /** Every room of an organization. */
   orgRooms?(orgId: string): string[];
 };
@@ -273,7 +275,7 @@ export function createPeopleStore(
       room: (id) => facts.roomOrg(id) === orgId,
       bot: (slug) => !facts.botOrg || facts.botOrg(slug) === orgId,
     });
-  const botsIn = facts.botsInRooms;
+  const memberReach: MemberReach = { botsIn: facts.botsInRooms, approvesIn: facts.membersApproveIn };
 
   const memberRow = (personId: string, orgId: string) =>
     get<Row>("SELECT * FROM kinbot_membership WHERE person_id = ? AND org_id = ?", personId, orgId);
@@ -325,7 +327,7 @@ export function createPeopleStore(
   }
   /** Refused when `actor` may not give, change or take away `target` (people-rules.mts `mayGive`). */
   function ceiling(actor: Held, target: Held): void {
-    if (mayGive(actor, target, botsIn)) return;
+    if (mayGive(actor, target, memberReach)) return;
     const mine = effectivePermissions(actor);
     // An admin's or owner's place is the business of who may change admins; anything else asks for more than they have.
     throw new PeopleError(
@@ -379,7 +381,7 @@ export function createPeopleStore(
             ...shown(roomsOf(held)),
             serverOwner,
             you: id === me,
-            manageable: !serverOwner && id !== me && mayGive(mine, held, botsIn),
+            manageable: !serverOwner && id !== me && mayGive(mine, held, memberReach),
             twoSteps: user.twoSteps,
             joinedAt: joined === null ? null : iso(joined),
           }
@@ -532,7 +534,7 @@ export function createPeopleStore(
     const gives = inviteHeld(invite);
     if (!gives || !linkable(gives)) return false;
     if (invite.createdBy === "server-owner") return true;
-    return mayGive(heldBy({ kind: "person", personId: invite.createdBy }, invite.orgId), gives, botsIn);
+    return mayGive(heldBy({ kind: "person", personId: invite.createdBy }, invite.orgId), gives, memberReach);
   };
   /** The links someone made here that they can't hand out any more (changed, or gone) stop working, now. */
   function cancelLinksOf(maker: string | null, orgId: string) {
@@ -627,7 +629,10 @@ export function createPeopleStore(
     });
   }
 
-  /** A new secret with the same settings: the old link stops working, the clock and the uses start again. */
+  /**
+   * A new secret with the same settings: the old link stops working, the clock and the uses start again. Whoever renews it is
+   * the one who hands it out from now on: the link stands on their role, and goes with it (`cancelLinksOf`).
+   */
   function renewInvite(actor: Actor, orgId: string, id: string): { invite: InviteRow; secret: string } {
     return change(() => {
       const mine = managing(actor, orgId);
@@ -638,9 +643,10 @@ export function createPeopleStore(
       if (stateOf(invite) === "cancelled") throw new PeopleError("invite-cancelled");
       const secret = newSecret();
       run(
-        "UPDATE kinbot_invite SET token_hash = ?, expires_at = ?, used = 0 WHERE id = ?",
+        "UPDATE kinbot_invite SET token_hash = ?, expires_at = ?, used = 0, created_by = ? WHERE id = ?",
         hashOf(secret),
         now() + invite.validityMs,
+        personId(actor) ?? "server-owner",
         id,
       );
       return { invite: inviteRow(id, orgId)!, secret };
@@ -739,7 +745,7 @@ export function createPeopleStore(
       // The link opens the whole account, so it needs the same power over the person in every organization they are in:
       // an admin of one can't take over the owner of another. Otherwise the server's owner makes it at the terminal.
       for (const other of membershipsOf(target))
-        if (!mayGive(heldBy(actor, other.orgId), other, botsIn)) throw new PeopleError("forbidden");
+        if (!mayGive(heldBy(actor, other.orgId), other, memberReach)) throw new PeopleError("forbidden");
       const secret = newSecret();
       const expiresAt = now() + PERSON_LINK_MS;
       run(
@@ -768,14 +774,29 @@ export function createPeopleStore(
       return { secret, expiresAt };
     });
   }
-  const resetRow = (secret: unknown) =>
-    typeof secret === "string" && secret && secret.length <= 200
-      ? get<{ person_id: string }>(
-          "SELECT person_id FROM kinbot_reset WHERE token_hash = ? AND expires_at > ?",
-          hashOf(secret),
-          now(),
-        )
-      : undefined;
+  type ResetRow = { person_id: string; org_id: string; created_by: string };
+  /**
+   * Whether the one who made a password link still has the power over the person that making it took: over what the person
+   * holds now, in every organization they are in, the one it was made in still among them. The server owner's links and the
+   * terminal's always stand.
+   */
+  function resetStands({ person_id: target, org_id: orgId, created_by: maker }: ResetRow): boolean {
+    if (maker === "terminal" || maker === "server-owner" || maker === serverOwnerId()) return true;
+    const held = membershipsOf(target);
+    return (
+      held.some((one) => one.orgId === orgId) &&
+      held.every((one) => mayGive(heldBy({ kind: "person", personId: maker }, one.orgId), one, memberReach))
+    );
+  }
+  const resetRow = (secret: unknown) => {
+    if (typeof secret !== "string" || !secret || secret.length > 200) return undefined;
+    const row = get<ResetRow>(
+      "SELECT person_id, org_id, created_by FROM kinbot_reset WHERE token_hash = ? AND expires_at > ?",
+      hashOf(secret),
+      now(),
+    );
+    return row && resetStands(row) ? row : undefined;
+  };
   const resetValid = (secret: unknown) => resetRow(secret) !== undefined;
 
   /** Spends the link: the new password, every device of that person signed out. Never twice. */
@@ -831,9 +852,9 @@ export function createPeopleStore(
         orgId,
         people: held.get(role.id) ?? 0,
         invites: links.get(role.id) ?? 0,
-        editable: role.builtIn === null && mayGive(mine, gives, botsIn),
+        editable: role.builtIn === null && mayGive(mine, gives, memberReach),
         // A built-in visitor or member is as much as its rooms: with none it can always be given by who manages people.
-        assignable: mayGive(mine, gives, botsIn),
+        assignable: mayGive(mine, gives, memberReach),
       };
     };
     return [
@@ -1039,7 +1060,7 @@ export function createPeopleStore(
     /** Whether the actor may give, change or take away this person's role here (the ceiling); false for no such person. */
     mayGiveTo(actor: Actor, orgId: string, target: string): boolean {
       const row = memberRow(target, orgId);
-      return Boolean(row) && mayGive(heldBy(actor, orgId), toMembership(row!), botsIn);
+      return Boolean(row) && mayGive(heldBy(actor, orgId), toMembership(row!), memberReach);
     },
     /** What the actor has, when it lets them do `perm` (managing people by default); a refusal otherwise (404 for no role at all). */
     managing,
@@ -1083,7 +1104,9 @@ export function createPeopleStore(
         uses: invite.uses,
         usesLeft: Math.max(0, invite.uses - invite.used),
         state: stateOf(invite),
-        ...(viewer ? { manageable: mayGive(mine, gives ?? { role: invite.role, rooms: invite.rooms }, botsIn) } : {}),
+        ...(viewer
+          ? { manageable: mayGive(mine, gives ?? { role: invite.role, rooms: invite.rooms }, memberReach) }
+          : {}),
       };
     },
     /** A person's name for the list of invites. */

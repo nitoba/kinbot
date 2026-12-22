@@ -23,14 +23,27 @@ export const atLeast = (role: Role | null, least: Role) => role !== null && RANK
 /** Visitors and members open the rooms they were given; admins and owners open every room. */
 export const seesEveryRoom = (role: Role) => RANK[role] >= RANK.admin;
 
+/** What the rooms given to a member bring with them, which the role alone doesn't say. */
+export type MemberReach = {
+  /** The bots of these rooms: who a member given them talks alone with. Without it, they count as every bot. */
+  botsIn?: (roomIds: readonly string[]) => string[];
+  /** Of these rooms, the ones whose switch "Members approve" is on (a discussion is under its channel's). */
+  approvesIn?: (roomIds: readonly string[]) => string[];
+};
+
 /**
- * What a membership asks for, as the ceiling compares it. A member talks alone only with the bots of the rooms given to them:
- * `botsIn` says which those are. Without it, they count as every bot.
+ * What a membership asks for, as the ceiling compares it. A member talks alone only with the bots of the rooms given to them,
+ * and approves in those that let Members approve.
  */
-export function reachOf(held: Held, botsIn?: (roomIds: readonly string[]) => string[]): Permissions {
+export function reachOf(held: Held, { botsIn, approvesIn }: MemberReach = {}): Permissions {
   const permissions = effectivePermissions(held);
-  if (held.custom || held.role !== "member" || !botsIn) return permissions;
-  return { ...permissions, bots: { ...permissions.bots, private: { only: botsIn(held.rooms ?? []) } } };
+  if (held.custom || held.role !== "member") return permissions;
+  const rooms = held.rooms ?? [];
+  return {
+    ...permissions,
+    rooms: { ...permissions.rooms, approve: approvesIn ? { only: approvesIn(rooms) } : null },
+    bots: { ...permissions.bots, ...(botsIn ? { private: { only: botsIn(rooms) } } : {}) },
+  };
 }
 
 /**
@@ -38,11 +51,11 @@ export function reachOf(held: Held, botsIn?: (roomIds: readonly string[]) => str
  * for nothing they lack, and an admin's or owner's takes the right to change admins too. Changing admins is never a way past
  * the ceiling: a role with it and one room gives no more than that room (an owner has everything, so gives anything).
  */
-export function mayGive(actor: Held | null, target: Held, botsIn?: (roomIds: readonly string[]) => string[]): boolean {
+export function mayGive(actor: Held | null, target: Held, member?: MemberReach): boolean {
   if (!actor) return false;
   const mine = effectivePermissions(actor);
   if (!mine.org.people) return false;
-  if (!permissionsWithin(reachOf(target, botsIn), mine)) return false;
+  if (!permissionsWithin(reachOf(target, member), mine)) return false;
   return !isAdminLevel(target) || mine.org.manageAdmins;
 }
 

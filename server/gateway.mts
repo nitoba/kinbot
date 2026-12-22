@@ -6160,6 +6160,7 @@ const peopleWire =
     organizations: organizationsLink.store,
     logoDir: path.join(keysDir, "organization-logos"),
     rooms: async () => await rooms.list(),
+    membersApprove: (roomId) => privateRules.membersApprove(roomId), // (stage 4) part of what a Member of the room may do
     bots: async () => (await listBots()).filter((bot) => !bot.adopted).map(({ slug, name }) => ({ slug, name })),
     bot: async (slug) => {
       const bot = await getBot(slug).catch(() => null);
@@ -6238,7 +6239,7 @@ const accountRoutes =
   account &&
   createAccountRoutes({
     account,
-    ...(peopleWire ? { people: peopleWire.people.store } : {}),
+    ...(peopleWire ? { people: peopleWire.people } : {}),
     signedInBefore,
     appPasswordSet: passwordRequired,
     appPasswordMatches: passwordMatches,

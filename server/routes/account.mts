@@ -40,7 +40,7 @@ import type { Account } from "../account.mts";
 import { describeAgent, type Device, type LiveSession, type User } from "../account-store.mts";
 import type { SignInResult } from "../account-auth.mts";
 import { createAttempts } from "../attempts.mts";
-import type { PeopleStore } from "../people-store.mts";
+import type { People } from "../people.mts";
 import { loopbackPeer } from "../local-names.mts";
 import { PAGE_KEY_HEADER } from "../page-key.mts";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
@@ -170,7 +170,7 @@ export function createAccountRoutes({
   onCreated: () => Promise<void>;
   onName?: (name: string) => void;
   /** The people's tables: a person's password link is spent here. */
-  people?: PeopleStore;
+  people?: Pick<People, "store" | "refreshRooms">;
   isolated?: () => boolean;
   /** Takes an access key away, and what it has open with it. */
   removeKey?: (id: string) => boolean;
@@ -186,6 +186,11 @@ export function createAccountRoutes({
   /** Wrong invite secrets and e-mails tried on an invite: per address only, never the sign-in's shared cap. */
   const inviteAttempts = createAttempts({ isolated, now, shared: false });
   const router = createRouter();
+  /** Whether a person's password link still opens: what its maker may do is read against the rooms and bots there are now. */
+  async function personsLink(token: unknown): Promise<boolean> {
+    await people?.refreshRooms();
+    return people?.store.resetValid(token) === true;
+  }
 
   /** Runs a check of something secret. A wrong one counts, and too many wait. `halfway`: right, with more to come. */
   async function tried<T>(
@@ -345,8 +350,7 @@ export function createAccountRoutes({
     "/api/account/link",
     route(async ({ res, body }) => {
       const kind = body.kind === "password" ? "password" : "setup";
-      const valid =
-        store.linkValid(kind, body.token) || (kind === "password" && people?.resetValid(body.token) === true);
+      const valid = store.linkValid(kind, body.token) || (kind === "password" && (await personsLink(body.token)));
       return send(res, 200, { valid }, NO_STORE);
     }),
   );
@@ -474,11 +478,11 @@ export function createAccountRoutes({
     route(async ({ req, res, body }) => {
       const owners = store.linkValid("password", body.token);
       // A person's link, from an admin of their organization (routes/people.mts): another secret, spent the same way.
-      const persons = !owners && people?.resetValid(body.token) === true;
+      const persons = !owners && (await personsLink(body.token));
       if (!owners && !persons) throw new Refusal("bad-link");
       const password = cleanPassword(body.password);
       const hash = await (await account.auth()).hash(password);
-      const ended = owners ? store.resetPassword(body.token, hash) : people!.useReset(body.token, hash);
+      const ended = owners ? store.resetPassword(body.token, hash) : people!.store.useReset(body.token, hash);
       if (ended === "bad-link") throw new Refusal("bad-link");
       account.ended(ended);
       // The owner's link comes from the terminal: the browser they reset from may sign in at once. A person's link, from

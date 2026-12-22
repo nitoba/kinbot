@@ -18,6 +18,7 @@ export function createPeople({
   now = Date.now,
   implicitOwner = true,
   forgotten = () => {},
+  membersApprove,
 }: {
   account: Account;
   /** The organizations, or null while they can't be read. */
@@ -31,16 +32,20 @@ export function createPeople({
   implicitOwner?: boolean;
   /** A person has nothing left here (they lost their last organization): what is theirs outside the account goes (their push devices). */
   forgotten?: (personId: string) => void;
+  /** Whether a channel lets its Members approve (private-chat-rules.mts): part of what a Member of it may do. */
+  membersApprove?: (roomId: string) => boolean;
 }) {
   // The store works inside transactions, which can't wait for the rooms: a route reads them first (`refreshRooms`).
   let roomOrgs = new Map<string, string>();
   let roomBots = new Map<string, string[]>();
   let roomNames = new Map<string, string>();
+  let channels = new Map<string, string>();
   async function refreshRooms() {
     const store = organizations();
     const next = new Map<string, string>();
     const bots = new Map<string, string[]>();
     const names = new Map<string, string>();
+    const parents = new Map<string, string>();
     if (store)
       for (const room of await rooms()) {
         const org = store.roomOrganization(room.id);
@@ -50,6 +55,7 @@ export function createPeople({
         if (room.name && !room.parentId) names.set(room.id, room.name);
         // A discussion opens with its channel, so its bots are within the channel's reach.
         const channel = room.parentId ?? room.id;
+        parents.set(room.id, channel);
         const here = (room.members ?? [])
           .map((member) => member.slug)
           .filter((slug) => store.botOrganization(slug) === org);
@@ -58,6 +64,7 @@ export function createPeople({
     roomOrgs = next;
     roomBots = bots;
     roomNames = names;
+    channels = parents;
   }
   const roomIds = (orgId: string) => [...roomOrgs].filter(([, org]) => org === orgId).map(([id]) => id);
 
@@ -70,6 +77,7 @@ export function createPeople({
       implicitOwner: () => implicitOwner,
       botOrg: (slug) => organizations()?.botOrganization(slug) ?? null,
       botsInRooms: (ids) => [...new Set(ids.flatMap((id) => roomBots.get(id) ?? []))].toSorted(),
+      membersApproveIn: (ids) => ids.filter((id) => membersApprove?.(channels.get(id) ?? id) === true),
       orgRooms: roomIds,
     },
     { now },

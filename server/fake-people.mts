@@ -127,7 +127,10 @@ export async function peopleSetup(
     installActionLog(null);
     actionLog.close();
   });
+  /** The rooms whose switch "Members approve" is on. */
+  const membersApprove = new Set<string>();
   const wire = createPeopleWire({
+    membersApprove: (room) => membersApprove.has(room),
     actionLog,
     account,
     organizations: () => orgs,
@@ -171,7 +174,7 @@ export async function peopleSetup(
   const accountRoutes = createAccountRoutes({
     account,
     now,
-    people: wire.people.store,
+    people: wire.people,
     signedInBefore: async () => true,
     appPasswordSet: async () => false,
     appPasswordMatches: async () => false,
@@ -245,12 +248,13 @@ export async function peopleSetup(
     roomTurns,
     extraSources,
     spendDisplay,
+    membersApprove,
     spend,
     actionLog,
     /** A discussion opened from a channel of the first organization. */
-    addDiscussion(id: string, parentId: string, name: string) {
+    addDiscussion(id: string, parentId: string, name: string, slug = "fin") {
       orgs.placeRoom(id, first.id);
-      roomList.push({ id, name, parentId, members: [{ slug: "fin" }] } as never);
+      roomList.push({ id, name, parentId, members: [{ slug }] } as never);
     },
     ended,
     forgotten,

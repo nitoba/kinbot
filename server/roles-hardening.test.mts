@@ -221,3 +221,269 @@ test("a people manager of one room is shown no other room's or bot's id, and can
   const kept = ((await owner.get(roles(org))).body.roles as any[]).find((one) => one.id === wide.id);
   assert.deepEqual([kept.version, kept.permissions], [whole.version, whole.permissions]);
 });
+
+/** A password link's secret, spent as the page that opens it does. */
+async function passwordLink(page: Page, org: string, id: string) {
+  const made = await page.post(`${people(org)}/${id}/password-link`, {});
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  return String(made.body.link).split("#password=")[1]!;
+}
+async function opens(kit: Kit, secret: string) {
+  const looked = await kit.visit().post("/api/account/link", { kind: "password", token: secret });
+  assert.equal(looked.status, 200, JSON.stringify(looked.body));
+  return looked.body.valid as boolean;
+}
+const spend = (kit: Kit, secret: string) =>
+  kit.visit().post("/api/account/password/reset", {
+    token: secret,
+    password: "taken over by link",
+    password2: "taken over by link",
+  });
+
+test("a password link stands on what its maker may do now: a target raised, or a maker gone or weaker, ends it", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const manager = await makeRole(owner, org, "Gestora", {
+    rooms: { read: { only: ["r-emp1"] } },
+    org: { people: true },
+  });
+  const plain = await makeRole(owner, org, "Leitora", { rooms: { read: { only: ["r-emp1"] } } });
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-emp1"]);
+  const carla = await kit.person(owner, org, CARLA, "visitor", ["r-emp1"]);
+  const set = async (id: string, patch: object) => {
+    const done = await owner.patch(`${people(org)}/${id}`, patch);
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+  };
+  const weak = async () => {
+    await set(bruno.id, { roleId: manager.id });
+    await set(carla.id, { roleId: plain.id });
+  };
+  const refused = async (secret: string, why: string) => {
+    assert.equal(await opens(kit, secret), false, `${why}: looked at`);
+    const used = await spend(kit, secret);
+    assert.deepEqual([used.status, used.body.code], [400, "bad-link"], `${why}: used`);
+  };
+
+  // The target became an owner.
+  await weak();
+  let link = await passwordLink(bruno.page, org, carla.id);
+  assert.equal(await opens(kit, link), true);
+  await set(carla.id, { role: "owner" });
+  await refused(link, "a target made owner");
+
+  // The target's role was widened under them.
+  await weak();
+  link = await passwordLink(bruno.page, org, carla.id);
+  const wide = { rooms: { read: { only: ["r-emp1", "r-emp2"] } } };
+  const widened = await owner.patch(`${roles(org)}/${plain.id}`, { permissions: wide, version: plain.version });
+  assert.equal(widened.status, 200, JSON.stringify(widened.body));
+  await refused(link, "a target's role widened");
+  const back = await owner.patch(`${roles(org)}/${plain.id}`, {
+    permissions: { rooms: { read: { only: ["r-emp1"] } } },
+    version: widened.body.role.version,
+  });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+
+  // The target joined another organization, where the maker is nobody.
+  link = await passwordLink(bruno.page, org, carla.id);
+  const other = await kit.invite(owner, kit.first.id, { role: "visitor", rooms: ["r-fin"] });
+  const joined = await carla.page.post("/api/invites/accept", { secret: other.secret, current: true });
+  assert.ok(joined.status < 300, JSON.stringify(joined.body));
+  await refused(link, "a target in another organization");
+  assert.equal((await owner.delete(`${people(kit.first.id)}/${carla.id}`, {})).status, 200);
+
+  // The maker lost the people, then the organization.
+  assert.equal(await opens(kit, link), true, "it stands again while its maker may");
+  await set(bruno.id, { roleId: plain.id });
+  await refused(link, "a maker made weaker");
+  await set(bruno.id, { roleId: manager.id });
+  assert.equal(await opens(kit, link), true);
+  assert.equal((await owner.delete(`${people(org)}/${bruno.id}`, {})).status, 200);
+  await refused(link, "a maker removed");
+
+  // A person in no organization any more is nobody's to give a password to.
+  const dani = await kit.person(owner, org, DANI, "admin");
+  link = await passwordLink(dani.page, org, carla.id);
+  assert.equal(await opens(kit, link), true);
+  assert.equal((await owner.delete(`${people(org)}/${carla.id}`, {})).status, 200);
+  await refused(link, "a target in no organization");
+});
+
+test("a built-in admin's password link ends when the person becomes an admin; the server owner's and the terminal's stand", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const admin = await kit.person(owner, org, DANI, "admin");
+  const carla = await kit.person(owner, org, CARLA, "member", ["r-emp1"]);
+  const theirs = await passwordLink(admin.page, org, carla.id);
+  assert.equal(await opens(kit, theirs), true);
+  assert.equal((await owner.patch(`${people(org)}/${carla.id}`, { role: "admin" })).status, 200);
+  assert.equal(await opens(kit, theirs), false);
+  assert.equal((await spend(kit, theirs)).body.code, "bad-link");
+
+  const owners = await passwordLink(owner, org, carla.id);
+  assert.equal((await owner.patch(`${people(org)}/${carla.id}`, { role: "owner" })).status, 200);
+  assert.equal(await opens(kit, owners), true, "the server owner's");
+  const terminal = kit.store.createResetFor(carla.id)!.secret;
+  assert.equal(await opens(kit, terminal), true, "the terminal's");
+  assert.equal((await spend(kit, terminal)).status, 200);
+});
+
+test("a password link is read against the rooms and bots there are when it is opened, not when somebody last looked", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.first.id;
+  const scope = { only: ["r-fin"] };
+  const manager = await makeRole(owner, org, "Gestora", {
+    rooms: { read: scope, post: scope },
+    bots: { private: { only: ["fin"] } },
+    org: { people: true },
+  });
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-fin"]);
+  const carla = await kit.person(owner, org, CARLA, "member", ["r-fin"]);
+  assert.equal((await owner.patch(`${people(org)}/${bruno.id}`, { roleId: manager.id })).status, 200);
+  const link = await passwordLink(bruno.page, org, carla.id);
+  assert.equal(await opens(kit, link), true);
+  // A bot Bruno doesn't reach joins the room: Carla now talks alone with it.
+  kit.addDiscussion("r-new", "r-fin", "Nova", "ops");
+  assert.equal(await opens(kit, link), false);
+  assert.equal((await spend(kit, link)).body.code, "bad-link");
+});
+
+test("whoever renews an invite answers for it: it goes with their role, and their removal ends it", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const manager = await makeRole(owner, org, "Gestora", {
+    rooms: { read: { only: ["r-emp1"] } },
+    org: { people: true },
+  });
+  const plain = await makeRole(owner, org, "Leitora", { rooms: { read: { only: ["r-emp1"] } } });
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-emp1"]);
+  assert.equal((await owner.patch(`${people(org)}/${bruno.id}`, { roleId: manager.id })).status, 200);
+  const invites = `/api/organizations/${org}/invites`;
+  const renewed = async () => {
+    const link = await owner.post(invites, { roleId: plain.id, validityMs: DAY, uses: 1 });
+    assert.equal(link.status, 201, JSON.stringify(link.body));
+    const again = await bruno.page.post(`${invites}/${link.body.invite.id}/renew`, {});
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.invite.createdBy, "Bruno");
+    return String(again.body.link).split("#invite=")[1]!;
+  };
+  const accept = (secret: string) =>
+    kit.visit().post("/api/invites/accept", { secret, ...CARLA, password2: CARLA.password });
+
+  const first = await renewed();
+  const second = await renewed();
+  assert.equal((await owner.delete(`${people(org)}/${bruno.id}`, {})).status, 200);
+  assert.equal((await accept(first)).body.code, "invite-cancelled", "the one who renewed it is gone");
+  const widened = await owner.patch(`${roles(org)}/${plain.id}`, {
+    permissions: { rooms: { read: { all: true } } },
+    version: plain.version,
+  });
+  assert.equal(widened.status, 200, JSON.stringify(widened.body));
+  assert.equal((await accept(second)).body.code, "invite-cancelled", "and the role is wider than theirs was");
+});
+
+test("a Member of a room that lets Members approve counts as approving there: only who approves gives that", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const scope = { only: ["r-emp1"] };
+  const rooms = { read: scope, post: scope };
+  const bots = { private: { all: true } };
+  const manager = await makeRole(owner, org, "Gestora", { rooms, bots, org: { people: true } });
+  const approver = await makeRole(owner, org, "Aprova", {
+    rooms: { ...rooms, approve: scope },
+    bots,
+    org: { people: true },
+  });
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-emp1"]);
+  const carla = await kit.person(owner, org, CARLA, "visitor", ["r-emp1"]);
+  assert.equal((await owner.patch(`${people(org)}/${bruno.id}`, { roleId: manager.id })).status, 200);
+  const promote = () => bruno.page.patch(`${people(org)}/${carla.id}`, { role: "member", rooms: ["r-emp1"] });
+  const invite = () =>
+    bruno.page.post(`/api/organizations/${org}/invites`, {
+      role: "member",
+      rooms: ["r-emp1"],
+      validityMs: DAY,
+      uses: 1,
+    });
+
+  kit.membersApprove.add("r-emp1");
+  for (const refused of [await promote(), await invite()])
+    assert.deepEqual([refused.status, refused.body.code], [403, "above-role"]);
+  // With the switch off, or a role that approves there, as before.
+  kit.membersApprove.clear();
+  assert.equal((await invite()).status, 201);
+  kit.membersApprove.add("r-emp1");
+  assert.equal((await owner.patch(`${people(org)}/${bruno.id}`, { roleId: approver.id })).status, 200);
+  assert.equal((await promote()).status, 200);
+});
+
+test("the log names to a custom role only the rooms it reads: any other is a room, with no id, name or limit", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const auditor = await makeRole(owner, org, "Auditora", {
+    rooms: { read: { only: ["r-emp1"] } },
+    org: { log: true },
+  });
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-emp1"]);
+  const carla = await kit.person(owner, org, CARLA, "visitor", ["r-emp1"]);
+  assert.equal((await owner.patch(`${people(org)}/${bruno.id}`, { roleId: auditor.id })).status, 200);
+  assert.equal((await owner.patch(`${people(org)}/${carla.id}`, { rooms: ["r-emp1", "r-emp2"] })).status, 200);
+  const limits = `/api/organizations/${org}/usage/limits`;
+  assert.equal((await owner.put(limits, { scope: "room", id: "r-emp1", limitUsd: 11 })).status, 200);
+  assert.equal((await owner.put(limits, { scope: "room", id: "r-emp2", limitUsd: 7331 })).status, 200);
+  const actor = { personId: null, serverOwner: true };
+  for (const room of ["Geral", "Projetos"])
+    kit.actionLog.record({
+      orgId: org,
+      actor,
+      kind: "approval.approved",
+      details: { what: "command", bot: "Emp", room },
+    });
+  for (const kind of ["privacy.room", "privacy.members-approve"] as const)
+    kit.actionLog.record({
+      orgId: org,
+      actor,
+      kind,
+      subject: { id: "r-emp2", name: "Projetos" },
+      details: { on: true },
+    });
+
+  type Entry = { kind: string; subject: unknown; details: Record<string, unknown> };
+  const log = async (page: Page, query = "") => {
+    const read = await page.get(`/api/organizations/${org}/log${query}`);
+    assert.equal(read.status, 200, JSON.stringify(read.body));
+    return read.body.entries as Entry[];
+  };
+  const seen = await log(bruno.page);
+  assert.doesNotMatch(JSON.stringify(seen), /r-emp2|Projetos|7331/);
+  const of = (kind: string) => seen.filter((entry) => entry.kind === kind);
+  assert.deepEqual(
+    of("limit.set").map((entry) => [entry.subject, entry.details]),
+    [
+      [null, { scope: "room" }],
+      [
+        { id: "r-emp1", name: "Geral" },
+        { scope: "room", from: null, to: 11 },
+      ],
+    ],
+  );
+  assert.deepEqual(
+    of("approval.approved").map((entry) => entry.details.room),
+    ["", "Geral"],
+  );
+  assert.deepEqual(of("person.rooms")[0]!.details.rooms, ["Geral", ""]);
+  for (const kind of ["privacy.room", "privacy.members-approve"])
+    assert.deepEqual([of(kind)[0]!.subject, of(kind)[0]!.details], [null, { on: true }], kind);
+  // No filter tells more.
+  for (const query of ["?kind=limits", "?kind=privacy", "?kind=approvals", "?kind=people", "?room=r-emp2"])
+    assert.doesNotMatch(JSON.stringify(await log(bruno.page, query)), /r-emp2|Projetos|7331/, query);
+  // The owner reads it whole.
+  const whole = JSON.stringify(await log(owner));
+  for (const word of ["r-emp2", "Projetos", "7331"]) assert.ok(whole.includes(word), word);
+});

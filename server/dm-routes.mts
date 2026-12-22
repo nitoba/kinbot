@@ -394,8 +394,23 @@ export function createDmRoutes(deps: DmRoutesDeps) {
       [...Object.keys(rooms), ...Object.keys(approves)].some((room) => !roomIds.has(room))
     )
       return (none(res), true);
-    const by = { personId: principal.personId, name: cleanName(viewer.name) || "Someone" };
     const before = deps.rules.snapshot();
+    // (stage 4) Letting Members approve in a room is giving them that permission: only who approves there turns it on.
+    if (
+      Object.entries(approves).some(
+        ([room, on]) => on && !before.membersApprove.includes(room) && !can(mine, "rooms.approve", room),
+      )
+    )
+      return (
+        send(
+          res,
+          403,
+          { error: "Only who approves in a room lets its Members approve there.", code: "above-role" },
+          NO_STORE,
+        ),
+        true
+      );
+    const by = { personId: principal.personId, name: cleanName(viewer.name) || "Someone" };
     // (stage 4) Each switch that really changed, in the action log. `on`: private chats allowed, or Members approving.
     const note = (
       kind: "privacy.bot" | "privacy.room" | "privacy.members-approve",

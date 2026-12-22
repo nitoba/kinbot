@@ -14,7 +14,7 @@ export type Navigation =
   | { view: "needs" }
   | { view: "health" }
   | { view: "chats" } // All chats
-  | { view: "routines" }
+  | { view: "routines"; /** The week, full screen. */ week?: boolean }
   | { view: "memory"; slug: string } // (#66) What a bot knows about you
   | { view: "home" } // Home
   | { view: "settings"; section: SectionId | null; bot?: string } // Settings, on one section or on none; a bot's apps page
@@ -27,6 +27,8 @@ type RouteState = {
   exchangeBotSlug: string | null;
   detailsOpen: boolean;
   dialog: Dialog;
+  /** With `page` "routines": the week, full screen. */
+  routinesWeek?: boolean;
   page?:
     | "projects"
     | "map"
@@ -66,7 +68,7 @@ export function navigationFor(state: RouteState, narrow: boolean): Navigation {
   if (state.page === "needs") return { view: "needs" };
   if (state.page === "health") return { view: "health" };
   if (state.page === "chats") return { view: "chats" };
-  if (state.page === "routines") return { view: "routines" };
+  if (state.page === "routines") return state.routinesWeek ? { view: "routines", week: true } : { view: "routines" };
   if (state.page === "memory" && state.selected) return { view: "memory", slug: state.selected };
   if (state.page === "home") return { view: "home" };
   if (state.page === "settings") {
@@ -103,9 +105,10 @@ export function navigationUrl(route: Navigation, pathname: string) {
     route.view === "chats" ||
     route.view === "home" ||
     route.view === "routines"
-  )
+  ) {
     query.set("page", route.view); // Needs, chats, home, routines
-  else if (route.view === "projects") {
+    if (route.view === "routines" && route.week) query.set("week", "1");
+  } else if (route.view === "projects") {
     if (route.itemId) query.set("item", route.itemId);
     else query.set("page", "projects");
   } else if (route.view !== "list") {
@@ -158,7 +161,8 @@ export function readNavigation(value: unknown): Navigation | null {
   if (value.view === "needs") return { view: "needs" };
   if (value.view === "health") return { view: "health" };
   if (value.view === "chats") return { view: "chats" };
-  if (value.view === "routines") return { view: "routines" };
+  if (value.view === "routines")
+    return "week" in value && value.week === true ? { view: "routines", week: true } : { view: "routines" };
   if (value.view === "memory")
     return "slug" in value && typeof value.slug === "string" ? { view: "memory", slug: value.slug } : null;
   if (value.view === "home") return { view: "home" };
@@ -224,7 +228,14 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
   if (route.view === "chats")
     return { page: "chats" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
   if (route.view === "routines")
-    return { page: "routines" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
+    return {
+      page: "routines" as const,
+      routinesWeek: route.week === true,
+      projectItemId: null,
+      exchangeBotSlug: null,
+      dialog: null,
+      detailsOpen: false,
+    };
   if (route.view === "memory")
     return bots[route.slug]
       ? {

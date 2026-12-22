@@ -1,7 +1,8 @@
 // What starts a routine besides the clock, in words. No store, no fetch: the list, the editor and the week say it alike.
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import type { TriggerProblem, TriggerView } from "../../../../shared/routine-triggers.mts";
-import { getLocale, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import { clockText } from "./clockText.ts";
 
 /** "30 min", "1 hour", "1 h 30 min". */
 export function lengthText(minutes: number): string {
@@ -27,18 +28,10 @@ export function triggerWhen({ trigger, place }: Pick<TriggerView, "trigger" | "p
 }
 /** Why it watches nothing, in the list's few words. */
 export const problemText = (problem: TriggerProblem) => t(`routines.trigger.short.${problem.why}` as MessageKey);
-/** "14h05" in Portuguese, "2:05 PM" in English, on the zone's clock. */
+/** "14:05" in Portuguese, "2:05 PM" in English, on the zone's clock. */
 export function hourText(iso: string, zone: string): string {
-  const date = new Date(iso);
-  if (getLocale() !== "pt-BR")
-    return new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(date);
-  const [hour = "", minute = ""] = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: zone,
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h23",
-  })
-    .format(date)
+  const [hour, minute] = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" })
+    .format(new Date(iso))
     .split(":");
-  return `${Number(hour)}h${minute === "00" ? "" : minute}`;
+  return clockText(`${hour}:${minute}`);
 }

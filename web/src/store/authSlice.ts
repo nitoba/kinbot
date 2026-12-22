@@ -59,6 +59,7 @@ import {
   openMemory,
   openNeeds,
   openRoutines,
+  showRoutinesWeek,
   openBotApps,
   openSettings,
   openWork,
@@ -288,8 +289,10 @@ export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {})
   else if (route.get("page") === "needs") openNeeds();
   else if (route.get("page") === "health") openHealth();
   else if (route.get("page") === "chats") openAllChats();
-  else if (route.get("page") === "routines") openRoutines();
-  else if (route.get("page") === "home") openHome();
+  else if (route.get("page") === "routines") {
+    openRoutines();
+    if (route.get("week")) showRoutinesWeek(true);
+  } else if (route.get("page") === "home") openHome();
   else if (route.get("page") === "settings") {
     openSettings(route.get("section"));
     if (route.get("section") === "bots" && routeBot && bots.includes(routeBot)) openBotApps(routeBot.slug);

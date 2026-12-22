@@ -19,7 +19,10 @@ import type { WorkRow } from "../workOverview.ts";
 import { labels } from "./labels.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
 import type { TriggerView } from "../../../../shared/routine-triggers.mts";
+import { clockText } from "./clockText.ts";
 import { problemText, triggerWhen } from "./triggerWords.ts";
+
+export { clockText };
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -57,13 +60,6 @@ export function listText(items: readonly string[]) {
 export const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
 /** The order the day toggles run in: Monday first. */
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-
-/** "7:30 AM" from "07:30" in English, "7:30" in Portuguese (24 hours, the glossary's way). Written by hand: Intl puts a narrow no-break space before AM and PM. */
-export function clockText(timeOfDay: string) {
-  const [h = 0, m = 0] = timeOfDay.split(":").map(Number);
-  const minutes = String(m).padStart(2, "0");
-  return getLocale() === "pt-BR" ? `${h}:${minutes}` : `${h % 12 || 12}:${minutes} ${h < 12 ? "AM" : "PM"}`;
-}
 
 type Wall = { day: number; month: number; year: number; weekday: number; hour: number; minute: number };
 

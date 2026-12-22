@@ -13,7 +13,7 @@ import { EDITOR_PX, routinesLayout, rowsFor } from "../../lib/kinbot/routinesLay
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { Bot } from "../../lib/types";
-import { NEW_ROUTINE, toast, useApp } from "../../store";
+import { NEW_ROUTINE, showRoutinesWeek, toast, useApp } from "../../store";
 import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
 import { RoutineList } from "./RoutineList";
 import { KeepAwakeCard } from "./KeepAwake";
@@ -26,6 +26,7 @@ import { Strip } from "./Strip";
 import { Pill } from "../ui";
 import { ZoneHint } from "./ZoneHint";
 import { useRoutines } from "./useRoutines";
+import { WeekView } from "./WeekView";
 
 type Selection =
   | { kind: "routine"; id: string; auto?: boolean }
@@ -34,6 +35,7 @@ type Selection =
 
 export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const { views, unlinked, now, zone, zoneNote, loaded } = useRoutines();
+  const week = useApp((s) => s.routinesWeek);
   const allBots = useApp((s) => s.bots);
   const connection = useApp((s) => s.connection);
   const offline = connection !== "open";
@@ -183,6 +185,26 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     </div>
   );
 
+  if (week && !loading)
+    return (
+      <div className="routines-page flex min-h-0 min-w-0 flex-1 flex-col">
+        <WeekView
+          views={views}
+          now={now}
+          zone={zone}
+          narrow={narrow}
+          onBack={() => showRoutinesWeek(false)}
+          onAdjust={(id) => {
+            setSelection({ kind: "routine", id });
+            showRoutinesWeek(false);
+          }}
+          onNew={() => {
+            showRoutinesWeek(false);
+            start();
+          }}
+        />
+      </div>
+    );
   return (
     <div
       ref={page}
@@ -252,6 +274,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                 zone={zone}
                 selectedId={view?.id ?? null}
                 onSelect={(id) => id !== view?.id && leave(() => setSelection({ kind: "routine", id }))}
+                onOpen={() => leave(() => showRoutinesWeek(true))}
               />
               <RoutineList
                 groups={groups}

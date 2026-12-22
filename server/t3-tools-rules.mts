@@ -2,6 +2,8 @@
 // Deny by default: a tool that isn't in `T3_TOOL_RULES` (a newer T3's) is neither listed nor run. The ones that are work only on the
 // bot's own: its project, its threads and those they started, its routines. (docs/design/ISOLATION.md, "As ferramentas do T3")
 
+import { NOT_FOUND, type GuestReader } from "./guest-reads.mts";
+
 type Args = Record<string, unknown>;
 export type T3ToolContext = {
   /** The bot's T3 project, `null` when it has none yet. */
@@ -15,6 +17,8 @@ export type T3ToolContext = {
   ownsRoutine: (id: string) => Promise<boolean>;
   /** The Claude instances that run in the sandbox: a helper may run on no other. */
   instances: readonly string[];
+  /** In a person's turn, what that person may read (`forPerson`). */
+  person?: GuestReader;
   /** The page T3 should show for the bot, as the arguments that name it, or why not (`wholePage`). */
   page: (args: Args) => { html: string } | { path: string } | { refused: string };
 };
@@ -282,6 +286,89 @@ async function refusedReference(
   return undefined;
 }
 
+/**
+ * The tools that only read a conversation, or are held to a role of their own (`guest-turn-tools.mts`): in a person's turn they reach
+ * every one that person may read. The others change something, and stay in the call's own conversation and its helpers.
+ */
+const READS_CONVERSATIONS = new Set([
+  "t3_thread_read",
+  "t3_thread_wait",
+  "t3_thread_send",
+  "t3_worktree_list",
+  "list_thread_pull_requests",
+  "list_thread_issues",
+]);
+
+/** The same bot's context in a person's turn: only the conversations and routines that person may see, for this tool. */
+export function forPerson(
+  name: string,
+  context: T3ToolContext,
+  person: GuestReader,
+  boundTo: (routineId: string) => Promise<string | null | undefined>,
+): T3ToolContext {
+  const reaches = async (id: string) => {
+    const reach = await person.conversation(id);
+    return reach === "own" || (reach === "other" && READS_CONVERSATIONS.has(name));
+  };
+  return {
+    ...context,
+    person,
+    ownsThread: async (id) => (await context.ownsThread(id)) && (await reaches(id)),
+    sendTo: async (id) => ((await reaches(id)) ? context.sendTo(id) : { refused: NOT_FOUND }),
+    ownsRoutine: async (id) => {
+      if (!(await context.ownsRoutine(id))) return false;
+      const threadId = await boundTo(id);
+      return threadId !== undefined && person.routine({ id, threadId });
+    },
+  };
+}
+
+/** Whether a person may know of an item of a list: a conversation of `threads` and `matches`, or a routine of `tasks`. */
+async function personSees(key: string, item: Args, person: GuestReader): Promise<boolean> {
+  if (key === "threads" || key === "matches")
+    return typeof item.threadId === "string" && (await person.conversation(item.threadId)) !== null;
+  if (key !== "tasks") return true;
+  const { scheduledTaskId: id, boundThreadId: threadId } = item;
+  return typeof id === "string" && (threadId === null || typeof threadId === "string")
+    ? person.routine({ id, threadId })
+    : false;
+}
+/** T3's most for each list: in a person's turn it is asked once for all it gives, as a next page would say how much is hidden. */
+const PERSON_LIMIT: Record<string, number> = { t3_thread_list: 100, t3_thread_search: 50 };
+const PERSON_LIST_NOTE = "Only what the person you are working for may read. It may not be all of it.";
+
+/**
+ * Another conversation a person may read, as much of it as a room shows them: its messages. A bot's thread holds more (what its tools
+ * were asked and answered, its reasoning), and `itemId` could name any of it.
+ */
+const MESSAGES = new Set(["user_message", "assistant_message"]);
+const THREAD_FIELDS = ["threadId", "title", "link", "status", "createdAt", "updatedAt"];
+const ONLY_MESSAGES = "You can read only the messages of another conversation here: leave view out.";
+const unknownAnswer = () =>
+  errorResult("T3 Code answered in a way Kinbot doesn't know, so it can't tell what is yours in it.");
+function dataOf(result: Args): unknown {
+  if (result.structuredContent !== undefined) return result.structuredContent;
+  try {
+    return JSON.parse((result.content as { text: string }[])[0]!.text);
+  } catch {
+    return undefined;
+  }
+}
+function messagesOnly(result: unknown): unknown {
+  if (!isRecord(result)) return unknownAnswer();
+  if (result.isError === true) return errorResult("T3 Code couldn't read it.");
+  const data = dataOf(result);
+  if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.thread)) return unknownAnswer();
+  const thread = data.thread;
+  const read: Args = {
+    thread: Object.fromEntries(THREAD_FIELDS.filter((key) => key in thread).map((key) => [key, thread[key]])),
+    items: data.items.filter((item) => isRecord(item) && MESSAGES.has(String(item.type))),
+  };
+  for (const key of ["nextPosition", "hasMore", "earlierPosition", "note"])
+    if (data[key] !== undefined) read[key] = data[key];
+  return { isError: false, structuredContent: read, content: [{ type: "text", text: JSON.stringify(read) }] };
+}
+
 /** Whether a call may run: `null`, with `args` as T3 should get them, or why it may not. */
 export async function checkT3Call(name: string, args: Args, context: T3ToolContext): Promise<string | null> {
   if (!t3ToolAllowed(name)) return "While Kinbot isolates bots, this T3 tool isn't available to you.";
@@ -290,37 +377,55 @@ export async function checkT3Call(name: string, args: Args, context: T3ToolConte
     ...(name === "t3_thread_send" ? ["threadId"] : []), // Checked by its own rule
     ...(name === "pull_request_respond" ? ["reviewThreadId"] : []), // A thread of comments on the code, not one of T3's
   ]);
-  return refused ?? (await T3_TOOL_RULES[name]!.args?.(args, context)) ?? null;
+  const why = refused ?? (await T3_TOOL_RULES[name]!.args?.(args, context)) ?? null;
+  if (why !== null || !context.person) return why;
+  if (PERSON_LIMIT[name]) {
+    delete args.cursor;
+    args.limit = PERSON_LIMIT[name];
+  }
+  if (await readsOther(name, args, context)) {
+    if (args.view !== undefined && args.view !== "messages") return ONLY_MESSAGES;
+    args.view = "messages";
+  }
+  return null;
 }
+const readsOther = async (name: string, args: Args, { person }: T3ToolContext) =>
+  name === "t3_thread_read" && person !== undefined && (await person.conversation(String(args.threadId))) !== "own";
 
 const isRecord = (value: unknown): value is Args => !!value && typeof value === "object" && !Array.isArray(value);
 const errorResult = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
 export const t3Refusal = errorResult;
 
-/** Whether what T3 answers to this tool is filtered (`filterT3Result`) before the bot gets it. */
-export const t3ResultFiltered = (name: string) => T3_TOOL_RULES[name]?.list !== undefined;
+/** How what T3 answers to this call is filtered before the bot gets it; undefined when it passes as it is. */
+export async function t3ResultFilter(
+  name: string,
+  args: Args,
+  context: T3ToolContext,
+): Promise<((result: unknown) => unknown) | undefined> {
+  if (T3_TOOL_RULES[name]?.list) return (result) => filterT3Result(name, result, context);
+  return (await readsOther(name, args, context)) ? messagesOnly : undefined;
+}
 
 /** A list tool's result with only the bot's own in it, in both copies MCP sends (the data, and its text). */
 export async function filterT3Result(name: string, result: unknown, context: T3ToolContext): Promise<unknown> {
   const list = T3_TOOL_RULES[name]?.list;
   if (!list) return result;
-  const unknown = () =>
-    errorResult("T3 Code answered in a way Kinbot doesn't know, so it can't tell what is yours in it.");
-  if (!isRecord(result)) return unknown();
-  let data = result.structuredContent;
-  if (data === undefined)
-    try {
-      data = JSON.parse((result.content as { text: string }[])[0]!.text);
-    } catch {}
+  if (!isRecord(result)) return unknownAnswer();
+  const data = dataOf(result);
   const items = isRecord(data) ? data[list.key] : undefined;
-  if (!Array.isArray(items)) return result.isError === true ? errorResult("T3 Code couldn't list them.") : unknown();
+  if (!Array.isArray(items))
+    return result.isError === true ? errorResult("T3 Code couldn't list them.") : unknownAnswer();
+  const { person } = context;
   const kept: unknown[] = [];
-  for (const item of items) if (isRecord(item) && (await list.keep(item, context))) kept.push(item);
+  for (const item of items)
+    if (isRecord(item) && (await list.keep(item, context)) && (!person || (await personSees(list.key, item, person))))
+      kept.push(item);
   // Only what a list is: its items and how to ask for more. T3's total counts everyone's, and its schema asks for one.
   const own: Args = { [list.key]: kept };
-  for (const key of ["projectId", "currentThreadId", "nextCursor"])
+  for (const key of ["projectId", "currentThreadId", ...(person ? [] : ["nextCursor"])])
     if ((data as Args)[key] !== undefined) own[key] = (data as Args)[key];
   if (isRecord(data) && data.total !== undefined) own.total = kept.length;
+  if (person && PERSON_LIMIT[name]) own.note = PERSON_LIST_NOTE;
   const more = (data as Args).nextCursors;
   if (list.more && isRecord(more))
     own.nextCursors = Object.fromEntries(Object.entries(more).filter(([key]) => list.more!(key, context)));

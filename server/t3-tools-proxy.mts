@@ -17,12 +17,13 @@ import { localRequest } from "./executor-proxy.mts";
 import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
 import { wholePage } from "./t3-tools-page.mts";
 import type { RelaySession } from "./t3-tools-relay.mts";
+import type { GuestReader } from "./guest-reads.mts";
 import {
   checkT3Call,
-  filterT3Result,
   filterT3Tools,
+  forPerson,
   t3Refusal,
-  t3ResultFiltered,
+  t3ResultFilter,
   type T3ToolContext,
 } from "./t3-tools-rules.mts";
 
@@ -57,6 +58,8 @@ const DOWN = "Kinbot isn't ready to pass on T3's tools. Carry on without them, o
 type Session = {
   bot: ToolsBot;
   cwd: string;
+  /** The session's conversation, as the wrapper outside the sandbox gave it: never the bot's to say. */
+  threadId: string;
   endpoint: URL;
   authorization: string;
   up: Set<string>;
@@ -133,6 +136,8 @@ export function createT3ToolsProxy({
   ownership,
   files,
   guard,
+  reader,
+  boundTo = async () => undefined,
   routineChanged,
   routineCall,
   log = (line: string) => console.warn(line),
@@ -156,6 +161,10 @@ export function createT3ToolsProxy({
   files?: { botSessions: string; secrets: string; attachments: string };
   /** (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. */
   guard?: (slug: string, name: string) => Promise<string | null>;
+  /** What a person the bot works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
+  reader?: (slug: string, threadId: string | null) => Promise<GuestReader | null>;
+  /** The conversation a routine posts to, null when it posts to none, undefined when it isn't known. */
+  boundTo?: (routineId: string) => Promise<string | null | undefined>;
   log?: (line: string) => void;
   now?: () => number;
 }) {
@@ -186,6 +195,7 @@ export function createT3ToolsProxy({
       Object.assign(held ?? ({ open: 0 } as Session), {
         bot,
         cwd: String(asked.cwd),
+        threadId: String(asked.threadId ?? ""),
         endpoint,
         authorization: asked.authorization,
         up: new Set((Array.isArray(asked.up) ? asked.up : []).filter((name) => /^[\w.-]{1,64}$/.test(name))),
@@ -345,12 +355,16 @@ export function createT3ToolsProxy({
     const args = message.params?.arguments ?? {};
     let context: T3ToolContext | undefined;
     let refused: string | null;
+    let filter: ((result: unknown) => unknown) | undefined;
     try {
       context = await ownership.context(session.bot, page(session));
+      const person = await reader?.(session.bot.slug, session.threadId || null);
+      if (person) context = forPerson(name, context, person, boundTo);
       refused =
         typeof args === "object" && !Array.isArray(args)
           ? await checkT3Call(name, args, context)
           : "The arguments must be an object.";
+      if (refused === null) filter = await t3ResultFilter(name, args, context);
     } catch {
       refused = "Kinbot couldn't check with T3 Code whose this is. Try again in a few seconds.";
     }
@@ -382,7 +396,7 @@ export function createT3ToolsProxy({
           routineChanged(session.bot.slug, change.change, change.enabled);
         return result;
       });
-    send(t3ResultFiltered(name) ? (result) => filterT3Result(name, result, context!) : undefined);
+    send(filter);
   }
 
   return { handle, sessions: () => sessions.size };

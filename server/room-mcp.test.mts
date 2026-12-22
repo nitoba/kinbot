@@ -328,6 +328,34 @@ test("resolving waits for a participant that needs the user", async (t) => {
   assert.equal((await discussions.discussionOf(child.id)).state.state, "active");
 });
 
+test("(custom roles) in a person's turn, being in several rooms or discussions at once names none of them", async (t) => {
+  let working: MessageAuthor[] = [];
+  const { call, channelAnswering, rooms } = await setup(t, { workingFor: async () => working });
+  await channelAnswering("infra");
+  for (const title of ["First", "Second"]) {
+    const child = (await rooms.get((await call("room_discussion_open", { title })).json.id))!;
+    const turn = {
+      id: `c-${title}`,
+      at: "2026-01-02T00:00:00.000Z",
+      text: "go",
+      mentions: [],
+      replyTo: null,
+      status: "running" as const,
+      runs: [],
+    };
+    await rooms.appendTurn(child.id, turn);
+    await rooms.setTurnRun(child.id, turn.id, { slug: "alpha", runId: `run-${title}` });
+  }
+  await channelAnswering("design");
+  working = [{ personId: "rita", name: "Rita", serverOwner: false, role: "member" }];
+  const open = (await call("room_discussion_open", { title: "T" })).text;
+  assert.match(open, /more than one room/);
+  assert.doesNotMatch(open, /infra|design/);
+  const resolve = (await call("room_discussion_resolve", { summary: "done" })).text;
+  assert.match(resolve, /more than one discussion/);
+  assert.doesNotMatch(resolve, /First|Second/);
+});
+
 test("a Bot in two discussions at once must say which one it resolves", async (t) => {
   const { call, channelAnswering, rooms } = await setup(t);
   await channelAnswering("infra");

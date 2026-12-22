@@ -81,7 +81,7 @@ export interface BotToolsDeps {
    * (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. Asked
    * before every call, the Vault's and the extra tools' alike (guest-turn-tools.mts).
    */
-  guard?: (name: string, auth: McpAuth) => Promise<string | null>;
+  guard?: (name: string, auth: McpAuth, args: Record<string, unknown>) => Promise<string | null>;
   /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
   saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
 }
@@ -569,7 +569,7 @@ export function createBotTools({
       case "tools/call": {
         const name = msg.params?.name;
         const known = extra?.tools.some((t) => t.name === name) || TOOLS.some((t) => t.name === name);
-        const refused = known && guard ? await guard(String(name), auth) : null;
+        const refused = known && guard ? await guard(String(name), auth, msg.params?.arguments ?? {}) : null;
         if (refused) {
           log(`${auth.botSlug}: ${String(name)} refused in a person's turn`, auth.botSlug);
           return reply(toolError(refused));

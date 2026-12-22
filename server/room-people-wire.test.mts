@@ -52,7 +52,7 @@ test("(stage 3) the guard that holds a person's tools also holds the routines th
 test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", () => {
   assert.match(
     gateway,
-    /createBotTools\(\{\s*guard: \(name, auth\) => guestToolGuard\(auth\.botSlug, guestToolNeed\(name\), name\)/,
+    /createBotTools\(\{[\s\S]{0,80}guard: async \(name, auth, args\) =>\s*\(await guestToolGuard\(auth\.botSlug, guestToolNeed\(name\), name\)\) \?\?\s*\(await guestReadRefusal\(args, \{\s*reader: \(\) => guestReads\(auth\.botSlug, null\)/,
   );
   assert.match(gateway, /createExecutorProxy\(\{[\s\S]{0,800}guard: \(slug\) => guestToolGuard\(slug, EXECUTOR_NEED\)/);
   assert.match(

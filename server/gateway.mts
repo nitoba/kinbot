@@ -313,6 +313,7 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
+import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
 import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
@@ -4444,10 +4445,28 @@ const t3Ownership = createT3Ownership({
   instances: () => isolatedInstances(dataRoot) ?? [],
   resolve: canonicalPath,
 });
+const guestReads = createGuestReads({
+  working: (slug) => guestToolGuard.working(slug),
+  rooms: () => threadRooms(),
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  rights: (personId, slug) => botRights(personId, slug),
+  chain: (threadId) => t3Ownership.chain(threadId),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  routines: routineAuthors,
+});
+/** The conversation a routine posts to, null when it posts to none, undefined when T3 has no such routine. */
+async function routineBoundTo(id: string): Promise<string | null | undefined> {
+  const routine = ((await usageRoutines()) as { id?: string; threadId?: string | null }[]).find((one) => one.id === id);
+  return routine && (routine.threadId ?? null);
+}
 const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
+  reader: guestReads,
+  boundTo: routineBoundTo,
   routineCall: async (slug, name, args) => routineAuthors.calling(name, args, await callingPerson(slug)),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
@@ -4598,7 +4617,14 @@ const findThreadOwner = createThreadOwnerFinder({
   rooms: () => threadRooms(),
 });
 const botTools = createBotTools({
-  guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name), name), // (stage 3) a private chat may ask to remember
+  // (stage 3) a private chat may ask to remember
+  guard: async (name, auth, args) =>
+    (await guestToolGuard(auth.botSlug, guestToolNeed(name), name)) ??
+    (await guestReadRefusal(args, {
+      reader: () => guestReads(auth.botSlug, null),
+      boundTo: routineBoundTo,
+      main: async () => (await getBot(auth.botSlug))?.mainThreadId ?? "",
+    })),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization

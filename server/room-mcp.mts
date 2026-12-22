@@ -170,6 +170,9 @@ export function createRoomMcpTools({
       return toolError(
         "You are not answering a message in a room right now; only the Bot that is answering can open a discussion.",
       );
+    // Not their names in a person's turn: they may not read all of them.
+    if (answering.length > 1 && (await workingFor(slug)).length > 0)
+      return toolError("You are answering in more than one room; pass room, the name of this one.");
     if (answering.length > 1)
       return toolError(
         `You are answering in ${answering.length} rooms (${answering.map((room) => room.name).join(", ")}); pass room.`,
@@ -266,6 +269,8 @@ export function createRoomMcpTools({
       ? found.filter(({ room, discussion }) => same(discussion.title, wanted) || same(room.name, wanted))
       : found;
     if (candidates.length === 0) return toolError(`You are not answering in a discussion called ${wanted}.`);
+    if (candidates.length > 1 && (await workingFor(slug)).length > 0)
+      return toolError("You are answering in more than one discussion; pass discussion, the title of this one.");
     if (candidates.length > 1)
       return toolError(
         `You are answering in ${candidates.length} discussions (${candidates.map(({ discussion }) => discussion.title).join(", ")}); pass discussion.`,

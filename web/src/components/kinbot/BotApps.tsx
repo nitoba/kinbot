@@ -438,18 +438,14 @@ export function BotAppsPage({ slug }: { slug: string }) {
       </Loading>
       {firstLimit && (
         <Modal
+          title={t("tools.first.title", { bot: bot?.name ?? slug })}
           label={t("tools.first.title", { bot: bot?.name ?? slug })}
           onClose={() => setFirstLimit(null)}
           className="w-[min(460px,94vw)]"
         >
-          <div className="p-5" data-first-limit="">
-            <h2 className="font-display text-[15px] leading-5 font-semibold break-words">
-              {t("tools.first.title", { bot: bot?.name ?? slug })}
-            </h2>
-            <p className="mt-2 text-[13.5px] leading-6 text-muted">
-              {t("tools.first.text", { app: firstLimit.app.name })}
-            </p>
-          </div>
+          <p className="p-5 text-[13.5px] leading-6 text-muted" data-first-limit="">
+            {t("tools.first.text", { app: firstLimit.app.name })}
+          </p>
           <ModalFooter>
             <Pill variant="soft" onClick={() => setFirstLimit(null)}>
               {t("words.cancel")}

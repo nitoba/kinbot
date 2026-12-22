@@ -414,6 +414,18 @@ test("install dispatches once and opens account management without a dashboard p
   assert.equal(popups.length, 0);
 });
 
+test("an app that would limit bots is never added from the list before that is said", async () => {
+  const original = handler;
+  handler = (url, init) =>
+    url.startsWith("/api/executor/programs?") ? Response.json({ bots: ["Atlas"] }) : original(url, init);
+  await render();
+  await waitCatalog();
+  await click(labeled("Connect Sample catalog"));
+  await settle(() => {});
+  assert.deepEqual(writes(), [], "nothing was added");
+  assert.match(document.body.textContent, /limits 1 bot that had no limits: Atlas/);
+});
+
 test("catalog browsing reaches the last app and filters real categories and descriptions without another download", async () => {
   const entries = Array.from({ length: 65 }, (_, index) => ({
     id: `entry_${index + 1}`,

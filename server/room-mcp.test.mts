@@ -12,6 +12,7 @@ import { createRoomEngine, promptFor } from "./room-turn.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
 import { later } from "./test-cleanup.mts";
 import type { MessageAuthor } from "./room-author.mts";
+import type { McpAuth } from "./vault-mcp.mts";
 
 const bots = ["alpha", "beta", "gamma"].map((slug) => ({
   slug,
@@ -33,7 +34,7 @@ async function setup(
     workingFor,
     ...options
   }: {
-    workingFor?: (slug: string) => Promise<MessageAuthor[]>;
+    workingFor?: (auth: McpAuth) => Promise<MessageAuthor[]>;
     hasPending?: () => Promise<boolean>;
     privateRunning?: (slug: string) => Promise<boolean>;
     projection?: (threadId: string) => Promise<unknown>;
@@ -329,6 +330,7 @@ test("resolving waits for a participant that needs the user", async (t) => {
 });
 
 test("(custom roles) in a person's turn, being in several rooms or discussions at once names none of them", async (t) => {
+  const rita: MessageAuthor = { personId: "rita", name: "Rita", serverOwner: false, role: "member" };
   let working: MessageAuthor[] = [];
   const { call, channelAnswering, rooms } = await setup(t, { workingFor: async () => working });
   await channelAnswering("infra");
@@ -342,12 +344,13 @@ test("(custom roles) in a person's turn, being in several rooms or discussions a
       replyTo: null,
       status: "running" as const,
       runs: [],
+      author: rita,
     };
     await rooms.appendTurn(child.id, turn);
     await rooms.setTurnRun(child.id, turn.id, { slug: "alpha", runId: `run-${title}` });
   }
   await channelAnswering("design");
-  working = [{ personId: "rita", name: "Rita", serverOwner: false, role: "member" }];
+  working = [rita];
   const open = (await call("room_discussion_open", { title: "T" })).text;
   assert.match(open, /more than one room/);
   assert.doesNotMatch(open, /infra|design/);
@@ -555,4 +558,44 @@ test("(custom roles) work for one person opens no discussion as another's messag
     false,
     "her own message",
   );
+});
+
+test("(custom roles) a room or a discussion that isn't the person's turn's is answered as one that isn't there", async (t) => {
+  const rita: MessageAuthor = { personId: "rita", name: "Rita", serverOwner: false, role: "admin" };
+  let working: MessageAuthor[] = [];
+  const kit = await setup(t, { guestBlockers: async () => [], workingFor: async () => working });
+  await kit.channelAnswering("owners"); // the owner's message, being answered
+  const made = await kit.call("room_discussion_open", { title: "Payroll" });
+  const child = (await kit.rooms.get(made.json.id))!;
+  await kit.rooms.appendTurn(child.id, {
+    id: "c-1",
+    at: "2026-01-02T00:00:00.000Z",
+    text: "go",
+    mentions: [],
+    replyTo: null,
+    status: "running",
+    runs: [],
+  });
+  await kit.rooms.setTurnRun(child.id, "c-1", { slug: "alpha", runId: "run-c" });
+  await kit.rooms.create({ name: "idle", members: [ALPHA, BETA] });
+  working = [rita];
+  const asked = async (room: string) =>
+    (await kit.call("room_discussion_open", { title: "T", room })).text.replaceAll(room, "ROOM");
+  const missing = await asked("nothing-like-it");
+  for (const room of ["owners", "idle", child.name]) assert.equal(await asked(room), missing, room);
+  assert.equal((await kit.call("room_discussion_resolve", { summary: "done" })).error, true);
+  assert.equal((await kit.call("room_discussion_resolve", { summary: "done", discussion: "Payroll" })).error, true);
+  working = [];
+  assert.equal((await kit.call("room_discussion_resolve", { summary: "done" })).error, false, "the owner's turn");
+  assert.match((await kit.call("room_discussion_open", { title: "T", room: "nope" })).text, /not a member/);
+  await kit.channelAnswering("hers", "beta", "Look", rita);
+  working = [rita];
+  assert.equal((await kit.call("room_discussion_open", { title: "Hers", room: "hers" }, BOT("beta"))).error, false);
+});
+
+test("(custom roles) a message whose author can't be read opens no discussion as the owner's", async (t) => {
+  const kit = await setup(t, { guestBlockers: async () => [] });
+  await kit.channelAnswering("infra", "alpha", "go", { name: "?" } as unknown as MessageAuthor);
+  assert.match((await kit.call("room_discussion_open", { title: "Keys" })).text, /can't tell whose message/);
+  assert.deepEqual(kit.sent, []);
 });

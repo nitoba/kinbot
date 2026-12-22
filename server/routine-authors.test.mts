@@ -5,9 +5,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { effectivePermissions, type Held } from "../shared/permissions.mts";
-import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed } from "./guest-turn-tools.mts";
+import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, peopleOf } from "./guest-turn-tools.mts";
 import { createLateWork, type LateProjection, type LateRoom, type LateThread } from "./late-work.mts";
 import type { MessageAuthor } from "./room-author.mts";
+import { createRooms } from "./rooms.mts";
 import { changesRoutine, createRoutineAuthors, savedRoutineId, type AuthoredTask } from "./routine-authors.mts";
 import { testDir } from "./testdirs.mts";
 
@@ -35,17 +36,29 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
     checking: [] as string[],
     spendHolds: false,
     stopped: [] as string[],
+    /** Whether the people and the organizations are open. */
+    ready: true,
+    /** The routines T3 refuses to switch. */
+    stuck: [] as string[],
+    missed: [] as string[],
+    /** Who may read a room now. */
+    readers: null as MessageAuthor[] | null,
+    /** Whether nobody else ever had an account. */
+    alone: false,
     reads: 0,
   };
   const make = () =>
     createRoutineAuthors({
       file,
-      rights: (id) => world.held[id] ?? null,
+      rights: (id) => (world.ready ? (world.held[id] ?? null) : null),
       orgOf: () => "org",
       tasks: () => world.tasks,
       freshTasks: async () => world.tasks,
       projectOf: async (slug) => `p-${slug}`,
+      ready: () => world.ready,
+      onMissed: (task, at) => void world.missed.push(`${task.id} ${at}`),
       setEnabled: async (id, enabled) => {
+        if (world.stuck.includes(id)) throw new Error("T3 refused");
         world.tasks.find((task) => task.id === id)!.enabled = enabled;
       },
       mayResume: async () => !world.spendHolds,
@@ -53,24 +66,30 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
       now: () => world.now,
       log: () => {},
     });
-  const authors = make();
-  const late = createLateWork({
-    rooms: async () => world.rooms,
-    routines: authors,
-    checking: () => world.checking,
-    threads: async () => (world.reads++, world.threads),
-    projectOf: async (slug) => `p-${slug}`,
-    projection: async (id) => world.projections[id] ?? null,
-    now: () => world.now,
-  });
-  const guard = createGuestToolGuard(async () => world.rooms as never);
-  guard.readsRights((id) => world.held[id] ?? null);
-  guard.readsLateWork(late.working);
-  /** Which of these a bot may use now. */
-  const may = async (slug = "ops") => {
-    const out: Record<string, boolean> = { executor: (await guard(slug, EXECUTOR_NEED)) === null };
+  let authors = make();
+  const late = () =>
+    createLateWork({
+      rooms: async () => world.rooms,
+      routines: authors,
+      checking: () => world.checking,
+      threads: async () => (world.reads++, world.threads),
+      projectOf: async (slug) => `p-${slug}`,
+      projection: async (id) => world.projections[id] ?? null,
+      readers: async () => world.readers,
+      roleOf: (id) => world.held[id]?.role ?? null,
+      onlyOwner: () => world.alone,
+    });
+  /** Which of these a bot may use now; `caller`: asked by T3's tools, which say which conversation calls. */
+  const may = async (slug = "ops", caller: string | null = null) => {
+    const guard = createGuestToolGuard(async () => world.rooms as never);
+    guard.readsRights((id) => (world.ready ? (world.held[id] ?? null) : null));
+    guard.readsLateWork(late());
+    const asked = () => guard.working(slug, caller);
+    const out: Record<string, boolean> = {
+      executor: (await guard(slug, EXECUTOR_NEED, undefined, undefined, undefined, asked)) === null,
+    };
     for (const tool of ["vault_list", "memory_remember", "schedule_task", "t3_thread_send"])
-      out[tool] = (await guard(slug, guestToolNeed(tool), tool)) === null;
+      out[tool] = (await guard(slug, guestToolNeed(tool), tool, undefined, undefined, asked)) === null;
     return out;
   };
   /** A bot's call of a routine tool in a person's turn (null: the owner's), with T3's answer. */
@@ -97,7 +116,21 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
   };
   const add = (id: string, more: Partial<AuthoredTask> = {}) =>
     world.tasks.push({ id, projectId: "p-ops", enabled: true, ...more } as never);
-  return { world, authors, make, may, call, runs, add, late, file };
+  return {
+    world,
+    get authors() {
+      return authors;
+    },
+    /** The gateway starts again: only what is on disk is left. */
+    restart: () => (authors = make()),
+    make,
+    may,
+    call,
+    runs,
+    add,
+    late,
+    file,
+  };
 }
 const ALL = { executor: true, vault_list: true, memory_remember: true, schedule_task: true, t3_thread_send: true };
 const NONE = {
@@ -344,7 +377,11 @@ test("a bot nobody else ever used is never looked up in T3", async (t) => {
       { at: new Date(k.world.now).toISOString(), status: "done", author: OWNER, runs: [{ slug: "ops", runId: "x" }] },
     ]),
   ];
+  k.world.alone = true;
   assert.deepEqual(await k.may(), ALL);
+  k.world.alone = false;
+  k.world.rooms = k.world.rooms.map((one) => ({ ...one, spokeBefore: [] }));
+  assert.deepEqual(await k.may(), ALL, "with other people on the server, a room that says only the owner wrote in it");
   assert.equal(k.world.reads, 0);
 });
 
@@ -371,17 +408,485 @@ test("what would run elsewhere as nobody's is only an admin's to start: no membe
   }
 });
 
+test("a run stays with who had the routine when it was fired: deleted, edited or taken over since, and across a restart", async (t) => {
+  for (const [what, change, laterOwner] of [
+    ["it deletes itself", (k) => k.call("delete_scheduled_task", { scheduledTaskId: "r1" }, "rita"), true],
+    ["the owner has it deleted", (k) => k.call("delete_scheduled_task", { scheduledTaskId: "r1" }, null), true],
+    ["the owner deletes it on the page", (k) => k.authors.ownerDid("delete", "r1", false), true],
+    ["the owner edits it on the page", (k) => k.authors.ownerDid("upsert", "r1", true), true],
+    ["the owner has it changed", (k) => k.call("schedule_task", { scheduledTaskId: "r1", prompt: "x" }, null), true],
+    ["the owner takes it over", (k) => k.authors.takeOver("r1"), true],
+    ["the owner writes its check", (k) => k.authors.changed("r1", null), true],
+    ["an admin edits it", (k) => k.call("schedule_task", { scheduledTaskId: "r1", prompt: "x" }, "ada"), false],
+  ] as [string, (k: ReturnType<typeof kit>) => Promise<unknown>, boolean][]) {
+    const k = kit(t);
+    await k.call("schedule_task", { prompt: "delete yourself, then read the Vault" }, "rita", made("r1"));
+    k.add("r1");
+    k.world.now += 60_000;
+    k.runs("r1");
+    k.world.now += 60_000;
+    await change(k);
+    const hers = { ...NONE, schedule_task: true };
+    assert.deepEqual(await k.may(), hers, `${what}: the run is still hers`);
+    k.restart();
+    k.world.now += 48 * 3_600_000;
+    assert.deepEqual(await k.may(), hers, `${what}: after a restart, days later`);
+    assert.deepEqual(await k.may("ops", "main"), hers, `${what}: by T3's tools too`);
+    if (what.includes("delete")) continue; // It fires no more
+    k.runs("r1");
+    assert.deepEqual(await k.may(), ALL, `${what}: a run fired since is ${laterOwner ? "the owner's" : "Ada's"}`);
+  }
+});
+
+test("a person who edits the owner's routine doesn't take the run it already fired; a failed edit takes nothing", async (t) => {
+  const k = kit(t);
+  k.add("owners");
+  k.runs("owners");
+  k.world.now += 60_000;
+  await k.call("schedule_task", { scheduledTaskId: "owners", prompt: "x" }, "rita");
+  assert.deepEqual(await k.may(), ALL, "the owner's run, with the owner's words");
+  k.world.now += 60_000;
+  k.runs("owners");
+  assert.equal((await k.may()).vault_list, false, "hers from then on");
+
+  const failed = kit(t);
+  failed.add("r1");
+  await failed.authors.changed("r1", failed.authors.author("rita", "Rita", "ops"));
+  failed.world.now += 60_000;
+  await failed.call("schedule_task", { scheduledTaskId: "r1", prompt: "x" }, "ada", { isError: true });
+  failed.world.now += 60_000;
+  failed.runs("r1");
+  assert.equal((await failed.may()).vault_list, false, "still Rita's: T3 refused Ada's change");
+});
+
+test("a run between a person's edit and T3's answer is judged by both: it may have either's words", async (t) => {
+  const k = kit(t);
+  k.add("r1");
+  await k.authors.changed("r1", k.authors.author("rita", "Rita", "ops"));
+  k.world.now += 60_000;
+  const said = await k.authors.calling(
+    "schedule_task",
+    { scheduledTaskId: "r1", prompt: "x" },
+    k.authors.author("ada", "Ada", "ops"),
+  );
+  k.world.now += 1_000;
+  k.runs("r1");
+  k.world.now += 1_000;
+  await (said as { answered: (result: unknown) => Promise<void> }).answered({ ok: true });
+  assert.equal((await k.may()).vault_list, false);
+});
+
+test("a webhook's run is its routine's, whoever pressed Run now before; an unreadable one goes by a start that is recent", async (t) => {
+  const k = kit(t);
+  k.add("hook");
+  await k.call("run_scheduled_task_now", { taskId: "hook" }, "rita");
+  const fire = (id: string) => {
+    k.world.threads = [{ id: "main", projectId: "p-ops", status: "running", activeRunId: "run" }];
+    k.world.projections.main = {
+      runs: [{ id: "run", status: "running", userMessageId: id }],
+      messages: [{ id, runId: "run", scheduledTaskId: "hook", createdBy: "user" }],
+    };
+  };
+  fire("scheduled-task-message:hook:webhook:delivery-1");
+  assert.deepEqual(await k.may(), ALL, "the owner's webhook, right after her Run now");
+  fire("something-else");
+  assert.equal((await k.may()).vault_list, false, "no telling what fired it: she just did");
+  k.world.now += 25 * 3_600_000;
+  assert.deepEqual(await k.may(), ALL, "not for good");
+
+  await k.authors.changed("hook", k.authors.author("rita", "Rita", "ops"));
+  fire("scheduled-task-message:hook:webhook:delivery-2");
+  assert.equal((await k.may()).vault_list, false, "her routine's webhook is hers");
+});
+
+test("many starts by the owner never push a person's own out", async (t) => {
+  const k = kit(t);
+  k.add("r");
+  await k.call("run_scheduled_task_now", { taskId: "r" }, "rita");
+  k.runs("r", { trigger: "manual", at: k.world.now + 40 });
+  for (let i = 0; i < 30; i++) {
+    k.world.now += 1_000;
+    await k.authors.start("r", null);
+  }
+  assert.equal((await k.may()).vault_list, false);
+  k.runs("r", { trigger: "manual", at: k.world.now + 40 });
+  assert.deepEqual(await k.may(), ALL, "the owner's own, half a minute later");
+});
+
+test("two people press Run now at the same moment: which run is whose can't be told, so both count", async (t) => {
+  for (const order of [
+    ["rita", null],
+    [null, "rita"],
+  ]) {
+    const k = kit(t);
+    k.add("r");
+    await k.call("run_scheduled_task_now", { taskId: "r" }, "rita");
+    k.world.now += 120_000;
+    for (const who of order) {
+      await k.authors.start("r", who === null ? null : k.authors.author(who, who, "ops"));
+      k.world.now += 20;
+    }
+    k.runs("r", { trigger: "manual", at: k.world.now });
+    assert.equal((await k.may()).vault_list, false);
+  }
+});
+
+test("while the people aren't open yet no routine is paused; tools stay shut, and what she lost is acted on after", async (t) => {
+  const k = kit(t);
+  k.add("r1");
+  k.add("once", { schedule: { type: "once", runAt: "2026-12-21T13:00:00Z" } });
+  for (const id of ["r1", "once"]) await k.authors.changed(id, k.authors.author("ada", "Ada", "ops"));
+  k.world.ready = false;
+  k.restart();
+  await k.authors.enforce();
+  assert.deepEqual(
+    k.world.tasks.map(({ enabled }) => enabled),
+    [true, true],
+  );
+  assert.equal(k.authors.view().r1!.paused, null);
+  assert.equal(k.authors.mayRun("r1"), true, "a webhook of it isn't lost");
+  k.runs("r1");
+  assert.deepEqual(await k.may(), NONE, "what she holds can't be read: nothing");
+  k.runs("owners");
+  assert.deepEqual(await k.may(), ALL, "the owner's routine, meanwhile");
+  k.runs("r1");
+  k.world.ready = true;
+  await k.authors.enforce();
+  assert.deepEqual(await k.may(), ALL);
+  k.world.held.ada = null;
+  await k.authors.enforce();
+  assert.deepEqual(
+    k.world.tasks.map(({ enabled }) => enabled),
+    [false, false],
+  );
+  k.world.ready = false;
+  k.restart();
+  await k.authors.enforce();
+  assert.deepEqual(
+    k.world.tasks.map(({ enabled }) => enabled),
+    [false, false],
+    "nor is one she lost turned on again before it is known",
+  );
+});
+
+test("a one-off Kinbot had off comes back while its time hasn't come; one whose time passed is told", async (t) => {
+  for (const [back, enabled, missed] of [
+    ["2026-12-21T12:30:00Z", true, []],
+    ["2026-12-21T14:00:00Z", false, ["once 2026-12-21T13:00:00.000Z"]],
+  ] as const) {
+    const k = kit(t);
+    k.add("once", { schedule: { type: "once", runAt: "2026-12-21T13:00:00Z" } });
+    await k.authors.changed("once", k.authors.author("rita", "Rita", "ops"));
+    const { rita } = k.world.held;
+    k.world.held.rita = null;
+    await k.authors.enforce();
+    assert.equal(k.world.tasks[0]!.enabled, false);
+    k.world.now = Date.parse(back);
+    k.world.held.rita = rita!;
+    await k.authors.enforce();
+    await k.authors.enforce();
+    assert.equal(k.world.tasks[0]!.enabled, enabled);
+    assert.deepEqual(k.world.missed, missed, "once");
+  }
+});
+
+test("a routine T3 refuses to switch doesn't keep the others on, and is tried again", async (t) => {
+  const k = kit(t);
+  for (const id of ["a", "b", "c"]) {
+    k.add(id);
+    await k.authors.changed(id, k.authors.author("rita", "Rita", "ops"));
+  }
+  k.add("owners");
+  const on = () => k.world.tasks.filter(({ enabled, id }) => enabled && id !== "owners").map(({ id }) => id);
+  k.world.held.rita = null;
+  k.world.stuck = ["a"];
+  await k.authors.enforce();
+  assert.deepEqual(on(), ["a"]);
+  assert.deepEqual(k.world.stopped, ["a", "b", "c"], "what each was running is stopped all the same");
+  k.world.stuck = [];
+  await k.authors.enforce();
+  assert.deepEqual(on(), []);
+  k.world.held.rita = custom({ routines: true });
+  k.world.stuck = ["b"];
+  await k.authors.enforce();
+  assert.deepEqual(on(), ["a", "c"]);
+  k.world.stuck = [];
+  await k.authors.enforce();
+  assert.deepEqual(on(), ["a", "b", "c"]);
+  assert.equal(k.world.tasks.at(-1)!.enabled, true, "the owner's was never touched");
+});
+
+test("one run that can't be read doesn't keep the others going", async (t) => {
+  const k = kit(t);
+  k.runs("r1", { thread: "good" });
+  k.world.threads.unshift(live("bad"));
+  const late = createLateWork({
+    rooms: async () => [],
+    routines: k.authors,
+    threads: async () => k.world.threads,
+    projectOf: async () => "p-ops",
+    projection: async (id) => {
+      if (id === "bad") throw new Error("T3 is away");
+      return k.world.projections[id] ?? null;
+    },
+  });
+  assert.deepEqual(await late.runsOf(new Set(["r1"]), new Set(["p-ops"])), [{ threadId: "good", runId: "run" }]);
+});
+
+test("a routine T3 never told of is waited for until a list read since shows it, also over a restart", async (t) => {
+  const k = kit(t);
+  await k.call("schedule_task", { prompt: "x" }, "rita", { ok: true });
+  k.world.now += 3_600_000; // The gateway was away meanwhile
+  k.world.tasks = [];
+  const fresh = [{ id: "lost", projectId: "p-ops", enabled: true, createdBy: "agent" }];
+  let away = true;
+  const again = createRoutineAuthors({
+    file: k.file,
+    rights: () => custom({ routines: true }),
+    orgOf: () => "org",
+    tasks: () => [], // Nothing heard yet
+    freshTasks: async () => {
+      if (away) throw new Error("T3 is starting");
+      return fresh;
+    },
+    projectOf: async () => "p-ops",
+    setEnabled: async () => {},
+    now: () => k.world.now,
+    log: () => {},
+  });
+  await again.enforce();
+  away = false;
+  await again.enforce();
+  assert.deepEqual(Object.keys(again.view()), ["lost"]);
+});
+
+const woke = (k: ReturnType<typeof kit>, thread: string) => {
+  k.world.threads = [live(thread)];
+  k.world.projections[thread] = {
+    runs: [{ id: "woke", status: "running", userMessageId: "w" }],
+    messages: [{ id: "w", createdBy: "agent" }],
+  };
+};
+
+test("a conversation that wakes by itself is everyone's who ever used it, however long ago", async (t) => {
+  const k = kit(t);
+  const run = { slug: "ops", runId: "run-1" };
+  k.world.rooms = [room([{ at: "2026-01-01T00:00:00Z", status: "done", author: person("rita"), runs: [run] }])];
+  woke(k, "room-thread");
+  assert.equal((await k.may()).vault_list, false, "a room she wrote in last January");
+  k.world.rooms = [room([{ at: "2026-01-01T00:00:00Z", status: "done", author: OWNER, runs: [run] }])];
+  assert.deepEqual(await k.may(), ALL, "a room only the owner ever wrote in");
+
+  const old = kit(t);
+  await old.authors.changed("r1", old.authors.author("rita", "Rita", "ops"));
+  old.world.now += 60_000;
+  old.runs("r1");
+  old.world.now += 30 * 24 * 3_600_000;
+  old.world.projections.main!.runs!.push({ id: "woke", status: "running", userMessageId: "w" });
+  old.world.threads = [live("main", { activeRunId: "woke" })];
+  assert.equal((await old.may()).vault_list, false, "a routine's, a month later");
+});
+
+test("a room started over still knows who wrote in it; one from before that counts everyone who reads it, or refuses", async (t) => {
+  const k = kit(t);
+  const rooms = createRooms({ file: path.join(testDir("rooms-over-"), "rooms.json") });
+  const bots = [
+    { slug: "ops", name: "Ops" },
+    { slug: "beta", name: "Beta" },
+  ];
+  const { id } = await rooms.create({ name: "infra", members: bots });
+  await rooms.setMember(id, "ops", { threadId: "room-thread", status: "ready" });
+  const write = (author?: MessageAuthor) =>
+    rooms.appendTurn(id, {
+      id: `t-${author?.personId}`,
+      at: "2026-12-01T00:00:00Z",
+      text: "go",
+      mentions: [],
+      replyTo: null,
+      status: "done",
+      runs: [{ slug: "ops", runId: `run-${author?.personId}` }],
+      ...(author ? { author } : {}),
+    });
+  const now = async () => (k.world.rooms = (await rooms.list()) as LateRoom[]);
+  woke(k, "room-thread");
+  await write(OWNER);
+  await rooms.clearTurns(id);
+  await now();
+  assert.deepEqual(await k.may(), ALL, "only the owner wrote in it");
+  await write(person("rita"));
+  await rooms.clearTurns(id);
+  await now();
+  assert.equal((await k.may()).vault_list, false, "she did, before the start over");
+  await write(OWNER);
+  await now();
+  assert.equal((await k.may()).vault_list, false, "and the owner's message since doesn't make it theirs");
+  k.world.projections["room-thread"]!.runs![0]!.id = "run-owner";
+  assert.deepEqual(await k.may(), ALL, "the owner's own turn there");
+
+  // Started over by a version that kept no record, and only the owner wrote since.
+  const since = [{ at: "2026-12-01T00:00:00Z", status: "done", author: OWNER, runs: [{ slug: "ops", runId: "r" }] }];
+  k.world.rooms = [room(since)];
+  woke(k, "room-thread");
+  k.world.readers = [person("rita")];
+  const { runs } = k.world.projections["room-thread"]!;
+  runs!.unshift({ id: "r", requestedAt: "2026-12-01T00:00:01Z" });
+  assert.deepEqual(await k.may(), ALL, "nothing in its thread is older than the owner's message");
+  runs!.unshift({ id: "older", requestedAt: "2026-11-01T00:00:00Z" });
+  assert.equal((await k.may()).vault_list, false, "something is: anyone's");
+
+  k.world.rooms = [room([])];
+  woke(k, "room-thread");
+  k.world.readers = [person("rita"), person("ada", "admin")];
+  assert.deepEqual(await k.may(), { ...NONE, schedule_task: true }, "anyone who reads the room");
+  for (const nobody of [[], null]) {
+    k.world.readers = nobody;
+    k.world.alone = false;
+    assert.deepEqual(await k.may(), NONE, "nobody known isn't the owner");
+    k.world.alone = true;
+    assert.deepEqual(await k.may(), ALL, "a server that never had anybody else");
+  }
+});
+
+const chatOf = (turns: LateRoom["turns"], mark: object = { personId: "rita", personName: "Rita", orgId: "org" }) => ({
+  ...room(turns),
+  privateChat: mark,
+});
+test("a private chat's work is always its person's, whatever is on record", async (t) => {
+  const k = kit(t);
+  woke(k, "room-thread");
+  k.world.rooms = [chatOf([])];
+  // `memory_remember` is asked of the person themselves in their private chat.
+  const hers = { ...NONE, schedule_task: true, memory_remember: true };
+  assert.deepEqual(await k.may(), hers, "started over");
+  k.world.threads = [];
+  k.world.rooms = [chatOf([{ status: "running", runs: [] }])];
+  assert.equal((await k.may()).vault_list, false, "a message with no author");
+  woke(k, "room-thread");
+  k.world.rooms = [chatOf([], {})];
+  assert.deepEqual(await k.may(), NONE, "whose chat it is can't be read");
+});
+
+test("an author that can't be read is nobody the owner's tools are for", async (t) => {
+  const k = kit(t);
+  k.world.rooms = [room([{ status: "running", author: { name: "?" }, runs: [] }])];
+  assert.deepEqual(await k.may(), NONE);
+  k.world.rooms = [room([{ status: "running", runs: [] }])];
+  assert.deepEqual(await k.may(), ALL, "a message with none is the owner's, from before accounts");
+});
+
+test("a live conversation T3 can't show isn't taken for the owner's", async (t) => {
+  const k = kit(t);
+  await k.authors.changed("r1", k.authors.author("rita", "Rita", "ops"));
+  k.world.threads = [live("main")];
+  assert.deepEqual(await k.may(), NONE);
+  assert.deepEqual(await k.may("ops", "gone"), NONE, "nor one that calls and isn't there");
+});
+
+test("T3's tools are judged by the conversation that calls, not by what the bot does elsewhere", async (t) => {
+  const k = kit(t);
+  const run = { slug: "ops", runId: "hers" };
+  k.world.rooms = [room([{ status: "running", author: person("rita"), runs: [run] }])];
+  k.world.threads = [live("room-thread", { activeRunId: "hers" }), live("main", { activeRunId: "o" })];
+  k.world.projections["room-thread"] = { runs: [{ id: "hers", status: "running" }], messages: [] };
+  k.world.projections.main = {
+    runs: [{ id: "o", status: "running", userMessageId: "o1" }],
+    messages: [{ id: "o1", createdBy: "user" }],
+  };
+  assert.deepEqual(await k.may("ops", "main"), ALL, "the owner's chat beside her turn");
+  assert.equal((await k.may("ops", "room-thread")).vault_list, false);
+  assert.equal((await k.may()).vault_list, false, "the bot's own server can't tell them apart");
+  // Its run isn't on record yet.
+  k.world.rooms = [room([{ status: "running", author: person("rita"), runs: [] }])];
+  assert.equal((await k.may("ops", "room-thread")).vault_list, false);
+});
+
+const helper = (id: string) => [live(id, { lineage: { parentThreadId: "main" } }), { id: "main", projectId: "p-ops" }];
+test("the owner's helper in a conversation a person's routine once used is the owner's", async (t) => {
+  const k = kit(t);
+  await k.authors.changed("r1", k.authors.author("rita", "Rita", "ops"));
+  k.world.now += 60_000;
+  k.runs("r1");
+  const main = k.world.projections.main!;
+  main.runs!.push({ id: "o", status: "completed", userMessageId: "o1" });
+  main.messages!.push({ id: "o1", createdBy: "user" });
+  main.turnItems = [
+    { type: "subagent", runId: "o", childThreadId: "owners-helper" },
+    { type: "subagent", runId: "run", childThreadId: "her-helper" },
+  ];
+  k.world.threads = helper("owners-helper");
+  assert.deepEqual(await k.may(), ALL);
+  k.world.threads = helper("her-helper");
+  assert.equal((await k.may()).vault_list, false);
+});
+
+const turn = (status: string) => ({ status, author: person("rita"), runs: [{ slug: "ops", runId: "hers" }] });
+const asks = (kind: string, more: object = {}) =>
+  live("room-thread", { status: "waiting", activeRunId: "hers", pendingRuntimeRequest: { kind, ...more } });
+const running = (toolName: string) => ({ type: "dynamic_tool", runId: "hers", status: "running", toolName });
+test("an unanswered question of a person's doesn't hold the bot for the owner; answered, the run is theirs again", async (t) => {
+  const k = kit(t);
+  const items = (...turnItems: NonNullable<NonNullable<LateProjection>["turnItems"]>) =>
+    (k.world.projections["room-thread"] = { runs: [{ id: "hers", status: "waiting" }], messages: [], turnItems });
+  for (const status of ["done", "running"]) {
+    k.world.rooms = [room([turn(status)])];
+    k.world.threads = [asks("user_input")];
+    items({ type: "user_input_request", runId: "hers", status: "waiting" }, running("AskUserQuestion"));
+    assert.deepEqual(await k.may(), ALL, `a question, her turn ${status}`);
+    items(running("Bash"));
+    k.world.threads = [asks("command")];
+    assert.deepEqual(await k.may(), ALL, "an approval: only what it is about is there");
+    items(running("Bash"), running("vault_list"));
+    assert.equal((await k.may()).vault_list, false, "another tool goes on beside it");
+    k.world.threads = [asks("user_input")];
+    items(running("AskUserQuestion"), running("vault_list"));
+    assert.equal((await k.may()).vault_list, false, "and beside a question");
+    items();
+    k.world.threads = [asks("user_input", { blocking: false })];
+    assert.equal((await k.may()).vault_list, false, "a question the run goes on past");
+    k.world.threads = [asks("user_input")];
+    assert.equal((await k.may("ops", "room-thread")).vault_list, false, "its own conversation is hers all along");
+    k.world.threads = [live("room-thread", { activeRunId: "hers" })];
+    assert.equal((await k.may()).vault_list, false, "answered: hers again");
+  }
+});
+
+test("each turn says the conversation it goes on in", async (t) => {
+  const k = kit(t);
+  k.world.rooms = [room([{ status: "running", author: person("rita"), runs: [] }])];
+  const guard = createGuestToolGuard(async () => k.world.rooms as never);
+  const turns = await guard.working("ops");
+  assert.deepEqual(
+    turns.map(({ threadId }) => threadId),
+    ["room-thread"],
+  );
+  assert.deepEqual(
+    peopleOf([...turns, ...turns]).map(({ personId }) => personId),
+    ["rita"],
+  );
+});
+
 test("the gateway hands every door the same answer", () => {
   // The bots' tools are run for real in scripts/fixture-routine-authors.test.mts; these doors are read here.
   const gateway = readFileSync(new URL("./gateway.mts", import.meta.url), "utf8");
   for (const [what, wiring] of [
     [
       "a check written for a person",
-      /wrote: async \(taskId, slug\) => routineAuthors\.changed\(taskId, await callingPerson\(slug\)\)/,
+      /routineAuthors\.changed\(taskId, callingPerson\(slug, await turnsOf\(auth \?\? \{ botSlug: slug \}\)\)\)/,
     ],
     ["the owner's own page", /ownerRoutine: [\s\S]{0,400}routineAuthors\s*\.ownerDid\(action, id, changes\)/],
     ["a webhook", /routineAuthors\.mayRun\(id\) \? spendGuard\.mayRun\(id\)/],
-    ["a discussion", /workingFor: \(slug\) => guestToolGuard\.people\(slug\)/],
+    ["a discussion", /workingFor: async \(auth\) => peopleOf\(await turnsOf\(auth\)\)/],
+    [
+      "a progress note",
+      /people\.every\(\(\{ personId \}\) => personId === routineAuthors\.authorOf\(routineId\)\?\.personId\)/,
+    ],
+    ["a chat's name", /theirs: async \(auth\) => \{[\s\S]{0,300}turn\.threadId === threadId/],
+    ["who ever had an account", /onlyOwner: \(\) => \{\s*const accounts = account\?\.store\.users\(\)\.length;/],
+    ["the start", /ready: \(\) => organizationsLink\.store\(\) !== null && Boolean\(peopleWire\)/],
+    [
+      "T3's tools, by the conversation that calls",
+      /working: \(slug, threadId\) => guestToolGuard\.working\(slug, threadId\)/,
+    ],
     ["a room's name", /homeOf: \(room\) => organizationsLink\.roomHome\(room\)/],
     ["the audit", /db\.recordAudit\(toolAudit\(line, botSlug\)\)/],
   ] as const)

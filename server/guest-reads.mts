@@ -1,19 +1,20 @@
 // Which conversations a bot may read, act on or name while it works for a person of an organization (T3's tools, `/mcp/t3`; a few of
 // the bot's own). A bot's project holds the owner's chats, other people's private chats and every room's, and T3 serves them all to
-// it. So each one a call names, and each one a list would show, is checked for everyone the bot may be working for (`GuestTurn`,
-// late work included), as they stand at that moment:
+// it. So each one a call names, and each one a list would show, is checked for everyone the call is for (`GuestTurn`, late work
+// included), as they stand at that moment:
 //   - the conversation the call comes from, whose words the session holds already;
 //   - a room's or a discussion's, where the person's role reads that room (`rooms.read`);
 //   - a private chat, only by the person it belongs to, while they may talk alone with that bot;
 //   - a helper's, when that person's own turn or routine started it.
+// Of a room or a private chat, only since the first message it still has: a start over leaves the older ones in its thread.
 // Anything else is hidden, a built-in admin's and an organization owner's turn included: the bot's main conversation, the owner's
 // chats, a routine's thread. The server owner's turns have no reader at all, so nothing changes for them.
-import type { GuestTurn } from "./guest-turn-tools.mts";
+import { peopleOf, type GuestTurn } from "./guest-turn-tools.mts";
 import { can } from "./permission-check.mts";
 import { mayOpenChat } from "./private-chats.mts";
 import type { RoutineAuthors } from "./routine-authors.mts";
 import { ROUTINE_THREAD_PREFIX } from "./model-guard.mts";
-import { readAuthor } from "./room-author.mts";
+import { turnAuthor } from "./room-author.mts";
 import type { Room } from "./rooms.mts";
 import type { Held } from "../shared/permissions.mts";
 
@@ -23,7 +24,7 @@ export type ReadThread = {
   lineage?: { parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean } | null;
 };
 export type ReadProjection = {
-  runs?: { id?: unknown; ordinal?: number; userMessageId?: unknown }[] | null;
+  runs?: { id?: unknown; ordinal?: number; userMessageId?: unknown; requestedAt?: unknown }[] | null;
   messages?: { id?: unknown; runId?: unknown; scheduledTaskId?: unknown; createdBy?: unknown }[] | null;
   turnItems?: { type?: unknown; runId?: unknown; childThreadId?: unknown }[] | null;
 } | null;
@@ -31,12 +32,13 @@ export type ReadProjection = {
 export type Reach = "own" | "other" | null;
 export type GuestReader = {
   conversation: (threadId: string) => Promise<Reach>;
+  /** From when on its messages are theirs to read (ms); null for all of them, `Infinity` for none. */
+  since: (threadId: string) => number | null;
   /** Whether they may see a routine: its prompt was written in the conversation it posts to, when it posts to one. */
   routine: (routine: { id: string; threadId: string | null }) => Promise<boolean>;
 };
 
 export function createGuestReads({
-  working,
   rooms,
   roomOrg,
   botOrg,
@@ -45,8 +47,6 @@ export function createGuestReads({
   projection,
   routines,
 }: {
-  /** Everyone the bot may be working for now (`guestToolGuard.working`). Throws when it can't be told. */
-  working: (slug: string) => Promise<GuestTurn[]>;
   /** The rooms and the private chats. */
   rooms: () => Promise<readonly ReadRoom[]>;
   roomOrg: (roomId: string) => string | null;
@@ -58,9 +58,16 @@ export function createGuestReads({
   projection: (threadId: string) => Promise<ReadProjection>;
   routines: Pick<RoutineAuthors, "whoseRun" | "authorOf">;
 }) {
-  /** What the bot may read now, called from `caller` (null: a tool server that isn't told); null in the server owner's turn. */
-  return async function readerFor(slug: string, caller: string | null): Promise<GuestReader | null> {
-    const people = [...new Set((await working(slug)).map(({ author }) => author.personId))];
+  /**
+   * What the bot may read now for these turns (`guestToolGuard.working`), called from `caller` (null: a tool server that isn't told); null
+   * in the server owner's, who is in none.
+   */
+  return async function readerFor(
+    slug: string,
+    caller: string | null,
+    turns: readonly GuestTurn[],
+  ): Promise<GuestReader | null> {
+    const people = peopleOf(turns).map(({ personId }) => personId);
     if (!people.length) return null;
     const all = await rooms();
     const org = botOrg(slug);
@@ -99,7 +106,7 @@ export function createGuestReads({
     async function theirHelper(root: string, threads: ReadonlySet<string>): Promise<boolean> {
       const recorded = new Map<string, string | null>();
       for (const turn of roomOf(root)?.turns ?? []) {
-        const author = turn.fromKey ? null : readAuthor(turn.author);
+        const author = turnAuthor(roomOf(root)!, turn);
         const personId = author && !author.serverOwner ? author.personId : null;
         for (const run of turn.runs.filter((one) => one.slug === slug)) {
           for (const id of [run.runId, run.messageId, run.replyRunId, ...(run.chainRunIds ?? [])])
@@ -127,7 +134,11 @@ export function createGuestReads({
         if (routine)
           return everyones(
             routines
-              .whoseRun(routine.scheduledTaskId as string, String(routine.id ?? ""), slug)
+              .whoseRun(
+                routine.scheduledTaskId as string,
+                { messageId: String(routine.id ?? ""), requestedAt: run.requestedAt },
+                slug,
+              )
               .map(({ personId }) => personId),
           );
         if (sent.some((one) => one.createdBy === "user")) return false;
@@ -154,6 +165,10 @@ export function createGuestReads({
 
     return {
       conversation,
+      since(threadId) {
+        const room = roomOf(threadId);
+        return room ? Math.min(...room.turns.map(({ at }) => Date.parse(at)).filter(Number.isFinite)) : null;
+      },
       async routine({ id, threadId }) {
         if (threadId === null || (await conversation(threadId)) !== null) return true;
         const author = routines.authorOf(id);

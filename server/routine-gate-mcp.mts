@@ -2,7 +2,7 @@
 // that only needs to run when something is new. Only the routine's own bot may write, read or remove its check.
 import { checkable, type RoutineGate } from "./routine-gate.mts";
 import type { RoutineTask } from "./routine-history.mts";
-import type { BotRef } from "./vault-mcp.mts";
+import type { BotRef, McpAuth } from "./vault-mcp.mts";
 import { THREAD_ID_HELP } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -80,13 +80,13 @@ export function createRoutineCheckTools({
   /** The slug of the bot a routine belongs to, or null. */
   ownerOf: (task: RoutineTask) => Promise<string | null>;
   /** The bot is writing what runs before a routine: whose the routine is from now on. Throws when that can't be recorded. */
-  wrote?: (taskId: string, bot: string) => Promise<void>;
+  wrote?: (taskId: string, bot: string, auth: McpAuth | undefined) => Promise<void>;
   log?: (line: string) => void;
 }) {
   return async function callRoutineCheckTool(
     name: string,
     args: ToolArgs = {},
-    context: { botFor?: (threadId: unknown) => Promise<BotRef> } = {},
+    context: { botFor?: (threadId: unknown) => Promise<BotRef>; auth?: McpAuth } = {},
   ): Promise<ToolResult> {
     try {
       if (!context.botFor) return toolError("Routine checks need a Bot's threadId.");
@@ -101,7 +101,7 @@ export function createRoutineCheckTools({
             return toolError(
               "Only a daily or interval routine can have a check: a once or webhook routine runs as asked.",
             );
-          await wrote?.(id, bot.slug);
+          await wrote?.(id, bot.slug, context.auth);
           const saved = await gate.setCheck(id, bot.slug, args.says, args.script);
           log(`routine: ${bot.slug} wrote a check for ${id}`);
           return toolJson({ says: saved.says, on: saved.on });

@@ -2,7 +2,7 @@
 // routine run in a fresh session, so a routine that works in parts keeps one note it replaces
 // whole between runs. The note lives in the Bot's own folder, so the tools never name a path.
 import { readRoutineProgress, ROUTINE_PROGRESS_MAX_BYTES, saveRoutineProgress } from "./routine-progress.mts";
-import type { BotRef } from "./vault-mcp.mts";
+import type { BotRef, McpAuth } from "./vault-mcp.mts";
 import { THREAD_ID_HELP } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -52,11 +52,18 @@ const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", te
 const toolError = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
 /** `context.botFor` comes from the bot MCP server; it is what scopes a note to its own Bot's folder. */
-export function createRoutineProgressTools({ log = (_line: string) => {} }: { log?: (line: string) => void } = {}) {
+export function createRoutineProgressTools({
+  log = (_line: string) => {},
+  mayWrite = async () => true,
+}: {
+  log?: (line: string) => void;
+  /** Whether this call may write the routine's note, which its next run reads as its own: its author's or the server owner's may. */
+  mayWrite?: (routineId: string, auth: McpAuth | undefined) => Promise<boolean>;
+} = {}) {
   return async function callRoutineProgressTool(
     name: string,
     args: ToolArgs = {},
-    context: { botFor?: (threadId: unknown) => Promise<BotRef> } = {},
+    context: { botFor?: (threadId: unknown) => Promise<BotRef>; auth?: McpAuth } = {},
   ): Promise<ToolResult> {
     try {
       if (!context.botFor) return toolError("Progress notes need a Bot's threadId.");
@@ -66,6 +73,10 @@ export function createRoutineProgressTools({ log = (_line: string) => {} }: { lo
         case "routine_progress_read":
           return toolJson(await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId }));
         case "routine_progress_save": {
+          if (!(await mayWrite(String(args.routineId ?? ""), context.auth)))
+            return toolError(
+              "This routine isn't the person's you are working for, so its progress note stays as it is. Carry on without saving one.",
+            );
           const saved = await saveRoutineProgress({
             botDir: bot.workspaceRoot,
             routineId: args.routineId,

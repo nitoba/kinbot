@@ -18,6 +18,7 @@ import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
 import { wholePage } from "./t3-tools-page.mts";
 import type { RelaySession } from "./t3-tools-relay.mts";
 import type { GuestReader } from "./guest-reads.mts";
+import type { GuestTurn } from "./guest-turn-tools.mts";
 import {
   checkT3Call,
   filterT3Tools,
@@ -143,6 +144,7 @@ export function createT3ToolsProxy({
   secret,
   ownership,
   files,
+  working = async () => [],
   guard,
   upGuard,
   reader,
@@ -162,18 +164,24 @@ export function createT3ToolsProxy({
     slug: string,
     name: string,
     args: Record<string, unknown>,
+    turns: readonly GuestTurn[],
   ) => Promise<{ refused: string } | { answered: (result: unknown) => Promise<void> } | null>;
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
   /** Kinbot's folder of what it keeps for sessions (`own-files.mts`), and where T3 keeps attachments and `request_secret`'s files. */
   files?: { botSessions: string; secrets: string; attachments: string };
+  /**
+   * The people's turns this conversation is at work for (null: it isn't known which one calls). Asked once for each call: what it may do,
+   * what it may read and whose routine it makes are decided for the same people. Throws when it can't be told.
+   */
+  working?: (slug: string, threadId: string | null) => Promise<readonly GuestTurn[]>;
   /** (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. */
-  guard?: (slug: string, name: string) => Promise<string | null>;
+  guard?: (slug: string, name: string, turns: readonly GuestTurn[]) => Promise<string | null>;
   /** Why this bot may not use one of the owner's MCP servers now, or null: what a connector's account needs. */
   upGuard?: (slug: string) => Promise<string | null>;
-  /** What a person the bot works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
-  reader?: (slug: string, threadId: string | null) => Promise<GuestReader | null>;
+  /** What the person it works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
+  reader?: (slug: string, threadId: string | null, turns: readonly GuestTurn[]) => Promise<GuestReader | null>;
   /** The conversation a routine posts to, null when it posts to none, undefined when it isn't known. */
   boundTo?: (routineId: string) => Promise<string | null | undefined>;
   log?: (line: string) => void;
@@ -387,9 +395,11 @@ export function createT3ToolsProxy({
     let context: T3ToolContext | undefined;
     let refused: string | null;
     let filter: ((result: unknown) => unknown) | undefined;
+    let turns: readonly GuestTurn[] = [];
     try {
+      turns = await working(session.bot.slug, session.threadId || null);
       context = await ownership.context(session.bot, page(session));
-      const person = await reader?.(session.bot.slug, session.threadId || null);
+      const person = await reader?.(session.bot.slug, session.threadId || null, turns);
       if (person) context = forPerson(name, context, person, boundTo);
       refused =
         typeof args === "object" && !Array.isArray(args)
@@ -400,13 +410,13 @@ export function createT3ToolsProxy({
       refused = "Kinbot couldn't check with T3 Code whose this is. Try again in a few seconds.";
     }
     if (refused === null && guard)
-      refused = await guard(session.bot.slug, name).catch(
+      refused = await guard(session.bot.slug, name, turns).catch(
         () => "Kinbot couldn't check whose message you are answering.",
       );
     let answered: ((result: unknown) => Promise<void>) | undefined;
     if (refused === null && routineCall && ROUTINE_CALLS.has(name))
       try {
-        const call = await routineCall(session.bot.slug, name, args);
+        const call = await routineCall(session.bot.slug, name, args, turns);
         if (call && "refused" in call) refused = call.refused;
         else answered = call?.answered;
       } catch {

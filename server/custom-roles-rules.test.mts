@@ -376,6 +376,8 @@ test("a waiting message still has a writer: the role as it is now, in the room o
   assert.equal(may(null), false, "no role there any more");
   assert.equal(may({ orgId: ORG, role: "member", rooms: ["r1"] }), true);
   assert.equal(may({ orgId: ORG, role: "visitor", rooms: ["r1"] }), false);
+  assert.equal(may(null, undefined, { author: { name: "?" } }), false, "an author that can't be read isn't the owner");
+  assert.equal(may(null, undefined, {}), true, "a message with none is, from before accounts");
   // The server owner's and a program's aren't asked.
   assert.equal(may(null, undefined, { author: { ...author, serverOwner: true } }), true);
   assert.equal(may(null, undefined, { author, fromKey: "bridge" }), true);

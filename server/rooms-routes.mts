@@ -77,7 +77,10 @@ export type MemberView = RoomBotView & {
   /** A member that left the room: its thread is kept for history, never addressed. */
   removed?: boolean;
 };
-export type RoomView = Omit<Room, "members" | "formerMembers"> & { members: MemberView[]; formerMembers: MemberView[] };
+export type RoomView = Omit<Room, "members" | "formerMembers" | "spokeBefore"> & {
+  members: MemberView[];
+  formerMembers: MemberView[];
+};
 
 export function createRoomRoutes<Req extends RoomsRequest, Res>({
   rooms,
@@ -158,8 +161,9 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
 
   async function view(room: Room, roster?: Map<string, RoomBotView>): Promise<RoomView> {
     const known = roster ?? (await bySlug());
+    const { spokeBefore: _kept, ...shown } = room;
     return {
-      ...room,
+      ...shown,
       turns: room.turns.map((turn) => ({ ...turn, runs: mask(turn.runs) })),
       members: room.members.map((member) => memberView(member, known)),
       formerMembers: room.formerMembers.map((member) => memberView(member, known, true)),

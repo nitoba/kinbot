@@ -11,6 +11,7 @@ import { notifyVerdict, quietUntil, type NotifyRules } from "../shared/notify-ru
 import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
 import type { ChannelId, ChannelStore, InboxRow } from "./channel-store.mts";
+import { quietAt } from "../shared/prompt-words.mts";
 
 export type { ChannelId } from "./channel-store.mts";
 
@@ -580,13 +581,14 @@ export function createChannelHub({
       }
       attachments.push(
         await ports.upload(bot, {
-          name: media.name,
+          name: quietAt(media.name), // T3 writes it in the bot's prompt
           mime: file.mime || media.mime,
           bytes: file.bytes,
         }),
       );
     }
-    return { text: parts.join("\n\n"), attachments };
+    // Kinbot can't tell a message the owner typed from one they forwarded. Their `/command` and `$skill` still work.
+    return { text: quietAt(parts.join("\n\n")), attachments };
   }
 
   function rateLimited(key: string) {

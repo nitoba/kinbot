@@ -53,6 +53,8 @@ export type AuthoredTask = {
   lastRunAt?: string | null;
 };
 
+/** How far apart the clocks of T3 and the gateway may be. */
+export const CLOCKS_MS = 60_000;
 const PENDING_MS = 10 * 60_000;
 /** Past these a run older than the first one kept can't be told whose it is. */
 const STARTS_KEPT = 500;
@@ -191,12 +193,12 @@ export function createRoutineAuthors({
   const pendingFor = (taskId: string, slug: string) =>
     Object.values(state.pending).filter((one) => !one.known.includes(taskId) && one.author.bot === slug);
 
-  /** Whoever had the routine at any moment between `from` and `to`. */
+  /** Whoever had the routine at any moment between `from` and `to`, which are T3's times: near a change of hands, both. */
   const holders = (taskId: string, from: number, to: number): RoutineAuthor[] => {
     const entry = state.tasks[taskId];
     return [
-      ...(state.former[taskId] ?? []).filter((one) => one.from <= to && from <= one.until),
-      ...(entry && entry.at <= to ? [entry] : []),
+      ...(state.former[taskId] ?? []).filter((one) => one.from - CLOCKS_MS <= to && from <= one.until + CLOCKS_MS),
+      ...(entry && entry.at - CLOCKS_MS <= to ? [entry] : []),
     ].map(({ author }) => author);
   };
 
@@ -335,7 +337,8 @@ export function createRoutineAuthors({
           // Not told which: `notice` finds it.
           if (!failed(result) && !made) return;
           delete state.pending[key];
-          if (!failed(result)) state.tasks[made!] ??= { author, at: asked };
+          // One there already was, given back for a call made again, stays whose it is.
+          if (!failed(result) && !known.some((task) => task.id === made)) state.tasks[made!] ??= { author, at: asked };
           await save();
           onChange();
         },

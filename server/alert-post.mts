@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { WithThreadAccess } from "./access-levels.mts";
 import { withTimeout } from "./timeout.mts";
+import { quiet } from "../shared/prompt-words.mts";
 
 type Dispatcher = { dispatch: (command: object, options: { timeoutMs: number }) => Promise<unknown> };
 
@@ -53,7 +54,7 @@ export function createAlertPost({
           type: "message.dispatch",
           threadId: mainThreadId,
           messageId,
-          text,
+          text: quiet(text), // It may hold a conversation's title, or a machine's name
           attachments: [],
           createdBy: "agent",
           creationSource: "server",

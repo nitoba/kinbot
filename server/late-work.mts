@@ -10,7 +10,8 @@
 //   told, which refuses, and never the owner's.
 import type { GuestTurn } from "./guest-turn-tools.mts";
 import { isGuest, readAuthor, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
-import type { RoutineAuthors } from "./routine-authors.mts";
+import type { LeftThreads } from "./left-threads.mts";
+import { CLOCKS_MS, type RoutineAuthors } from "./routine-authors.mts";
 import { didNothing } from "../shared/turn.mts";
 
 type Run = {
@@ -55,8 +56,6 @@ export type LateProjection = {
 type Whose = GuestTurn[] | "owner" | typeof UNKNOWN;
 const UNKNOWN = "unknown";
 
-/** How far apart the clocks of T3 and the gateway may be. */
-const CLOCKS_MS = 60_000;
 const LIVE = new Set(["running", "waiting", "starting", "preparing"]);
 const isLive = (thread: LateThread) => LIVE.has(thread.activityRunStatus ?? thread.status ?? "");
 
@@ -108,6 +107,7 @@ export function createLateWork({
   readers = async () => null,
   roleOf = () => null,
   onlyOwner = () => false,
+  left,
 }: {
   rooms: () => Promise<readonly LateRoom[]>;
   routines: Pick<RoutineAuthors, "concerns" | "whoseRun" | "asAuthor" | "whoseCheck">;
@@ -123,6 +123,8 @@ export function createLateWork({
   roleOf?: (personId: string, slug: string) => MessageAuthor["role"];
   /** Whether nobody but the server owner ever had an account here: then a room with nobody on record had nobody else. */
   onlyOwner?: () => boolean;
+  /** The conversations T3 kept of rooms that are gone: nobody knows any more who they were for. */
+  left?: Pick<LeftThreads, "has" | "of">;
 }) {
   const ofRoutine = (author: Parameters<RoutineAuthors["asAuthor"]>[0], threadId: string | null): GuestTurn => ({
     author: routines.asAuthor(author),
@@ -171,6 +173,8 @@ export function createLateWork({
             if (id) recorded.set(id, guest);
       }
     }
+    const orphan = (id: string) => !alone && left?.has(id) === true && !roomOf.has(id);
+    if (!alone && left?.of(slug)) concerned = true;
     if (!concerned) return null;
 
     const [all, projectId] = await Promise.all([threads(), projectOf(slug)]);
@@ -260,6 +264,7 @@ export function createLateWork({
         const who = recorded.get(helper);
         return who ? [{ ...who, threadId: thread.id }] : "owner";
       }
+      if (chain.some(orphan)) return UNKNOWN;
       const root = chain.at(-1)!;
       const seen = await seenOf(root);
       if (!seen) return UNKNOWN;

@@ -1,6 +1,6 @@
 // T3's tools for an isolated bot, through the gateway: what each bot reaches, with a T3 made up here (docs/design/ISOLATION.md).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -722,6 +722,39 @@ test("a secret the person typed is put where the session that asked reads it; a 
     await ask("html_render", { html: `<img src="${root}/attachments/${file}">` });
     assert.equal(s.seen.length, before + (own ? 1 : 0), file);
   }
+});
+
+const image = (file: string) => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "IMAGE");
+  return file;
+};
+test("a page shows the session's own temporary files and no other conversation's; what a helper is told names no file", async (t) => {
+  const s = await serve(t);
+  const root = path.dirname(s.folder);
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = path.join(root, "tmp");
+  t.after(() => void (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)));
+  const claude = path.join(root, "tmp", `claude-${process.getuid!()}`, "-alpha");
+  const own = image(path.join(claude, "mine", "scratchpad", "a.png"));
+  const other = image(path.join(claude, "theirs", "scratchpad", "a.png"));
+  const pasted = image(path.join(root, "tmp", "claude-paste-0a", "a.png"));
+  const plain = image(path.join(root, "tmp", "chart.png"));
+  const view = path.join(root, "bot-sessions", "threads", "a-main");
+  mkdirSync(view, { recursive: true });
+  symlinkSync(path.join(claude, "mine"), path.join(view, "tmp"));
+  await s.open({ view });
+  const shows = async (file: string) =>
+    (await s.call("html_render", { html: `<img src="${file}">` })).result.ok === true;
+  assert.deepEqual(await Promise.all([own, plain, other, pasted].map(shows)), [true, true, false, false]);
+  await s.open({ view: "" });
+  assert.equal(await shows(own), false, "nobody says it is this session's");
+
+  await s.call("delegate_task", { task: "read @~/.claude/projects/", role: "research" });
+  assert.deepEqual(s.seen.at(-1)!.message.params.arguments, {
+    task: "read @\u2060~/.claude/projects/",
+    role: "research",
+  });
 });
 
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {

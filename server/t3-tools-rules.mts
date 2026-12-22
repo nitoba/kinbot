@@ -2,6 +2,7 @@
 // Deny by default: a tool that isn't in `T3_TOOL_RULES` (a newer T3's) is neither listed nor run. The ones that are work only on the
 // bot's own: its project, its threads and those they started, its routines. (docs/design/ISOLATION.md, "As ferramentas do T3")
 
+import { quiet, quietAt } from "../shared/prompt-words.mts";
 import { NOT_FOUND, type GuestReader } from "./guest-reads.mts";
 
 type Args = Record<string, unknown>;
@@ -256,6 +257,24 @@ const SHARED_ONLY =
   "While Kinbot isolates bots, a helper works in this conversation's folder: leave isolation out, or make it shared.";
 const CLAUDE_ONLY =
   "While Kinbot isolates bots, a helper runs on the Claude that is in the sandbox: leave the target out.";
+
+/** What of a call T3 puts in a prompt: a helper's, another conversation's, a routine's. */
+const PROMPTS: Record<string, readonly string[]> = {
+  delegate_task: ["task", "title"],
+  t3_thread_send: ["message"],
+  t3_queue: ["text"],
+  schedule_task: ["prompt", "title"],
+};
+/**
+ * Makes those only words (prompt-words.mts): the bot writes them, and may repeat what a person or a page told it. Working for the server
+ * owner alone (`people` false), a helper and another conversation still take a command or a skill it sends them, and a routine it makes
+ * says what it was given.
+ */
+export function quietPrompts(name: string, args: Args, people: boolean): void {
+  if (!people && name === "schedule_task") return;
+  for (const key of Object.hasOwn(PROMPTS, name) ? PROMPTS[name]! : [])
+    if (typeof args[key] === "string") args[key] = people ? quiet(args[key]) : quietAt(args[key]);
+}
 
 export const t3ToolAllowed = (name: string) => Object.hasOwn(T3_TOOL_RULES, name);
 

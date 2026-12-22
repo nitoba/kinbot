@@ -61,7 +61,7 @@ O script faz `exec bwrap` em volta do `claude` real (o caminho absoluto estável
 | **Somente leitura** (arquivos) | o wrapper, `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`, `.zlogin`, `~/.ssh/authorized_keys`, o runtime que roda o guard das ferramentas do T3 |
 | **Gravável de novo** dentro de uma pasta somente leitura | `~/.t3/userdata/attachments` (nas sessões do dono e nas de um projeto; numa de bot, só os anexos da própria thread, somente leitura) |
 | Rede | inalterada |
-| Resto | inalterado: a pasta do bot, as outras pastas de `KINBOT_HOME` (inclusive `tools/`; o `cloudflared` que o gateway baixa fica em `bin/tools/`), `$HOME`, `/tmp` |
+| Resto | inalterado: a pasta do bot, as outras pastas de `KINBOT_HOME` (inclusive `tools/`; o `cloudflared` que o gateway baixa fica em `bin/tools/`), `$HOME`, e `/tmp` menos o que é de outras sessões (numa sessão de bot: ver "A pasta temporária") |
 
 Falha fechada: sem `bwrap`, sem o `claude`, sem `readlink`, com `bwrap` que não sobe (user namespaces desligados), ou quando uma pasta que o gateway sempre mantém (`KINBOT_HOME`, a pasta do cofre, `bots`, `.botapp`, `~/.config/kinbot/keys`, `~/.t3/userdata`) sumiu ou virou link, ou quando uma parte do caminho de `KINBOT_HOME` ou de `~/.config/kinbot/keys`, como o gateway os lê (sem resolver links), é link (ou não é pasta) numa pasta que o usuário grava, ou quando um arquivo escondido que o gateway ou o CLI lêem (`.env`, `.vault-key`, `t3-token` e os outros de `noLinkFiles`) é link numa pasta que o usuário grava, o script sai com código 126 e uma frase clara. Isso pega uma pasta renomeada antes (por um bot, antes desta correção, ou por algo de fora): sem a checagem, o caminho faltando era pulado e o arquivo seguia legível no nome novo. O gateway só instala o wrapper depois de rodar o mesmo `bwrap` com as mesmas flags (`bwrapStatus`); a opção fica desabilitada fora do Linux.
 
@@ -529,14 +529,52 @@ O wrapper deixa numa sessão as transcrições da pasta dela, que são as de **t
 | Regra | O que cobre |
 |---|---|
 | `sandbox.filesystem.denyRead` | `projects` inteira e as pastas do que o Claude guarda (`file-history`, `plans`, `paste-cache`, `uploads`...): nenhum comando lê |
-| `Read(...)` negado | em `projects`, só `*.jsonl*`, `memory/` e `session-memory/`; as outras pastas inteiras, menos `plans` |
+| `Read(...)` negado | em `projects`, só `*.jsonl*`, `memory/` e `session-memory/`; as outras pastas inteiras, menos `plans`, que cada conversa tem a sua (abaixo) |
 | `Edit(...)` negado | `projects` inteira: uma linha posta numa transcrição voltaria como algo que foi dito |
 | `Grep` e `Glob` negados | uma busca acharia o que ficou em `tool-results` |
 | `autoMemoryEnabled: false` | as notas automáticas do Claude, que passavam de uma conversa para outra |
 
 Verificado com o Claude 2.1.346, numa HOME de rascunho e com uma API de mentira (`server/claude-conversations.test.mts`): `cat`, Python, um link, `ls`, `grep -r`, Read, Edit e um arquivo citado com `@` não chegam à transcrição; ler de volta uma saída longa do próprio bot, `--resume`, `/compact`, editar arquivos e gravar um plano continuam. O Claude lê os arquivos dele fora do sandbox, por isso funciona.
 
-**O que fica.** Read ainda abre um arquivo de `tool-results` ou de `plans` de outra conversa se o bot souber o caminho exato: negar `tool-results` quebra a leitura das saídas longas, e negar `plans` impede o modo de plano de gravar. Listar as pastas é negado, então ele precisaria do nome por outro meio. Um bot que já existe recebe as regras quando o Kinbot grava o arquivo dele de novo (ao subir, por exemplo); se uma sessão já aberta passa a obedecê-las sem reiniciar não foi medido. Um bot feito de um projeto não recebe: o arquivo é do projeto, as sessões do dono o leem, e esse bot não atende pessoas.
+**Os planos** (`~/.claude/plans`) são de cada conversa: a sessão recebe ali `bot-sessions/threads/<thread>/plans`. Uma regra `Read` não serve, medido: com ela o Claude recusa também gravar o plano ("File is covered by a Read deny rule"). Uma conversa que estava no meio de um plano quando o Kinbot foi atualizado começa o arquivo do plano de novo.
+
+**O que fica.** Read ainda abre um arquivo de `tool-results` de outra conversa se o bot souber o caminho exato. **Listar as pastas de `projects` não é negado a tudo**: nenhum comando lista, mas um `@pasta/` na mensagem faz o próprio Claude listar, sem ferramenta, e nenhuma regra impede isso sem quebrar a leitura das saídas longas (medido: `Read(projects)`, `Read(projects/*/)` e `Read(projects/*/*/tool-results/**)` negam a lista e também a leitura; as outras não negam nada). Por isso o `@` dos outros é desarmado antes de chegar ao Claude (abaixo), e o dono, na conversa dele, continua podendo usar o seu. Um bot que já existe recebe as regras quando o Kinbot grava o arquivo dele de novo (ao subir, por exemplo); se uma sessão já aberta passa a obedecê-las sem reiniciar não foi medido. Um bot feito de um projeto não recebe: o arquivo é do projeto, as sessões do dono o leem, e esse bot não atende pessoas.
+
+### O que o Claude faz com o texto de uma mensagem
+
+Antes de o modelo ler a mensagem, o Claude age sobre ela, sem ferramenta e sem o modelo querer. Uma pessoa que escrevia `@~/.claude/projects/<pasta do bot>/` recebia a lista, depois a de `tool-results/`, depois as saídas longas do dono. Medido com o Claude 2.1.346 de verdade (`server/prompt-words.test.mts`):
+
+| No texto | O que acontece |
+|---|---|
+| `@arquivo`, `@"arquivo"`, `@pasta/`, no começo ou depois de espaço, de linha nova, de U+FEFF ou de `。` | o arquivo, ou a lista da pasta, entra na conversa |
+| `@agent-Nome`, `@"Nome (agent)"` | o Claude é mandado chamar o agente |
+| `/comando` no começo da mensagem | o comando roda, sem o modelo |
+| `$skill` | o T3 troca pelo comando da skill, com o resto do texto como argumento |
+| `@arquivo` numa linha do `AGENTS.md` (a memória do bot vai nele) | um arquivo **da pasta do bot** entra em toda sessão; de fora dela, não |
+| `ultrathink` | pede mais esforço naquele turno; nada é lido, e fica como está |
+| `!comando`, `#nota`, caminho solto, `![](caminho)`, `file://`, `` !`comando` ``, `/comando` no meio | nada |
+
+`shared/prompt-words.mts` põe um U+2060 (sem largura e sem quebra) depois do sinal, como o próprio T3 faz com o texto de um webhook. O arquivo deixa de ser achado, `@Alpha` parece igual para a pessoa e para o modelo, e um e-mail ou `R$ 10` não muda. É feito onde o prompt é montado, e o que fica salvo é o que a pessoa escreveu; o que se lê de volta de um prompt, ou de uma resposta que copiou o nome, perde a marca.
+
+- **Salas, discussões e chats particulares** (`promptFor`): tudo, mensagem, histórico, respostas dos bots, nomes, descrição e orientações, também numa mensagem que esperou na fila. O nome de um arquivo também, porque o T3 o escreve no prompt.
+- **O dono numa sala com pessoas:** o `@` dele também é desarmado. O arquivo entraria inteiro numa conversa em que todos falam com o bot; pedir ao bot que abra o arquivo continua funcionando. Numa sala que só ele lê, o que ele escreve vai como digitado. Quando não dá para saber quem lê, conta como sala com pessoas.
+- **O que um bot manda para outro prompt** (`delegate_task`, `t3_thread_send`, `t3_queue`, `schedule_task`, a tarefa inicial de um ajudante): no turno de uma pessoa, tudo; no do dono, só o `@`, e a rotina que ele pede fica como foi dita. Numa rotina feita por uma pessoa, o T3 guarda o texto que roda, então ali a marca fica salva.
+- **Telegram e WhatsApp:** só o `@`, porque o Kinbot não distingue o que o dono digitou do que encaminhou.
+- **O bloco `<memory>` do `AGENTS.md`**, os avisos do Kinbot e o resumo de um bot que muda de computador.
+- **Não coberto:** as instruções do bot, que só o dono e quem gerencia o bot escrevem, e que o próprio shell do bot altera (o que falta está em `MEMORY-ORIGIN.md`); e a conversa que o T3 reconta ao Claude quando perde a sessão, com o que o bot respondeu.
+
+### A pasta temporária
+
+O Claude guarda a saída dos comandos em segundo plano e os rascunhos de cada sessão em `/tmp/claude-<uid>/<pasta>/<sessão>/`, para todas as sessões do usuário: as outras do bot e as do dono fora do Kinbot. A sessão de um bot via tudo. Agora (`tempStep`, `server/own-files.mts`), em `/tmp`, no `$TMPDIR` e no `$CLAUDE_CODE_TMPDIR`, viram pastas vazias da própria sessão:
+
+- `claude-<uid>`, com a parte da própria conversa de volta no mesmo caminho (o T3 diz qual é no `--session-id` ou `--resume`): a saída dela continua lá quando a conversa segue, e o T3, que está fora, ainda mostra uma imagem que o bot fez ali. Sem o T3 dizer, a pasta é só da sessão e some com ela;
+- `claude-host-<uid>`, `cc-daemon-<uid>` e `cc-socks` (também em `$XDG_RUNTIME_DIR`): os sockets por onde as sessões do Claude recebem mensagens;
+- `t3code-<uid>` e `opencode-pty-<uid>`: os sockets dos terminais do T3 e do OpenCode, que digitam num shell fora do sandbox;
+- `claude-paste-*`, `claude-upload-*` e `claude-pdf-*` que existam quando a sessão sobe.
+
+`html_preview` e `html_render` são abertos pelo T3, fora do sandbox: o gateway recusa esses mesmos lugares, menos a parte da conversa que chama (`privateTemp`, `t3-tools-proxy.mts`). O resto de `/tmp` fica como era: `/tmp` inteiro privado cortaria o que o dono e o bot trocam por ali e as ferramentas que se falam por ele. O que um programa qualquer deixa em `/tmp` ou `/var/tmp` legível pelo usuário o bot lê, como lê a pasta pessoal. O socket da extensão do Chrome (`claude-mcp-browser-bridge-*`) não é escondido. A mudança é no wrapper, então as sessões abertas aparecem como antigas até reiniciar.
+
+**No macOS isto não existe.** A pasta temporária do bot é a `.bot/tmp` dele, uma para todas as conversas do bot, e os planos ficam em `~/.claude/plans`, de todos. Separar por conversa pede regras novas no perfil do `sandbox-exec` e um Mac para provar. Hoje isso não chega a pessoas: um bot num Mac não atende ninguém além do dono (`shareBlockers`).
 
 ### Os servidores MCP do dono no turno de uma pessoa
 

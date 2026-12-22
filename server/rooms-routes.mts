@@ -41,6 +41,7 @@ import { seedRouting } from "./room-router.mts";
 import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { spendRefusal } from "./spend-refusal.mts";
+import type { LeftThread } from "./left-threads.mts";
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -89,6 +90,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   bots,
   launch,
   freshContext = async () => true,
+  leftThreads = async () => {},
   send,
   readBody,
   requireJson,
@@ -116,6 +118,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
    * flag, so Start over launches new threads there instead.
    */
   freshContext?: () => Promise<boolean>;
+  /** Writes down the threads T3 refused to delete, before the room that says whose they were is gone (left-threads.mts). */
+  leftThreads?: (left: LeftThread[]) => Promise<void>;
   send: (res: Res, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: Req, limit?: number) => Promise<any>;
   requireJson: (req: Req) => void;
@@ -267,6 +271,12 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           }
         }
       }),
+    );
+    const refused = new Set(failed.map(({ threadId }) => threadId));
+    await leftThreads(
+      [...room.members, ...room.formerMembers].flatMap(({ threadId, slug }) =>
+        threadId && refused.has(threadId) ? [{ threadId, slug }] : [],
+      ),
     );
     return { deleted, failed };
   }

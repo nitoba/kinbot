@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
-import { linkSecret, secretNames } from "./own-files.mts";
+import { linkSecret, privateTemp, secretNames } from "./own-files.mts";
 import { bearerToken, tokenMatches } from "./bot-token.mts";
 import { localRequest } from "./executor-proxy.mts";
 import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
@@ -23,6 +23,7 @@ import {
   checkT3Call,
   filterT3Tools,
   forPerson,
+  quietPrompts,
   t3Refusal,
   t3ResultFilter,
   type T3ToolContext,
@@ -232,14 +233,28 @@ export function createT3ToolsProxy({
     path.dirname(at) === realpathSync(files.attachments) &&
     existsSync(path.join(session.view, "attachments", path.basename(at)));
 
-  /** T3 may open a file for the bot only where its session could: its folder, its session's, the temporary one, and what was attached. */
+  /** Where the session's own Claude puts its temporary files: a link the wrapper leaves in the thread's view, which no bot writes. */
+  const ownTemp = (session: Session) => {
+    if (!files || path.dirname(session.view) !== path.join(files.botSessions, "threads")) return null;
+    try {
+      return realpathSync(path.join(session.view, "tmp"));
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * T3 may open a file for the bot only where its session could: its folder, its session's, the temporary one (but for what the wrapper
+   * keeps from it there, other conversations' files), and what was attached.
+   */
   const mayOpen = (session: Session) => (file: string) => {
     try {
       const at = realpathSync(file);
-      const inside = [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) =>
-        at.startsWith(realpathSync(dir) + path.sep),
-      );
-      return inside || attached(session, at);
+      const inside = (dir: string) => at.startsWith(realpathSync(dir) + path.sep);
+      if ([session.bot.workspaceRoot, session.cwd].some(inside)) return true;
+      const own = ownTemp(session);
+      if (own !== null && at.startsWith(own + path.sep)) return true;
+      return (inside(tmpdir()) && !privateTemp(at, tmpdir())) || attached(session, at);
     } catch {
       return false;
     }
@@ -426,6 +441,7 @@ export function createT3ToolsProxy({
       log(`[t3-tools] ${session.bot.slug}: ${/^\w{1,64}$/.test(name) ? name : "a tool"} refused`);
       return json(res, 200, { jsonrpc: "2.0", id: message.id ?? null, result: t3Refusal(refused) });
     }
+    quietPrompts(name, args, turns.length > 0);
     message.params.arguments = args;
     if (name === "request_secret") return send(undefined, () => secretTap(session));
     const change = routineChange(name, args);

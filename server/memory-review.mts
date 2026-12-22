@@ -8,6 +8,7 @@
 //   GET   /api/bots/:slug/memory/turn?thread=&run=      -> MemoryTurnSummary + showInChat: the chips under a turn
 // The settings live in the keys' folder, like the access levels and the approval rules: a bot is told to edit its own folder, and a
 // setting kept there could be switched to "Save on its own" by the bot it limits.
+import { unquiet } from "../shared/prompt-words.mts";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -240,7 +241,8 @@ export function createMemoryReview({
         const current = await settings.get(bot.slug);
         const result = await ledger.remember(
           bot,
-          args as { text: unknown; label?: unknown; value?: unknown; group?: unknown; everyBot?: unknown },
+          // A bot may copy a line as its prompt had it (prompt-words.mts).
+          { ...args, text: typeof args.text === "string" ? unquiet(args.text) : args.text },
           // Judged on the thread T3 recorded this very call in, and nothing else.
           { settings: current, evidence: () => evidence(bot.slug, { remember: String(args.text ?? "") }) },
         );

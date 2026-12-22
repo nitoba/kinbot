@@ -12,6 +12,7 @@ import { effectiveRuntimeMode, globalRuntimeMode } from "../shared/access-level.
 import type { WithThreadAccess } from "./access-levels.mts";
 import { isolatedModel } from "./isolation-control.mts";
 import { DEFAULT_BOT_MODEL as DEFAULT_MODEL } from "../shared/default-model.mts";
+import { quiet } from "../shared/prompt-words.mts";
 
 /** A project as T3's /api/projects lists it; only the fields used here. */
 type T3Project = { id: string; workspaceRoot?: string; defaultModelSelection?: unknown; [key: string]: unknown };
@@ -203,7 +204,7 @@ export async function deliverBrief(c: T3Client, bot: Bot, saveBot: SeedDeps["sav
       type: "message.dispatch",
       threadId,
       messageId: operation.commandId,
-      text,
+      text: quiet(text), // A bot wrote it, maybe with other people's words
       attachments: [],
       createdBy: "agent",
       creationSource: "server",

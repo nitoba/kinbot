@@ -584,6 +584,8 @@ import {
   requestAuthed,
 } from "./isolation-control.mts";
 import { helperSandbox } from "./isolation-macos.mts";
+import { quiet } from "../shared/prompt-words.mts";
+import { createLeftThreads } from "./left-threads.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
 type NewBot = {
@@ -1720,7 +1722,22 @@ async function botGuestBlockers(slug: string): Promise<string[]> {
   if (!bot) return ["not-checked"];
   return shareBlockers(shareFacts(bot), { platform: process.platform, isolated: await botIsolated(slug) });
 }
+/** The people who may read a room now, the server owner not among them; null when that can't be told. */
+async function roomReaders(room: { id: string; parentId?: string | null }) {
+  const org = organizationsLink.store()?.roomOrganization(room.parentId ?? room.id);
+  if (!org || !peopleWire) return null;
+  return peopleWire.people.store
+    .roster(org)
+    .filter((row) => [room.id, room.parentId].some((id) => id && can(row, "rooms.read", id)))
+    .map(({ personId, role }) => ({ personId, name: "", serverOwner: false, role }));
+}
+/** Nobody else ever had an account here. An account is never deleted, only taken out of an organization; none at all is only believed where there never was one. */
+function onlyOwner() {
+  const accounts = account?.store.users().length;
+  return accounts === 1 || (accounts === 0 && !existsSync(hadAccountFile));
+}
 const roomEngine = createRoomEngine({
+  ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   router: roomRouter,
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
   // (stage 4) and that whoever wrote it may still talk there: a role taken away while the message waited stops it, as said in the room
@@ -1947,7 +1964,9 @@ const routineAuthors = createRoutineAuthors({
   },
   onChange: () => events.emit("routine-health"),
 });
+const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
 const lateWork = createLateWork({
+  left: leftThreads,
   rooms: () => threadRooms(),
   routines: routineAuthors,
   checking: () => routineGate.checking(),
@@ -1955,20 +1974,9 @@ const lateWork = createLateWork({
   projectOf: botProject,
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
-  readers: async (room) => {
-    const org = organizationsLink.store()?.roomOrganization(room.parentId ?? room.id);
-    if (!org || !peopleWire) return null;
-    return peopleWire.people.store
-      .roster(org)
-      .filter((row) => [room.id, room.parentId].some((id) => id && can(row, "rooms.read", id)))
-      .map(({ personId, role }) => ({ personId, name: "", serverOwner: false, role }));
-  },
+  readers: roomReaders,
   roleOf: (personId, slug) => botRights(personId, slug)?.role ?? null,
-  // An account is never deleted, only taken out of an organization. None at all is only believed where there never was one.
-  onlyOwner: () => {
-    const accounts = account?.store.users().length;
-    return accounts === 1 || (accounts === 0 && !existsSync(hadAccountFile));
-  },
+  onlyOwner,
 });
 /**
  * The people's turns a call to the bots' own server is for, asked once for each request (`McpAuth` is one's own): what it may do, what it
@@ -6117,6 +6125,7 @@ const roomRoutes = createRoomRoutes({
   launch: launchDefaults,
   // Feature-detected: a T3 without fresh sessions gets new threads on Start over instead.
   freshContext: async () => (await localDescriptor().catch(() => null))?.capabilities?.freshContext === true,
+  leftThreads: (left) => leftThreads.add(left),
   send,
   readBody,
   requireJson,
@@ -7050,7 +7059,7 @@ const roomFiles = createRoomFiles({
       const type = file.mime.startsWith("image/") ? "image" : "file";
       const made = (await environmentPool.call(env, "attachments.createUploadUrl", {
         type,
-        name: file.name,
+        name: quiet(file.name), // T3 writes it in the bot's prompt
         mimeType: file.mime,
         sizeBytes: file.bytes.length,
       })) as { attachmentId?: string; relativeUrl?: string };
@@ -7158,8 +7167,11 @@ privateChatsRef.current = privateChats;
 async function deletePrivateChat(chat: Room) {
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
-      await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch((error: Error) => {
+      await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
         console.warn(`[private-chats] a thread wasn't deleted: ${error.message}`);
+        await leftThreads
+          .add([{ threadId: member.threadId!, slug: member.slug }])
+          .catch((failed: Error) => console.warn(`[private-chats] ${failed.message}`));
       });
   await roomFiles.forget(chat.id).catch(() => {});
   await privateMemoryRef.current?.forget(chat.id).catch(() => {});

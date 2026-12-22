@@ -66,16 +66,18 @@ test("a back-online alert whose answer was lost is retried under the same comman
 
 test("the alert goes to the machine that holds the bot's thread: the client is asked for that thread", async () => {
   const asked: string[] = [];
+  const sent: unknown[] = [];
   const post = createAlertPost({
     connect: async (mainThreadId) => {
       asked.push(mainThreadId);
-      return { dispatch: async () => ({}) };
+      return { dispatch: async (command) => sent.push((command as { text: string }).text) };
     },
     bots: async () => [{ slug: "coder", mainThreadId: "main-coder" }],
     withThreadAccess: (_slug, _threadId, send) => send("auto"),
   });
-  await post("main-coder", "Air M5 is offline");
+  await post("main-coder", "Air M5 is offline: @~/title");
   assert.deepEqual(asked, ["main-coder"]);
+  assert.deepEqual(sent, ["Air M5 is offline: @\u2060~/title"], "a conversation's title in it names no file");
 });
 
 test("the alert's connection is the one of the machine that holds the thread, and it gives up after the bound", async () => {

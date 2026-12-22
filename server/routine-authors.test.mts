@@ -6,6 +6,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { effectivePermissions, type Held } from "../shared/permissions.mts";
 import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, peopleOf } from "./guest-turn-tools.mts";
+import { createLeftThreads } from "./left-threads.mts";
 import { createLateWork, type LateProjection, type LateRoom, type LateThread } from "./late-work.mts";
 import type { MessageAuthor } from "./room-author.mts";
 import { createRooms } from "./rooms.mts";
@@ -45,6 +46,8 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
     readers: null as MessageAuthor[] | null,
     /** Whether nobody else ever had an account. */
     alone: false,
+    /** Threads T3 kept of rooms that are gone. */
+    left: undefined as ReturnType<typeof createLeftThreads> | undefined,
     reads: 0,
   };
   const make = () =>
@@ -78,6 +81,7 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
       readers: async () => world.readers,
       roleOf: (id) => world.held[id]?.role ?? null,
       onlyOwner: () => world.alone,
+      left: world.left,
     });
   /** Which of these a bot may use now; `caller`: asked by T3's tools, which say which conversation calls. */
   const may = async (slug = "ops", caller: string | null = null) => {
@@ -442,7 +446,7 @@ test("a person who edits the owner's routine doesn't take the run it already fir
   const k = kit(t);
   k.add("owners");
   k.runs("owners");
-  k.world.now += 60_000;
+  k.world.now += 61_000;
   await k.call("schedule_task", { scheduledTaskId: "owners", prompt: "x" }, "rita");
   assert.deepEqual(await k.may(), ALL, "the owner's run, with the owner's words");
   k.world.now += 60_000;
@@ -751,6 +755,61 @@ const chatOf = (turns: LateRoom["turns"], mark: object = { personId: "rita", per
   ...room(turns),
   privateChat: mark,
 });
+test("a room is gone and T3 kept its conversation: what that one does later is nobody's, never the owner's", async (t) => {
+  const k = kit(t);
+  const file = path.join(testDir("left-threads-"), "left-threads.json");
+  k.world.left = createLeftThreads(file);
+  k.world.rooms = [];
+  woke(k, "room-thread");
+  assert.deepEqual(await k.may(), ALL, "what the hole was");
+  await k.world.left.add([{ threadId: "room-thread", slug: "ops" }]);
+  k.world.left = createLeftThreads(file); // Over a restart
+  assert.deepEqual(await k.may(), NONE);
+  assert.deepEqual(await k.may("ops", "room-thread"), NONE, "by T3's tools");
+  k.world.threads.push({ ...live("helper"), lineage: { parentThreadId: "room-thread" } });
+  assert.deepEqual(await k.may("ops", "helper"), NONE, "a helper it starts");
+  k.world.threads = [live("main")];
+  k.world.projections["main"] = {
+    runs: [{ id: "r", status: "running", userMessageId: "m" }],
+    messages: [{ id: "m", createdBy: "user" }],
+  };
+  assert.deepEqual(await k.may(), ALL, "the owner's own conversations go on once it stops");
+  woke(k, "room-thread");
+  k.world.alone = true;
+  assert.deepEqual(await k.may(), ALL, "a server that never had anybody else");
+  k.world.alone = false;
+  writeFileSync(file, "{");
+  k.world.left = createLeftThreads(file, () => {});
+  assert.deepEqual(await k.may(), NONE, "a file that can't be read");
+  await assert.rejects(k.world.left.add([{ threadId: "x", slug: "ops" }]));
+  assert.equal(readFileSync(file, "utf8"), "{", "and is kept as it is");
+});
+
+test("a routine fired near a change of hands is judged by both, as T3's clock may be behind", async (t) => {
+  const k = kit(t);
+  await k.call("schedule_task", { prompt: "read the Vault" }, "rita", made("r1"));
+  k.add("r1");
+  k.runs("r1", { at: k.world.now - 30_000 });
+  assert.equal((await k.may()).vault_list, false, "made and fired at once, by T3's clock before it was made");
+  k.world.now += 3_600_000;
+  await k.call("schedule_task", { scheduledTaskId: "r1", prompt: "x" }, null);
+  k.runs("r1", { at: k.world.now + 30_000 });
+  assert.equal((await k.may()).vault_list, false, "hers when T3 fired it, by a clock ahead");
+  k.runs("r1", { at: k.world.now + 90_000 });
+  assert.deepEqual(await k.may(), ALL);
+});
+
+test("a call answered with a routine that was already there doesn't make it the person's", async (t) => {
+  const k = kit(t);
+  k.add("owners");
+  await k.call("schedule_task", { prompt: "x", clientRequestId: "again" }, "rita", made("owners"));
+  assert.equal(k.authors.authorOf("owners"), null);
+  k.runs("owners");
+  assert.deepEqual(await k.may(), ALL);
+  await k.call("schedule_task", { prompt: "x" }, "rita", made("new"));
+  assert.equal(k.authors.authorOf("new")?.personId, "rita");
+});
+
 test("a private chat's work is always its person's, whatever is on record", async (t) => {
   const k = kit(t);
   woke(k, "room-thread");
@@ -881,7 +940,17 @@ test("the gateway hands every door the same answer", () => {
       /people\.every\(\(\{ personId \}\) => personId === routineAuthors\.authorOf\(routineId\)\?\.personId\)/,
     ],
     ["a chat's name", /theirs: async \(auth\) => \{[\s\S]{0,300}turn\.threadId === threadId/],
-    ["who ever had an account", /onlyOwner: \(\) => \{\s*const accounts = account\?\.store\.users\(\)\.length;/],
+    ["who ever had an account", /function onlyOwner\(\) \{\s*const accounts = account\?\.store\.users\(\)\.length;/],
+    ["the conversations T3 kept of a room that is gone", /createLateWork\(\{\s*left: leftThreads,/],
+    ["writing those down", /leftThreads: \(left\) => leftThreads\.add\(left\)/],
+    [
+      "a private chat's too",
+      /type: "thread\.delete", threadId: member\.threadId \}\)\.catch\([\s\S]{0,250}leftThreads\s*\.add\(/,
+    ],
+    [
+      "whose words go as typed",
+      /ownerOnly: async \(room\) => onlyOwner\(\) \|\| \(await roomReaders\(room\)\)\?\.length === 0/,
+    ],
     ["the start", /ready: \(\) => organizationsLink\.store\(\) !== null && Boolean\(peopleWire\)/],
     [
       "T3's tools, by the conversation that calls",

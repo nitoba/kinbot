@@ -7,6 +7,7 @@ import { createRooms, validateMembers, type Room } from "./rooms.mts";
 import { createRoomEngine, crossMentions, linesFor, promptFor, speakersFor } from "./room-turn.mts";
 import { createPushStore } from "./push.mts";
 import { generateVAPIDKeys } from "web-push";
+import { unquiet } from "../shared/prompt-words.mts";
 import { lastAttentionAt } from "../shared/room-attention.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
 
@@ -205,7 +206,7 @@ test("a mention starts only the member it names", async () => {
   await waitFor(() => runtime.dispatched.length === 1, "the dispatch");
   assert.equal(runtime.dispatched[0].threadId, "thread-beta");
   assert.match(runtime.dispatched[0].text, /You are Beta/);
-  assert.match(runtime.dispatched[0].text, /The user's message:\nHola @Beta, ¿ping\?/);
+  assert.match(unquiet(runtime.dispatched[0].text), /The user's message:\nHola @Beta, ¿ping\?/);
   runtime.complete("thread-beta", "pong");
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
   const stored = (await rooms.get(room.id))!;
@@ -602,7 +603,7 @@ test("a mention inside a roundtable reply brings that member back in", async () 
   runtime.complete("thread-alpha", "Le paso la palabra a @Beta");
   await waitFor(() => runtime.dispatched.length === 2, "the wave the mention started");
   assert.equal(runtime.dispatched[1].threadId, "thread-beta");
-  assert.match(runtime.dispatched[1].text, /Alpha: Le paso la palabra a @Beta/);
+  assert.match(unquiet(runtime.dispatched[1].text), /Alpha: Le paso la palabra a @Beta/);
   runtime.complete("thread-beta", "Gracias, aquí estoy");
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
   const stored = (await rooms.get(room.id))!;
@@ -1221,6 +1222,27 @@ const file = {
   mimeType: "application/pdf",
   sizeBytes: 2_048,
 };
+
+test("a file's name reaches T3, which writes it in the prompt, naming no other file; the room keeps it as sent", async () => {
+  const { room, file: roomsFile, done } = await roomWith();
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file: roomsFile });
+  const engine = createRoomEngine({
+    rooms,
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+  });
+  const named = { ...file, name: "notes @~ .pdf" };
+  await engine.send(room.id, { text: "", mentions: ["beta"], attachments: [named] });
+  await waitFor(() => runtime.dispatched.length === 1, "the dispatch");
+  assert.deepEqual(runtime.dispatched[0].attachments, [{ ...named, name: "notes @\u2060~ .pdf" }]);
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].attachments?.[0].id !== named.id, "T3's copy");
+  assert.equal((await rooms.get(room.id))!.turns[0].attachments?.[0].name, named.name);
+  await engine.stop(room.id);
+  await done();
+});
 
 test("a file reaches only the addressed member, and the room keeps the claimed copy", async () => {
   const { room, file: roomsFile, done } = await roomWith();

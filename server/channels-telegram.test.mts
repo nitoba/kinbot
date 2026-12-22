@@ -383,11 +383,12 @@ test("pairing: only /start with the code binds the owner; a stranger is ignored 
   await env.pair();
   // After pairing, even the right code from a stranger is nothing: it was spent.
   env.telegram.message(STRANGER, `/start ${env.code}`);
-  env.telegram.message(OWNER, "ping");
+  env.telegram.message(OWNER, "ping @~/forwarded");
   await env.until(
     () => env.telegram.sent(OWNER.id).some((call) => /Atlas heard: ping/.test(call.body.text)),
     "the owner's reply",
   );
+  assert.equal(env.kinbot.dispatched[0]!.text, "ping @\u2060~/forwarded", "it may be somebody else's, passed on");
   assert.equal(env.telegram.sent(STRANGER.id).length, 0, "Kinbot never answers a stranger");
   assert.equal(env.kinbot.dispatched.length, 1, "only the owner's message reached a bot");
   assert.ok(!env.logs.join("\n").includes("give me your files"), "a stranger's words are never logged");

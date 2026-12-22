@@ -40,7 +40,10 @@ const bots = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "thet
 const ALPHA = bots[0];
 const BETA = bots[1];
 
-async function setup(t: TestContext, options: { freshContext?: boolean; beforeFresh?: () => Promise<void> } = {}) {
+async function setup(
+  t: TestContext,
+  options: { freshContext?: boolean; beforeFresh?: () => Promise<void>; keeps?: string[] } = {},
+) {
   const dir = await mkdtemp(path.join(tmpdir(), "room-routes-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const deleted: string[] = [];
@@ -48,6 +51,8 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
   const stoppedThreads: string[] = [];
   /** Rooms the routes said are gone (what a custom role's scope forgets). */
   const gone: string[] = [];
+  /** The threads written down as T3's to keep, and how many rooms were gone by then. */
+  const left: { threadId: string; slug: string; room: number }[] = [];
   let failSend = false;
   const launched: any[] = [];
   const sent: { roomId: string; message: any }[] = [];
@@ -57,6 +62,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
       return { thread: { runtimeMode: "auto", modelSelection: "model-1" } };
     },
     async dispatch(command: any) {
+      if (command.type === "thread.delete" && options.keeps?.includes(command.threadId)) throw new Error("T3 refused");
       if (command.type === "thread.delete") deleted.push(command.threadId);
       if (command.type === "thread.stop") stoppedThreads.push(command.threadId);
       return { ok: true };
@@ -117,6 +123,10 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
     discussions,
     discussionFlow: flow,
     removed: (id) => void gone.push(id),
+    leftThreads: async (threads) => {
+      if (options.keeps?.includes("unwritable")) throw new Error("no space");
+      left.push(...threads.map((one) => ({ ...one, room: gone.length })));
+    },
   });
   const discussionRoutes = createRoomDiscussionRoutes({
     rooms,
@@ -170,6 +180,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
     stopped,
     stoppedThreads,
     gone,
+    left,
     busy,
     call,
     channelWithDiscussion,
@@ -302,6 +313,23 @@ for (const freshContext of [true, false]) {
     assert.deepEqual(Object.keys(JSON.parse(await readFile(file, "utf8")).discussions), []);
   });
 }
+
+test("a thread T3 refuses to delete is written down, with its bot, before the room goes; when it can't be, the room stays", async (t) => {
+  const { call, rooms, left, deleted, channelWithDiscussion } = await setup(t, { keeps: ["channel-beta"] });
+  const { channel } = await channelWithDiscussion();
+  assert.equal((await call("DELETE", `/api/rooms/${channel.id}`)).status, 200);
+  assert.equal(await rooms.get(channel.id), null);
+  assert.ok(deleted.includes("channel-alpha"));
+  assert.deepEqual(left, [{ threadId: "channel-beta", slug: "beta", room: 0 }]);
+
+  const full = await setup(t, { keeps: ["channel-beta", "unwritable"] });
+  const { channel: kept } = await full.channelWithDiscussion();
+  await assert.rejects(async () => {
+    const res = await full.call("DELETE", `/api/rooms/${kept.id}`);
+    if (res.status !== 200) throw new Error("refused");
+  });
+  assert.ok(await full.rooms.get(kept.id));
+});
 
 test("a discussion opened while start over runs does not outlive it", async (t) => {
   let opening!: Promise<unknown>;

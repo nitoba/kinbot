@@ -222,7 +222,7 @@ export function createToolGate({
         const group = `tool:${call.app}.${call.tool}`;
         const before = await approvals.previous(slug, group);
         const about = build(call.input, base, before && before.hash !== hash ? before : null);
-        if (times > 1) about.times = times;
+        if (times > 1 && about.kind === "tool") about.times = times;
         waiting.push(
           await approvals.ensure({ bot, hash, group, subject: about, from }, (old) => sameThing(old, about)),
         );

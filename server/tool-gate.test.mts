@@ -420,8 +420,12 @@ test("each Executor is asked once for what it has, and never again once that is 
 test("an older list answers while it is read again; one too old, or with nothing to show for it, is waited for", async () => {
   let at = 0;
   let reads = 0;
-  let next = Promise.withResolvers<void>();
-  next.resolve();
+  const gateOf = () => {
+    let resolve = () => {};
+    return { promise: new Promise<void>((done) => (resolve = done)), open: () => resolve() };
+  };
+  let next = gateOf();
+  next.open();
   const catalog = createToolCatalog({
     now: () => at,
     source: () => ({
@@ -437,11 +441,11 @@ test("an older list answers while it is read again; one too old, or with nothing
   const slugs = async () => (await catalog.apps("bot"))!.map((app) => app.id);
   assert.deepEqual(await slugs(), ["app-1"]);
   at = 40_000;
-  next = Promise.withResolvers<void>();
+  next = gateOf();
   assert.deepEqual(await slugs(), ["app-1"], "the bot doesn't wait");
   assert.deepEqual(await slugs(), ["app-1"]);
   assert.equal(reads, 2, "read again once");
-  next.resolve();
+  next.open();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(await slugs(), ["app-2"]);
   at = 40_000 + 91_000;

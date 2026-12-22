@@ -142,7 +142,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.warn.recipients-hidden":
     "{count, plural, one {# destinatário não cabe aqui} other {# destinatários não cabem aqui}}. Recuse se não souber quem são.",
   "call.warn.recipients-raw":
-    "Parte de para quem isto vai não é um endereço simples, então aparece como foi escrita. Confira antes de aprovar.",
+    "Um pedaço da lista de destinatários não é um endereço simples, então aparece como foi escrito. Confira antes de aprovar.",
   "call.warn.too-big":
     "Este pedido tem mais de {count} valores, demais para o Kinbot conferir. Só os primeiros estão em Detalhes. Recuse se não esperava por isto.",
   "call.warn.mail-beyond-text":

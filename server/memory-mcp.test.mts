@@ -186,7 +186,7 @@ const fromTheRoom = (body: string) =>
 
 test("in a person's turn the work log isn't there, and the rest is only what they may be given", async () => {
   const pages: Record<string, string> = {
-    "memory/log.md": "- pix secret, said to the owner",
+    "memory/log.md": "- pix secret, a line of the log like one from the room",
     "notes/both.md": "# Pix secret\n\n- pix on Fridays, from the room\n- pix secret, said to the owner\n",
     "notes/owner.md": "- pix secret, said to the owner",
   };

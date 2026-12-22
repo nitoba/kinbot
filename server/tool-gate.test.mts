@@ -723,6 +723,8 @@ test("a server's list in pages is one list: a part is never taken for the whole"
   assert.equal(whole, 1);
   // Read again page by page: both are still there after the last one, and a page of another reading changes nothing.
   await access.sawServer("contas", "pay", first, { next: "p2" });
+  assert.equal(await send("notes_add"), null);
+  assert.equal(whole, 1, "half of a new reading doesn't take the place of the whole one before");
   await access.sawServer("contas", "pay", [{ name: "other" }], { cursor: "elsewhere" });
   await access.sawServer("contas", "pay", second, { cursor: "p2" });
   assert.equal(await send("balance"), null);
@@ -793,6 +795,9 @@ test("classification: a reading word beside a writing one never makes a tool a r
     check_out: "w",
     mailing_list: "w",
     list_and_delete: "w:deletes",
+    read_forward_email: "w:sends",
+    fetch_send_queue: "w:sends",
+    search_replace_text: "w",
   };
   for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
   for (const name of ["post_status", "trash_list", "read_and_forward_email"])

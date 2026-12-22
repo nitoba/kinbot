@@ -19,7 +19,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { findBinary } from "./binaries.mts";
 import { isolatedBot, type ScriptedCall } from "./fake-claude-api.mts";
-import { bwrapStatus } from "./isolation.mts";
+import { bwrapStatus, isolationPlan, syncClaudeHardening } from "./isolation.mts";
 import { createOwnerConversations, EVERY, filesMark, sameFiles } from "./people-lock.mts";
 import { could, furnish, install, ownersConversations, tries } from "./people-lock-testkit.mts";
 import { writeInside, writeOver } from "./safe-write.mts";
@@ -206,6 +206,32 @@ test("a session says which files it holds, and one replaced by another is no lon
   assert.ok(!sameFiles("7-3", "8-3.000000001"));
 });
 
+test(
+  "where `stat` fails a session's mark has the files' numbers, and never passes for one with nothing to hold",
+  needsBwrap,
+  async (t) => {
+    const l = await install(t);
+    ownersConversations(l.plan, []);
+    const bin = testDir("no-stat-");
+    const broken = (name: string) => {
+      writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 1\n");
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    const held = async () =>
+      (await l.start('echo "$KINBOT_SETUP"', { path: `${bin}:${process.env.PATH}` })).out.trim().split("/held.")[1]!;
+    broken("stat");
+    const mark = await held();
+    assert.match(mark, /^\d+_\d+_\d+$/);
+    assert.ok(sameFiles(mark, filesMark(l.bot)));
+    writeFileSync(path.join(l.bot, "new"), "another\n");
+    renameSync(path.join(l.bot, "new"), path.join(l.bot, "AGENTS.md"));
+    assert.ok(!sameFiles(mark, filesMark(l.bot)), "replaced");
+    broken("ls");
+    assert.equal(await held(), "unknown");
+    assert.ok(!sameFiles("unknown", filesMark(l.bot)));
+  },
+);
+
 test("a session in a worktree of the bot's repository holds the bot's own files too", needsBwrap, async (t) => {
   const l = await install(t);
   ownersConversations(l.plan, []);
@@ -340,6 +366,112 @@ test(
     assert.ok(!seen.includes("PLANT"), "and nothing a person had it write");
     assert.ok(!existsSync(ran), "nor runs it");
     assert.match(api.result(0)!.text, /git version/);
+  },
+);
+
+const put = (dir: string, files: Record<string, string>) => {
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), `${text}\n`);
+  }
+};
+const nested = (dir: string) => ({
+  [`${dir}/CLAUDE.md`]: "SUB-CLAUDE",
+  [`${dir}/CLAUDE.local.md`]: "SUB-LOCAL",
+  [`${dir}/AGENTS.md`]: "SUB-AGENTS",
+  [`${dir}/.claude/CLAUDE.md`]: "SUB-DOT",
+  [`${dir}/.claude/rules/r.md`]: "SUB-RULE",
+  [`${dir}/.claude/skills/s/SKILL.md`]: "---\nname: s\ndescription: SUB-SKILL\n---\nx",
+  [`${dir}/note.txt`]: "hello",
+});
+const reads = (at: string, of: string[]) => [
+  ...of.map((dir) => ({ name: "Read", input: { file_path: path.join(at, dir, "note.txt") } })),
+  bash("true"),
+];
+
+test(
+  "a file in a subfolder is read without the instructions beside it, and the bot's own, and a project's, still load",
+  needsClaude,
+  async (t) => {
+    const { home, bot, paths, plan, api, run } = await isolatedBot(t, { claude: claude!, bwrap: program });
+    furnish(bot);
+    ownersConversations(plan, ["t-owner"]);
+    const own = {
+      "AGENTS.md": "OWN-AGENTS\n@docs/more.md",
+      "docs/more.md": "OWN-IMPORT",
+      "CLAUDE.local.md": "OWN-LOCAL",
+      ".claude/CLAUDE.md": "OWN-DOT",
+      ".claude/rules/one.md": "OWN-RULE",
+      ".claude/rules/deep/two.md": "OWN-DEEP-RULE",
+    };
+    const odd = [
+      ".claudex",
+      ".claude.d",
+      ".claude ",
+      ".claude\n",
+      "a/.claudex",
+      "a/.claude/b",
+      "li\nne/x",
+      "in/c\nd",
+      "[a]{b,c}(d)!*?+@|",
+      "!(x)",
+      "back\\slash",
+      " spaces ",
+      "..x",
+      "~",
+      "-",
+      "e\u0301\u2028\u202e\ud83d\ude00",
+      "tab\t\r",
+    ];
+    const dirs = ["in", "in/deep/er", ".hidden", ...odd];
+    put(bot, Object.assign({}, own, ...dirs.map(nested)));
+    // By a link too: the name that is loaded counts, not where it leads.
+    put(bot, { "text.md": "SUB-LINKED", "linked/note.txt": "hello" });
+    symlinkSync("../text.md", path.join(bot, "linked", "CLAUDE.md"));
+    // A rule under a name that has a line break, and one that isn't UTF-8.
+    put(bot, { "in/.claude/rules/q\nq/r.md": "SUB-ODD-RULE", "in/.claude/rules/.claudex/r.md": "SUB-ODD-RULE" });
+    const raw = Buffer.concat([Buffer.from(path.join(bot, "in/.claude/rules/")), Buffer.from([0xff, 0xfe])]);
+    mkdirSync(raw);
+    writeFileSync(Buffer.concat([raw, Buffer.from("/r.md")]), "SUB-ODD-RULE\n");
+    const rawDir = Buffer.concat([Buffer.from(`${bot}/`), Buffer.from([0xff])]);
+    mkdirSync(rawDir);
+    writeFileSync(Buffer.concat([rawDir, Buffer.from("/CLAUDE.md")]), "SUB-RAW\n");
+    writeFileSync(Buffer.concat([rawDir, Buffer.from("/note.txt")]), "hello\n");
+    const words = () => [...new Set(JSON.stringify(api.asked).match(/(OWN|SUB)(-[A-Z]+)+/g))].toSorted();
+    const ownWords = ["OWN-AGENTS", "OWN-DEEP-RULE", "OWN-DOT", "OWN-IMPORT", "OWN-LOCAL", "OWN-RULE"];
+    const opened = [...dirs, "linked"];
+    // Without the exclusion each of them loads: what is tried here is tried for real.
+    const file = path.join(bot, ".claude", "settings.local.json");
+    const settings = readFileSync(file, "utf8");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(settings), claudeMdExcludes: [] }));
+    for (const dir of opened) {
+      await run(["go"], reads(bot, [dir]), OWNER);
+      assert.equal(api.result(0)?.error, false, `${JSON.stringify(dir)} ${api.result(0)?.text}`);
+      assert.ok(
+        words().some((word) => word.startsWith("SUB-")),
+        JSON.stringify(dir),
+      );
+    }
+    writeFileSync(file, settings);
+    // The last by a name that can't be said in JSON: nothing opens it, or it loads nothing.
+    await run(["go"], reads(bot, [...opened, "\ufffd"]), OWNER);
+    for (const [at, dir] of opened.entries())
+      assert.equal(api.result(at)?.error, false, `${JSON.stringify(dir)} ${api.result(at)?.text}`);
+    assert.deepEqual(words(), ownWords);
+
+    // A project a bot was made from, and a worktree of one, with the settings Kinbot puts there.
+    for (const project of [path.join(home, "code", "site"), path.join(home, ".t3", "worktrees", "site", "fix")]) {
+      put(project, { ...own, "CLAUDE.md": "@AGENTS.md", ...nested("in") });
+      await syncClaudeHardening({
+        enabled: true,
+        plan: isolationPlan({ ...paths, adoptedProjects: [project] }),
+        botDir: project,
+        recordFile: path.join(home, "record.json"),
+      });
+      rmSync(path.join(home, "record.json"));
+      await run(["go"], reads(project, ["in"]), {}, claude!, project);
+      assert.deepEqual(words(), [...ownWords, "SUB-CLAUDE", "SUB-DOT", "SUB-LOCAL", "SUB-RULE"], project);
+    }
   },
 );
 

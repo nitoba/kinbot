@@ -90,6 +90,16 @@ function parseFile(value: unknown): AccessFile | null {
   };
 }
 
+const emptyFile = async (bots: readonly string[]): Promise<AccessFile> => ({
+  version: 1,
+  seededAt: new Date().toISOString(),
+  bots: [...bots],
+  baselines: {},
+  later: {},
+  settings: {},
+  routed: {},
+});
+
 export function createToolAccessStore({
   file,
   existingBots,
@@ -131,21 +141,11 @@ export function createToolAccessStore({
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
   }
 
-  const fresh = async (bots: readonly string[]): Promise<AccessFile> => ({
-    version: 1,
-    seededAt: new Date().toISOString(),
-    bots: [...bots],
-    baselines: {},
-    later: {},
-    settings: {},
-    routed: {},
-  });
-
   /** The file, written at the first use when there is none. */
   async function seeded(): Promise<Read> {
     const found = await load();
     if (found !== null) return found;
-    const made = await fresh(await existingBots());
+    const made = await emptyFile(await existingBots());
     await save(made);
     return made;
   }
@@ -167,7 +167,7 @@ export function createToolAccessStore({
     reset: () =>
       exclusive(async () => {
         await fs.rename(file, `${file}.unreadable-${Date.now()}`).catch(() => {});
-        await save(await fresh([]));
+        await save(await emptyFile([]));
       }),
   };
 }
@@ -260,6 +260,38 @@ export type ToolCatalog = ReturnType<typeof createToolCatalog>;
 
 export type McpServerRef = { name: string };
 
+const servedKey = (slug: string, name: string) => `${slug}\n${name}`;
+
+const toolViews = (
+  state: AppState,
+  tools: readonly ToolFacts[] | null,
+  known: Record<string, KnownTool>,
+): ToolView[] => {
+  const listed: ToolFacts[] = tools
+    ? [...tools]
+    : Object.entries(known).map(([name, seen]) => ({
+        name,
+        ...(seen.title ? { title: seen.title } : {}),
+        ...(seen.description ? { description: seen.description } : {}),
+        annotations: seen.sig === "r" ? { readOnlyHint: true } : { destructiveHint: seen.sig.includes("deletes") },
+      }));
+  return listed.map((tool) => {
+    const seen = !tools && known[tool.name];
+    const cls = seen
+      ? seen.sig === "r"
+        ? { kind: "read" as const, marks: [] }
+        : { kind: "write" as const, marks: seen.sig.slice(2).split(",").filter(Boolean) as ToolMark[] }
+      : classifyTool(tool);
+    return {
+      name: tool.name,
+      title: toolTitle(tool) || tool.name,
+      description: (tool.description ?? "").split("\n")[0]!.slice(0, 200),
+      ...cls,
+      ...toolState(state, tool.name, cls),
+    };
+  });
+};
+
 export function createToolAccess({
   store,
   catalog,
@@ -282,8 +314,6 @@ export function createToolAccess({
 }) {
   /** What an MCP server said it has, the last time its list went through the gateway. */
   const served = new Map<string, ToolFacts[]>();
-  const servedKey = (slug: string, name: string) => `${slug}\n${name}`;
-
   /** The apps of the bot's Executor, with what was connected at their first list written down. */
   async function apps(slug: string): Promise<CatalogApp[] | null> {
     const key = catalog.key(slug);
@@ -406,36 +436,6 @@ export function createToolAccess({
       next.baselines.mcp = names.map((name) => `mcp:${name}`);
     });
   }
-
-  const toolViews = (
-    state: AppState,
-    tools: readonly ToolFacts[] | null,
-    known: Record<string, KnownTool>,
-  ): ToolView[] => {
-    const listed: ToolFacts[] = tools
-      ? [...tools]
-      : Object.entries(known).map(([name, seen]) => ({
-          name,
-          ...(seen.title ? { title: seen.title } : {}),
-          ...(seen.description ? { description: seen.description } : {}),
-          annotations: seen.sig === "r" ? { readOnlyHint: true } : { destructiveHint: seen.sig.includes("deletes") },
-        }));
-    return listed.map((tool) => {
-      const seen = !tools && known[tool.name];
-      const cls = seen
-        ? seen.sig === "r"
-          ? { kind: "read" as const, marks: [] }
-          : { kind: "write" as const, marks: seen.sig.slice(2).split(",").filter(Boolean) as ToolMark[] }
-        : classifyTool(tool);
-      return {
-        name: tool.name,
-        title: toolTitle(tool) || tool.name,
-        description: (tool.description ?? "").split("\n")[0]!.slice(0, 200),
-        ...cls,
-        ...toolState(state, tool.name, cls),
-      };
-    });
-  };
 
   async function view(slug: string, tightenOnly: boolean): Promise<ToolAccessView> {
     let file = await store.read();

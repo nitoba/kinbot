@@ -167,6 +167,11 @@ async function setup(t: TestContext, options: Options = {}) {
 }
 
 const input = { to: "ana@example.com", subject: "Hi" };
+const payTools = async (): Promise<ToolFacts[]> => [
+  { name: "pix_send" },
+  { name: "balance_get", annotations: { readOnlyHint: true } },
+];
+const sig = (name: string, extra: Partial<ToolFacts> = {}) => signature(classifyTool({ name, ...extra }));
 
 test("a bot of before with nothing picked keeps everything it had, programs included, on the same address", async (t) => {
   const { executor, tool, call } = await setup(t, { old: ["notas"] });
@@ -375,13 +380,13 @@ test("when Executor's list can't be read, a limit already on stays on and an app
 
 test("a path or a body written to slip past the check doesn't run", async (t) => {
   const { executor, tool, send, call } = await setup(t, { holdMs: 10 });
-  for (const path of [
+  for (const written of [
     "tools.gmail.messages.list; await tools.gmail.messages.send({})",
     "tools.gmail.messages.list.then(x)",
     "tools['gmail'].messages.send",
     "executor.apps.create",
   ])
-    assert.doesNotMatch((await call("contas", path, {})).said, /^ran$/);
+    assert.doesNotMatch((await call("contas", written, {})).said, /^ran$/);
   assert.match((await tool("contas", "call", { calls: [], code: "x" })).said, /exact path/);
   assert.match(
     (await tool("contas", "call", { calls: { path: "gmail.messages.list", input: {}, code: "x" } })).said,
@@ -464,29 +469,24 @@ test("the gateway's own calls (executor_send_file) are held by the same levels",
 test("one of the owner's MCP servers, through the gateway: same levels", async (t) => {
   const { gate, access, approvals } = await setup(t, { old: ["notas"] });
   await access.baselineServers(["pay"]);
-  const list = async (): Promise<ToolFacts[]> => [
-    { name: "pix_send" },
-    { name: "balance_get", annotations: { readOnlyHint: true } },
-  ];
   const send = (bot: string, name: string) =>
     gate.server(
       bot,
       "pay",
       { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { value: 1 } } },
-      list,
+      payTools,
     );
   assert.equal(await send("notas", "pix_send"), null, "there before: as it was");
   assert.equal(await send("contas", "balance_get"), null);
   assert.match(JSON.stringify(await send("contas", "pix_send")), /Waiting for a person/);
   assert.equal((await approvals.recent()).length, 1);
   assert.match(
-    JSON.stringify(await gate.server("contas", "pay", { jsonrpc: "2.0", id: 2, method: "sampling/x" }, list)),
+    JSON.stringify(await gate.server("contas", "pay", { jsonrpc: "2.0", id: 2, method: "sampling/x" }, payTools)),
     /limited access/,
   );
 });
 
 test("classification: the tool's own word first, else its name, and writing when in doubt", () => {
-  const sig = (name: string, extra: Partial<ToolFacts> = {}) => signature(classifyTool({ name, ...extra }));
   assert.equal(sig("messages.list"), "r");
   assert.equal(sig("get_post"), "r");
   assert.equal(sig("messages.send", { readOnly: true }), "w:sends", "a name that sends is not a read");

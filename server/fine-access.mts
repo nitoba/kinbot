@@ -53,10 +53,15 @@ export type FineAccessDeps = {
   holdMs?: number;
 };
 
+const executorKey = (profile: ExecutorProfile) => `${profile.apiUrl}|${profile.organization}`;
+
+const about = (request: CallRequest) =>
+  request.subject.kind === "tool"
+    ? tr("call.push.body", { app: request.subject.appName, tool: request.subject.toolTitle })
+    : request.subject.title;
+
 export function createFineAccess(deps: FineAccessDeps) {
   const log = deps.log ?? ((line: string) => console.log(line));
-  const executorKey = (profile: ExecutorProfile) => `${profile.apiUrl}|${profile.organization}`;
-
   const catalog = createToolCatalog({
     source(slug) {
       const profile = deps.executorProfile(slug);
@@ -92,11 +97,6 @@ export function createFineAccess(deps: FineAccessDeps) {
     people: new Set(deps.organizationPeople(request.bot.slug).filter((id) => mayAnswerAs(id, request))),
     owner: true,
   });
-
-  const about = (request: CallRequest) =>
-    request.subject.kind === "tool"
-      ? tr("call.push.body", { app: request.subject.appName, tool: request.subject.toolTitle })
-      : request.subject.title;
 
   const approvals = createCallApprovals({
     file: path.join(deps.keysDir, "call-approvals.json"),

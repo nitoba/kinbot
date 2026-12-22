@@ -143,6 +143,12 @@ export function routineChange(
   return name === "delete_scheduled_task" ? { change: "deleted", enabled: null } : null;
 }
 
+/** What an MCP server's `tools/list` result names. */
+const toolsOf = (result: unknown): ToolFacts[] =>
+  (((result as { tools?: unknown } | null)?.tools ?? []) as ToolFacts[]).filter(
+    (tool) => typeof tool?.name === "string",
+  );
+
 export function createT3ToolsProxy({
   secret,
   ownership,
@@ -357,12 +363,6 @@ export function createT3ToolsProxy({
     });
     upstream.end(body);
   }
-
-  /** What an MCP server's `tools/list` result names. */
-  const toolsOf = (result: unknown): ToolFacts[] =>
-    (((result as { tools?: unknown } | null)?.tools ?? []) as ToolFacts[]).filter(
-      (tool) => typeof tool?.name === "string",
-    );
 
   /** Asks the server, on the session's own behalf, what tools it has (a restart forgot the list the session read). */
   async function listTools(req: IncomingMessage, session: Session, target: URL): Promise<ToolFacts[]> {

@@ -34,7 +34,7 @@ const titleOf = (request: CallApprovalView, subject: ToolSubject) => {
 function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
   if (!subject.details.length) return null;
   return (
-    <details className="kin-call-details" open={open}>
+    <details className="kin-disclosure kin-call-details" open={open}>
       <summary>{t("call.details")}</summary>
       <dl className="kin-call-fields" data-mono="">
         {subject.details.map((row) => (

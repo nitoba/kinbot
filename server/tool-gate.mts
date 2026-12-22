@@ -36,6 +36,9 @@ const toolResult = (id: unknown, text: string) => ({
   result: { content: [{ type: "text", text }], isError: true },
 });
 
+/** A JSON-RPC message's id, or null. */
+const idOf = (message: unknown) => (record(message) ? (message.id ?? null) : null);
+
 /** `tools.gmail.api.send`, `tools["gmail"].send` or `gmail.send` as its app and tool; null for anything else (Executor's `canonical`). */
 export function parseToolPath(path: unknown): { app: string; tool: string } | null {
   if (typeof path !== "string" || path.length > 600) return null;
@@ -103,6 +106,21 @@ const WHY = {
   "unknown-tool": "That tool isn't one the app has. Use search for the exact path.",
   unlisted: "Kinbot couldn't list the app's tools to check this call. Try again in a moment.",
 } as const;
+
+/** The calls a `call` names, or null when it can't be read as Executor reads it. */
+function callsIn(args: unknown): GateCall[] | null {
+  if (!record(args) || Object.keys(args).some((key) => key !== "calls")) return null;
+  const list = Array.isArray(args.calls) ? args.calls : [args.calls];
+  if (!list.length || list.length > 20) return null;
+  const out: GateCall[] = [];
+  for (const one of list) {
+    if (!record(one) || Object.keys(one).some((key) => key !== "path" && key !== "input")) return null;
+    const path = parseToolPath(one.path);
+    if (!path) return null;
+    out.push({ ...path, input: one.input ?? null });
+  }
+  return out;
+}
 
 export function createToolGate({
   access,
@@ -202,21 +220,6 @@ export function createToolGate({
       ok: false,
       text: "Waiting for a person to approve this exact call in Kinbot. Nothing ran. Call it again with exactly the same arguments to go on; any changed value asks again.",
     };
-  }
-
-  /** The calls a `call` names, or null when it can't be read as Executor reads it. */
-  function callsIn(args: unknown): GateCall[] | null {
-    if (!record(args) || Object.keys(args).some((key) => key !== "calls")) return null;
-    const list = Array.isArray(args.calls) ? args.calls : [args.calls];
-    if (!list.length || list.length > 20) return null;
-    const out: GateCall[] = [];
-    for (const one of list) {
-      if (!record(one) || Object.keys(one).some((key) => key !== "path" && key !== "input")) return null;
-      const path = parseToolPath(one.path);
-      if (!path) return null;
-      out.push({ ...path, input: one.input ?? null });
-    }
-    return out;
   }
 
   /** Remembers the program a checked call left waiting, from the answer Executor gave it. */
@@ -374,9 +377,8 @@ export function createToolGate({
     if (found.state === "unchanged") return null;
     const batch = Array.isArray(sent);
     const messages = batch ? (sent as unknown[]) : [sent];
-    const id = (message: unknown) => (record(message) ? (message.id ?? null) : null);
     const answer = (message: unknown, text: string): Refused =>
-      batch ? { status: 403, reply: { error: text } } : { status: 200, reply: toolResult(id(message), text) };
+      batch ? { status: 403, reply: { error: text } } : { status: 200, reply: toolResult(idOf(message), text) };
     if (batch && messages.some((one) => record(one) && one.method === "tools/call"))
       return { status: 403, reply: { error: "Send one tool call at a time." } };
     for (const message of messages) {
@@ -394,7 +396,7 @@ export function createToolGate({
           status: batch ? 403 : 200,
           reply: {
             jsonrpc: "2.0",
-            id: id(message),
+            id: idOf(message),
             error: { code: -32601, message: "Not available for a bot with limited access." },
           },
         };

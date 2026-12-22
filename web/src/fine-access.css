@@ -241,20 +241,9 @@
     font-size: 12px;
   }
   .kin-call-details summary {
-    cursor: pointer;
     min-height: 32px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
     font-size: 13px;
     color: var(--fg-muted);
-  }
-  .kin-call-details summary::before {
-    content: "›";
-    transition: transform var(--motion-fast) ease-out;
-  }
-  .kin-call-details[open] summary::before {
-    transform: rotate(90deg);
   }
   /* As the board: the answers at the start, the time left at the end, the promise below, on one surface. */
   .kin-call .rich-foot {

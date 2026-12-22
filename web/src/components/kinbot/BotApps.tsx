@@ -10,6 +10,7 @@ import {
   ShieldAlertIcon,
   SparklesIcon,
   UnplugIcon,
+  ZapIcon,
 } from "../../icons";
 import { t } from "../../lib/i18n";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
@@ -19,6 +20,7 @@ import {
   removeAlways,
   resetToolAccess,
   setAppLevel,
+  setNoLimits,
   setToolLevel,
 } from "../../lib/kinbot/toolAccess";
 import {
@@ -33,6 +35,7 @@ import { amountText } from "./CallApprovalCard";
 import { AppIcon } from "../AppIcon";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
+import { NoLimitsCard, NoLimitsConfirm } from "./NoLimits";
 import { BoneRows, Card, Chip, Empty, ErrorNote, Loading, Note } from "./finish";
 import { Segmented } from "./SettingsKit";
 
@@ -41,7 +44,8 @@ const TOOL_LEVELS: readonly ToolLevel[] = ["no", "ask", "yes"];
 const levelName = (level: AppLevel) => t(`tools.level.${level}` as MessageKey);
 
 /** "Custom · 5 of 6 tools": what an app's row says under its name. */
-function summaryOf(app: AppView) {
+function summaryOf(app: AppView, free: boolean): string {
+  if (free && app.connected) return t("tools.free.now");
   if (!app.limitable) return t("tools.notHere");
   if (!app.connected) return t("tools.summary.disconnected");
   if (app.level === null) return t("tools.asBefore");
@@ -129,6 +133,7 @@ function Tools({
 
 function AppCard({
   app,
+  free,
   open,
   busy,
   onOpen,
@@ -137,6 +142,8 @@ function AppCard({
   onRemoveAlways,
 }: {
   app: AppView;
+  /** "No limits" is on: what is drawn here is kept, not in force, and can't be changed meanwhile. */
+  free: boolean;
   open: boolean;
   busy: boolean;
   onOpen: (open: boolean) => void;
@@ -146,12 +153,18 @@ function AppCard({
 }) {
   const bodyId = `tools-of-${app.id.replace(/[^\w-]/g, "-")}`;
   return (
-    <section className="kin-ta-app" data-app={app.id} data-open={open || undefined} aria-label={app.name}>
+    <section
+      className="kin-ta-app"
+      data-app={app.id}
+      data-open={open || undefined}
+      data-parked={free || undefined}
+      aria-label={app.name}
+    >
       <div className="kin-ta-head">
         <AppIcon name={app.name} src={app.icon} domain={app.domain} size={44} />
         <div className="kin-ta-name">
           <h2>{app.name}</h2>
-          <p>{summaryOf(app)}</p>
+          <p>{summaryOf(app, free)}</p>
         </div>
         {app.limitable && (
           <>
@@ -160,7 +173,7 @@ function AppCard({
                 label={t("tools.level.label", { app: app.name })}
                 value={(app.level ?? "") as AppLevel}
                 options={LEVELS.map((level) => [level, levelName(level)] as const)}
-                disabled={busy}
+                disabled={busy || free}
                 onChange={(level) => {
                   onLevel(level);
                   if (level === "custom") onOpen(true);
@@ -204,7 +217,7 @@ function AppCard({
                   </span>
                   <Pill
                     variant="ghost"
-                    disabled={busy}
+                    disabled={busy || free}
                     aria-label={t("tools.always.removeLabel", { tool: rule.toolTitle, recipient })}
                     onClick={() => onRemoveAlways(rule.id)}
                   >
@@ -219,8 +232,8 @@ function AppCard({
       {app.limitable && open && (
         <div id={bodyId} className="kin-ta-body kin-swap">
           {app.id.startsWith("mcp:") && <p className="kin-ta-quiet">{t("tools.serverWhere")}</p>}
-          <Tools app={app} disabled={busy} onSet={onTool} />
-          {app.wasHere && app.level !== null && (
+          <Tools app={app} disabled={busy || free} onSet={onTool} />
+          {!free && app.wasHere && app.level !== null && (
             <div className="kin-ta-restore">
               <Pill variant="ghost" disabled={busy} onClick={() => onLevel(null)}>
                 {t("tools.restore")}
@@ -306,6 +319,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
   const [confirm, setConfirm] = useState(false);
   /** The first limit of a bot, said before it is made: what it takes with it can't be seen from the button. */
   const [firstLimit, setFirstLimit] = useState<{ app: AppView; change: () => Promise<ToolAccessView> } | null>(null);
+  const [askFree, setAskFree] = useState(false);
   const latest = useRef(0);
   const load = useCallback(() => {
     const at = ++latest.current;
@@ -328,13 +342,17 @@ export function BotAppsPage({ slug }: { slug: string }) {
     };
   }, [load, slug]);
 
-  const save = (app: AppView, change: () => Promise<ToolAccessView>) => {
-    setBusy(app.id);
+  const save = (
+    what: string,
+    change: () => Promise<ToolAccessView>,
+    said = (_next: ToolAccessView) => t("tools.saved"),
+  ) => {
+    setBusy(what);
     const at = ++latest.current;
     change()
       .then((next) => {
         if (at === latest.current) setView(next);
-        toast(t("tools.saved"));
+        toast(said(next));
       })
       .catch((cause: unknown) => {
         toast(cause instanceof Error && cause.message ? cause.message : t("tools.saveFailed"));
@@ -345,11 +363,13 @@ export function BotAppsPage({ slug }: { slug: string }) {
 
   /** A level or a tool of an app: with no limit on the bot yet, it is asked first. */
   const limit = (app: AppView, change: () => Promise<ToolAccessView>, loosens = false) => {
-    if (view?.limited || loosens || app.id.startsWith("mcp:")) save(app, change);
+    if (view?.limited || loosens || app.id.startsWith("mcp:")) save(app.id, change);
     else setFirstLimit({ app, change });
   };
 
-  const isOpen = (app: AppView) => open[app.id] ?? (app.level === "custom" && app.connected);
+  const free = Boolean(view?.noLimits);
+  const parked = (app: AppView) => free && !app.id.startsWith("mcp:");
+  const isOpen = (app: AppView) => open[app.id] ?? (app.level === "custom" && app.connected && !parked(app));
   const decide = (app: AppView) => {
     setOpen((now) => ({ ...now, [app.id]: true }));
     const first = app.tools?.find((tool) => tool.isNew);
@@ -366,12 +386,13 @@ export function BotAppsPage({ slug }: { slug: string }) {
     <AppCard
       key={app.id}
       app={app}
+      free={parked(app)}
       open={isOpen(app)}
       busy={busy === app.id}
       onOpen={(next) => setOpen((now) => ({ ...now, [app.id]: next }))}
       onLevel={(level) => limit(app, () => setAppLevel(slug, app.id, level), level === null)}
       onTool={(tool, level) => limit(app, () => setToolLevel(slug, app.id, tool.name, level))}
-      onRemoveAlways={(id) => save(app, () => removeAlways(slug, id))}
+      onRemoveAlways={(id) => save(app.id, () => removeAlways(slug, id))}
     />
   );
 
@@ -426,7 +447,28 @@ export function BotAppsPage({ slug }: { slug: string }) {
             {t("tools.tightenOnly")}
           </Note>
         )}
-        {apps.some((app) => app.level === null && app.wasHere) && <Note tone="info">{t("tools.asBeforeNote")}</Note>}
+        {(view.executor !== "off" || free) && (
+          <NoLimitsCard
+            name={bot?.name ?? slug}
+            on={view.noLimits ?? null}
+            mayTurnOn={!view.tightenOnly}
+            busy={busy === "no-limits"}
+            onChange={(on) =>
+              on
+                ? setAskFree(true)
+                : save(
+                    "no-limits",
+                    () => setNoLimits(slug, false),
+                    (next) =>
+                      // A bot of before with no level picked has no limits to go back to.
+                      t(next.limited ? "tools.free.nowOff" : "tools.free.nowBack", { bot: bot?.name ?? slug }),
+                  )
+            }
+          />
+        )}
+        {!free && apps.some((app) => app.level === null && app.wasHere) && (
+          <Note tone="info">{t("tools.asBeforeNote")}</Note>
+        )}
         {apps
           .filter((app) => !app.connected)
           .map((app) => (
@@ -445,7 +487,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
             </State>
           ))}
         {view.apps
-          .filter((app) => app.limitable && app.tools?.some((tool) => tool.isNew))
+          .filter((app) => app.limitable && !parked(app) && app.tools?.some((tool) => tool.isNew))
           .map((app) => {
             const fresh = app.tools!.filter((tool) => tool.isNew);
             return (
@@ -491,6 +533,11 @@ export function BotAppsPage({ slug }: { slug: string }) {
             </Empty>
           </Card>
         )}
+        {free && apps.some((app) => app.level !== null) && (
+          <p className="kin-ta-parked kin-swap">
+            <ZapIcon size={14} aria-hidden="true" /> {t("tools.free.parked")}
+          </p>
+        )}
         {apps.length > 0 && <div className="kin-ta-apps">{apps.map(card)}</div>}
         {view.limited && apps.length > 0 && (
           <p className="kin-ta-quiet kin-ta-programs">
@@ -501,6 +548,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
         {servers.length > 0 && (
           <>
             <h2 className="kin-ta-section">{t("tools.servers")}</h2>
+            {free && <p className="kin-ta-quiet">{t("tools.free.servers")}</p>}
             <div className="kin-ta-apps">{servers.map(card)}</div>
           </>
         )}
@@ -522,6 +570,23 @@ export function BotAppsPage({ slug }: { slug: string }) {
       <Loading loading={!view && !error} skeleton={<BoneRows rows={4} />} label={t("tools.loading")}>
         <div className="kin-ta-content">{body}</div>
       </Loading>
+      {askFree && view && !free && (
+        <NoLimitsConfirm
+          slug={slug}
+          name={bot?.name ?? slug}
+          hears={view.hears}
+          servers={servers.some((app) => app.limitable)}
+          onClose={() => setAskFree(false)}
+          onConfirm={() => {
+            setAskFree(false);
+            save(
+              "no-limits",
+              () => setNoLimits(slug, true),
+              () => t("tools.free.nowOn", { bot: bot?.name ?? slug }),
+            );
+          }}
+        />
+      )}
       {firstLimit && (
         <Modal
           title={t("tools.first.title", { bot: bot?.name ?? slug })}
@@ -539,7 +604,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
             <Pill
               onClick={() => {
                 setFirstLimit(null);
-                save(firstLimit.app, firstLimit.change);
+                save(firstLimit.app.id, firstLimit.change);
               }}
             >
               {t("tools.first.confirm")}

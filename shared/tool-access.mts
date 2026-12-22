@@ -368,6 +368,9 @@ export type AlwaysView = {
   at: string;
 };
 
+/** Who else a bot takes messages from, as far as Kinbot knows. */
+export type HearsFrom = { people: boolean; channels: ("telegram" | "whatsapp")[] };
+
 export type ToolAccessView = {
   /** The gateway couldn't read the settings file: the bot's apps are refused until the owner resets it. */
   unreadable: boolean;
@@ -380,4 +383,8 @@ export type ToolAccessView = {
   apps: AppView[];
   /** Whether who is looking may only tighten (someone invited). */
   tightenOnly: boolean;
+  /** "No limits" is on: since when, and who turned it on. The levels in `apps` are the ones that hold again once it is off. */
+  noLimits?: { at: string; by: string } | null;
+  /** For the server's owner: who else could make this bot act, said before its limits are taken off. */
+  hears?: HearsFrom;
 };

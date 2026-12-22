@@ -97,6 +97,11 @@ export const gateScopeOf = (req: IncomingMessage): GateScope | null => SCOPES.ge
 export const gatePrincipalOf = (req: IncomingMessage): Principal | null => PRINCIPALS.get(req) ?? null;
 /** Whether the gate let this request in for a person (anyone but the server's owner). */
 export const askedByPerson = (req: IncomingMessage) => gatePrincipalOf(req)?.kind === "person";
+/** Whether it is the server's owner, or the gate asked nobody (one install with no accounts): never a person, a bot or nobody known. */
+export const askedByOwner = (req: IncomingMessage) => {
+  const principal = gatePrincipalOf(req);
+  return principal === null || principal.kind === "server-owner";
+};
 /**
  * (#306, owner's decision) What a person is told when a change would let a bot do more on its own than it may now: Full
  * access, an "Always allow" rule, removing a "Never" rule, Executor's automatic approval. Only the server's owner gives a bot

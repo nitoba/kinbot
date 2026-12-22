@@ -35,7 +35,9 @@ test("what lists, searches, counts or tells people of rooms never reads the priv
   // The ninth: the work a person started that outlives their turn (late-work.mts). The tenth: what a bot may read for a person (guest-reads.mts), which has to know a private chat to keep it from everyone else.
   // The eleventh: where a call that waits for a person may come from (call-origin.mts), so one a private chat may have asked is shown
   // only to who approves everywhere.
-  assert.equal(uses, 11, "a new place that reads the chats' threads is a decision: say why in this test");
+  // The twelfth: whether other people talk with a bot, for the warning before its limits are taken off (hears-from.mts). It gives the
+  // server's owner a yes or a no, never whose chat it is or a word of it, and nothing to anyone else.
+  assert.equal(uses, 12, "a new place that reads the chats' threads is a decision: say why in this test");
 });
 
 test("the private chats' requests reach the admins only as needs, and a chat is the gate's alone to open", () => {

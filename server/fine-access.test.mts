@@ -11,7 +11,10 @@ import type { CallPlace } from "./call-approvals.mts";
 import { createCallOrigin } from "./call-origin.mts";
 import { executorConfiguration } from "./executor-config.mts";
 import { createFineAccess, type FineAccessDeps } from "./fine-access.mts";
+import { anonymous, bot, membership, ORG_A, person, serverOwner, world } from "./fake-gate.mts";
+import { createGate } from "./gate.mts";
 import type { LateRoom, LateThread } from "./late-work.mts";
+import type { Principal } from "./principal.mts";
 import { builtInPermissions, type Held, type Permissions, type Scope } from "../shared/permissions.mts";
 
 const room = (id: string, ...parents: string[]): CallPlace => ({
@@ -47,7 +50,7 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
   const written: string[] = [];
   const dropped: string[] = [];
   const logged: string[] = [];
-  const state = { from: [own] as CallPlace[] };
+  const state = { from: [own] as CallPlace[], who: null as Principal | null };
   const profile = executorConfiguration({
     EXECUTOR_URL: change.apiUrl ?? "http://127.0.0.1:1",
     EXECUTOR_ORG: "org",
@@ -75,7 +78,8 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
     revoke: (slug) => void revoked.push(slug),
     instructions: (slug) => void written.push(slug),
     emit: () => {},
-    record: (_req, slug, kind, details) => void logged.push(`${kind} ${slug} ${details.tool ?? details.app}`),
+    record: (_req, slug, kind, details) =>
+      void logged.push(`${kind} ${slug} ${details.on ?? details.tool ?? details.app}`),
     send: (res, status, body) => {
       res.writeHead(status);
       res.end(JSON.stringify(body));
@@ -97,20 +101,40 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
     ...change,
   });
   /** The page's own requests, over HTTP. */
-  const page = http.createServer(
-    (req, res) =>
-      void access.handle(req, res, new URL(req.url!, "http://x")).then((done) => done || res.writeHead(404).end()),
-  );
+  const page = http.createServer((req, res) => {
+    const url = new URL(req.url!, "http://x");
+    const { who } = state;
+    // The gate says who asks; its own answer isn't what is tested here, so it is left out.
+    const known = who ? createGate({ resolve: async () => who, world, log: () => {} }).check(req, url) : null;
+    void Promise.resolve(known)
+      .then(() => access.handle(req, res, url))
+      .then((done) => done || res.writeHead(404).end());
+  });
   await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
   t.after(() => (page.closeAllConnections(), page.close()));
-  const ask = async (method: string, at: string, body?: object) => {
-    const answer = await fetch(`http://127.0.0.1:${(page.address() as AddressInfo).port}${at}`, {
+  const raw = (method: string, at: string, body?: object) =>
+    fetch(`http://127.0.0.1:${(page.address() as AddressInfo).port}${at}`, {
       method,
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+  const ask = async (method: string, at: string, body?: object) => {
+    const answer = await raw(method, at, body);
     assert.equal(answer.status, 200, `${at}: ${await answer.text()}`);
   };
-  return { access, pushed, told, revoked, written, dropped, logged, page: ask, state, keysDir: path.join(dir, "keys") };
+  return {
+    access,
+    pushed,
+    told,
+    revoked,
+    written,
+    dropped,
+    logged,
+    page: ask,
+    raw,
+    state,
+    keysDir: path.join(dir, "keys"),
+    dataDir: path.join(dir, "data"),
+  };
 }
 
 /** One of the owner's MCP servers with a tool that sends: a call of it asks, with no Executor in the way. */
@@ -175,7 +199,9 @@ test("a late yes is told where it was asked, with the values that were approved"
   assert.equal(told[1]!.threadId, null, "which one can't be told: the bot's main one");
 });
 
-test("less access cuts what is running in Executor, and the bot's instructions are written again", async (t) => {
+const MAIL = { id: "a1", slug: "mail", name: "Mail" };
+/** A little Executor with one app, connected. */
+async function mailApp(t: TestContext) {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     const items = [{ name: "list_mail", readOnly: true }, { name: "send_mail" }];
@@ -184,14 +210,18 @@ test("less access cuts what is running in Executor, and the bot's instructions a
         req.url!.includes("/tools")
           ? { items }
           : req.url!.endsWith("/apps")
-            ? [{ id: "a1", slug: "mail", name: "Mail" }]
-            : {},
+            ? [MAIL]
+            : { ...MAIL, requirements: { accounts: {} } },
       ),
     );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => (server.closeAllConnections(), server.close()));
-  const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+test("less access cuts what is running in Executor, and the bot's instructions are written again", async (t) => {
+  const apiUrl = await mailApp(t);
   const { access, revoked, written, page } = await setup(t, { apiUrl });
   await access.baseline();
   const put = (body: object) => page("PUT", "/api/bots/notas/tool-access", body);
@@ -201,6 +231,162 @@ test("less access cuts what is running in Executor, and the bot's instructions a
   await put({ app: "mail", level: "write" });
   assert.deepEqual(revoked, ["notas"], "more access cuts nothing");
   assert.ok(written.length >= 2 && written.every((slug) => slug === "notas"));
+});
+
+const hearsFrom = async () => ({ people: true, channels: ["telegram" as const] });
+const SWITCH = "/api/bots/novo/tool-access";
+
+test("only the server's owner turns No limits on; whoever manages the bot turns it off", async (t) => {
+  const { access, raw, state, logged } = await setup(t);
+  const turn = async (who: Principal | null, noLimits: unknown) => {
+    state.who = who;
+    return (await raw("PUT", SWITCH, { noLimits })).status;
+  };
+  const admin = person(membership(ORG_A, "admin"));
+  const isOn = async () => (await access.access.view("novo", false)).noLimits != null;
+  for (const who of [admin, person(membership(ORG_A, "owner")), bot, anonymous]) {
+    assert.equal(await turn(who, true), 403, who.kind);
+    assert.equal(await isOn(), false);
+  }
+  assert.equal(await turn(serverOwner, "yes"), 400);
+  assert.equal(await isOn(), false);
+  assert.equal(await turn(serverOwner, true), 200);
+  assert.equal(await isOn(), true);
+  assert.equal(await turn(admin, true), 403, "nor on again");
+  assert.equal(await turn(admin, false), 200);
+  assert.equal(await isOn(), false);
+  assert.equal(await turn(admin, false), 200, "off already: nothing to do");
+  assert.deepEqual(logged, ["tool.no-limits novo true", "tool.no-limits novo false"], "each change once");
+});
+
+test("No limits on: what waited for Executor's apps waits no more; the Vault's and the servers' requests do", async (t) => {
+  const { access, page, revoked, written } = await setup(t, { apiUrl: await mailApp(t) });
+  const send = (to: string) => access.gate.decide("novo", [{ app: "mail", tool: "send_mail", input: { to } }]);
+  await send("approved@example.com");
+  const [first] = await access.approvals.recent();
+  await access.approvals.decide(first!.id, "approve", "Bruno");
+  await send("waiting@example.com");
+  await ask(access, "server@example.com");
+  await access.vaultAsks.set("bank", true);
+  const signIn = () => access.askUse("novo", { id: "bank", title: "Bank" }, "password", "bank.example", "t");
+  await signIn();
+  const pending = async () =>
+    (await access.approvals.recent())
+      .filter((one) => one.state === "pending")
+      .map(({ subject }) => (subject.kind === "tool" ? subject.appId : subject.kind));
+  assert.deepEqual((await pending()).toSorted(), ["mail", "mcp:mail", "vault"]);
+  await page("PUT", SWITCH, { noLimits: true });
+  assert.deepEqual((await pending()).toSorted(), ["mcp:mail", "vault"]);
+  assert.deepEqual(revoked, [], "more access cuts nothing");
+  assert.ok(written.includes("novo"), "its instructions are written again");
+  assert.equal((await send("waiting@example.com")).ok, true);
+  const again = await signIn();
+  assert.ok(again.asked && again.refused, "a login that asks still asks");
+
+  await page("PUT", SWITCH, { noLimits: false });
+  assert.deepEqual(revoked, ["novo"], "programs running stop");
+  // The yes from before was for a call that needed none meanwhile: it isn't good for one more.
+  assert.equal((await send("approved@example.com")).ok, false);
+});
+
+test("a request born as No limits was turned on leaves no yes for after it is off", async (t) => {
+  const { access, page } = await setup(t, { apiUrl: await mailApp(t) });
+  const send = () => access.gate.decide("novo", [{ app: "mail", tool: "send_mail", input: { to: "a@example.com" } }]);
+  await send();
+  const [asked] = await access.approvals.recent();
+  await page("PUT", SWITCH, { noLimits: true });
+  // Read as one that asks before the switch, written down after it.
+  const { bot: of, hash, group, subject, from } = asked!;
+  const late = await access.approvals.ensure({ bot: of, hash, group, subject, from });
+  await access.approvals.decide(late.id, "approve", "Bruno");
+  await page("PUT", SWITCH, { noLimits: false });
+  assert.equal((await send()).ok, false);
+});
+
+/** Something the test says has happened. */
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+test("off asked while on still waits for Executor's list comes after it", async (t) => {
+  const asked = signal();
+  const listing = signal();
+  const server = http.createServer(async (_req, res) => {
+    listing.resolve();
+    await asked.promise;
+    res.end("[]");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { access, page, logged } = await setup(t, { apiUrl });
+  const on = page("PUT", SWITCH, { noLimits: true });
+  await listing.promise;
+  const off = page("PUT", SWITCH, { noLimits: false });
+  // The off has the time to overtake, if it could.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  asked.resolve();
+  await Promise.all([on, off]);
+  assert.equal((await access.access.view("novo", false)).noLimits, null);
+  assert.deepEqual(logged, ["tool.no-limits novo true", "tool.no-limits novo false"]);
+});
+
+test("a bot isn't made over a No limits left by one with its name that can't be taken away", async (t) => {
+  let full = false;
+  const { access, page } = await setup(t, {
+    checkKeys: () => {
+      if (full) throw new Error("no space left");
+    },
+  });
+  await page("PUT", SWITCH, { noLimits: true });
+  full = true;
+  await assert.rejects(access.startsLimited("novo"), /no space left/);
+  await access.startsLimited("outro");
+  full = false;
+  await access.startsLimited("novo");
+  assert.equal((await access.access.view("novo", false)).noLimits, null);
+  const first = await setup(t, {
+    checkKeys: () => {
+      throw new Error("no space left");
+    },
+  });
+  await first.access.startsLimited("novo");
+});
+
+test("a call held for an answer goes on when No limits is turned on", async (t) => {
+  const { access, page } = await setup(t, { apiUrl: await mailApp(t), holdMs: 30_000 });
+  const held = access.gate.decide("novo", [{ app: "mail", tool: "send_mail", input: { to: "a@example.com" } }]);
+  const until = Date.now() + 20_000;
+  while (!(await access.approvals.recent()).length) {
+    assert.ok(Date.now() < until, "no approval was asked");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await page("PUT", SWITCH, { noLimits: true });
+  assert.deepEqual(await held, { ok: true, approved: false });
+});
+
+test("who else a bot hears is told to the server's owner alone, and No limits doesn't come with a profile", async (t) => {
+  const { access, page, raw, state, keysDir, dataDir } = await setup(t, { hearsFrom });
+  const seen = async () => (await (await raw("GET", SWITCH)).json()) as { hears?: object };
+  assert.deepEqual((await seen()).hears, { people: true, channels: ["telegram"] });
+  state.who = person(membership(ORG_A, "admin"));
+  assert.equal((await seen()).hears, undefined);
+  const broken = await setup(t, { hearsFrom: () => Promise.reject(new Error("no answer")) });
+  assert.deepEqual((await broken.access.access.view("novo", false)).hears, {
+    people: true,
+    channels: ["telegram", "whatsapp"],
+  });
+  state.who = null;
+  await page("PUT", SWITCH, { noLimits: true });
+  await ask(access, "a@example.com");
+  await access.access.set("novo", "mcp:mail", { level: "none" });
+  const here = await setup(t);
+  await here.access.adopt({ keysDir, appDir: dataDir, slug: "novo" }, "novo");
+  assert.deepEqual(await here.access.access.server("novo", "mail").then(({ state: one }) => one !== "default"), true);
+  assert.equal((await here.access.access.view("novo", false)).noLimits, null);
 });
 
 test("a login's switch, starting over and an Always taken away are in the log, and its key files go", async (t) => {

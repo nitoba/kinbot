@@ -188,6 +188,8 @@ test("an Executor that never answers holds a change to the connections only for 
   const { profile } = executorConfiguration({ EXECUTOR_URL: apiUrl, EXECUTOR_ORG: "org", EXECUTOR_TOKEN: "token" });
   assert.equal(await access.baseline(profile), false);
   assert.equal(await access.baseline("mcp"), true, "the servers were");
+  const alone = await setup(t, { apiUrl, baselineMs: 50, existingBots: async () => [] });
+  assert.equal(await alone.access.baseline(profile), true, "with no bot of before there is nothing to mix up");
 });
 
 const thread = (id: string, change: Partial<LateThread> = {}): LateThread => ({
@@ -234,8 +236,9 @@ test("where a call may come from: the conversations going on, up to the one a he
     thread("lost", { projectId: null, lineage: { parentThreadId: "gone", relationshipToParent: "subagent" } }),
   );
   assert.deepEqual(await places(), []);
-  threads = [thread("t-talk")];
+  threads = [thread("main", idle), thread("t-talk")];
   assert.deepEqual(await places(), [], "the room's own running conversation isn't in it");
+  threads = [thread("t-talk")];
   rooms[0] = { ...rooms[0]!, turns: [] };
   assert.deepEqual(await places(), [], "nor the bot's main one: the list is of another machine");
   assert.deepEqual(await places("t-gone"), []);

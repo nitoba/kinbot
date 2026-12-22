@@ -8,20 +8,27 @@ const LIMITS = [
   {
     by: "tool-gate.mts",
     file: "tool-access.json",
+    mark: "tool-access-made",
     says: "every bot can use every tool of its connected apps again, with no approval, whatever level you set",
   },
   {
     by: "vault-asks.mts",
     file: "vault-ask.json",
+    mark: "vault-ask-made",
     says: "bots use every login they have without asking, those you set to ask included",
   },
 ] as const;
 
-/** The limits in use here that the version in `target` would ignore. A file that can't be read counts: it is holding calls now. */
-export function limitsIgnored(target: string, keysDir: string): string[] {
-  return LIMITS.filter(({ by, file }) => {
-    if (existsSync(path.join(target, "server", by)) || !existsSync(path.join(keysDir, file))) return false;
-    return inUse(path.join(keysDir, file));
+/**
+ * The limits in use here that the version in `target` would ignore. A file that can't be read counts: it is holding calls now. So
+ * does the note in `appDir` that something was limited: a bot made since may have no level written of its own.
+ */
+export function limitsIgnored(target: string, keysDir: string, appDir: string): string[] {
+  return LIMITS.filter(({ by, file, mark }) => {
+    if (existsSync(path.join(target, "server", by))) return false;
+    return (
+      existsSync(path.join(appDir, mark)) || (existsSync(path.join(keysDir, file)) && inUse(path.join(keysDir, file)))
+    );
   }).map(({ says }) => says);
 }
 

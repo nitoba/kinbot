@@ -4,7 +4,7 @@ import type { EN_FINE_ACCESS } from "../en/fine-access.mts";
 export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.title": "Apps e ferramentas",
   "tools.sub":
-    "O que este bot pode fazer em cada app. Ferramentas que enviam, pagam ou apagam já vêm em “Pedir aprovação”.",
+    "O que este bot pode fazer em cada app. Ferramentas que enviam, pagam ou apagam, e as que o Kinbot não reconhece, já vêm em “Pedir aprovação”.",
   "tools.bots": "Bots",
   "tools.breadcrumb": "Onde você está",
   "tools.open": "Apps e ferramentas",
@@ -32,6 +32,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.mark.sends": "Envia",
   "tools.mark.pays": "Paga",
   "tools.mark.deletes": "Apaga",
+  "tools.mark.unclear": "Não dá para saber",
   "tools.new": "Nova",
   "tools.newTitle": "{app} ganhou “{tool}”",
   "tools.newTitleMany": "{app} ganhou {count} ferramentas",
@@ -67,7 +68,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.unreadable.text": "Até isto ser consertado, os bots não usam nenhuma ferramenta de app.",
   "tools.unreadable.reset": "Recomeçar com o padrão seguro",
   "tools.unreadable.confirm":
-    "Todos os bots vão para o padrão: ferramentas que enviam, pagam ou apagam pedem aprovação. O arquivo antigo fica guardado.",
+    "Todos os bots ficam limitados: ferramentas que enviam, pagam ou apagam, e as que o Kinbot não reconhece, pedem aprovação, e os programas do Executor, que fazem vários passos de uma vez, são desligados. Na página de cada bot, “Voltar a como antes” desfaz isso, app por app. O arquivo antigo fica guardado.",
   "tools.first.title": "Limitar o que {bot} pode fazer?",
   "tools.first.text":
     "Este é o primeiro limite deste bot. Com qualquer limite, ele chama os apps uma ferramenta por vez: os programas do Executor, que fazem vários passos de uma vez, ficam desligados para ele em todos os apps. Rotinas que usam esses programas podem parar. Dá para voltar a como antes em {app}.",
@@ -79,7 +80,12 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.missing.title": "Os níveis de acesso sumiram",
   "tools.missing.text":
     "O arquivo com o que cada bot pode fazer existia aqui e não está mais. Até você decidir, os bots não usam nenhuma ferramenta de app. Se você levou o Kinbot para outro computador, leve também a pasta de chaves.",
-  "tools.missing.confirm": "Todos os bots vão para o padrão: ferramentas que enviam, pagam ou apagam pedem aprovação.",
+  "tools.missing.confirm":
+    "Todos os bots ficam limitados: ferramentas que enviam, pagam ou apagam, e as que o Kinbot não reconhece, pedem aprovação, e os programas do Executor, que fazem vários passos de uma vez, são desligados. Na página de cada bot, “Voltar a como antes” desfaz isso, app por app.",
+  "tools.notReady.apps":
+    "O Executor não está respondendo, então o Kinbot não consegue anotar quais apps os bots já têm, e o novo entraria sem limite. Nada foi conectado. Tente de novo daqui a pouco.",
+  "tools.notReady.servers":
+    "O T3 Code não está respondendo, então o Kinbot não consegue anotar quais servidores os bots já têm, e um novo entraria sem limite. Nada foi mudado. Tente de novo daqui a pouco.",
   "tools.saveFailed": "Não deu para salvar. Tente de novo.",
   "tools.saved": "Salvo",
 
@@ -135,6 +141,14 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.changed.more": "{count, plural, one {E mais # mudança} other {E mais # mudanças}}",
   "call.warn.recipients-hidden":
     "{count, plural, one {# destinatário não cabe aqui} other {# destinatários não cabem aqui}}. Recuse se não souber quem são.",
+  "call.warn.recipients-raw":
+    "Parte de para quem isto vai não é um endereço simples, então aparece como foi escrita. Confira antes de aprovar.",
+  "call.warn.too-big":
+    "Este pedido tem mais de {count} valores, demais para o Kinbot conferir. Só os primeiros estão em Detalhes. Recuse se não esperava por isto.",
+  "call.warn.mail-beyond-text":
+    "A versão formatada deste e-mail tem imagens, estilos ou campos que podem mostrar, esconder ou mudar o que ele diz. Não dá para mostrar isso aqui.",
+  "call.warn.mail-too-big":
+    "A versão formatada deste e-mail é grande demais para o Kinbot ler. O que ela diz não aparece aqui.",
   "call.warn.recipients-differ": "O pedido cita mais de um destinatário, e eles não são o mesmo. Confira todos.",
   "call.warn.currencies": "O pedido cita mais de uma moeda: {values}.",
   "call.warn.unknown": "O Kinbot não reconhece alguns valores: {values}. Confira em Detalhes.",

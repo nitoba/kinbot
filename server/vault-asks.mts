@@ -32,6 +32,9 @@ function parse(value: unknown): Saved | null {
   return value as Saved;
 }
 
+/** Whether some login asks: a list that says none does is no loss. */
+const decided = ({ items }: Saved) => Object.values(items).some((item) => item.ask);
+
 export function createVaultAskStore({
   file,
   markFile,
@@ -67,7 +70,7 @@ export function createVaultAskStore({
     try {
       const parsed = parse(JSON.parse(text));
       if (parsed) {
-        await mark.put();
+        if (decided(parsed)) await mark.put();
         return parsed;
       }
     } catch {}
@@ -78,7 +81,7 @@ export function createVaultAskStore({
     beforeWrite();
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
-    await mark.put();
+    if (decided(next)) await mark.put();
   }
   const change = (id: string, edit: (item: VaultAskView) => VaultAskView) =>
     exclusive(async () => {

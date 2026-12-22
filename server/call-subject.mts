@@ -3,7 +3,7 @@
 // secrets masked. And what a limited "Always" covers: this tool, these destinations and everything else as it was, up to an
 // amount; only the words of a message and its dates may differ.
 import { callHash } from "./call-approvals.mts";
-import { addressesIn, readMail, sameWords, type Mail, type MailAddress } from "./call-mail.mts";
+import { readMail, recipientsIn, sameWords, type Mail, type Recipient } from "./call-mail.mts";
 import type {
   CallChange,
   CallField,
@@ -22,8 +22,11 @@ const MAX_VALUE = 400;
 const MAX_FIELDS = 30;
 /** Recipients a card names one by one; past them it says how many are missing. */
 const MAX_TO = 40;
-/** Values whose change is told one by one, by their hash. */
-const MAX_PRINTS = 5_000;
+/** Past this many values a call isn't looked into: it is said to be too big, and only its hash speaks for it. */
+export const MAX_READ = 2_000;
+/** Whole e-mails read in one call, and characters of one recipient that are shown. */
+const MAX_MAILS = 5;
+const MAX_PERSON = 800;
 
 /**
  * Characters that show nothing or turn the text around: controls, direction marks, joiners, fillers and tags. Not the ones that
@@ -60,15 +63,25 @@ const size = (chars: number) =>
 
 export type Flat = { path: string; key: string; value: unknown };
 
-/** Every leaf of the arguments, by its path ("message.to[0]"). */
-export function flatten(value: unknown, path = "", key = "", out: Flat[] = [], depth = 0): Flat[] {
+/** A name as a part of a path: one that could be read as two ("a.b") is written so that it can't. */
+const pathTo = (path: string, name: string) =>
+  /^[^.[\]"›…()]+$/u.test(name) ? (path ? `${path}.${name}` : name) : `${path}[${JSON.stringify(name)}]`;
+
+/** Every leaf of the arguments, by its path ("message.to[0]"), up to one more than `limit`: past it there is no use in going on. */
+export function flatten(value: unknown, limit = MAX_READ, path = "", key = "", out: Flat[] = [], depth = 0): Flat[] {
+  if (out.length > limit) return out;
   if (depth < 12 && value !== null && typeof value === "object") {
-    const entries = Array.isArray(value)
-      ? value.map((item, index) => [`${path}[${index}]`, key, item] as const)
-      : Object.entries(value).map(([name, item]) => [path ? `${path}.${name}` : name, name, item] as const);
-    if (entries.length) {
-      for (const [at, name, item] of entries) flatten(item, at, name, out, depth + 1);
-      return out;
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length && out.length <= limit; index++)
+        flatten(value[index], limit, `${path}[${index}]`, key, out, depth + 1);
+      if (value.length) return out;
+    } else {
+      const names = Object.keys(value);
+      for (const name of names) {
+        if (out.length > limit) break;
+        flatten((value as Record<string, unknown>)[name], limit, pathTo(path, name), name, out, depth + 1);
+      }
+      if (names.length) return out;
     }
   }
   out.push({ path: path || "(input)", key, value });
@@ -174,17 +187,23 @@ export function parseAmount(value: unknown, key = ""): number | null {
   return /cents|centavos/.test(norm(key)) ? amount / 100 : amount;
 }
 
-/**
- * The currencies a call says its amount is in, the amount's own symbol and every currency value: one, none, or some that
- * contradict each other. One nobody can name ("$" alone, "reais") is kept as it is written, so it is never taken for another.
- */
-function currencyOf(flats: readonly Flat[], amount: Flat): { codes: string[]; code?: string } {
+/** Every currency a call names in a value of its own. One nobody can name ("reais") is kept as it is written. */
+function currenciesIn(flats: readonly Flat[]): ReadonlySet<string> {
   const codes = new Set<string>();
   for (const one of flats)
     if (CURRENCY.has(norm(one.key)) && one.value !== null && one.value !== "") {
       const text = plain(textOf(one.value)).trim().toUpperCase();
       codes.add(SYMBOLS[text] ?? text.slice(0, 20));
     }
+  return codes;
+}
+
+/**
+ * The currencies an amount is in, by its own symbol and the ones the call names (`currenciesIn`, once a call): one, none, or some
+ * that contradict each other. "$" alone is kept as it is, so it is never taken for another.
+ */
+function currencyOf(named: ReadonlySet<string>, amount: Flat): { codes: string[]; code?: string } {
+  const codes = new Set(named);
   const symbol = typeof amount.value === "string" ? SYMBOL.exec(amount.value)?.[1] : undefined;
   // A "$" beside a named currency only repeats it, when that is one written so.
   if (symbol && symbol !== "$") codes.add(SYMBOLS[symbol]!);
@@ -200,16 +219,27 @@ function realDate(date: string): boolean {
   return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(date);
 }
 
+/** Whether a text says a day, or a moment of one, and nothing else. */
+function isDate(value: string): boolean {
+  const text = value.trim();
+  const local = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  if (local) return realDate(`${local[3]}-${local[2]}-${local[1]}`) || realDate(`${local[3]}-${local[1]}-${local[2]}`);
+  const day = /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(
+    text,
+  )?.[1];
+  return day !== undefined && realDate(day);
+}
+
 function valueOf(
   flat: Flat,
   kind: FieldKind | "other",
-  flats: readonly Flat[],
+  named: ReadonlySet<string>,
   mask: (text: string) => string,
 ): CallValue {
   const value = shown(flat, mask);
   if (kind === "amount") {
     const amount = parseAmount(flat.value, flat.key);
-    const { codes, code } = currencyOf(flats, flat);
+    const { codes, code } = currencyOf(named, flat);
     // Two currencies: the amount stays as written, and the card says which two.
     return amount === null || codes.length > 1 ? { value } : { value, amount, ...(code ? { currency: code } : {}) };
   }
@@ -233,41 +263,57 @@ export type Mails = ReadonlyMap<string, Mail | null>;
 /** Every whole e-mail among the arguments, by its path; null for one that can't be read. */
 export async function mailsIn(input: unknown): Promise<Mails> {
   const found = new Map<string, Mail | null>();
-  for (const flat of flatten(input))
+  const flats = flatten(input);
+  if (flats.length > MAX_READ) return found;
+  for (const flat of flats)
     if (norm(flat.key) === "raw" && typeof flat.value === "string" && flat.value)
-      found.set(flat.path, await readMail(flat.value));
+      found.set(flat.path, found.size < MAX_MAILS ? await readMail(flat.value).catch(() => null) : null);
   return found;
 }
 
 /** An address first and whole, then the name that goes with it: a name that looks like an address never stands for it. */
-function addressText({ address, name }: MailAddress, mask: (text: string) => string): string {
-  const label = plain(mask(name)).replace(/\s+/g, " ").trim();
-  return `${plain(address)}${label ? ` (${label.length > 80 ? `${label.slice(0, 80)}…` : label})` : ""}`;
+function addressText({ address, name }: { address: string; name: string }, mask: (text: string) => string): string {
+  const label = plain(mask(name));
+  return `${plain(address)}${label ? ` (${label})` : ""}`;
 }
 
-/** The people a recipient value names, when it is a list of e-mail addresses and nothing else; null otherwise. */
-function peopleIn(value: string): MailAddress[] | null {
-  if (!value.includes("@") || hidden(value) || /[\r\n]/.test(value)) return null;
-  const people = addressesIn(value);
-  return people.length && people.every((one) => one.address.includes("@")) ? people : null;
-}
+/** How many words there are in what was left out of a recipient. */
+const pieces = (text: string) => text.split(/[\s,;]+/).filter(Boolean).length;
 
 /** The call's values in plain words, recipients first, and what about them must be said. */
 function read(input: unknown, marks: readonly ToolMark[], mask: (text: string) => string, mails: Mails): Read {
   const flats = flatten(input);
+  if (flats.length > MAX_READ)
+    return { flats: [], fields: [], warnings: [{ kind: "too-big", count: MAX_READ }], opaque: true };
+  const currencies = currenciesIn(flats);
   const to: CallField[] = [];
   const rest: CallField[] = [];
   const warnings: CallWarning[] = [];
   let opaque = false;
   let cut = 0;
+  /** How much each recipient counts for, if it doesn't fit: an address one, what isn't one its words. */
+  const weights: number[] = [];
   const unknown: string[] = [];
   /** What names each recipient that isn't a copy: two that aren't one thing may not agree. */
   const named = new Map<string, Set<string>>();
-  const person = (path: string, value: string, strange = value) => {
-    if (value.length > MAX_VALUE * 2) cut++;
-    to.push({ kind: "to", path, value: value.length > MAX_VALUE * 2 ? `${value.slice(0, MAX_VALUE)}…` : value });
-    if (lookalike(strange)) add(warnings, "lookalike", value.slice(0, 120));
+  const person = (path: string, written: string, value = plain(mask(written))) => {
+    // What doesn't fit is counted, word by word: it is never just left out.
+    if (written.length > MAX_PERSON) cut += pieces(written.slice(MAX_PERSON));
+    weights.push(Math.max(1, pieces(written.slice(0, MAX_PERSON))));
+    to.push({
+      kind: "to",
+      path,
+      value: written.length > MAX_PERSON ? `${plain(mask(written.slice(0, MAX_PERSON)))}…` : value,
+    });
+    if (lookalike(written.slice(0, 10 * MAX_PERSON))) add(warnings, "lookalike", value.slice(0, 120));
   };
+  const people = (path: string, list: readonly Recipient[]) =>
+    list.forEach((one, index) => {
+      const at = index ? `${path}[${index}]` : path;
+      if ("address" in one) return person(at, one.address, addressText(one, mask));
+      person(at, one.raw);
+      add(warnings, "recipients-raw");
+    });
   for (const flat of flats) {
     if (hidden(flat.key) || (typeof flat.value === "string" && hidden(flat.value))) add(warnings, "invisible");
     const path = plain(flat.path).slice(0, 200);
@@ -278,17 +324,23 @@ function read(input: unknown, marks: readonly ToolMark[], mask: (text: string) =
         add(warnings, "mail-unread");
         continue;
       }
-      for (const { header, people, raw } of mail.to) {
-        for (const one of people) person(header, addressText(one, mask), one.address);
-        if (raw !== undefined) person(header, plain(mask(raw)), raw);
-      }
+      for (const header of ["to", "cc", "bcc"] as const)
+        people(
+          header,
+          mail.to.flatMap((one) => (one.header === header ? one.people : [])),
+        );
+      people(
+        "header",
+        mail.odd.map((raw) => ({ raw })),
+      );
+      const names = mail.to.flatMap((one) => one.people.map((each) => ("raw" in each ? each.raw : each.name)));
+      if ([mail.subject, mail.text, mail.html, ...names].some((text) => hidden(text ?? ""))) add(warnings, "invisible");
+      if (mail.beyond) add(warnings, mail.beyond === "all" ? "mail-too-big" : "mail-beyond-text");
       if (
-        [mail.subject, mail.text, mail.html, ...mail.to.flatMap((one) => one.people.map(({ name }) => name))].some(
-          (text) => hidden(text ?? ""),
-        )
+        mail.beyond !== "all" &&
+        mail.html !== null &&
+        !(mail.html && mail.text !== null && sameWords(mail.html, mail.text))
       )
-        add(warnings, "invisible");
-      if (mail.html !== null && !(mail.text !== null && mail.html && sameWords(mail.html, mail.text)))
         add(warnings, mail.text ? "mail-two-versions" : "mail-formatted");
       continue;
     }
@@ -304,30 +356,29 @@ function read(input: unknown, marks: readonly ToolMark[], mask: (text: string) =
       continue;
     }
     if (kind !== "to") {
-      rest.push({ kind, path, ...valueOf(flat, kind, flats, mask) });
+      rest.push({ kind, path, ...valueOf(flat, kind, currencies, mask) });
       continue;
     }
     const group = recipientGroup(flat);
     if (group) named.set(group, (named.get(group) ?? new Set()).add(norm(textOf(flat.value))));
-    const people = typeof flat.value === "string" ? peopleIn(flat.value) : null;
-    if (!people) {
-      const value = textOf(flat.value);
-      person(path, value.length > MAX_VALUE * 2 ? value : plain(mask(value)), value);
-    } else
-      people.forEach((one, index) =>
-        person(people.length > 1 ? `${path}[${index}]` : path, addressText(one, mask), one.address),
-      );
+    const written = textOf(flat.value);
+    // A list of addresses is read piece by piece; a name, a phone or a key is itself, unless it is written in code.
+    if (typeof flat.value === "string" && written.includes("@")) people(path, recipientsIn(written));
+    else {
+      person(path, written);
+      if (written.includes("=?")) add(warnings, "recipients-raw");
+    }
   }
   const said = [...named.values()];
   if (said.length > 1 && new Set(said.map((one) => [...one].toSorted().join("\n"))).size > 1)
     add(warnings, "recipients-differ");
   for (const amount of flats.filter((flat) => kindOfKey(flat, marks) === "amount")) {
-    const { codes } = currencyOf(flats, amount);
+    const { codes } = currencyOf(currencies, amount);
     if (codes.length > 1) add(warnings, "currencies", ...codes);
   }
   if (unknown.length) add(warnings, "unknown", ...unknown.slice(0, 5));
-  const hiddenPeople = Math.max(0, to.length - MAX_TO) + cut;
-  if (hiddenPeople) warnings.unshift({ kind: "recipients-hidden", count: hiddenPeople });
+  const hiddenPeople = weights.slice(MAX_TO).reduce((sum, one) => sum + one, cut);
+  if (hiddenPeople > 0) warnings.unshift({ kind: "recipients-hidden", count: hiddenPeople });
   const order: FieldKind[] = ["amount", "when", "from", "code"];
   rest.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   if (rest.length > MAX_FIELDS) add(warnings, "more-values");
@@ -354,7 +405,9 @@ function mailRows(path: string, mail: Mail, mask: (text: string) => string) {
   return [
     ...inside("Subject", mail.subject),
     ...inside("Text", mail.text ?? ""),
-    ...(mail.html !== null && !(mail.text !== null && mail.html && sameWords(mail.html, mail.text))
+    ...(mail.beyond !== "all" &&
+    mail.html !== null &&
+    !(mail.text !== null && mail.html && sameWords(mail.html, mail.text))
       ? inside("Formatted text", mail.html || "?")
       : []),
     ...files,
@@ -366,12 +419,13 @@ function mailRows(path: string, mail: Mail, mask: (text: string) => string) {
 
 export function details(input: unknown, mask: (text: string) => string, mails: Mails = new Map()) {
   const flat = flatten(input);
+  const more = flat.length > MAX_READ ? `+${MAX_READ - MAX_ROWS}…` : `+${flat.length - MAX_ROWS}`;
   const rows = flat.slice(0, MAX_ROWS).flatMap((one) => {
     const path = plain(one.path).slice(0, 200);
     const mail = mails.get(one.path);
     return [{ path, value: shown(one, mask) }, ...(mail ? mailRows(path, mail, mask) : [])];
   });
-  if (flat.length > MAX_ROWS) rows.push({ path: "…", value: `+${flat.length - MAX_ROWS}` });
+  if (flat.length > MAX_ROWS) rows.push({ path: "…", value: more });
   return rows;
 }
 
@@ -388,6 +442,8 @@ export type AlwaysSpec = {
   fixed: Record<string, string>;
   /** The paths whose words may differ. */
   free: string[];
+  /** Of those, the ones that are a date, and may only be another one. */
+  dates?: string[];
   max: { path: string; amount: number; currency?: string } | null;
 };
 
@@ -420,6 +476,7 @@ export function alwaysSpec(
   if (base.marks.includes("pays") && !amount) return null;
   const fixed: Record<string, string> = {};
   const free: string[] = [];
+  const dates: string[] = [];
   let max: AlwaysSpec["max"] = null;
   for (const flat of flats) {
     const kind = kindOfKey(flat, base.marks);
@@ -431,8 +488,12 @@ export function alwaysSpec(
       };
       continue;
     }
-    const words = kind === "when" || (kind === null && FREE.has(norm(flat.key)));
-    if (words && !partOfPlace(flat) && typeof flat.value === "string") free.push(flat.path);
+    const text = typeof flat.value === "string" && !partOfPlace(flat) ? flat.value : null;
+    if (text !== null && kind === "when" && isDate(text)) {
+      free.push(flat.path);
+      dates.push(flat.path);
+    } else if (text !== null && kind === null && FREE.has(norm(flat.key)) && mayBreak(flat.key, text))
+      free.push(flat.path);
     else fixed[flat.path] = callHash(flat.value);
   }
   return {
@@ -443,26 +504,35 @@ export function alwaysSpec(
     others: to.length - 1,
     fixed,
     free,
+    ...(dates.length ? { dates } : {}),
     max,
   };
 }
+
+/** The words that are a text of their own. A line break in any other ("subject", "title") may become a header of what is sent. */
+const LONG = new Set("body text html message content description memo note notes comment snippet".split(" "));
+const mayBreak = (key: string, value: string) => LONG.has(norm(key)) || !/[\r\n\v\f\u0085\u2028\u2029]/.test(value);
 
 /**
  * Whether a call is within what a rule covers: the same arguments but for the words, and no more than its amount, in the same
  * currency. Words with something nobody can see in them are asked about.
  */
 export function covers(spec: AlwaysSpec, input: unknown): boolean {
-  const flats = flatten(input);
+  // A rule is made of no more values than a card shows: a call with more isn't one of its.
+  const flats = flatten(input, MAX_ROWS);
+  if (flats.length > MAX_ROWS) return false;
+  const currencies = currenciesIn(flats);
   const seen = new Set<string>();
   for (const flat of flats) {
     seen.add(flat.path);
     if (spec.max && flat.path === spec.max.path) {
       const amount = parseAmount(flat.value, flat.key);
       if (amount === null || amount > spec.max.amount) return false;
-      const { codes, code } = currencyOf(flats, flat);
+      const { codes, code } = currencyOf(currencies, flat);
       if (codes.length > 1 || code !== spec.max.currency) return false;
     } else if (spec.free.includes(flat.path)) {
-      if (typeof flat.value !== "string" || hidden(flat.value)) return false;
+      if (typeof flat.value !== "string" || hidden(flat.value) || !mayBreak(flat.key, flat.value)) return false;
+      if (spec.dates?.includes(flat.path) && !isDate(flat.value)) return false;
     } else if (!Object.hasOwn(spec.fixed, flat.path) || spec.fixed[flat.path] !== callHash(flat.value)) return false;
   }
   // Leaving one out changes what the call does too (a default account).
@@ -492,11 +562,8 @@ const sideOf = (subject: ToolSubject, path: string): CallValue | null => {
 /** A short hash of each value, by its path: what tells that one changed where the card can't show it. Never sent to the page. */
 export function printsOf(input: unknown): Record<string, string> {
   const flats = flatten(input);
-  const prints = Object.fromEntries(
-    flats.slice(0, MAX_PRINTS).map((flat) => [plain(flat.path).slice(0, 200), callHash(flat.value).slice(0, 16)]),
-  );
-  if (flats.length > MAX_PRINTS) prints["…"] = callHash(flats.slice(MAX_PRINTS)).slice(0, 16);
-  return prints;
+  if (flats.length > MAX_READ) return {};
+  return Object.fromEntries(flats.map((flat) => [plain(flat.path).slice(0, 200), callHash(flat.value).slice(0, 16)]));
 }
 
 /**
@@ -520,9 +587,10 @@ export function changes(
       "other";
     out.push({ kind, path, before: one, after: two });
   }
-  const told = new Set(out.map((change) => change.path));
+  // A list's own path is told by any of its people's ("to" by "to[2]").
+  const told = new Set(out.flatMap((change) => [change.path, change.path.replace(/\[\d+\]$/, "")]));
   for (const path of new Set([...Object.keys(had), ...Object.keys(has)]))
-    if (had[path] !== has[path] && !told.has(path) && !told.has(`${path}[0]`))
+    if (had[path] !== has[path] && !told.has(path))
       out.push({ kind: "other", path, before: sideOf(before, path), after: sideOf(after, path), unseen: true });
   const order = ["amount", "to", "when", "from", "code", "other"];
   const list = out.toSorted(

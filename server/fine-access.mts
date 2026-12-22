@@ -77,6 +77,9 @@ export type FineAccessDeps = {
 
 /** In the data folder: that `vault-ask.json` was made once (existed-mark.mts). */
 export const VAULT_MARK = "vault-ask-made";
+/** The levels, in the keys' folder, and the note in the data folder that something was decided in them (existed-mark.mts). */
+export const LEVELS_FILE = "tool-access.json";
+export const LEVELS_MARK = "tool-access-made";
 
 const executorKey = (profile: ExecutorProfile) => `${profile.apiUrl}|${profile.organization}`;
 
@@ -116,9 +119,9 @@ export function createFineAccess(deps: FineAccessDeps) {
     },
   });
   const store = createToolAccessStore({
-    file: path.join(deps.keysDir, "tool-access.json"),
+    file: path.join(deps.keysDir, LEVELS_FILE),
     existingBots: deps.existingBots,
-    markFile: path.join(deps.dataDir, "tool-access-made"),
+    markFile: path.join(deps.dataDir, LEVELS_MARK),
     beforeWrite: deps.checkKeys,
     log,
   });
@@ -335,12 +338,29 @@ export function createFineAccess(deps: FineAccessDeps) {
       (await toolRoutes.handle(req, res, url)) ||
       (await approvalRoutes.handle(req, res, url)) ||
       (await vaultRoutes.handle(req, res, url)),
+    /** At the start: the bots and the MCP servers there are. No Executor is asked anything until something needs it. */
     seed: () => access.seed(),
     /**
      * Before Kinbot changes what is connected (Executor, MCP servers): what is connected now is written down. The change waits only a
-     * moment for one that doesn't answer: it may be how the owner fixes it.
+     * moment for one that doesn't answer: it may be how the owner fixes it. The answer is whether that could be done for `at`, the
+     * Executor or the MCP servers ("mcp") something is about to be added to: when not, what is added would pass for one of before.
      */
-    baseline: () => soon(deps.existingBots().then((slugs) => access.baseline(slugs))),
+    baseline: async (at?: ExecutorProfile | "mcp" | null): Promise<boolean> => {
+      await soon(deps.existingBots().then((slugs) => access.baseline(slugs)));
+      return !at || access.ready(at === "mcp" ? at : executorKey(at));
+    },
+    /** The levels a bot had in another profile's file, for the bot it became here. */
+    async adopt(from: { keysDir: string; appDir: string; slug: string }, slug: string) {
+      const theirs = await createToolAccessStore({
+        file: path.join(from.keysDir, LEVELS_FILE),
+        markFile: path.join(from.appDir, LEVELS_MARK),
+        existingBots: async () => [],
+        readOnly: true,
+        log,
+      }).read();
+      const levels = theirs === "unreadable" ? null : theirs.settings[from.slug];
+      if (levels) await access.adopt(slug, levels, theirs === "unreadable" ? [] : theirs.always[from.slug]);
+    },
     /** The names of the bots of before that connecting this app to this Executor would limit (their programs go off). */
     async losesPrograms(profile: ExecutorProfile | null | undefined, app: readonly string[]): Promise<string[]> {
       if (!profile) return [];

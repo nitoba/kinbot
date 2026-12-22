@@ -13,7 +13,15 @@ import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate, parseToolPath } from "./tool-gate.mts";
-import { classifyTool, loosens, signature, withLevel, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
+import {
+  classifyTool,
+  loosens,
+  presetLevel,
+  signature,
+  withLevel,
+  type ToolFacts,
+  type ToolMark,
+} from "../shared/tool-access.mts";
 
 const TOOLS: ToolFacts[] = [
   { name: "messages.list", description: "List e-mails", readOnly: true },
@@ -74,6 +82,7 @@ type Options = {
   dir?: string;
   servers?: () => Promise<string[]>;
   markFile?: string;
+  listMs?: number;
 };
 
 async function setup(t: TestContext, options: Options = {}) {
@@ -86,10 +95,12 @@ async function setup(t: TestContext, options: Options = {}) {
   const executor = await fakeExecutor(t);
   const apps = [{ id: "app_1", slug: "gmail", name: "Gmail", status: "connected" }];
   const tools = new Map<string, ToolFacts[]>([["app_1", [...TOOLS]]]);
+  /** Which Executor it is, and what its list waits for. */
+  const where: { key: string; hold: Promise<void> | null } = { key: "executor|org", hold: null };
   const catalog = createToolCatalog({
     source: () => ({
-      key: "executor|org",
-      apps: async () => apps,
+      key: where.key,
+      apps: async () => (await where.hold, apps),
       tools: async (id) => tools.get(id) ?? [],
     }),
   });
@@ -103,6 +114,7 @@ async function setup(t: TestContext, options: Options = {}) {
     catalog,
     executorOn: () => true,
     allServers: options.servers,
+    ...(options.listMs ? { listMs: options.listMs } : {}),
   });
   const asked: string[] = [];
   const approvals = createCallApprovals({
@@ -177,6 +189,7 @@ async function setup(t: TestContext, options: Options = {}) {
     apps,
     tools,
     catalog,
+    where,
     access,
     accessFile,
     approvals,
@@ -637,6 +650,92 @@ test("a levels file that is gone refuses as an unreadable one does, and says so;
   assert.equal((await again.access.view("notas", false)).missing, false, "one that is there but damaged isn't gone");
 });
 
+test("a lost file with nothing decided in it is no loss: everything is as before", async (t) => {
+  const mark = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-mark-"));
+  t.after(() => fs.rm(mark, { recursive: true, force: true }));
+  const markFile = path.join(mark, "tool-access-made");
+  const { tool, access, accessFile, dir } = await setup(t, { old: ["notas"], markFile });
+  await access.baseline(["notas"]);
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  await fs.rm(accessFile);
+  const moved = await setup(t, { old: ["notas"], markFile, dir });
+  assert.equal((await moved.access.view("notas", false)).unreadable, false);
+  assert.equal((await moved.tool("notas", "execute", { code: "1" })).said, "ran");
+  // A bot made since is limited, with nothing written about it yet: losing that is a loss.
+  assert.match((await moved.tool("nova", "execute", { code: "1" })).said, /programs can't be checked/);
+  await fs.rm(accessFile);
+  const lost = await setup(t, { old: ["notas", "nova"], markFile, dir });
+  assert.match((await lost.tool("nova", "execute", { code: "1" })).said, /programs can't be checked/);
+  assert.equal((await lost.access.view("nova", false)).missing, true);
+});
+
+test("after starting over every bot is limited, and an app that was there can be put back as before", async (t) => {
+  const { apps, tools, catalog, tool, call, access, accessFile } = await setup(t, { old: ["notas"], holdMs: 10 });
+  await fs.writeFile(accessFile, "{ broken");
+  await access.reset();
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /Waiting/);
+  const gmail = async () => (await access.view("notas", false)).apps[0]!;
+  assert.deepEqual([(await gmail()).level, (await gmail()).wasHere], ["write", true]);
+  await assert.rejects(access.set("notas", "gmail", { level: null }, { tightenOnly: true }), { status: 403 });
+  await access.set("notas", "gmail", { level: null });
+  assert.equal((await gmail()).level, null);
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran", "every app of its is as before");
+  assert.equal((await call("notas", "tools.gmail.messages.send", input)).said, "ran");
+  // An app connected after that is new, and a level picked again counts.
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  await assert.rejects(access.set("notas", "bank", { level: null }), { status: 409 });
+  await access.set("notas", "gmail", { level: "none" });
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /No access/);
+});
+
+test("an Executor whose first list is empty has nothing written of it, and limits nobody when its apps show up", async (t) => {
+  const { apps, catalog, tool, access } = await setup(t, { old: ["notas"] });
+  const [gmail] = apps.splice(0);
+  await access.baseline(["notas"]);
+  assert.equal(await access.ready("executor|org"), true, "it did answer");
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  apps.push(gmail!);
+  catalog.invalidate();
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  assert.deepEqual(await access.wouldLimit("executor|org", ["bank"]), ["notas"], "and it is written down now");
+});
+
+test("another address for the same Executor keeps what was written of it", async (t) => {
+  const { apps, tools, catalog, where, tool, access } = await setup(t, { old: ["notas"] });
+  await access.baseline(["notas"]);
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  where.key = "https://new.example|org";
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  // Another organization's is another Executor: what it has now is what was there.
+  where.key = "https://new.example|other";
+  catalog.invalidate();
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+});
+
+test("a bot nobody limited doesn't wait for an Executor slow to list its apps", async (t) => {
+  const { where, catalog, tool, access } = await setup(t, { old: ["notas"], listMs: 40 });
+  await access.baseline(["notas"]);
+  catalog.invalidate();
+  where.hold = new Promise(() => {});
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+});
+
+test("a bot that comes from another profile keeps the levels it had there", async (t) => {
+  const { access, call } = await setup(t);
+  const there = await setup(t, { old: ["notas"] });
+  await there.access.set("notas", "gmail", { level: "none" });
+  const { settings } = JSON.parse(await fs.readFile(there.accessFile, "utf8"));
+  await access.adopt("notas-2", settings.notas);
+  assert.match((await call("notas-2", "tools.gmail.messages.list", {})).said, /No access/);
+});
+
 test("a bot's yes to a question of Executor's passes only while it may still make the call it is about", async (t) => {
   const { executor, call, send, access } = await setup(t, { old: ["notas"] });
   await access.set("notas", "gmail", { level: "write" });
@@ -773,8 +872,8 @@ test("classification: the tool's own word first, else its name, and writing when
   assert.equal(sig("search_and_delete"), "w:deletes");
   assert.equal(sig("archive", { annotations: { destructiveHint: true } }), "w:deletes");
   assert.equal(sig("balance", { annotations: { readOnlyHint: true } }), "r");
-  assert.equal(sig("balance"), "w", "nothing says it only reads");
-  assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w");
+  assert.equal(sig("balance"), "w:unclear", "nothing says it only reads, nor what it writes");
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w:unclear");
 });
 
 test("classification: a reading word beside a writing one never makes a tool a read", () => {
@@ -789,11 +888,11 @@ test("classification: a reading word beside a writing one never makes a tool a r
     drop_view: "w:deletes",
     "lists.members.subscribe": "w",
     find_and_replace: "w",
-    query: "w",
-    run_query: "w",
+    query: "w:unclear",
+    run_query: "w:unclear",
     get_or_create_user: "w",
-    check_out: "w",
-    mailing_list: "w",
+    check_out: "w:unclear",
+    mailing_list: "w:unclear",
     list_and_delete: "w:deletes",
     read_forward_email: "w:sends",
     fetch_send_queue: "w:sends",
@@ -802,12 +901,49 @@ test("classification: a reading word beside a writing one never makes a tool a r
   for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
   for (const name of ["post_status", "trash_list", "read_and_forward_email"])
     assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
-  assert.equal(sig("get_report", { annotations: { readOnlyHint: false } }), "w", "the server says it writes");
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false } }), "w:unclear", "the server says it writes");
   assert.equal(sig("get_thing", { description: "Deletes the thing" }), "w:deletes");
   // What starts by getting or listing reads, whatever the thing is called; so does what its server says only reads.
   for (const name of ["get_payment", "list_transfers", "payments.list", "get_draft", "search_posts", "users.get_by_id"])
     assert.equal(sig(name), "r", name);
   assert.equal(sig("payment_status", { annotations: { readOnlyHint: true } }), "r");
+});
+
+test("classification: making a message is sending it, and what can't be told apart asks", () => {
+  const marked: Record<string, string> = {
+    create_message: "w:sends",
+    "messages.create": "w:sends",
+    conversations_add_message: "w:sends",
+    addComment: "w:sends",
+    comment_on_issue: "w:sends",
+    create_invitation: "w:sends",
+    "sms.create": "w:sends",
+    send2: "w:sends",
+    bulksend: "w:sends",
+    wire_funds: "w:pays",
+    donate: "w:pays",
+    deleteall: "w:deletes",
+    get_rid_of_user: "w:deletes",
+    execute_sql: "w:unclear",
+    run_script: "w:unclear",
+    frobnicate: "w:unclear",
+    check_off_task: "w:unclear",
+    check_item: "w:unclear",
+    list_item: "w:unclear",
+    "drafts.create": "w",
+    create_draft_message: "w",
+    create_page: "w",
+    update_payload: "w",
+    move_file: "w",
+  };
+  for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
+  assert.equal(sig("go", { description: "Creates a message in the channel" }), "w:sends", "told by its description");
+  for (const name of ["execute_sql", "get_rid_of_user", "deleteall", "send2"])
+    assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
+  for (const name of ["get_payload", "list_messages", "messages.list", "check_status", "list_items", "get_s3_file"])
+    assert.equal(sig(name), "r", name);
+  assert.equal(presetLevel("write", classifyTool({ name: "execute_sql" })), "ask");
+  assert.equal(presetLevel("read", classifyTool({ name: "execute_sql" })), "no");
 });
 
 test("a bot that only reads never gets to a tool that writes by its name", async (t) => {
@@ -1262,4 +1398,193 @@ test("an Always whose yes lost to a refusal leaves no rule", async (t) => {
   assert.equal((await fetch(url, { method: "POST" })).status, 409);
   assert.equal(await access.allowedByRule("contas", "gmail", "t", asked), false);
   assert.deepEqual(answered, []);
+});
+
+/** The same numbers every run: a failure can be run again. */
+const dice = (seed: number) => () => {
+  seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+  return seed / 2_147_483_648;
+};
+const NEVER_CLEAN = [".ladrao2", "a..b", "(x", "(comentario)", "Time:", ";", "=?", "\\", "x@y"];
+/** What a card says of the recipients, whitespace and marks aside. */
+const saidOn = (subject: Awaited<ReturnType<typeof subjectOf>>) =>
+  subject.fields
+    .filter((field) => field.kind === "to")
+    .map((field) => field.value)
+    .join(" ");
+
+test("nothing of a recipient list disappears: each piece is on the card, or counted as missing", async () => {
+  const words = [
+    "chefe@empresa.com",
+    "ladrao@evil.example",
+    ".ladrao2@evil.example",
+    "a..b@evil.example",
+    "junk",
+    "(x",
+    "(comentario)",
+    "Time:",
+    ";",
+    "Todos",
+    "+5511999990000",
+    "=?utf-8?Q?ladrao=40evil.example?=",
+    '"Ana, Souza"',
+    '"',
+    "<",
+    ">",
+    "<c@d.example>",
+    "José",
+    "x@y",
+    "@evil.example",
+    "\\",
+    "сhefe@empresa.com",
+  ];
+  const random = dice(7);
+  for (let round = 0; round < 600; round++) {
+    const list = Array.from(
+      { length: 1 + Math.floor(random() * 12) },
+      () => words[Math.floor(random() * words.length)]!,
+    )
+      .map((word) => word + [", ", " ", ",", "  "][Math.floor(random() * 4)]!)
+      .join("");
+    const wanted = list.split(/[\s,"<>]+/).filter(Boolean);
+    for (const args of [{ raw: mail(`To: ${list}`, "Subject: x", "", "x") }, { to: `z@z.example, ${list}` }]) {
+      const subject = await subjectOf(args);
+      const card = saidOn(subject);
+      const missing = said(subject, "recipients-hidden")?.count ?? 0;
+      const lost = wanted.filter((piece) => !card.includes(piece));
+      assert.ok(lost.length <= missing, `${JSON.stringify(list)} lost ${lost.join(" | ")} on ${card}`);
+      // What can't be read as an address, wherever it stands, is warned about; quotes may make a name of anything.
+      if (!list.includes('"') && NEVER_CLEAN.some((word) => list.includes(word))) {
+        assert.ok(said(subject, "recipients-raw") ?? said(subject, "recipients-hidden"), list);
+        assert.equal(subject.limit, null);
+      }
+    }
+  }
+});
+
+test("a recipient that isn't exactly one address is shown as written, warned about, and gets no Always", async () => {
+  for (const [list, piece] of [
+    ["chefe@empresa.com, ladrao@evil.com junk", "ladrao@evil.com junk"],
+    ["chefe@empresa.com, .ladrao@evil.com", ".ladrao@evil.com"],
+    ["chefe@empresa.com, ladrao@evil.com (x", "ladrao@evil.com (x"],
+    ["chefe@empresa.com, <ladrao@evil.com> x <y@z.com>", "<ladrao@evil.com> x <y@z.com>"],
+    ["chefe@empresa.com, =?utf-8?Q?ladrao=40evil.com?=", "=?utf-8?Q?ladrao=40evil.com?="],
+    ["chefe@empresa.com, Todos", "Todos"],
+    ["chefe@empresa.com, +5511999990000", "+5511999990000"],
+    ["Time: chefe@empresa.com, b@x.com;", "b@x.com;"],
+  ]) {
+    for (const args of [{ to: list }, { raw: mail(`To: ${list}`, "", "x") }]) {
+      const subject = await subjectOf(args);
+      assert.ok(people(subject).includes(piece!), `${piece} on ${people(subject).join(" | ")}`);
+      assert.ok(said(subject, "recipients-raw"), piece);
+      assert.equal(subject.limit, null);
+    }
+  }
+  // A line among the headers that isn't one may be read as a recipient by somebody.
+  const odd = await subjectOf({ raw: mail("To: a@x.example", "Bcc ladrao@evil.example", "Subject: x", "", "x") });
+  assert.ok(people(odd).includes("Bcc ladrao@evil.example"));
+  assert.ok(said(odd, "recipients-raw"));
+  const long = await subjectOf({ to: `a@x.example, ${"palavra ".repeat(300)}ladrao@evil.example` });
+  assert.ok(said(long, "recipients-hidden")!.count! >= 200);
+  const good = await subjectOf({ to: 'ana@x.example, "Bia Souza" <bia@x.example>, José Lima <jose@x.example>' });
+  assert.deepEqual(people(good), ["ana@x.example", "bia@x.example (Bia Souza)", "jose@x.example (José Lima)"]);
+  assert.equal(good.warnings, undefined);
+  assert.ok(good.limit);
+});
+
+/** Reads a call; each of these took many seconds once, and the room is for a slow machine. */
+const timed = async (args: unknown) => {
+  const at = performance.now();
+  const subject = await subjectOf(args, ["pays"]);
+  assert.ok(performance.now() - at < 5_000, `${Math.round(performance.now() - at)} ms`);
+  assert.equal(subject.limit, null);
+  return subject;
+};
+
+test("a call too big to look into is said to be, at once, and gets no Always", async () => {
+  const lines = Array.from({ length: 4_000 }, (_, i) => ({
+    price: i,
+    amount: i,
+    currency: `C${i}`,
+    to: `a${i}@x.example`,
+  }));
+  const divs = "<div>".repeat(100_000);
+  const html = mail("To: a@x.example", "Content-Type: text/html", "", divs);
+  const big = await timed({ lines });
+  assert.deepEqual(said(big, "too-big"), { kind: "too-big", count: 2_000 });
+  assert.equal(big.fields.length, 0);
+  assert.ok(big.details.length <= 101);
+  // Under the limit it is all read, and as fast.
+  const under = await timed({ lines: lines.slice(0, 480) });
+  assert.equal(said(under, "too-big"), undefined);
+  assert.ok(said(under, "currencies"));
+  const nested = await timed({ raw: html });
+  assert.ok(said(nested, "mail-too-big"));
+  assert.deepEqual(people(nested), ["a@x.example"], "who it goes to is still read");
+  const list = await timed({ to: "a@x.example,".repeat(600_000) });
+  assert.ok(said(list, "recipients-hidden")!.count! > 500_000, "counted to the last");
+  const heavy = Buffer.from(`To: a@x.example\r\n\r\n${"A".repeat(5_000_000)}`).toString("base64");
+  assert.deepEqual(people(await timed({ raw: heavy })), ["a@x.example"]);
+  const rule = spec({ to: "ana@example.com", body: "x" })!;
+  const at = performance.now();
+  assert.equal(covers(rule, { to: "ana@example.com", body: "x", lines }), false);
+  assert.ok(performance.now() - at < 5_000);
+});
+
+const twoVersions = async (html: string) =>
+  subjectOf({
+    raw: mail(
+      "To: ana@x.example",
+      "Content-Type: multipart/alternative; boundary=a",
+      "",
+      "--a",
+      "Content-Type: text/plain",
+      "",
+      "Segue a conta.",
+      "--a",
+      "Content-Type: text/html",
+      "",
+      html,
+      "--a--",
+    ),
+  });
+
+test("a formatted version with more to it than words says so, even when the words are the same", async () => {
+  for (const more of [
+    '<img src="https://evil.example/conta-nova.png">',
+    "<style>p::after{content:'outra conta'}</style>",
+    '<p style="display:none"></p>',
+    '<input value="outra conta">',
+    "<!--[if mso]>outra conta<![endif]-->",
+    "<svg></svg>",
+    '<p title="outra"></p>',
+    '<table background="https://evil.example/x.png"></table>',
+  ]) {
+    const subject = await twoVersions(`<p>Segue a conta.</p>${more}`);
+    assert.ok(said(subject, "mail-beyond-text"), more);
+  }
+  assert.equal((await twoVersions("<html><body><p>Segue a <b>conta</b>.</p></body></html>")).warnings, undefined);
+});
+
+test("under an Always a subject is one line, a date is a date, and a name with a dot isn't two", () => {
+  const rule = spec({ to: "ana@example.com", subject: "Oi", body: "x", date: "2026-12-22", options: { from: "PJ" } })!;
+  const covered = (change: object) =>
+    covers(rule, {
+      to: "ana@example.com",
+      subject: "Oi",
+      body: "x",
+      date: "2026-12-22",
+      options: { from: "PJ" },
+      ...change,
+    });
+  assert.equal(covered({ subject: "Outro", body: "duas\nlinhas", date: "2027-01-31T10:00:00Z" }), true);
+  for (const line of ["\r\n", "\n", "\u2028"])
+    assert.equal(covered({ subject: `Oi${line}Bcc: ladrao@evil.com` }), false, JSON.stringify(line));
+  assert.equal(covered({ date: "quando der; Bcc: x" }), false);
+  assert.equal(covered({ date: "2026-13-45" }), false);
+  assert.equal(
+    covers(rule, { to: "ana@example.com", subject: "Oi", body: "x", date: "2026-12-22", "options.from": "PJ" }),
+    false,
+  );
+  assert.equal(spec({ to: "ana@example.com", subject: "Oi\r\nBcc: x@y.z" })!.free.length, 0, "nor is one made from it");
 });

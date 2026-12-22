@@ -215,15 +215,17 @@ test("an Executor that never answers holds a change to the connections only for 
   const server = http.createServer(() => void asked++);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => (server.closeAllConnections(), server.close()));
-  const { access } = await setup(t, {
-    apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    baselineMs: 50,
-  });
+  const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { access } = await setup(t, { apiUrl, baselineMs: 50 });
   const before = Date.now();
   await access.baseline();
   await access.baseline();
   assert.ok(Date.now() - before < 5_000, "it went on without the answer");
   assert.equal(asked, 1, "one question, for two bots and two changes");
+  // Nothing could be written down, so what is added now would pass for one of before: the gateway refuses it.
+  const { profile } = executorConfiguration({ EXECUTOR_URL: apiUrl, EXECUTOR_ORG: "org", EXECUTOR_TOKEN: "token" });
+  assert.equal(await access.baseline(profile), false);
+  assert.equal(await access.baseline("mcp"), true, "the servers were");
 });
 
 const thread = (id: string, change: Partial<LateThread> = {}): LateThread => ({
@@ -239,11 +241,13 @@ test("where a call may come from: the conversations going on, up to the one a he
     { id: "dm", members: [{ slug: "notas", threadId: "t-dm" }], privateChat: {}, turns: [] },
     { id: "other", members: [{ slug: "diario", threadId: "t-other" }], turns: [{ status: "running" }] },
   ];
-  let threads: LateThread[] = [thread("main", { activityRunStatus: "idle" }), thread("t-room")];
+  const idle = { activityRunStatus: "idle" };
+  let threads: LateThread[] = [thread("main", idle), thread("t-room"), thread("t-talk", idle), thread("t-dm", idle)];
   const origin = createCallOrigin({
     rooms: async () => rooms,
     threads: async () => threads,
     projectOf: async () => "p",
+    mainOf: async () => "main",
   });
   const places = async (threadId?: string) =>
     (await origin("notas", threadId)).map(({ threadId: id, rooms: ids, privateChat }) => [id, ids.join(), privateChat]);
@@ -261,5 +265,16 @@ test("where a call may come from: the conversations going on, up to the one a he
   assert.deepEqual(await places("t-dm"), [["t-dm", "", true]]);
   rooms[1] = { ...rooms[1]!, members: [{ slug: "notas", threadId: null }], turns: [{ status: "running" }] };
   assert.deepEqual(await places(), [], "a conversation that has no name yet: nobody can tell");
-  threads = [];
+  // A conversation going on that isn't in the list: it may be the owner's, so nobody can tell.
+  rooms[1] = { ...rooms[1]!, turns: [] };
+  assert.equal((await places()).length, 2);
+  threads.push(
+    thread("lost", { projectId: null, lineage: { parentThreadId: "gone", relationshipToParent: "subagent" } }),
+  );
+  assert.deepEqual(await places(), []);
+  threads = [thread("t-talk")];
+  assert.deepEqual(await places(), [], "the room's own running conversation isn't in it");
+  rooms[0] = { ...rooms[0]!, turns: [] };
+  assert.deepEqual(await places(), [], "nor the bot's main one: the list is of another machine");
+  assert.deepEqual(await places("t-gone"), []);
 });

@@ -23,6 +23,8 @@ export type CallChange = {
 export type CallWarning = {
   kind:
     | "recipients-hidden" // `count` recipients (or the end of one) don't fit
+    | "recipients-raw" // a piece of a recipient list that isn't exactly one address: shown as it was written
+    | "too-big" // more than `count` values: the call wasn't looked into
     | "recipients-differ" // two values name who it goes to, and not the same
     | "currencies" // `values`: the currencies it says, more than one
     | "unknown" // `values`: the names of values Kinbot doesn't recognise
@@ -30,6 +32,8 @@ export type CallWarning = {
     | "invisible" // characters nobody can see
     | "more-values" // values that don't fit
     | "mail-unread" // a whole e-mail that couldn't be read
+    | "mail-beyond-text" // the formatted version has pictures, styles, fields or the like
+    | "mail-too-big" // the formatted version is too big to read
     | "mail-formatted" // an e-mail with only a formatted version
     | "mail-two-versions"; // the formatted version says other words than the plain one
   count?: number;

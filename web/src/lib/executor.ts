@@ -196,6 +196,10 @@ async function request<T>(path: string, parse: (value: unknown) => T, init?: Req
     if (response.status === 401) throw new Error(t("exe.signIn"));
     if (response.status === 403) throw new Error(t("exe.forbidden"));
     if (response.status === 409) throw new Error(t("exe.conflict"));
+    if (response.status === 503) {
+      const said = (await response.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
+      if (said?.code === "not-ready" && typeof said.error === "string") throw new Error(said.error);
+    }
     throw new Error(t("exe.failed"));
   }
   try {

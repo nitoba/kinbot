@@ -1196,7 +1196,9 @@ function RoutineDetail({
           {watched ? triggerWhen(watched, bot.name) : scheduleText(task, timezone)}
           {!task.enabled && (
             <p className="mt-1 text-muted">
-              {task.schedule.type === "webhook" && !watched ? tr("details.pausedWebhook") : tr("details.pausedSchedule")}
+              {task.schedule.type === "webhook" && !watched
+                ? tr("details.pausedWebhook")
+                : tr("details.pausedSchedule")}
             </p>
           )}
           {task.schedule.type === "fixed_time" && (

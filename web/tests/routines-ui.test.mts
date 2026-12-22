@@ -71,6 +71,7 @@ const bundle = await buildOnce({
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
              export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
              export { receiveRoutineHealth } from ${JSON.stringify(`${src}lib/kinbot/routineHealthStore.ts`)};
+             export { loadRoutineTriggers, useRoutineTriggers } from ${JSON.stringify(`${src}lib/kinbot/routineTriggers.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
@@ -99,6 +100,8 @@ const {
   subscribeTasks,
   receiveRoutineHealth,
   t3,
+  loadRoutineTriggers,
+  useRoutineTriggers,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -440,7 +443,7 @@ test("the list has each group, and each routine says what it is and where it sta
   assert.match(text("backups"), /Check backups.*Dev.*Weekdays at 3:15 AM.*Failed: Disk full · 3:15 AM/);
   assert.match(text("review"), /Weekly health summary.*Saúde.*Sundays at 8:00 AMWaits for approval$/);
   assert.match(text("bills"), /Pay the bills.*Finanças.*Every 30 days.*On schedule: Jan 5 9:00 AM/);
-  assert.match(text("papers"), /Summarize new papers.*Pesquisa.*WebhookPaused$/);
+  assert.match(text("papers"), /Summarize new papers.*Pesquisa.*When another program callsPaused$/);
   assert.equal(
     listRow("brief").querySelector(".kin-tag"),
     null,
@@ -517,7 +520,7 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
   await pick("brief");
   assert.deepEqual(
     radios().map((el) => el.textContent),
-    ["Once", "Daily", "Weekly", "Every", "Webhook"],
+    ["Once", "Daily", "Weekly", "Every", "On event"],
     "no Monthly: routines can't run monthly",
   );
   assert.equal(checked().textContent, "Weekly");
@@ -612,7 +615,7 @@ test("the When choices and the Setup and History tabs move with the arrow keys",
   await press(checked(), "ArrowLeft");
   assert.equal(checked().textContent, "Weekly");
   await press(checked(), "End");
-  assert.equal(checked().textContent, "Webhook");
+  assert.equal(checked().textContent, "On event");
   await press(checked(), "ArrowRight");
   assert.equal(checked().textContent, "Once", "it wraps around");
 
@@ -921,7 +924,8 @@ test("(custom roles) a routine paused with its author's access says who and why,
   assert.deepEqual([toggle().getAttribute("aria-checked"), toggle().disabled], ["false", true]);
   await pick("bills");
   assert.match(editor().textContent, /runs with Rui's permissions/);
-  assert.ok(!byText("Take over", editor()), "nothing to take over while Rui may run it");
+  assert.match(editor().textContent, /It runs with what Rui may do. If you change it, it becomes yours/);
+  assert.ok(byText("Take over", editor()));
   await pick("brief");
   assert.match(editor().textContent, /Ana asked for it and is no longer in the organization/);
   assert.equal(byText("Run now", editor()).disabled, true);
@@ -1584,7 +1588,7 @@ test("at 1280 px with the editor open, every row shows its name and schedule on 
       assert.equal(line.dataset.rows, "stacked", `${line.dataset.routine}: state and next run go under the name`);
       assert.match(
         line.querySelector("[data-routine-text]").textContent,
-        /Every|Weekdays|Sundays|Webhook/,
+        /Every|Weekdays|Sundays|When another program/,
         `${line.dataset.routine} says when it runs`,
       );
     }
@@ -1767,4 +1771,98 @@ test("the waiting routine's button opens Needs you on its own request", async ()
   await click(byText("Review in Needs you", editor()));
   assert.equal(useApp.getState().page, "needs");
   assert.equal(useApp.getState().needsFocus, "own-review");
+});
+
+/** The gateway's side of what starts a routine: the rooms of a bot, how a form's trigger stands, and what is saved. */
+function withTriggers(views: Record<string, unknown> = {}, look: object = {}) {
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    if (!target.startsWith("/api/routine-triggers")) return answer(url, init);
+    fetched.push({ url: target, method: init?.method ?? "GET", body: init?.body });
+    if (target.includes("/rooms?")) return Response.json({ rooms: [{ id: "fin", name: "Finance", people: 4 }] });
+    if (target.endsWith("/look") || init?.method === "PUT")
+      return Response.json({
+        ...JSON.parse(String(init?.body)),
+        place: "Finance",
+        quiet: null,
+        problem: null,
+        ...look,
+      });
+    return Response.json({ triggers: views });
+  };
+  useRoutineTriggers.setState({ views: {}, loaded: false });
+}
+const quietView = (more: object = {}) => ({
+  trigger: { kind: "quiet", where: { type: "room", id: "fin" }, minutes: 30 },
+  answer: { type: "room", id: "fin" },
+  place: "Finance",
+  quiet: { state: "counting", since: ago(18 * MIN), dueAt: ago(-12 * MIN) },
+  problem: null,
+  ...more,
+});
+
+test("a routine that waits for a conversation to go quiet is saved with the room and the time, and T3 gets a routine only Kinbot calls", async () => {
+  withTriggers();
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  assert.match(checked().textContent, /On event/);
+  await click(byText("Save routine", editor()));
+  assert.match(editor().textContent, /Choose a conversation/, "a room is needed");
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+  const rooms = [...editor().querySelectorAll<HTMLElement>('[role="combobox"]')].find((el) =>
+    /Choose a conversation/.test(el.textContent ?? ""),
+  );
+  await click(rooms);
+  await click([...document.querySelectorAll('[role="option"]')].find((el) => /Finance.*4 people/.test(el.textContent)));
+  await click(radios().find((el) => el.textContent === "1 hour"));
+  await click(byText("Save routine", editor()));
+  const [upsert] = calledWith("scheduledTasks.upsert");
+  assert.deepEqual(upsert.payload.schedule, {
+    type: "webhook",
+    signature: null,
+    dedupe: { replayKey: "{{body.key}}" },
+  });
+  const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/brief");
+  assert.deepEqual(JSON.parse(String(saved?.body)), {
+    bot: "atlas",
+    trigger: { kind: "quiet", where: { type: "room", id: "fin" }, minutes: 60 },
+    answer: { type: "room", id: "fin" },
+  });
+});
+
+test("a routine Kinbot starts says what it waits for and how long is left, runs by hand through Kinbot, and shows no address", async () => {
+  withTriggers({ papers: quietView() });
+  await render();
+  assert.match(listRow("papers").textContent, /When Finance is quiet for 30 min/);
+  assert.equal(host.querySelector("h2[id^='routines-']")?.textContent, "On events", "what happens comes first");
+  await pick("papers");
+  assert.match(editor().textContent, /Quiet for 18 min · runs in 12 min/);
+  assert.doesNotMatch(editor().textContent, /Copy URL|private URL/);
+  assert.ok(byText("Run now", editor()));
+  await click(byText("Run now", editor()));
+  assert.ok(fetched.some((one) => one.method === "POST" && one.url === "/api/routine-triggers/papers/run"));
+  assert.equal(calledWith("scheduledTasks.runNow").length, 0, "T3 doesn't run a webhook routine by hand");
+});
+
+test("a routine whose room is gone, or that its bot left, says so with the way out", async () => {
+  withTriggers({ papers: quietView({ quiet: null, problem: { why: "gone" } }) });
+  await render();
+  await pick("papers");
+  assert.match(editor().textContent, /The room Finance was deleted/);
+  assert.ok(byText("Choose another", editor()) && byText("Delete routine", editor()));
+  withTriggers({ papers: quietView({ quiet: null, problem: { why: "bot-left" } }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /isn't in this room any more/);
+});
+
+test("changing it back to a time stops Kinbot from watching before T3 hears of the time", async () => {
+  withTriggers({ papers: quietView() });
+  await render();
+  await pick("papers");
+  await click(radios().find((el) => el.textContent === "Daily"));
+  await click(byText("Save routine", editor()));
+  assert.ok(fetched.some((one) => one.method === "DELETE" && one.url === "/api/routine-triggers/papers"));
+  assert.equal(calledWith("scheduledTasks.upsert")[0].payload.schedule.type, "fixed_time");
 });

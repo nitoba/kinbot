@@ -819,6 +819,10 @@ a.work-card:focus-visible {
 .routine-block-title > svg {
   color: var(--fg-muted);
 }
+.routine-segment .routine-segment-item {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+}
 .routine-day {
   height: 46px;
 }

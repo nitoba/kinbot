@@ -349,7 +349,8 @@ export const EN_ROUTINES = {
   "routines.quiet.other": "Other",
   "routines.quiet.minutes": "minutes",
   "routines.quiet.minutesLabel": "How many minutes",
-  "routines.quiet.hint": "Runs once per silence. It counts again only when somebody writes; the bot's reply doesn't count.",
+  "routines.quiet.hint":
+    "Runs once per silence. It counts again only when somebody writes; the bot's reply doesn't count.",
   "routines.quiet.now": "Quiet for {ago} · runs in {left}",
   "routines.quiet.nowSoon": "Quiet for {ago} · runs any moment now",
   "routines.quiet.ran": "Already ran for this silence, at {at}",
@@ -367,7 +368,8 @@ export const EN_ROUTINES = {
   "routines.trigger.leftBody": "It has to be in the room to know when it goes quiet.",
   "routines.trigger.putBack": "Put {bot} in the room",
   "routines.trigger.noAccess": "{name} can't see this conversation",
-  "routines.trigger.noAccessBody": "The routine runs with what {name} may do, so it is stopped. Change it and it becomes yours.",
+  "routines.trigger.noAccessBody":
+    "The routine runs with what {name} may do, so it is stopped. Change it and it becomes yours.",
   "routines.trigger.unreadable": "Couldn't look at the conversation just now",
   "routines.trigger.unreadableBody": "Kinbot tries again by itself in a moment.",
   "routines.trigger.short.gone": "room deleted",

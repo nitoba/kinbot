@@ -614,13 +614,17 @@ export function routineViews({
 
 export type RoutineGroup = { id: RoutineGroupId; label: string; views: RoutineView[] };
 
-/** The groups that have routines, in the design's order. */
+/** The groups that have routines, in the design's order: what happens comes first once Kinbot watches for something. */
 export function groupRoutines(views: readonly RoutineView[]): RoutineGroup[] {
-  return GROUP_ORDER.map((id) => ({
-    id,
-    label: GROUP_LABEL[id],
-    views: views.filter((view) => view.group === id),
-  })).filter((group) => group.views.length > 0);
+  const watching = views.some((view) => view.trigger);
+  const order = watching ? (["events", ...GROUP_ORDER.filter((id) => id !== "events")] as const) : GROUP_ORDER;
+  return order
+    .map((id) => ({
+      id,
+      label: GROUP_LABEL[id],
+      views: views.filter((view) => view.group === id),
+    }))
+    .filter((group) => group.views.length > 0);
 }
 
 /** "6 routines · next in 38 min": the header's second line. */
@@ -628,10 +632,7 @@ export function summaryText(views: readonly RoutineView[], now: number) {
   if (!views.length) return t("routines.summary.none");
   const count = t("routines.summary.count", { count: views.length });
   const upcoming = views
-    .filter(
-      (view) =>
-        view.enabled && !view.task.blockedByPolicy && view.nextAt && Date.parse(view.nextAt) >= now,
-    )
+    .filter((view) => view.enabled && !view.task.blockedByPolicy && view.nextAt && Date.parse(view.nextAt) >= now)
     .map((view) => view.nextAt as string)
     .toSorted()[0];
   return upcoming

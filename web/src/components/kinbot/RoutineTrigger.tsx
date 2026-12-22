@@ -117,14 +117,21 @@ export function CardButton({
   disabled?: boolean;
 }) {
   return (
-    <Pill onClick={onClick} disabled={disabled} className={clsx("trigger-card-button h-9", main && "trigger-card-main")}>
+    <Pill
+      onClick={onClick}
+      disabled={disabled}
+      className={clsx("trigger-card-button h-9", main && "trigger-card-main")}
+    >
       {children}
     </Pill>
   );
 }
 
 /** How the trigger in the form stands: what the gateway keeps of the saved one, else what it sees now. */
-export function useTriggerLook(draft: RoutineDraft, now: number): Pick<TriggerView, "quiet" | "problem" | "place"> | null {
+export function useTriggerLook(
+  draft: RoutineDraft,
+  now: number,
+): Pick<TriggerView, "quiet" | "problem" | "place"> | null {
   const saved = useRoutineTriggers((s) => (draft.taskId ? s.views[draft.taskId] : undefined));
   const trigger = triggerOf(draft);
   const key = trigger ? JSON.stringify([draft.botSlug, trigger]) : "";
@@ -228,11 +235,11 @@ export function QuietFields({
   const chosen = where ? (where.type === "chat" ? CHAT : where.id) : "";
   const known = rooms ?? [];
   const options = [
-    ...known.map((room) => ({ value: room.id, label: roomLabel(room), text: room.name })),
+    ...known.map((room) => ({ value: room.id, label: roomLabel(room), typed: room.name })),
     ...(where?.type === "room" && !known.some((room) => room.id === where.id)
       ? [{ value: where.id, label: place || t("routines.quiet.room"), text: place, disabled: true }]
       : []),
-    { value: CHAT, label: chatLabel(t("routines.quiet.chat", { bot: bot.name })), text: t("routines.quiet.chat", { bot: bot.name }) },
+    { value: CHAT, label: chatLabel(t("routines.quiet.chat", { bot: bot.name })) },
   ];
   const pick = (value: string) => {
     const next = value === CHAT ? ({ type: "chat" } as const) : ({ type: "room", id: value } as const);
@@ -319,7 +326,19 @@ const leftMin = (iso: string, from: number) => Math.max(0, Math.ceil((Date.parse
 const ageMin = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / MIN));
 
 /** How long the conversation has been quiet and how much is left, or that it ran for this silence. */
-export function QuietNow({ quiet, place, minutes, now, zone }: { quiet: QuietState; place: string; minutes: number; now: number; zone: string }) {
+export function QuietNow({
+  quiet,
+  place,
+  minutes,
+  now,
+  zone,
+}: {
+  quiet: QuietState;
+  place: string;
+  minutes: number;
+  now: number;
+  zone: string;
+}) {
   // Somebody wrote while the form was open: said once, with what was left.
   const before = useRef<QuietState | null>(null);
   const [again, setAgain] = useState<{ since: string; left: number } | null>(null);
@@ -474,11 +493,11 @@ export function AnswerSelect({
   const named = (room: TriggerRoom) =>
     room.id === watched ? t("routines.where.itself") : t("routines.where.inRoom", { room: room.name });
   const options = [
-    ...(value ? [] : [{ value: "", label: chatLabel(here), text: here }]),
+    ...(value ? [] : [{ value: "", label: chatLabel(here) }]),
     ...(rooms ?? [])
       .toSorted((a, b) => Number(b.id === watched) - Number(a.id === watched))
-      .map((room) => ({ value: room.id, label: chatLabel(named(room)), text: named(room) })),
-    { value: CHAT, label: chatLabel(chat), text: chat },
+      .map((room) => ({ value: room.id, label: chatLabel(named(room)), typed: named(room) })),
+    { value: CHAT, label: chatLabel(chat) },
   ];
   return (
     <Select

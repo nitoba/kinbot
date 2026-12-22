@@ -109,7 +109,7 @@ test("a schedule is written the way the design writes it", () => {
     "Once · Dec 7 5:30 AM",
     "a one-time run reads in the zone of the reader",
   );
-  assert.equal(whenText({ type: "webhook", signature: null }, ZONE), "Webhook");
+  assert.equal(whenText({ type: "webhook", signature: null }, ZONE), "When another program calls");
 });
 
 test("times are relative to today in the reader's zone", () => {

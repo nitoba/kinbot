@@ -339,7 +339,7 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.idea.birthdays.prompt":
     "Veja na agenda e nos contatos os aniversários dos próximos três dias. Me lembre, com uma ideia de mensagem ou presente.",
   // What starts a routine besides the clock (section 49)
-  "routines.event.label": "O que faz ela rodar",
+  "routines.event.label": "O que faz ela executar",
   "routines.event.quiet.title": "Uma conversa ficar quieta",
   "routines.event.quiet.detail": "Ninguém escreve por um tempo",
   "routines.event.webhook.title": "Outro programa chamar",
@@ -353,10 +353,11 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.quiet.other": "Outro",
   "routines.quiet.minutes": "minutos",
   "routines.quiet.minutesLabel": "Quantos minutos",
-  "routines.quiet.hint": "Roda uma vez por silêncio. Só volta a valer quando alguém escrever de novo; a resposta do bot não conta.",
-  "routines.quiet.now": "Quieta há {ago} · roda em {left}",
-  "routines.quiet.nowSoon": "Quieta há {ago} · roda a qualquer momento",
-  "routines.quiet.ran": "Já rodou neste silêncio, às {at}",
+  "routines.quiet.hint":
+    "Executa uma vez por silêncio. Só volta a valer quando alguém escrever de novo; a resposta do bot não conta.",
+  "routines.quiet.now": "Quieta há {ago} · executa em {left}",
+  "routines.quiet.nowSoon": "Quieta há {ago} · executa a qualquer momento",
+  "routines.quiet.ran": "Já executou neste silêncio, às {at}",
   "routines.quiet.ranBody": "Volta a contar quando alguém escrever em {room}.",
   "routines.quiet.ranBodyChat": "Volta a contar quando você escrever na conversa.",
   "routines.quiet.again": "Alguém escreveu: a contagem recomeçou",
@@ -371,7 +372,8 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.trigger.leftBody": "Ele precisa estar na sala para saber quando ela fica quieta.",
   "routines.trigger.putBack": "Pôr o {bot} na sala",
   "routines.trigger.noAccess": "{name} não pode ver esta conversa",
-  "routines.trigger.noAccessBody": "A rotina roda com o que {name} pode fazer, por isso está parada. Se você mudar, ela passa a ser sua.",
+  "routines.trigger.noAccessBody":
+    "A rotina executa com o que {name} pode fazer, por isso está parada. Se você mudar, ela passa a ser sua.",
   "routines.trigger.unreadable": "Não consegui olhar a conversa agora",
   "routines.trigger.unreadableBody": "O Kinbot tenta de novo sozinho daqui a pouco.",
   "routines.trigger.short.gone": "sala apagada",
@@ -393,6 +395,6 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.sub.room": "na própria sala",
   "routines.sub.otherRoom": "em uma sala",
   "routines.owner.title": "Rotina de {name}",
-  "routines.owner.body": "Ela roda com o que {name} pode fazer. Se você mudar, passa a ser sua.",
+  "routines.owner.body": "Ela executa com o que {name} pode fazer. Se você mudar, passa a ser sua.",
   "routines.owner.take": "Assumir rotina",
 };

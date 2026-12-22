@@ -329,7 +329,8 @@ export function createRoutineTriggers({
       note(one, pending.cause);
       delete one.pending;
       log(`routine trigger: ${id} started (${pending.cause.kind})`);
-    } else if (status === 409) delete one.pending; // Turned off meanwhile
+    } else if (status === 409)
+      delete one.pending; // Turned off meanwhile
     else throw fail(`T3 answered ${status}`, 502);
     await save();
     onChange();
@@ -386,9 +387,7 @@ export function createRoutineTriggers({
     }
     show(id, {
       quiet:
-        stands.state === "due"
-          ? { state: "counting", since: stands.since, dueAt: new Date(at).toISOString() }
-          : stands,
+        stands.state === "due" ? { state: "counting", since: stands.since, dueAt: new Date(at).toISOString() } : stands,
       problem: null,
     });
     if (task.enabled !== true || task.blockedByPolicy) return;
@@ -561,7 +560,8 @@ export function createRoutineTriggers({
       };
       try {
         const [first, action, ...more] = url.pathname.slice(base.length + 1).split("/");
-        if (!first) return req.method === "GET" ? send(200, { triggers: this.views() }) : send(405, { error: "Use GET" });
+        if (!first)
+          return req.method === "GET" ? send(200, { triggers: this.views() }) : send(405, { error: "Use GET" });
         if (first === "rooms" && action === undefined && req.method === "GET") {
           const slug = await bot(url.searchParams.get("bot"));
           const found: TriggerRoom[] = (await rooms())

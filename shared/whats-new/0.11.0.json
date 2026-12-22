@@ -56,6 +56,10 @@
     {
       "en": "Closing Kinbot during its very first start can no longer leave an unusable Vault key.",
       "pt-BR": "Fechar o Kinbot logo na primeira abertura não estraga mais a chave do Cofre."
+    },
+    {
+      "en": "A login saved in the Vault in the first moments after Kinbot starts can no longer be lost.",
+      "pt-BR": "Um login salvo no Cofre logo depois de o Kinbot iniciar não se perde mais."
     }
   ]
 }

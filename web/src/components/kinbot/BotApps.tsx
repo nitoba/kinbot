@@ -221,7 +221,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [confirm, setConfirm] = useState(false);
   /** The first limit of a bot, said before it is made: what it takes with it can't be seen from the button. */
-  const [first, setFirst] = useState<{ app: AppView; change: () => Promise<ToolAccessView> } | null>(null);
+  const [firstLimit, setFirstLimit] = useState<{ app: AppView; change: () => Promise<ToolAccessView> } | null>(null);
   const latest = useRef(0);
   const load = useCallback(() => {
     const at = ++latest.current;
@@ -262,7 +262,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
   /** A level or a tool of an app: with no limit on the bot yet, it is asked first. */
   const limit = (app: AppView, change: () => Promise<ToolAccessView>, loosens = false) => {
     if (view?.limited || loosens || app.id.startsWith("mcp:")) save(app, change);
-    else setFirst({ app, change });
+    else setFirstLimit({ app, change });
   };
 
   const isOpen = (app: AppView) => open[app.id] ?? (app.level === "custom" && app.connected);
@@ -436,26 +436,28 @@ export function BotAppsPage({ slug }: { slug: string }) {
       <Loading loading={!view && !error} skeleton={<BoneRows rows={4} />} label={t("tools.loading")}>
         <div className="kin-ta-content">{body}</div>
       </Loading>
-      {first && (
+      {firstLimit && (
         <Modal
           label={t("tools.first.title", { bot: bot?.name ?? slug })}
-          onClose={() => setFirst(null)}
+          onClose={() => setFirstLimit(null)}
           className="w-[min(460px,94vw)]"
         >
           <div className="p-5" data-first-limit="">
             <h2 className="font-display text-[15px] leading-5 font-semibold break-words">
               {t("tools.first.title", { bot: bot?.name ?? slug })}
             </h2>
-            <p className="mt-2 text-[13.5px] leading-6 text-muted">{t("tools.first.text", { app: first.app.name })}</p>
+            <p className="mt-2 text-[13.5px] leading-6 text-muted">
+              {t("tools.first.text", { app: firstLimit.app.name })}
+            </p>
           </div>
           <ModalFooter>
-            <Pill variant="soft" onClick={() => setFirst(null)}>
+            <Pill variant="soft" onClick={() => setFirstLimit(null)}>
               {t("words.cancel")}
             </Pill>
             <Pill
               onClick={() => {
-                setFirst(null);
-                save(first.app, first.change);
+                setFirstLimit(null);
+                save(firstLimit.app, firstLimit.change);
               }}
             >
               {t("tools.first.confirm")}

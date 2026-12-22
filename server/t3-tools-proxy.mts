@@ -377,7 +377,7 @@ export function createT3ToolsProxy({
     const tools: ToolFacts[] = [];
     const signal = AbortSignal.timeout(20_000);
     let cursor: string | undefined;
-    for (let page = 0; page < 100; page++) {
+    for (let count = 0; count < 100; count++) {
       const response = await fetch(target, {
         method: "POST",
         headers,

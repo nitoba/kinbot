@@ -385,8 +385,7 @@ test("which bots a new app would limit is known before it is connected", async (
 
 test("each Executor is asked once for what it has, and never again once that is written down", async () => {
   let reads = 0;
-  let release = () => {};
-  const silent = new Promise<void>((resolve) => (release = resolve));
+  const silent = gateOf();
   const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-once-"));
   try {
     const catalog = createToolCatalog({
@@ -394,7 +393,7 @@ test("each Executor is asked once for what it has, and never again once that is 
         key: "one",
         apps: async () => {
           reads++;
-          await silent;
+          await silent.promise;
           return [{ id: "a", slug: "gmail", name: "Gmail", status: "connected" }];
         },
         tools: async () => [],
@@ -407,7 +406,7 @@ test("each Executor is asked once for what it has, and never again once that is 
       executorOn: () => true,
     });
     const first = access.baseline(bots);
-    release();
+    silent.open();
     await first;
     catalog.invalidate();
     await access.baseline(bots);
@@ -417,13 +416,15 @@ test("each Executor is asked once for what it has, and never again once that is 
   }
 });
 
+/** A promise and what settles it. */
+const gateOf = () => {
+  const held = { open: () => {} };
+  const promise = new Promise<void>((done) => (held.open = done));
+  return { promise, open: () => held.open() };
+};
 test("an older list answers while it is read again; one too old, or with nothing to show for it, is waited for", async () => {
   let at = 0;
   let reads = 0;
-  const gateOf = () => {
-    let resolve = () => {};
-    return { promise: new Promise<void>((done) => (resolve = done)), open: () => resolve() };
-  };
   let next = gateOf();
   next.open();
   const catalog = createToolCatalog({

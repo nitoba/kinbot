@@ -274,16 +274,16 @@ test("a refusal, and an answer someone else gave first", async () => {
   await until(() => text().includes("Ana refused at"), "what was answered elsewhere");
 });
 
+const place = (threadId: string, ...rooms: string[]) => ({ threadId, rooms, privateChat: false });
+const hasCard = (id: string) => document.querySelector(`[data-call="${id}"]`) !== null;
 test("a request shows only in the conversation it may have been asked from; one nobody can place, never in a room", async () => {
-  const place = (threadId: string, ...rooms: string[]) => ({ threadId, rooms, privateChat: false });
-  const card = (id: string) => document.querySelector(`[data-call="${id}"]`) !== null;
   const inRoom = await ask("w1", [place("t-room", "r1")]);
   const inChat = await ask("w2", [place("t-main")]);
   const nowhere = await ask("w3", []);
   const shows = async (where: object) => {
     await env.mount(h(mod.CallRequests, { bots: ["atlas"], ...where }));
-    await until(() => card(inRoom.id) || card(inChat.id) || card(nowhere.id), "a card");
-    const seen = [inRoom, inChat, nowhere].map((one) => card(one.id));
+    await until(() => hasCard(inRoom.id) || hasCard(inChat.id) || hasCard(nowhere.id), "a card");
+    const seen = [inRoom, inChat, nowhere].map((one) => hasCard(one.id));
     await env.unmount();
     return seen;
   };

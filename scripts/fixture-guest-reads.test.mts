@@ -85,6 +85,7 @@ test("a bot reads for a person only what that person may read", { timeout: 240_0
       env: {
         PATH: process.env.PATH!,
         HOME: home,
+        USERPROFILE: home, // os.homedir() on Windows
         BOTS_ROOT: path.join(fixture.root, "bots"),
         PORT: new URL(fixture.url).port,
         TMPDIR: process.env.TMPDIR ?? "/var/tmp",

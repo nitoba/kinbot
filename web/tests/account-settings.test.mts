@@ -74,7 +74,12 @@ beforeEach(async () => {
     devices: [
       device("00000000-0000-0000-0000-00000000000a", { current: true, lastSeenAt: new Date().toISOString() }),
       device("00000000-0000-0000-0000-00000000000b", { browser: "Firefox", os: "Windows" }),
-      device("00000000-0000-0000-0000-00000000000c", { browser: null, os: "iPhone", phone: true }),
+      device("00000000-0000-0000-0000-00000000000c", {
+        browser: null,
+        os: "iPhone",
+        phone: true,
+        lastSeenAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      }),
     ],
   };
   routes = {

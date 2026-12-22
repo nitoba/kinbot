@@ -79,6 +79,7 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
       env: {
         PATH: process.env.PATH!,
         HOME: home,
+        USERPROFILE: home, // os.homedir() on Windows
         BOTS_ROOT: bots,
         PORT: port,
         TMPDIR: process.env.TMPDIR ?? "/var/tmp",

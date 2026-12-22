@@ -266,6 +266,7 @@ test("a limited Bot is never told to run programs in Executor or to use its admi
     assert.match(text, /`call`/);
     assert.match(text, /executor_send_file/);
     assert.match(textOf(false), kind === "cloud" ? /`execute`/ : /Executor Admin/, "the others as before");
+    assert.match(textOf(false), /`execute`/, "and programs are offered");
   }
 });
 

@@ -168,8 +168,17 @@ async function setup(t: TestContext) {
     }
   };
   const texts = () => channel.sent.map((message) => message.text);
-  return { channel, dispatched, responded, until, texts };
+  return { hub, bots, channel, dispatched, responded, until, texts };
 }
+
+test("a chat app reaches every bot it can be switched to, not only the one it talks to now", async (t) => {
+  const { hub, bots } = await setup(t);
+  assert.equal((await hub.ownerBot("whatsapp"))?.slug, "atlas");
+  assert.equal(await hub.reaches("whatsapp", "nova"), true, "/use nova is all it takes");
+  assert.equal(await hub.reaches("telegram", "nova"), false, "not connected");
+  bots.push({ slug: "nova-2", name: "Nova 2", mainThreadId: null, primary: false });
+  assert.equal(await hub.reaches("whatsapp", "nova-2"), false, "no conversation to talk in");
+});
 
 test("on a channel without buttons an approval goes to Kinbot, and a bare number never answers it", async (t) => {
   const env = await setup(t);

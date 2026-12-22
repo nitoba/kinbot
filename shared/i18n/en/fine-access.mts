@@ -15,7 +15,7 @@ export const EN_FINE_ACCESS = {
   "tools.level.label": "Access to {app}",
   "tools.asBefore": "As before · nothing limited",
   "tools.asBeforeNote":
-    "Apps this bot already had keep working as they did until you pick a level. New apps start at “Read and write”, asking before anything that sends, pays or deletes. The first limit, or a new app, turns Executor's programs off for this bot.",
+    "Apps this bot already had keep working as they did until you pick a level. New apps start at “Read and write”, asking before anything that sends, pays or deletes. The first limit, or a new app, turns Executor's programs off for this bot. Only the first app of an Executor with none comes in with no limit, unless you choose to limit it when you connect it.",
   "tools.restore": "Back to how it was",
   "tools.summary.none": "None",
   "tools.summary.read": "Read only",
@@ -76,6 +76,11 @@ export const EN_FINE_ACCESS = {
     "Connecting this app limits {count, plural, one {# bot} other {# bots}} that had no limits: {bots}. Executor's programs, which do many steps at once, go off for {count, plural, one {it} other {them}}.",
   "tools.connect.programsMany":
     "Connecting this app limits the bots that had no limits: {bots} and {count} more. Executor's programs, which do many steps at once, go off for them.",
+  "tools.connect.free":
+    "This is the first app here, so it comes in with no limit for {count, plural, one {the bot} other {the bots}} you already have: {bots}. {count, plural, one {It} other {They}} can send, pay and delete with it without asking.",
+  "tools.connect.freeMany":
+    "This is the first app here, so it comes in with no limit for the bots you already have: {bots} and {count} more. They can send, pay and delete with it without asking.",
+  "tools.connect.limitFirst": "Limit it for them",
   "tools.missing.title": "The access levels are gone",
   "tools.missing.text":
     "The file with what each bot can do was here and isn't any more. Until you decide, bots can't use any app tool. If you moved Kinbot to another computer, bring its keys folder too.",

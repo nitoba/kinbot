@@ -430,6 +430,7 @@ export function createToolAccess({
     if (!key || !list) return null;
     // An Executor with nothing in it says nothing of what was there: it may be one that isn't ready yet.
     if (!list.length) return (empty.add(key), list);
+    empty.delete(key);
     const file = await store.read();
     if (file === "unreadable") return list;
     const connected = list.filter((app) => app.connected).map((app) => app.id);
@@ -467,6 +468,13 @@ export function createToolAccess({
     // With nothing written down yet, what is connected now will count as there before.
     if (file === "unreadable" || !file.baselines[key]) return [];
     if (ids.some((id) => file.baselines[key]?.includes(id) || file.later[key]?.includes(id))) return [];
+    return file.bots.filter((slug) => executorOn(slug) && catalog.key(slug) === key && !knownLimited(file, slug));
+  }
+
+  /** The bots of before that would get the first app of this Executor, which has none yet, with no limit. */
+  async function wouldBeFree(key: string): Promise<string[]> {
+    const file = await store.read();
+    if (file === "unreadable" || file.baselines[key] || !empty.has(key)) return [];
     return file.bots.filter((slug) => executorOn(slug) && catalog.key(slug) === key && !knownLimited(file, slug));
   }
 
@@ -748,6 +756,13 @@ export function createToolAccess({
       return file === "unreadable" || knownLimited(file, slug);
     },
     wouldLimit,
+    wouldBeFree,
+    /** The owner says this Executor really has nothing in it yet: what is connected from now on is new, and starts limited. */
+    startEmpty: (key: string) =>
+      store.change((next) => {
+        if (next.baselines[key] || !empty.has(key)) return false;
+        next.baselines[key] = [];
+      }),
     check,
     view,
     set,
@@ -784,7 +799,8 @@ export function createToolAccess({
       // With no bot of before on it, nothing there could be taken for one of theirs.
       return empty.has(key) || !file.bots.some((slug) => executorOn(slug) && catalog.key(slug) === key);
     },
-    /** The levels of a bot that comes from another profile, as they were there; one of before there stays so here. */
+    /** The levels of a bot that comes from another profile, as they were there. One with none written, a bot of before there included,
+     * starts at the defaults, as every bot that is new here. */
     adopt: (slug: string, from: BotAccess) =>
       store.change((next) => {
         next.settings[slug] = { apps: { ...from.apps, ...next.settings[slug]?.apps } };

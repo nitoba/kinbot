@@ -299,13 +299,23 @@ export function createFineAccess(deps: FineAccessDeps) {
       const levels = theirs === "unreadable" ? null : theirs.settings[from.slug];
       if (levels) await access.adopt(slug, levels);
     },
-    /** The names of the bots of before that connecting this app to this Executor would limit (their programs go off). */
-    async losesPrograms(profile: ExecutorProfile | null | undefined, app: readonly string[]): Promise<string[]> {
-      if (!profile) return [];
+    /**
+     * What connecting this app to this Executor means for the bots of before, by name: the ones it would limit (their programs go
+     * off), and, when it is the first app there, the ones that would get it with no limit.
+     */
+    async connecting(profile: ExecutorProfile | null | undefined, app: readonly string[]) {
+      if (!profile) return { bots: [], free: [] };
       await soon(deps.existingBots().then((slugs) => access.baseline(slugs)));
-      const slugs = await access.wouldLimit(executorKey(profile), app);
-      const bots = await Promise.all(slugs.map((slug) => deps.bot(slug).catch(() => null)));
-      return bots.flatMap((bot) => (bot ? [bot.name] : []));
+      const names = async (slugs: readonly string[]) =>
+        (await Promise.all(slugs.map((slug) => deps.bot(slug).catch(() => null)))).flatMap((bot) =>
+          bot ? [bot.name] : [],
+        );
+      const key = executorKey(profile);
+      return { bots: await names(await access.wouldLimit(key, app)), free: await names(await access.wouldBeFree(key)) };
+    },
+    /** The first app of an empty Executor is to start limited too: for every bot. */
+    async limitFirst(profile: ExecutorProfile | null | undefined) {
+      if (profile) await access.startEmpty(executorKey(profile));
     },
     async forget(slug: string) {
       await Promise.all([access.forget(slug), approvals.forget(slug)]);

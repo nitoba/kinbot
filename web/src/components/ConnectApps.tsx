@@ -18,7 +18,7 @@ import { Modal, Pill, Switch } from "./ui";
 import { Bone, Chip, Empty, ErrorNote, Loading, Note, Row, Rows, Tile } from "./kinbot/finish";
 import { BotsOn, Faces } from "./kinbot/ConnectorParts";
 import { useExecutorBots } from "./kinbot/useExecutorBots";
-import { botsAnAppLimits } from "../lib/kinbot/toolAccess";
+import { connectingMeans } from "../lib/kinbot/toolAccess";
 import { ProgramsNote } from "./kinbot/ProgramsNote";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
@@ -404,10 +404,10 @@ export function ConnectApps({
         setView({ kind: "app", app });
       },
     );
-  /** From the list there is no room to say what a new app takes from some bots: then its page, which says it, comes first. */
+  /** From the list there is no room to say what a new app takes from some bots, or gives them: then its page, which says it, comes first. */
   const addFromList = (entry: CatalogEntry) =>
-    void botsAnAppLimits([entry.id]).then(
-      (bots) => alive.current && (bots.length ? openEntry(entry) : addApp(entry)),
+    void connectingMeans([entry.id]).then(
+      ({ bots, free }) => alive.current && (bots.length + free.length ? openEntry(entry) : addApp(entry)),
       () => alive.current && addApp(entry),
     );
   const openEntry = (entry: CatalogEntry) => {

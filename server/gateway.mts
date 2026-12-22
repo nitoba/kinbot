@@ -7943,9 +7943,16 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
     // ("Acesso fino") The bots that connecting this app would limit, said before it is connected.
     if (p === "/api/executor/programs" && req.method === "GET")
-      return send(res, 200, {
-        bots: await fineAccess.losesPrograms(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5)),
-      });
+      return send(
+        res,
+        200,
+        await fineAccess.connecting(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5)),
+      );
+    // The first app of an Executor with none is limited for the bots there are only when asked for here.
+    if (p === "/api/executor/programs" && req.method === "POST") {
+      await fineAccess.limitFirst(orgExecutor!.profile);
+      return send(res, 200, { ok: true });
+    }
     if (p === "/api/executor/catalog" && req.method === "GET")
       return send(
         res,

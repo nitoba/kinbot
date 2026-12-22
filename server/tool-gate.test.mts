@@ -650,11 +650,26 @@ test("an Executor whose first list is empty has nothing written of it, and limit
   const [gmail] = apps.splice(0);
   await access.baseline(["notas"]);
   assert.equal(await access.ready("executor|org"), true, "it did answer");
+  assert.deepEqual(await access.wouldBeFree("executor|org"), ["notas"], "said before the first app is connected");
   assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
   apps.push(gmail!);
   catalog.invalidate();
   assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
   assert.deepEqual(await access.wouldLimit("executor|org", ["bank"]), ["notas"], "and it is written down now");
+});
+
+test("the first app of an empty Executor starts limited when the owner says so", async (t) => {
+  const { apps, catalog, call, access } = await setup(t, { old: ["notas"], holdMs: 10 });
+  const [gmail] = apps.splice(0);
+  await access.startEmpty("executor|org");
+  assert.deepEqual(await access.wouldBeFree("executor|org"), [], "not read yet: nobody can say it is empty");
+  await access.baseline(["notas"]);
+  await access.startEmpty("executor|org");
+  assert.deepEqual(await access.wouldBeFree("executor|org"), []);
+  assert.deepEqual(await access.wouldLimit("executor|org", ["gmail"]), ["notas"]);
+  apps.push(gmail!);
+  catalog.invalidate();
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /Waiting/);
 });
 
 test("another address for the same Executor keeps what was written of it", async (t) => {
@@ -884,6 +899,14 @@ test("classification: making a message is sending it, and what can't be told apa
     check_off_task: "w:unclear",
     check_item: "w:unclear",
     list_item: "w:unclear",
+    set_permission: "w:unclear",
+    add_collaborator: "w:unclear",
+    update_member_role: "w:unclear",
+    add_forwarding_address: "w:sends",
+    start_campaign: "w:sends",
+    create_event: "w:sends",
+    "events.update": "w:sends",
+    move_money: "w:pays",
     "drafts.create": "w",
     create_draft_message: "w",
     create_page: "w",
@@ -894,7 +917,16 @@ test("classification: making a message is sending it, and what can't be told apa
   assert.equal(sig("go", { description: "Creates a message in the channel" }), "w:sends", "told by its description");
   for (const name of ["execute_sql", "get_rid_of_user", "deleteall", "send2"])
     assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
-  for (const name of ["get_payload", "list_messages", "messages.list", "check_status", "list_items", "get_s3_file"])
+  for (const name of [
+    "get_payload",
+    "list_messages",
+    "messages.list",
+    "check_status",
+    "list_items",
+    "get_s3_file",
+    "list_events",
+    "get_permission",
+  ])
     assert.equal(sig(name), "r", name);
   assert.equal(presetLevel("write", classifyTool({ name: "execute_sql" })), "ask");
   assert.equal(presetLevel("read", classifyTool({ name: "execute_sql" })), "no");

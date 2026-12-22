@@ -174,7 +174,8 @@ export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
 /** The command each provider's driver is run by. Only what Kinbot can sign in or install itself is known. */
 const commandOf = (driver: string): string | null => CLI_SPECS[driver]?.bin ?? null;
 
-const folderName = (dir: string, home: string) => (dir.startsWith(`${home}/`) ? `~${dir.slice(home.length)}` : dir);
+const folderName = (dir: string, home: string) =>
+  dir.startsWith(home + path.sep) ? `~${dir.slice(home.length)}` : dir;
 
 function providerCheck(provider: Provider, search: CommandSearch | null, d: SourceDeps): HealthCheck {
   const base = { id: `provider:${provider.id}`, group: "providers", title: provider.name } as const;

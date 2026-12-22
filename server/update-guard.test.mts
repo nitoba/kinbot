@@ -45,8 +45,9 @@ function fakeArchive(version: string, range?: T3Range) {
 }
 
 // installRelease runs `bun install`, which a release with no dependencies doesn't need.
-const noopBun = path.join(tmpdir(), `noop-bun-guard-${process.pid}`);
-writeFileSync(noopBun, "#!/bin/sh\nexit 0\n");
+const windows = process.platform === "win32";
+const noopBun = path.join(tmpdir(), `noop-bun-guard-${process.pid}${windows ? ".cmd" : ""}`);
+writeFileSync(noopBun, windows ? "@exit /b 0\r\n" : "#!/bin/sh\nexit 0\n");
 chmodSync(noopBun, 0o755);
 
 type Mode = "dead" | "no-t3";

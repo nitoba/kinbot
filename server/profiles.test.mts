@@ -136,14 +136,16 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
   async function command(...args: string[]) {
     const child = spawn(process.execPath, [cli, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
+    let stdout = "";
     child.stdout.on("data", (chunk) => {
       output += String(chunk);
+      stdout += String(chunk);
     });
     child.stderr.on("data", (chunk) => {
       output += String(chunk);
     });
     const [code] = await once(child, "close");
-    return { code, output };
+    return { code, output, stdout };
   }
   // How many gateways have started on this URL's port: each prints this line once it listens.
   const starts = (url: string) => logs.split(`bot gateway on http://127.0.0.1:${new URL(url).port} `).length - 1;
@@ -205,7 +207,7 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     const manifest = await readFile(path.join(root, "profiles.json"), "utf8");
     assert.ok(!manifest.includes("fixture-only"));
     const listed = await command("profile", "list", "--json");
-    const entries = JSON.parse(listed.output);
+    const entries = JSON.parse(listed.stdout);
     assert.deepEqual(
       entries.map((p: { name: string }) => p.name),
       ["Personal", "Work"],
@@ -658,7 +660,7 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     // CLI subcommands (status, archive, restore, renew-token, remove) with SIGHUP hot reload.
     const cliStatus = await command("profile", "status", "--json");
     assert.equal(cliStatus.code, 0, cliStatus.output);
-    const parsedCliStatus = JSON.parse(cliStatus.output);
+    const parsedCliStatus = JSON.parse(cliStatus.stdout);
     assert.equal(parsedCliStatus.work?.gateway, "available");
 
     const cliTokenFile = path.join(root, "cli-renew-token");

@@ -25,10 +25,12 @@ test(
       assert.equal(claude.state, "problem");
       assert.match(
         claude.message,
-        /Claude's command \(claude\) is in ~\/\.bun\/bin, but Kinbot's background service can't see that folder/,
+        /Claude's command \(claude\) is in ~[\\/]\.bun[\\/]bin, but Kinbot's background service can't see that folder/,
       );
-      assert.equal(claude.action.id, "fix-path");
-      assert.ok(claude.action.param.endsWith("/home/.bun/bin"));
+      // Windows' service starts from a script the installer writes, so there the row says to write it again.
+      const windows = process.platform === "win32";
+      assert.equal(claude.action.id, windows ? "guide" : "fix-path");
+      if (!windows) assert.ok(claude.action.param.endsWith("/home/.bun/bin"));
       assert.equal(rows["provider:codex"].state, "ok");
       assert.equal(rows["provider:antigravity"].action.id, "install");
       assert.ok(!rows["provider:cursor"], "a provider that is turned off is not a problem");

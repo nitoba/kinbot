@@ -11,12 +11,13 @@
 // search. Nor what the review ledger never judged (issue #66, `judge`): a heading or a comment a bot slipped into its file, a line it
 // wrote into a note that was never one of its saved memories, a line written straight into the shared file. A file that is a link, or sits behind one, is not read: a bot can plant a link, and the gateway reads as the user.
 import { createHash } from "node:crypto";
-import { constants, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { MEMORY_PAGES, memoryNotePath } from "../shared/memory.mts";
 import { MemoryError } from "./memory-client.mts";
 import { SHARED_PROJECT, botProject, type MemoryStore } from "./memory-store.mts";
 import { MEMORY_LIMITS, listMemoryNotes, memoryTextError, readMemoryNote } from "./memory.mts";
+import { openNoLink } from "./safe-write.mts";
 
 export type SyncBot = { slug: string; dataDir: string };
 
@@ -36,7 +37,7 @@ export async function readInside(root: string, file: string): Promise<string | n
   try {
     const [realRoot, real] = await Promise.all([fs.realpath(root), fs.realpath(file)]);
     if (real !== realRoot && !real.startsWith(realRoot + path.sep)) return null;
-    const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await openNoLink(file);
     try {
       const stat = await handle.stat();
       if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null;

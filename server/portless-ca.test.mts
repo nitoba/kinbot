@@ -217,6 +217,7 @@ test("assertOwnDir: a folder that isn't there is fine; a link, a file, one open 
   assert.throws(() => assertOwnDir(path.join(dir, "link")), /is a link/);
   writeFileSync(path.join(dir, "file"), "x");
   assert.throws(() => assertOwnDir(path.join(dir, "file")), /isn't a folder/);
+  if (process.platform === "win32") return; // no mode bits and no user ids there
   const open = path.join(dir, "open");
   mkdirSync(open);
   chmodSync(open, 0o777);

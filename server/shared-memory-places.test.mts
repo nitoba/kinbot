@@ -13,10 +13,11 @@ import { SHARED_PROJECT, type MemoryStore } from "./memory-store.mts";
 import { readMemoryFiles, readSnapshot } from "./memory.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { SHARED_MEMORY_HEADER, createSharedMemoryPlaces } from "./shared-memory-places.mts";
+import { later } from "./test-cleanup.mts";
 
 function setup(t: TestContext, { second = true }: { second?: boolean } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "kinbot-shared-orgs-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const appDir = path.join(root, "bots", ".botapp");
   mkdirSync(appDir, { recursive: true });
   writeFileSync(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n- The owner's name is Nitoba\n");
@@ -25,7 +26,7 @@ function setup(t: TestContext, { second = true }: { second?: boolean } = {}) {
   const store = openOrganizationsStore(path.join(root, "keys-dir"), {
     newId: () => `org_${String(++n).padStart(12, "0")}`,
   });
-  t.after(() => store.close());
+  later(t, () => store.close());
   const personal = store.placeUnowned({ bots: [{ slug: "atlas" }], rooms: [] }).organization;
   const work = second ? store.create("Work") : null;
   if (work) store.placeBot("dev", work.id, { fresh: true });
@@ -57,7 +58,7 @@ test("with one organization every bot reads the shared file it read before", (t)
 
 test("without the organizations' store every bot reads the first file", () => {
   const places = createSharedMemoryPlaces({ appDir: "/bots/.botapp", store: () => null });
-  assert.equal(places.pathFor("dev"), "/bots/.botapp/shared-memory.md");
+  assert.equal(places.pathFor("dev"), path.join("/bots/.botapp", "shared-memory.md"));
 });
 
 test("with two organizations each has its own file; a bot in none has none", async (t) => {

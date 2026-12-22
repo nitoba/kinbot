@@ -19,6 +19,7 @@ import {
   type OutboundMessage,
 } from "./channels.mts";
 import { createDatabase } from "./db.mts";
+import { later } from "./test-cleanup.mts";
 
 const ZONE = "UTC";
 const at = (iso: string) => Date.parse(`${iso}Z`);
@@ -75,9 +76,9 @@ const waiting = (bot: string, extra: Record<string, unknown> = {}) => ({
 
 async function setup(t: TestContext, start = NIGHT) {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-channel-quiet-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const db = createDatabase(path.join(root, "kinbot.db"));
-  t.after(() => db.close());
+  later(t, () => db.close());
   const store = createChannelStore(db.raw);
   const bots: ChannelBot[] = [
     { slug: "atlas", name: "Atlas", mainThreadId: "thread-atlas", primary: true },
@@ -125,7 +126,7 @@ async function setup(t: TestContext, start = NIGHT) {
       bindOwner: async () => {},
       needsYou: () => true,
     });
-  t.after(() => hub.stop());
+  later(t, () => hub.stop());
   const texts = (channel: ReturnType<typeof fakeChannel>) => channel.sent.map((message) => message.text);
   const until = async (done: () => boolean, what: string) => {
     const end = Date.now() + 5_000;
@@ -254,7 +255,7 @@ test("a held notice survives a restart, and a request answered meanwhile is not 
     bindOwner: async () => {},
     needsYou: () => true,
   });
-  t.after(() => again.stop());
+  later(t, () => again.stop());
   await again.tick();
   assert.equal(channel.sent.length, 0, "still the quiet hours after the restart");
   env.state.clock = at(MORNING);

@@ -92,7 +92,8 @@ test("a command is written as the path the gateway finds, and one it can't find 
   const lookup = { path: path.join(b.dir, "bin"), home: b.dir, platform: "linux" as const };
   assert.equal(resolveCommand("mytool", lookup), b.tool);
   assert.equal(resolveCommand(b.tool, lookup), b.tool, "an absolute path stays");
-  assert.equal(resolveCommand("notrunnable", lookup), null, "a file that can't run isn't a command");
+  if (process.platform !== "win32")
+    assert.equal(resolveCommand("notrunnable", lookup), null, "a file that can't run isn't a command");
   assert.equal(resolveCommand("nothing-like-it-xyz", lookup), null);
   assert.equal(resolveCommand("./server.sh", lookup), null, "a relative path depends on where Codex starts");
   assert.equal(resolveCommand("/nope/mytool", lookup), null);

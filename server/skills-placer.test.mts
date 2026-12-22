@@ -98,11 +98,16 @@ test(
     const racer = spawn(
       "sh",
       ["-c", 'cd "$0" && while :; do mv -T --exchange .claude .claude.x 2>/dev/null; done', l.bot],
-      {
-        stdio: "ignore",
-      },
+      // Its own process group, so an `mv` still running goes with the loop.
+      { stdio: "ignore", detached: true },
     );
-    later(t, () => void racer.kill("SIGKILL"));
+    const exited = new Promise((resolve) => racer.once("exit", resolve));
+    // A last swap in the middle of the cleanup sent its `rmdir` through the link, to a folder that wasn't empty.
+    later(t, async () => {
+      process.kill(-racer.pid!, "SIGKILL");
+      await exited;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     const precious = path.join(l.victim, "skills", "demo", "precious.txt");
     const touched: string[] = [];
     for (let i = 0; i < 200; i++) {
@@ -116,7 +121,6 @@ test(
       if (!existsSync(precious) || existsSync(path.join(l.victim, "skills", "demo", "SKILL.md")) || left.length !== 1)
         touched.push(`${op}#${i}: ${left.join(",")}`);
     }
-    racer.kill("SIGKILL");
     assert.deepEqual(touched, [], "the folder outside the bot was never written or removed");
     assert.ok(!existsSync(path.join(l.victim, "skills-lock.json")));
   },

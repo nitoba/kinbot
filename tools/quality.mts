@@ -34,7 +34,10 @@ export function lintTargets() {
 }
 
 export function targets() {
-  const found = INCLUDE.flatMap((pattern) => [...new Bun.Glob(pattern).scanSync(root)]);
+  // With `/` on Windows too, as the lists here and in lint-exclude.mts write them.
+  const found = INCLUDE.flatMap((pattern) =>
+    [...new Bun.Glob(pattern).scanSync(root)].map((file) => file.replaceAll("\\", "/")),
+  );
   return [...new Set(found)].filter((file) => !file.includes("node_modules/") && !excluded.has(file)).toSorted();
 }
 
@@ -86,9 +89,28 @@ export function guard() {
   return problems;
 }
 
-function run(command: string, args: string[]) {
-  const { status } = spawnSync(command, args, { cwd: root, stdio: "inherit" });
-  return status ?? 1;
+/** Windows takes a command line of at most 32,767 characters, and the files alone are more. */
+const LINE_LIMIT = process.platform === "win32" ? 30_000 : Infinity;
+
+/** Runs the command over the files, in as many turns as their names need. */
+function run(command: string, args: string[], files: string[]) {
+  const turns: string[][] = [[]];
+  let length = 0;
+  for (const file of files) {
+    if (length + file.length > LINE_LIMIT) {
+      turns.push([]);
+      length = 0;
+    }
+    turns.at(-1)!.push(file);
+    length += file.length + 3; // a space, and quotes at worst
+  }
+  let failed = 0;
+  for (const turn of turns) {
+    const { status, error } = spawnSync(command, [...args, ...turn], { cwd: root, stdio: "inherit" });
+    if (error) console.error(error.message);
+    failed ||= status ?? 1;
+  }
+  return failed;
 }
 
 const mode = process.argv[2];
@@ -103,10 +125,10 @@ if (import.meta.main) {
   } else if (mode === "lint") {
     const problems = guard();
     for (const problem of problems) console.error(problem);
-    const lint = run(bun, [oxlint, "--deny-warnings", "-c", ".oxlintrc.json", ...lintTargets()]);
+    const lint = run(bun, [oxlint, "--deny-warnings", "-c", ".oxlintrc.json"], lintTargets());
     process.exit(problems.length ? 1 : lint);
-  } else if (mode === "fmt") process.exit(run(bun, ["fmt", "--no-script", ...targets()]));
-  else if (mode === "fmt:check") process.exit(run(bun, ["fmt", "--no-script", "--check", ...targets()]));
+  } else if (mode === "fmt") process.exit(run(bun, ["fmt", "--no-script"], targets()));
+  else if (mode === "fmt:check") process.exit(run(bun, ["fmt", "--no-script", "--check"], targets()));
   else {
     console.error("Usage: bun tools/quality.mts lint | fmt | fmt:check | guard");
     process.exit(2);

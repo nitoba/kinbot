@@ -47,7 +47,7 @@ export function assertPurgeable(home: string, userHome = homedir()) {
     !path.isAbsolute(home) ||
     resolved === path.parse(resolved).root ||
     resolved === path.resolve(userHome) ||
-    resolved.split(path.sep).filter(Boolean).length < 2
+    resolved.slice(path.parse(resolved).root.length).split(path.sep).filter(Boolean).length < 2
   ) {
     throw new Error(`Não vou apagar ${home}: não parece uma pasta de dados do Kinbot.`);
   }

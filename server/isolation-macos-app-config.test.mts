@@ -17,6 +17,7 @@ import {
   sandboxExecStatus,
   SANDBOX_EXEC,
 } from "./isolation-macos.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
 const onMac = { skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)") };
@@ -132,29 +133,33 @@ test("the owner's own session on a Mac can't write the config of an app that run
   );
 });
 
-test("every session's profile makes the config of Claude Desktop and the editors read-only, not all of Application Support", () => {
-  const profile = macProfile(
-    isolationPlan({
-      home: "/Users/me",
-      kinbotHome: "/Users/me/.kinbot",
-      botsRoot: "/Users/me/.kinbot/bots",
-      vaultFile: "/Users/me/.kinbot/vault.enc",
-      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-    }),
-  );
-  for (const app of ["Claude", "Code", "Cursor", "Zed"]) {
-    assert.ok(MAC_APP_CONFIG.includes(`${SUPPORT}/${app}`), app);
-    assert.ok(profile.includes(`(subpath "/Users/me/${SUPPORT}/${app}")`), app);
-  }
-  for (const dir of [
-    `${SUPPORT}/Antigravity`,
-    `${SUPPORT}/Trae`,
-    `${SUPPORT}/Positron`,
-    ".vscode/extensions",
-    ".cursor/extensions",
-  ]) {
-    assert.ok(MAC_APP_CONFIG.includes(dir), dir);
-    assert.ok(profile.includes(`(subpath "/Users/me/${dir}")`), dir);
-  }
-  assert.ok(!profile.includes(`(subpath "/Users/me/${SUPPORT}")`));
-});
+test(
+  "every session's profile makes the config of Claude Desktop and the editors read-only, not all of Application Support",
+  needsSandboxHost,
+  () => {
+    const profile = macProfile(
+      isolationPlan({
+        home: "/Users/me",
+        kinbotHome: "/Users/me/.kinbot",
+        botsRoot: "/Users/me/.kinbot/bots",
+        vaultFile: "/Users/me/.kinbot/vault.enc",
+        vaultKeyFile: "/Users/me/.kinbot/.vault-key",
+      }),
+    );
+    for (const app of ["Claude", "Code", "Cursor", "Zed"]) {
+      assert.ok(MAC_APP_CONFIG.includes(`${SUPPORT}/${app}`), app);
+      assert.ok(profile.includes(`(subpath "/Users/me/${SUPPORT}/${app}")`), app);
+    }
+    for (const dir of [
+      `${SUPPORT}/Antigravity`,
+      `${SUPPORT}/Trae`,
+      `${SUPPORT}/Positron`,
+      ".vscode/extensions",
+      ".cursor/extensions",
+    ]) {
+      assert.ok(MAC_APP_CONFIG.includes(dir), dir);
+      assert.ok(profile.includes(`(subpath "/Users/me/${dir}")`), dir);
+    }
+    assert.ok(!profile.includes(`(subpath "/Users/me/${SUPPORT}")`));
+  },
+);

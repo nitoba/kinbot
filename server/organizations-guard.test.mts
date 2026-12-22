@@ -20,10 +20,11 @@ import { createVaultAccess } from "./vault-access.mts";
 import { createBotTools, type ToolResult } from "./vault-mcp.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
 import { createVault, type VaultInput } from "./vault.mts";
+import { later } from "./test-cleanup.mts";
 
 function setup(t: TestContext, { second = true }: { second?: boolean } = {}) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-org-guard-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   const appDir = path.join(dir, "bots", ".botapp");
   mkdirSync(appDir, { recursive: true });
   let n = 0;
@@ -32,7 +33,7 @@ function setup(t: TestContext, { second = true }: { second?: boolean } = {}) {
     newId: () => `org_${String(++n).padStart(12, "0")}`,
     now: () => new Date((clock += 1000)).toISOString(),
   });
-  t.after(() => store.close());
+  later(t, () => store.close());
   const personal = store.placeUnowned({ bots: [{ slug: "atlas" }], rooms: [] }).organization;
   const work = second ? store.create("Work") : null;
   if (work) store.placeBot("dev", work.id, { fresh: true });
@@ -196,7 +197,7 @@ test("a login a Work bot saves is in Work before any bot can see it, even while 
     secretsDir,
     tokenDir: path.join(dir, "bot-secrets"),
   });
-  t.after(async () => {
+  later(t, async () => {
     await tools.ready;
   });
   const secretFile = path.join(secretsDir, "work-pw");

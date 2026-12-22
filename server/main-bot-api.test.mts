@@ -74,6 +74,7 @@ async function gateway(root: string, t3Url = "http://127.0.0.1:1", allowGlobalCo
           env: {
             PATH: process.env.PATH,
             HOME: root,
+            USERPROFILE: root, // os.homedir() on Windows
             CODEX_HOME: path.join(root, "codex"),
             CLAUDE_CONFIG_DIR: path.join(root, "claude"),
             KINBOT_ALLOW_GLOBAL_CONFIG: allowGlobalConfig ? "1" : undefined,
@@ -97,7 +98,8 @@ async function gateway(root: string, t3Url = "http://127.0.0.1:1", allowGlobalCo
         stderr += String(chunk);
       });
       await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error(`fixture gateway did not start: ${stderr}`)), 5000);
+        // As in profiles.test.mts: a gateway started beside the rest of the suite can take more than 5 s with nothing wrong.
+        const timeout = setTimeout(() => reject(new Error(`fixture gateway did not start: ${stderr}`)), 20_000);
         child.once("error", (error) => {
           clearTimeout(timeout);
           reject(error);

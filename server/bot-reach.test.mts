@@ -33,6 +33,7 @@ import {
   writeContainerBots,
   writeOwnerRepos,
 } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -312,34 +313,38 @@ test("#167: where the home folder can't be emptied, the session starts and says 
   assert.match(result.stderr, /top of your home folder couldn't be kept out of it/);
 });
 
-test("#167: Claude's own sandbox holds a start-up file that doesn't exist yet, and the Access tab says when it isn't there", async (t) => {
-  const l = install(t);
-  const { settings } = applyClaudeHardening({}, { plan: l.plan, botDir: l.project });
-  const deny = (settings as { permissions: { deny: string[] } }).permissions.deny;
-  for (const name of [".zlogin", ".bash_login", ".gitconfig", ".xinitrc"])
-    assert.ok(deny.includes(`Edit(/${path.join(l.home, name)})`), name);
-  assert.ok(deny.includes(`Edit(/${path.join(l.home, ".ssh")}/**)`));
-  const kinbotHome = path.join(l.home, ".kinbot");
-  const record = hardeningRecordFile(kinbotHome, l.project);
-  assert.equal(await hardeningActive(kinbotHome, l.project), false, "no hardening yet");
-  await syncClaudeHardening({ enabled: true, plan: l.plan, botDir: l.project, recordFile: record });
-  assert.equal(await hardeningActive(kinbotHome, l.project), true);
-  write(path.join(l.project, ".claude", "settings.local.json"), "not json");
-  assert.equal(await hardeningActive(kinbotHome, l.project), false, "a file that isn't JSON has none");
-  const facts = { supported: true, enabled: true, active: true, error: null };
-  const view = (hardened: boolean) =>
-    buildAccessView({
-      plan: l.plan,
-      bot: { slug: "p", workspaceRoot: l.project, adopted: true },
-      isolation: facts,
-      platform: "linux",
-      vault: { logins: 0, tokens: 0 },
-      executor: false,
-      hardened,
-    });
-  assert.equal(view(false).hardening, "missing");
-  assert.equal(view(true).hardening, "on");
-});
+test(
+  "#167: Claude's own sandbox holds a start-up file that doesn't exist yet, and the Access tab says when it isn't there",
+  needsSandboxHost,
+  async (t) => {
+    const l = install(t);
+    const { settings } = applyClaudeHardening({}, { plan: l.plan, botDir: l.project });
+    const deny = (settings as { permissions: { deny: string[] } }).permissions.deny;
+    for (const name of [".zlogin", ".bash_login", ".gitconfig", ".xinitrc"])
+      assert.ok(deny.includes(`Edit(/${path.join(l.home, name)})`), name);
+    assert.ok(deny.includes(`Edit(/${path.join(l.home, ".ssh")}/**)`));
+    const kinbotHome = path.join(l.home, ".kinbot");
+    const record = hardeningRecordFile(kinbotHome, l.project);
+    assert.equal(await hardeningActive(kinbotHome, l.project), false, "no hardening yet");
+    await syncClaudeHardening({ enabled: true, plan: l.plan, botDir: l.project, recordFile: record });
+    assert.equal(await hardeningActive(kinbotHome, l.project), true);
+    write(path.join(l.project, ".claude", "settings.local.json"), "not json");
+    assert.equal(await hardeningActive(kinbotHome, l.project), false, "a file that isn't JSON has none");
+    const facts = { supported: true, enabled: true, active: true, error: null };
+    const view = (hardened: boolean) =>
+      buildAccessView({
+        plan: l.plan,
+        bot: { slug: "p", workspaceRoot: l.project, adopted: true },
+        isolation: facts,
+        platform: "linux",
+        vault: { logins: 0, tokens: 0 },
+        executor: false,
+        hardened,
+      });
+    assert.equal(view(false).hardening, "missing");
+    assert.equal(view(true).hardening, "on");
+  },
+);
 
 test(
   "#159: the PATH folders in your home are read-only for a bot; its own global installs go to its folder",

@@ -289,6 +289,8 @@ const chats = () => ({
 });
 
 let root, host, fetched, dispatched, copied, archivedIds;
+/** What the app asked for but the rows' last words, which it reads in the background at a moment of its own. */
+const asked = () => fetched.filter((one) => one !== "POST /api/thread-previews");
 beforeEach(() => {
   fetched = [];
   dispatched = [];
@@ -511,7 +513,7 @@ test("swiping a row all the way archives it and offers Undo; Undo brings the cha
   assert.ok(sheet()!.querySelector('[role="status"].kin-sheet-toast-slot'), "in a status region, so it is announced");
   fetched.length = 0;
   await click(buttons(toast).find((el) => el.textContent!.includes("Undo")));
-  assert.deepEqual(fetched, ["POST /api/bots/atlas/chats/monitor/reopen"], "Undo reopens the chat through the gateway");
+  assert.deepEqual(asked(), ["POST /api/bots/atlas/chats/monitor/reopen"], "Undo reopens the chat through the gateway");
   assert.equal(sheet()!.querySelector(".kin-sheet-toast"), null, "and the toast goes");
 });
 
@@ -554,7 +556,7 @@ test("closing the sheet with Undo pending hands it to the app's own toast", asyn
     state.toastLink!.open!();
     await flush();
   });
-  assert.deepEqual(fetched, ["POST /api/bots/atlas/chats/vps/reopen"]);
+  assert.deepEqual(asked(), ["POST /api/bots/atlas/chats/vps/reopen"]);
 });
 
 test("the long-press menu has Copy link, Mark as read and Delete…, over a lifted row", async () => {

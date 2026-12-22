@@ -21,7 +21,7 @@ test("the first start keeps what the vault key gave, so the marks in the audit s
   writeFileSync(vaultKeyFile, vaultKey);
   const key = await stableMaskKey({ file, vaultKeyFile });
   assert.deepEqual(key, derive(vaultKey));
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
 test("after the vault key is replaced, the key is the same, and with no file and no vault key there is none", async () => {

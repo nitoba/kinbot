@@ -18,6 +18,7 @@ import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { appKeysDir } from "./app-keys.mts";
 import { createVault } from "./vault.mts";
 import { later } from "./test-cleanup.mts";
+import { notOnWindows } from "./test-platform.mts";
 
 const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
 
@@ -72,7 +73,7 @@ async function waitFor(check: () => Promise<boolean>, message: string, ms = 30_0
 
 test(
   "a profile is moved into a new organization through the gateways, and taken back",
-  { timeout: 180_000 },
+  { timeout: 180_000, ...notOnWindows("a bot's folder isn't copied on Windows (COPY_UNSAFE)") },
   async (t) => {
     const root = await mkdtemp(path.join(tmpdir(), "kinbot-profile-move-"));
     later(t, () => rm(root, { recursive: true, force: true }));

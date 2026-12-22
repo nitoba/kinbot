@@ -107,7 +107,8 @@ test("a child that crashes ends the channel", async (t) => {
   const { channel, exited } = await start(t);
   const closed = disconnected(channel);
   channel.send({ type: "crash" });
-  assert.deepEqual((await exited).slice(0, 2), [null, "SIGKILL"]);
+  // Windows has no signals: a killed process ends with 1.
+  assert.deepEqual((await exited).slice(0, 2), process.platform === "win32" ? [1, null] : [null, "SIGKILL"]);
   await closed;
   assert.equal(channel.connected, false);
 });
@@ -119,7 +120,7 @@ test("a child whose parent dies with no goodbye stops by itself", async (t) => {
     [
       "-e",
       `import { spawn } from "node:child_process";
-       import { CHANNEL_STDIO, withChannelEnv } from ${JSON.stringify(child("ipc.mts"))};
+       import { CHANNEL_STDIO, withChannelEnv } from ${JSON.stringify(new URL("./ipc.mts", import.meta.url).href)};
        const kid = spawn(process.execPath, [${JSON.stringify(child("ipc-child.mts"))}], { stdio: CHANNEL_STDIO, env: withChannelEnv(process.env) });
        console.log(kid.pid);
        setInterval(() => {}, 1000);`,

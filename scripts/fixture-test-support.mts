@@ -2,6 +2,7 @@
 // per-file limit).
 import assert from "node:assert/strict";
 import path from "node:path";
+import { ruleAbsolute } from "../server/isolation.mts";
 import type { T3Client } from "../server/t3rpc.mts";
 
 // Projections, inspection bodies, bundles and RPC results are untyped JSON from the fixture
@@ -11,13 +12,15 @@ export type Json = any;
 // (#116) a bot's Edit rules keep the Write and Edit tools out of its own and the other bots' `.git` (the gateway runs git there).
 // (#101) And the Read tool out of the bots' tool config and history, which hold their bearers.
 export const gitDenied = (root: string, slug: string) => [
-  `Edit(/${path.join(root, "bots", slug, ".git")}/**)`,
-  `Edit(/${path.join(root, "bots")}/*/.git/**)`,
-  ...[".mcp.json", ".codex/config.toml", ".pi/mcp.json"].map((name) => `Read(/${path.join(root, "bots")}/*/${name})`),
-  `Read(/${path.join(root, "bots")}/*/.git/**)`,
+  `Edit(${ruleAbsolute(path.join(root, "bots", slug, ".git"))}/**)`,
+  `Edit(${ruleAbsolute(path.join(root, "bots"))}/*/.git/**)`,
+  ...[".mcp.json", ".codex/config.toml", ".pi/mcp.json"].map(
+    (name) => `Read(${ruleAbsolute(path.join(root, "bots"))}/*/${name})`,
+  ),
+  `Read(${ruleAbsolute(path.join(root, "bots"))}/*/.git/**)`,
   // (#116) And a T3 worktree's `.git`, which a bot could rewrite to claim another worktree.
-  `Edit(/${path.join(root, "home", ".t3", "worktrees")}/**/.git)`,
-  `Edit(/${path.join(root, "home", ".t3", "worktrees")}/**/.git/**)`,
+  `Edit(${ruleAbsolute(path.join(root, "home", ".t3", "worktrees"))}/**/.git)`,
+  `Edit(${ruleAbsolute(path.join(root, "home", ".t3", "worktrees"))}/**/.git/**)`,
 ];
 
 export const bounded = <T,>(promise: Promise<T>) =>

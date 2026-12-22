@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { createFixture } from "./fixture.mts";
 import { EXECUTOR_FIXTURE_TOKEN as EXECUTOR_TOKEN } from "./fixture-executor.mts";
-import { TOOL_DB_PASSWORD, TOOL_SECRET } from "./fixture-tool-homes.mts";
+import { claudeDesktopFile, TOOL_DB_PASSWORD, TOOL_SECRET } from "./fixture-tool-homes.mts";
 import { parseToml } from "../server/toml-lite.mts";
 import { startFakeOAuthMcp } from "../server/fake-oauth-mcp.mts";
 
@@ -35,10 +35,10 @@ const inspect = async (fixture: { t3Port?: number }): Promise<Json> =>
 const codexOf = (root: string, slug: string) => text(path.join(root, "bots", slug, ".codex", "config.toml"));
 /** A command server as T3 holds it. */
 const stdio = (command: string) => ({ enabled: true, transport: { type: "stdio", command, args: [], env: [] } });
-const toolFiles = (home: string) =>
-  [".claude.json", ".codex/config.toml", ".config/Claude/claude_desktop_config.json", ".cursor/mcp.json"].map((file) =>
-    path.join(home, file),
-  );
+const toolFiles = (home: string) => [
+  ...[".claude.json", ".codex/config.toml", ".cursor/mcp.json"].map((file) => path.join(home, file)),
+  claudeDesktopFile(home),
+];
 const digest = (file: string) =>
   `${createHash("sha256").update(readFileSync(file)).digest("hex")}:${statSync(file).mode}`;
 

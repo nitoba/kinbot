@@ -409,7 +409,7 @@ test("the one-time value is kept in a private file until it is taken, and then i
   const once = createRevealOnce({ file });
   assert.equal(await once.take(), null);
   await once.put({ at: "2026-12-09T10:00:00.000Z", webhookToken: "wh-secret" });
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
   // A restart in between: another instance on the same file.
   assert.deepEqual(await createRevealOnce({ file }).take(), {
     at: "2026-12-09T10:00:00.000Z",

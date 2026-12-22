@@ -11,6 +11,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { canonicalPath, installWrapper, isolationPlan, makeHiddenPaths, type IsolationPaths } from "./isolation.mts";
 import { renderPlatformWrapper, sandboxExecStatus, SANDBOX_EXEC } from "./isolation-macos.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
 const onMac = { skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)") };
@@ -86,13 +87,17 @@ test(
   },
 );
 
-test("canonicalPath resolves a link and leaves a path that isn't there as written below what is", () => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "canonical-")));
-  try {
-    mkdirSync(path.join(root, "real"));
-    symlinkSync(path.join(root, "real"), path.join(root, "link"));
-    assert.equal(canonicalPath(path.join(root, "link", "missing", "x")), path.join(root, "real", "missing", "x"));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "canonicalPath resolves a link and leaves a path that isn't there as written below what is",
+  needsSandboxHost,
+  () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "canonical-")));
+    try {
+      mkdirSync(path.join(root, "real"));
+      symlinkSync(path.join(root, "real"), path.join(root, "link"));
+      assert.equal(canonicalPath(path.join(root, "link", "missing", "x")), path.join(root, "real", "missing", "x"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

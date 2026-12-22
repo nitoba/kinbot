@@ -28,6 +28,7 @@ import {
   writeBotWorktrees,
   type IsolationPaths,
 } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -313,7 +314,7 @@ test(
     const db = path.join(l.botsRoot, ".botapp", "kinbot.db");
     rmSync(db);
     writeFileSync(db, ""); // the host's file; what the session sees is /dev/null over it
-    const check = `r check "$(P_MOD=${JSON.stringify(path.join(import.meta.dirname, "update-backup.mts"))} P_DB=${JSON.stringify(db)} ${JSON.stringify(process.execPath)} -e 'import(process.env.P_MOD).then((m) => console.log(m.databaseProblem(process.env.P_DB) ?? "none"))' 2>&1 | tail -1)"`;
+    const check = `r check "$(NODE_NO_WARNINGS=1 P_MOD=${JSON.stringify(path.join(import.meta.dirname, "update-backup.mts"))} P_DB=${JSON.stringify(db)} ${JSON.stringify(process.execPath)} -e 'import(process.env.P_MOD).then((m) => console.log(m.databaseProblem(process.env.P_DB) ?? "none"))' 2>&1 | tail -1)"`;
     for (const cwd of [l.alpha, project]) {
       const seen = session(l, cwd, check, plan);
       assert.match(seen.check!, /inside a bot sandbox.*Run it from a normal terminal/, cwd);
@@ -504,22 +505,26 @@ test("the owner's own sessions are not caught by it (#205)", needsBwrap, (t) => 
   assert.equal(session(l, owners["an ordinary folder"], SIBLINGS).siblings, ".botapp alpha beta ");
 });
 
-test("Claude's sandbox lets a bot's commands write nowhere but its own folder: not `.botapp`, not the bots' folder", async (t) => {
-  const l = install(t);
-  const settings = path.join(l.alpha, ".claude", "settings.local.json");
-  await syncClaudeHardening({
-    enabled: true,
-    privacy: true,
-    botDir: l.alpha,
-    plan: l.plan,
-    allowWrite: [],
-    recordFile: hardeningRecordFile(l.kinbotHome, l.alpha),
-  });
-  const written = JSON.parse(readFileSync(settings, "utf8"));
-  assert.ok(!written.sandbox.filesystem.allowWrite?.length, "nothing is writable but the bot's own folder");
-  const deny = written.sandbox.filesystem.denyRead as string[];
-  for (const hidden of [...l.plan.botDataFiles, ...l.plan.botDataDirs]) assert.ok(deny.includes(hidden), hidden);
-  const rules = written.permissions.deny as string[];
-  assert.ok(rules.includes(`Read(/${path.join(l.kinbotHome, "logs")}/**)`));
-  assert.ok(rules.includes(`Read(/${path.join(l.botsRoot, ".botapp", "kinbot.db")})`));
-});
+test(
+  "Claude's sandbox lets a bot's commands write nowhere but its own folder: not `.botapp`, not the bots' folder",
+  needsSandboxHost,
+  async (t) => {
+    const l = install(t);
+    const settings = path.join(l.alpha, ".claude", "settings.local.json");
+    await syncClaudeHardening({
+      enabled: true,
+      privacy: true,
+      botDir: l.alpha,
+      plan: l.plan,
+      allowWrite: [],
+      recordFile: hardeningRecordFile(l.kinbotHome, l.alpha),
+    });
+    const written = JSON.parse(readFileSync(settings, "utf8"));
+    assert.ok(!written.sandbox.filesystem.allowWrite?.length, "nothing is writable but the bot's own folder");
+    const deny = written.sandbox.filesystem.denyRead as string[];
+    for (const hidden of [...l.plan.botDataFiles, ...l.plan.botDataDirs]) assert.ok(deny.includes(hidden), hidden);
+    const rules = written.permissions.deny as string[];
+    assert.ok(rules.includes(`Read(/${path.join(l.kinbotHome, "logs")}/**)`));
+    assert.ok(rules.includes(`Read(/${path.join(l.botsRoot, ".botapp", "kinbot.db")})`));
+  },
+);

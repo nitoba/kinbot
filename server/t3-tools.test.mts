@@ -11,6 +11,7 @@ import type { GuestTurn } from "./guest-turn-tools.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { rewriteLine } from "./t3-tools-relay.mts";
 import { checkT3Call, filterT3Result, filterT3Tools } from "./t3-tools-rules.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const BOTS: ToolsBot[] = [
   { slug: "alpha", workspaceRoot: "/bots/alpha", mainThreadId: "a-main" },
@@ -406,14 +407,18 @@ test("lists and searches are asked for the bot's project, and come back with onl
     assert.doesNotMatch(JSON.stringify(await filterT3Result("t3_thread_search", result, context)), /BETA/);
 });
 
-test("a bot's session is known by its folder, and a worktree's by its thread's project; a project's own stay the owner's", async () => {
-  const ownership = ownershipOf();
-  assert.equal((await ownership.botOf("/bots/alpha/sub", ""))?.slug, "alpha");
-  assert.equal((await ownership.botOf("/trees/x", "b-room"))?.slug, "beta");
-  assert.equal(await ownership.botOf("/bots/alphabet", ""), null);
-  assert.equal(await ownership.botOf("/work/site", "s-main"), null);
-  assert.equal(await ownership.botOf("/trees/x", "owner-chat"), null);
-});
+test(
+  "a bot's session is known by its folder, and a worktree's by its thread's project; a project's own stay the owner's",
+  needsSandboxHost,
+  async () => {
+    const ownership = ownershipOf();
+    assert.equal((await ownership.botOf("/bots/alpha/sub", ""))?.slug, "alpha");
+    assert.equal((await ownership.botOf("/trees/x", "b-room"))?.slug, "beta");
+    assert.equal(await ownership.botOf("/bots/alphabet", ""), null);
+    assert.equal(await ownership.botOf("/work/site", "s-main"), null);
+    assert.equal(await ownership.botOf("/trees/x", "owner-chat"), null);
+  },
+);
 
 test("a thread made after T3 was last read is found, without a read for every question", async () => {
   let reads = 0;
@@ -706,9 +711,12 @@ test("a secret the person typed is put where the session that asked reads it; a 
   assert.equal(s.seen.length, reached);
 
   // An image attached to this thread is one the bot reads; another thread's isn't. Everything here is in the temporary folder, which any session may read.
-  const { TMPDIR } = process.env;
-  process.env.TMPDIR = path.join(root, "none");
-  t.after(() => void (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)));
+  // os.tmpdir() reads TMPDIR, and TEMP on Windows.
+  for (const key of ["TMPDIR", "TEMP"]) {
+    const was = process.env[key];
+    process.env[key] = path.join(root, "none");
+    t.after(() => void (was === undefined ? delete process.env[key] : (process.env[key] = was)));
+  }
   mkdirSync(path.join(root, "none"));
   mkdirSync(path.join(view, "attachments"));
   for (const [file, own] of [

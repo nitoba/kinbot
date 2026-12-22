@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { assertPurgeable, CONFIRM_HINT_PT, isYes, LAUNCHER_MARK, uninstallKinbot } from "./uninstall.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { fileURLToPath } from "node:url";
 
 function install() {
   const root = testDir("kb-uninstall-");
@@ -107,7 +108,7 @@ test("--purge refuses a folder that is not Kinbot's own, before it removes anyth
 
 test("`kinbot help` lists uninstall with its two options", () => {
   const home = testDir("kb-uninstall-help-");
-  const cli = path.join(path.dirname(new URL(import.meta.url).pathname), "cli.mts");
+  const cli = fileURLToPath(new URL("./cli.mts", import.meta.url));
   const result = spawnSync(process.execPath, [cli, "help"], {
     env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
     encoding: "utf8",

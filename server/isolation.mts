@@ -1867,9 +1867,14 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 const isEmpty = (value: unknown) =>
   Array.isArray(value) ? value.length === 0 : isRecord(value) && Object.keys(value).length === 0;
 
-/** A path in Claude's permission rules: `//` and then the path from the filesystem root, as the rules spell an absolute one. */
+/**
+ * A path in Claude's permission rules: `//` and then the path from the filesystem root, as the rules spell an absolute one. On Windows
+ * Claude matches `C:\\Users\\u` as `/c/Users/u`, so a rule that says `//C:/Users/u` denies nothing.
+ */
 export const ruleAbsolute = (file: string) => {
-  const slashed = file.replaceAll("\\", "/");
+  const slashed = file
+    .replaceAll("\\", "/")
+    .replace(/^([a-z]):(?=\/)/i, (_, drive: string) => `/${drive.toLowerCase()}`);
   return slashed.startsWith("/") ? `/${slashed}` : `//${slashed}`;
 };
 

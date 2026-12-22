@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import http from "node:http";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -674,6 +675,46 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
     console.log(`memory search: ${each.toFixed(1)} ms per search`);
     assert.ok(each < 200, `${each} ms a search`);
   });
+
+  test(
+    "a command of the store's still running at the stop ends with it, so nothing writes in its folder after",
+    { skip: !linux && "needs a shell script" },
+    async () => {
+      const late = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-memory-stop-"));
+      try {
+        // The first copy makes the bot's user as soon as the store is ready: here that command takes its time.
+        const [begun, wrote] = [path.join(late, "begun"), path.join(late, "wrote-after")];
+        const script = path.join(late, "ai-memory");
+        writeFileSync(
+          script,
+          `#!/bin/sh\ncase "$1" in user) : > "${begun}"; sleep 1; : > "${wrote}" ;; esac\nexec "${bin}" "$@"\n`,
+          { mode: 0o755 },
+        );
+        const lateKeys = path.join(late, "keys");
+        mkdirSync(lateKeys, { mode: 0o700 });
+        const slow = createMemoryWire({
+          home: path.join(late, "home"),
+          keysDir: lateKeys,
+          sharedFile,
+          roster: async () => [alice],
+          botExists: async () => true,
+          send: () => {},
+          log: () => {},
+          env: { ...process.env, KINBOT_MEMORY_BIN: script, KINBOT_MEMORY_INSTALL: "off" },
+        });
+        try {
+          await slow.start();
+          await eventually(() => existsSync(begun), "the first copy began");
+        } finally {
+          await slow.stop();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        assert.ok(!existsSync(wrote), "the command went on after the store was stopped");
+      } finally {
+        rmSync(late, { recursive: true, force: true });
+      }
+    },
+  );
 
   test(
     "a start that takes too long is stopped and tried again, so search doesn't stay failed for ever (#112 review)",

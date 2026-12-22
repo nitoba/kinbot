@@ -139,6 +139,10 @@ export function createMemoryStore(deps: StoreDeps) {
   let storeId = "";
   let bin: string | null = null;
   let stopping = false;
+  /** The store's own commands still running (`admin`): they write in its folder, so a stop ends them too. */
+  const commands = new Set<ChildProcess>();
+  /** Set by a stop until the next start: no command begins meanwhile. */
+  let halted = false;
   let starting: Promise<void> | null = null;
   let restarts = 0;
   let sizeAt = 0;
@@ -163,12 +167,14 @@ export function createMemoryStore(deps: StoreDeps) {
 
   async function admin(args: string[], timeoutMs = 20_000): Promise<string> {
     if (!bin) throw new MemoryError("The memory store isn't installed");
+    if (halted) throw new MemoryError("The memory store was stopped");
     return new Promise((resolve, reject) => {
       const run = execFile(
         bin as string,
         [...args, "--data-dir", dataDir],
         { env: cleanEnv(), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
         (error, stdout, stderr) => {
+          commands.delete(run);
           if (error) {
             const said = sanitize(String(stderr || stdout || error.message))
               .trim()
@@ -181,6 +187,7 @@ export function createMemoryStore(deps: StoreDeps) {
           resolve(stdout);
         },
       );
+      commands.add(run);
       run.stdin?.end(); // a command that asks "are you sure?" would wait on it for ever
     });
   }
@@ -402,6 +409,7 @@ export function createMemoryStore(deps: StoreDeps) {
           return;
         }
         if (child) return;
+        halted = false;
         await launch();
       } catch (error) {
         log(`memory: ${sanitize((error as Error).message)}`);
@@ -414,7 +422,17 @@ export function createMemoryStore(deps: StoreDeps) {
   }
 
   async function stop() {
-    stopping = true;
+    stopping = halted = true;
+    await Promise.all(
+      [...commands].map(
+        (command) =>
+          new Promise<void>((resolve) => {
+            if (command.exitCode !== null || command.signalCode !== null) return resolve();
+            command.once("error", () => resolve()).once("exit", () => resolve());
+            command.kill("SIGKILL");
+          }),
+      ),
+    );
     const proc = child;
     child = null;
     if (!proc || proc.exitCode !== null) return;

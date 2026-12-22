@@ -8,12 +8,13 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { linkOrganizations } from "./organizations-live.mts";
 import { openOrganizationsStore, type OrganizationsStore, type Unplaced } from "./organizations-store.mts";
+import { later } from "./test-cleanup.mts";
 
 const MIXED = [{ slug: "ana" }, { slug: "fin" }];
 
 function setup(t: TestContext, { failures = 0, retryMs = 60_000 } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "kinbot-orgs-live-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   let left = failures;
   let opened = 0;
   const today: Unplaced = { bots: [{ slug: "ana" }, { slug: "bia" }], rooms: [{ id: "sala" }] };
@@ -38,7 +39,7 @@ function setup(t: TestContext, { failures = 0, retryMs = 60_000 } = {}) {
     retryMs,
     log: (message) => logged.push(message),
   });
-  t.after(() => link.close());
+  later(t, () => link.close());
   return { link, today, logged, opens: () => opened };
 }
 

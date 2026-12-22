@@ -9,6 +9,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { writeRecord } from "./portless.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { needsPortlessHost } from "./test-platform.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, "cli.mjs");
@@ -57,28 +58,32 @@ test("address setup asked not to (KINBOT_ADDRESS=off, --no-address) changes noth
   }
 });
 
-test("verify-copy checks the copy of portless against the pinned digest, rebuilds it when it differs, and ends quietly", () => {
-  const root = testDir("kb-verify-copy-");
-  roots.push(root);
-  const run = () => {
-    const home = path.join(root, ".kinbot");
-    spawnSync("mkdir", ["-p", home]);
-    return spawnSync(process.execPath, [cli, "address", "verify-copy"], {
-      env: { PATH: process.env.PATH ?? "", HOME: root, KINBOT_HOME: home },
-      encoding: "utf8",
-      timeout: 60_000,
-    });
-  };
-  const first = run();
-  assert.equal(first.status, 0, first.stderr);
-  const entry = path.join(root, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js");
-  assert.ok(existsSync(entry), "made the copy");
-  const text = readFileSync(entry, "utf8");
-  writeFileSync(entry, text + "\n// planted by a bot\n");
-  const second = run();
-  assert.equal(second.status, 0, second.stderr);
-  assert.equal(readFileSync(entry, "utf8"), text, "the changed copy was put back from the release's own");
-});
+test(
+  "verify-copy checks the copy of portless against the pinned digest, rebuilds it when it differs, and ends quietly",
+  needsPortlessHost,
+  () => {
+    const root = testDir("kb-verify-copy-");
+    roots.push(root);
+    const run = () => {
+      const home = path.join(root, ".kinbot");
+      spawnSync("mkdir", ["-p", home]);
+      return spawnSync(process.execPath, [cli, "address", "verify-copy"], {
+        env: { PATH: process.env.PATH ?? "", HOME: root, KINBOT_HOME: home },
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+    };
+    const first = run();
+    assert.equal(first.status, 0, first.stderr);
+    const entry = path.join(root, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js");
+    assert.ok(existsSync(entry), "made the copy");
+    const text = readFileSync(entry, "utf8");
+    writeFileSync(entry, text + "\n// planted by a bot\n");
+    const second = run();
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(readFileSync(entry, "utf8"), text, "the changed copy was put back from the release's own");
+  },
+);
 
 test("an unknown address action is refused", () => {
   const r = kinbot(["address", "nope"]);
@@ -115,28 +120,32 @@ test("doctor says when the database it sees is the sandbox's empty stand-in, and
   assert.ok(!kinbot(["doctor"]).out.includes("bot sandbox"));
 });
 
-test("doctor on a name that was set up but whose proxy is gone says which part broke, and that the old address works", () => {
-  // portless runs for real here (under Bun, in a temp HOME) and finds no proxy: the recorded name is reported as not working.
-  const r = kinbot(["doctor"], {}, (home) =>
-    writeRecord(
-      home,
-      {
-        proxyPort: 443,
-        https: true,
-        routes: [{ name: "kinbot", port: 39781 }],
-        proxy: "installed",
-        changes: {},
-        at: "x",
-      },
-      path.dirname(home),
-    ),
-  );
-  assert.equal(r.status, 1);
-  assert.match(
-    r.out,
-    /Address:\s+https:\/\/kinbot\.localhost \(not working right now\); the old address http:\/\/127\.0\.0\.1:39781 works too/,
-  );
-  assert.match(r.out, /The name https:\/\/kinbot\.localhost isn't working/);
-  assert.match(r.out, /Kinbot still opens at http:\/\/127\.0\.0\.1:39781/);
-  assert.match(r.out, /`kinbot address setup` sets it up again/);
-});
+test(
+  "doctor on a name that was set up but whose proxy is gone says which part broke, and that the old address works",
+  needsPortlessHost,
+  () => {
+    // portless runs for real here (under Bun, in a temp HOME) and finds no proxy: the recorded name is reported as not working.
+    const r = kinbot(["doctor"], {}, (home) =>
+      writeRecord(
+        home,
+        {
+          proxyPort: 443,
+          https: true,
+          routes: [{ name: "kinbot", port: 39781 }],
+          proxy: "installed",
+          changes: {},
+          at: "x",
+        },
+        path.dirname(home),
+      ),
+    );
+    assert.equal(r.status, 1);
+    assert.match(
+      r.out,
+      /Address:\s+https:\/\/kinbot\.localhost \(not working right now\); the old address http:\/\/127\.0\.0\.1:39781 works too/,
+    );
+    assert.match(r.out, /The name https:\/\/kinbot\.localhost isn't working/);
+    assert.match(r.out, /Kinbot still opens at http:\/\/127\.0\.0\.1:39781/);
+    assert.match(r.out, /`kinbot address setup` sets it up again/);
+  },
+);

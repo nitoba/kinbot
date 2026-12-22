@@ -86,7 +86,7 @@ test("what is in bot.json today is taken in once, adopted bots included, and bot
     beta: { executorApproval: "ask" },
     repo: { model: MODEL },
   });
-  assert.equal((await stat(w.file)).mode & 0o077, 0, "closed to others");
+  if (process.platform !== "win32") assert.equal((await stat(w.file)).mode & 0o077, 0, "closed to others");
   assert.equal(await readFile(w.botFile("alpha"), "utf8"), before, "a versioned bot.json isn't made dirty");
   assert.match(w.warnings.join("\n"), /Approved automatically, as it was: alpha/);
   assert.deepEqual(await w.notice.list(), ["alpha"], "and the owner is told, once, on screen");

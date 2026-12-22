@@ -63,6 +63,7 @@ test(
       const env = {
         PATH: process.env.PATH!,
         HOME: path.join(fixture.root, "home"),
+        USERPROFILE: path.join(fixture.root, "home"), // os.homedir() on Windows
         BOTS_ROOT: path.join(fixture.root, "bots"),
         PORT: new URL(fixture.url).port,
         TMPDIR: process.env.TMPDIR ?? "/var/tmp",

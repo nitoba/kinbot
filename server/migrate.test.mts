@@ -32,6 +32,7 @@ import {
 import { type RuntimeName, readRuntimeChoice, stableRuntime } from "./runtime.mts";
 import { launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { needsPosixService } from "./test-platform.mts";
 
 const home = "/home/me/.kinbot";
 const cli = `${home}/runtime/current/server/cli.mjs`;
@@ -360,28 +361,32 @@ test("the gateway listens once gateway.pid holds this process's pid; another pid
   assert.equal(await wait(1000), false, "a pid that never shows up gives up after the time");
 });
 
-test("macOS: the helper runs as a launchd job of its own, so booting the gateway's job out can't take it down", async () => {
-  const r = recorder();
-  const s = start({ platform: "darwin", start: undefined, exec: r.exec });
-  assert.equal((await s.run()).action, "migrate");
-  const plist = path.join(s.deps.home, "runtime-migrate.plist");
-  assert.deepEqual(
-    r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
-    [
-      "launchctl bootout gui/UID/tools.kinbot.gateway.migrate",
-      "launchctl print gui/UID/tools.kinbot.gateway.migrate",
-      "launchctl enable gui/UID/tools.kinbot.gateway.migrate",
-      `launchctl bootstrap gui/UID ${plist}`,
-    ],
-  );
-  const text = readFileSync(plist, "utf8");
-  assert.match(
-    text,
-    /<string>\/usr\/bin\/node<\/string>\s*<string>[^<]*cli\.mjs<\/string>\s*<string>service<\/string>\s*<string>migrate<\/string>/,
-  );
-  assert.match(text, /<key>KeepAlive<\/key><false\/>/);
-  assert.equal(readMigrationState(s.deps.home)?.status, "trying");
-});
+test(
+  "macOS: the helper runs as a launchd job of its own, so booting the gateway's job out can't take it down",
+  needsPosixService,
+  async () => {
+    const r = recorder();
+    const s = start({ platform: "darwin", start: undefined, exec: r.exec });
+    assert.equal((await s.run()).action, "migrate");
+    const plist = path.join(s.deps.home, "runtime-migrate.plist");
+    assert.deepEqual(
+      r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
+      [
+        "launchctl bootout gui/UID/tools.kinbot.gateway.migrate",
+        "launchctl print gui/UID/tools.kinbot.gateway.migrate",
+        "launchctl enable gui/UID/tools.kinbot.gateway.migrate",
+        `launchctl bootstrap gui/UID ${plist}`,
+      ],
+    );
+    const text = readFileSync(plist, "utf8");
+    assert.match(
+      text,
+      /<string>\/usr\/bin\/node<\/string>\s*<string>[^<]*cli\.mjs<\/string>\s*<string>service<\/string>\s*<string>migrate<\/string>/,
+    );
+    assert.match(text, /<key>KeepAlive<\/key><false\/>/);
+    assert.equal(readMigrationState(s.deps.home)?.status, "trying");
+  },
+);
 
 test("the state file is read back, and anything else in it is no state", () => {
   const dir = testDir("kb-state-");
@@ -610,24 +615,28 @@ test(
     ),
 );
 
-test("reload: launchd loads the plist on disk the careful way, systemd rereads the unit and restarts", async () => {
-  const mac = recorder();
-  await reloadService(specFor("node"), { platform: "darwin", exec: mac.exec });
-  assert.deepEqual(
-    mac.calls.map((call) =>
-      call.replace(/gui\/\d+/, "gui/UID").replace(/ \S*\/Library\/LaunchAgents\//, " ~/Library/LaunchAgents/"),
-    ),
-    [
-      "launchctl bootout gui/UID/tools.kinbot.gateway",
-      "launchctl print gui/UID/tools.kinbot.gateway",
-      "launchctl enable gui/UID/tools.kinbot.gateway",
-      "launchctl bootstrap gui/UID ~/Library/LaunchAgents/tools.kinbot.gateway.plist",
-    ],
-  );
-  const linux = recorder();
-  await reloadService(specFor("node"), { platform: "linux", exec: linux.exec });
-  assert.deepEqual(linux.calls, ["systemctl --user daemon-reload", "systemctl --user restart kinbot.service"]);
-});
+test(
+  "reload: launchd loads the plist on disk the careful way, systemd rereads the unit and restarts",
+  needsPosixService,
+  async () => {
+    const mac = recorder();
+    await reloadService(specFor("node"), { platform: "darwin", exec: mac.exec });
+    assert.deepEqual(
+      mac.calls.map((call) =>
+        call.replace(/gui\/\d+/, "gui/UID").replace(/ \S*\/Library\/LaunchAgents\//, " ~/Library/LaunchAgents/"),
+      ),
+      [
+        "launchctl bootout gui/UID/tools.kinbot.gateway",
+        "launchctl print gui/UID/tools.kinbot.gateway",
+        "launchctl enable gui/UID/tools.kinbot.gateway",
+        "launchctl bootstrap gui/UID ~/Library/LaunchAgents/tools.kinbot.gateway.plist",
+      ],
+    );
+    const linux = recorder();
+    await reloadService(specFor("node"), { platform: "linux", exec: linux.exec });
+    assert.deepEqual(linux.calls, ["systemctl --user daemon-reload", "systemctl --user restart kinbot.service"]);
+  },
+);
 
 test("Linux, end to end with the real writes: Bun never answers, and the unit is Node again with the service restarted twice", () =>
   withFolders(async (dir) => {
@@ -897,31 +906,35 @@ for (const [how, setUp] of [
 }
 
 // (#84) What the move left behind on the real Mac: the helper's job stayed loaded, and the `kinbot` command stayed on Node.
-test("macOS: once the move is over the helper's job is booted out and its plist removed, never while it is trying", async () => {
-  const dir = testDir("kb-forget-");
-  const plist = path.join(dir, "runtime-migrate.plist");
-  writeFileSync(plist, "<plist/>");
-  const r = recorder();
-  writeMigrationState(dir, { status: "trying", at: "x", version: "0.3.0", note: "" });
-  await forgetHelper({ home: dir, platform: "darwin", exec: r.exec });
-  assert.deepEqual([r.calls, existsSync(plist)], [[], true], "a helper that is still moving is left alone");
-  writeMigrationState(dir, { status: "done", at: "x", version: "0.3.0", note: "" });
-  await forgetHelper({ home: dir, platform: "linux", exec: r.exec });
-  assert.deepEqual([r.calls, existsSync(plist)], [[], true], "Linux has no such job");
-  await forgetHelper({ home: dir, platform: "darwin", exec: r.exec });
-  assert.equal(existsSync(plist), false);
-  assert.deepEqual(
-    r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
-    ["launchctl bootout gui/UID/tools.kinbot.gateway.migrate"],
-  );
-  // A gateway that starts after an earlier move (here, on Bun) clears what that move left.
-  const again = recorder();
-  const s = start({ platform: "darwin", runtime: "bun", exec: again.exec }, { dirOf: testDir("kb-forget-start-") });
-  writeMigrationState(s.deps.home, { status: "fell-back", at: "x", version: "0.2.0", note: "" });
-  writeFileSync(path.join(s.deps.home, "runtime-migrate.plist"), "<plist/>");
-  await s.run();
-  assert.equal(existsSync(path.join(s.deps.home, "runtime-migrate.plist")), false);
-});
+test(
+  "macOS: once the move is over the helper's job is booted out and its plist removed, never while it is trying",
+  needsPosixService,
+  async () => {
+    const dir = testDir("kb-forget-");
+    const plist = path.join(dir, "runtime-migrate.plist");
+    writeFileSync(plist, "<plist/>");
+    const r = recorder();
+    writeMigrationState(dir, { status: "trying", at: "x", version: "0.3.0", note: "" });
+    await forgetHelper({ home: dir, platform: "darwin", exec: r.exec });
+    assert.deepEqual([r.calls, existsSync(plist)], [[], true], "a helper that is still moving is left alone");
+    writeMigrationState(dir, { status: "done", at: "x", version: "0.3.0", note: "" });
+    await forgetHelper({ home: dir, platform: "linux", exec: r.exec });
+    assert.deepEqual([r.calls, existsSync(plist)], [[], true], "Linux has no such job");
+    await forgetHelper({ home: dir, platform: "darwin", exec: r.exec });
+    assert.equal(existsSync(plist), false);
+    assert.deepEqual(
+      r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
+      ["launchctl bootout gui/UID/tools.kinbot.gateway.migrate"],
+    );
+    // A gateway that starts after an earlier move (here, on Bun) clears what that move left.
+    const again = recorder();
+    const s = start({ platform: "darwin", runtime: "bun", exec: again.exec }, { dirOf: testDir("kb-forget-start-") });
+    writeMigrationState(s.deps.home, { status: "fell-back", at: "x", version: "0.2.0", note: "" });
+    writeFileSync(path.join(s.deps.home, "runtime-migrate.plist"), "<plist/>");
+    await s.run();
+    assert.equal(existsSync(path.join(s.deps.home, "runtime-migrate.plist")), false);
+  },
+);
 
 const nodeLauncher = (root: string) =>
   `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nKINBOT_HOME="\${KINBOT_HOME:-${root}}" exec "/opt/homebrew/bin/node" "${root}/runtime/current/server/cli.mjs" "$@"\n`;
@@ -934,7 +947,7 @@ test("after the move, the installer's Node launcher runs on Bun the way the inst
     readFileSync(path.join(bin, "kinbot"), "utf8"),
     `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nKINBOT_HOME="\${KINBOT_HOME:-/Users/me/.kinbot}" exec "/Users/me/.bun/bin/bun" --no-env-file "/Users/me/.kinbot/runtime/current/server/cli.mjs" "$@"\n`,
   );
-  assert.equal(statSync(path.join(bin, "kinbot")).mode & 0o777, 0o755);
+  if (process.platform !== "win32") assert.equal(statSync(path.join(bin, "kinbot")).mode & 0o777, 0o755);
   assert.deepEqual(
     moveLaunchersToBun({ binDir: bin, bun: "/Users/me/.bun/bin/bun" }),
     [],

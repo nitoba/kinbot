@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { loadLaunchAgent, shellQuote, startLaunchdJob } from "./launchd.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { needsPosixService } from "./test-platform.mts";
 
 const domain = "gui/501";
 const label = "tools.kinbot.gateway";
@@ -120,10 +121,14 @@ test("a one-shot job is written as its own plist, run once and never kept alive,
   ]);
 });
 
-test("the recovery command quotes a path with an apostrophe so it pastes into a shell as one word", async () => {
-  const { execFileSync } = await import("node:child_process");
-  for (const value of ["/Users/me/Library/LaunchAgents/x.plist", "/Users/O'Brien/My Agents/x.plist", "a''b"]) {
-    const echoed = execFileSync("/bin/sh", ["-c", `printf %s ${shellQuote(value)}`], { encoding: "utf8" });
-    assert.equal(echoed, value);
-  }
-});
+test(
+  "the recovery command quotes a path with an apostrophe so it pastes into a shell as one word",
+  needsPosixService,
+  async () => {
+    const { execFileSync } = await import("node:child_process");
+    for (const value of ["/Users/me/Library/LaunchAgents/x.plist", "/Users/O'Brien/My Agents/x.plist", "a''b"]) {
+      const echoed = execFileSync("/bin/sh", ["-c", `printf %s ${shellQuote(value)}`], { encoding: "utf8" });
+      assert.equal(echoed, value);
+    }
+  },
+);

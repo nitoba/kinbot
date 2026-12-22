@@ -46,8 +46,8 @@ import { manualSteps, repointT3, type T3Port, type T3Project, type T3Thread } fr
 import { testDir } from "./testdirs.mts";
 import { run } from "./release.mts";
 
-// The import is Linux only (systemd): on a Mac the command refuses, and these would too.
-const test = process.platform === "darwin" ? nodeTest.skip : nodeTest;
+// The import is Linux only (systemd): anywhere else the command refuses, and these would too.
+const test = process.platform === "linux" ? nodeTest : nodeTest.skip;
 
 const STEPS = [
   "stop",

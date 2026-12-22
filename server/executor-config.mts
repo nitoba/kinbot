@@ -1,4 +1,5 @@
-import { constants, closeSync, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, fstatSync, readFileSync } from "node:fs";
+import { openNoLinkSync } from "./safe-write.mts";
 
 export type ExecutorBackend = "cloud" | "self-hosted";
 /** Where a profile's token comes from; a file path is only read when the profile is used. */
@@ -152,7 +153,7 @@ export function executorCredential(profile: ExecutorProfile | null | undefined):
   if (profile.credential.source === "environment") return profile.credential.value;
   let descriptor: number | undefined;
   try {
-    descriptor = openSync(profile.credential.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    descriptor = openNoLinkSync(profile.credential.path);
     const stat = fstatSync(descriptor);
     if (!stat.isFile() || (process.platform !== "win32" && stat.mode & 0o077) || stat.size > 16_384) throw new Error();
     const value = readFileSync(descriptor, "utf8").trim();

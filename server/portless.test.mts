@@ -62,6 +62,7 @@ import { addressChecks, type SourceDeps } from "./health.mts";
 import { isLocalProfileRequest, profileDirectory } from "./profiles.mts";
 import { ENV_FILE_KEYS } from "./env-keys.mts";
 import { findBun } from "./migrate.mts";
+import { needsPortlessHost } from "./test-platform.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const roots: string[] = [];
@@ -393,56 +394,60 @@ test("an old alias of Kinbot's own on another port is replaced (the port moved),
 
 // ---------- no proxy: install it, after one administrator prompt ----------
 
-test("with no proxy, Linux asks the password once and does the setting, the trust and a user service, in that order, through fixed root commands", async () => {
-  const w = world("linux");
-  const result = await setupAddress(w.deps);
-  assert.equal(result.ok, true, lines(result));
-  assert.equal(result.ok && result.proxy, "installed");
-  assert.equal(w.state.asked, 1, "one password prompt");
-  assert.equal(w.state.dropped, 1, "and sudo -k after it");
-  assert.deepEqual(
-    w.root.map((c) => c.argv.join(" ")),
-    [
-      `/usr/bin/tee ${SYSCTL_FILE}`,
-      `/usr/bin/sysctl -w ${SYSCTL_KEY}=443`,
-      `/usr/bin/tee ${ANCHOR}`,
-      "/usr/bin/update-ca-trust",
-    ],
-  );
-  assert.match(w.root[0].input!, new RegExp(`${SYSCTL_KEY}=443`));
-  assert.equal(w.root[2].input, "-----PEM-----");
-  assert.deepEqual(w.exec, [
-    "systemctl --user show-environment",
-    "systemctl --user daemon-reload",
-    `systemctl --user enable --now ${PROXY_UNIT}`,
-  ]);
-  assert.ok(w.s.caMade === 1 && w.s.proxyUp && w.s.trusted);
-  const record = readRecord(w.kinbotHome, w.home)!;
-  assert.deepEqual(record.changes, {
-    ca: { created: true, fingerprint: "AA:BB" },
-    copy: true,
-    sysctl: { file: SYSCTL_FILE, previous: 1024 },
-    unit: { kind: "systemd", file: proxyUnitFile(w.home) },
-    trust: { kind: "linux", file: ANCHOR, fingerprint: "AA:BB", nss: false },
-  });
-  assert.equal(record.proxy, "installed");
-  const unit = readFileSync(proxyUnitFile(w.home), "utf8");
-  assert.match(unit, /^WorkingDirectory=\/$/m);
-  assert.match(unit, new RegExp(`^ExecStartPre=/usr/bin/sha256sum --check --quiet ${w.dataDir}/bun\\.sha256$`, "m"));
-  assert.match(
-    unit,
-    new RegExp(
-      `^ExecStart=${w.dataDir}/bun/bun --no-env-file --config=/dev/null /home/u/\\.local/share/kinbot/portless/0\\.19\\.0/dist/cli\\.js proxy start --foreground --https -p 443 --skip-trust$`,
-      "m",
-    ),
-  );
-  assert.match(
-    unit,
-    /^ExecStartPre=\S+\/bun\/bun --no-env-file --config=\/dev\/null \/home\/u\/\.kinbot\/runtime\/current\/server\/cli\.mjs address verify-copy$/m,
-  );
-  assert.ok(!unit.includes("/home/u/.bun/bin/bun"), "never the person's own bun");
-  assert.match(lines(result), /administrator password is asked once/);
-});
+test(
+  "with no proxy, Linux asks the password once and does the setting, the trust and a user service, in that order, through fixed root commands",
+  needsPortlessHost,
+  async () => {
+    const w = world("linux");
+    const result = await setupAddress(w.deps);
+    assert.equal(result.ok, true, lines(result));
+    assert.equal(result.ok && result.proxy, "installed");
+    assert.equal(w.state.asked, 1, "one password prompt");
+    assert.equal(w.state.dropped, 1, "and sudo -k after it");
+    assert.deepEqual(
+      w.root.map((c) => c.argv.join(" ")),
+      [
+        `/usr/bin/tee ${SYSCTL_FILE}`,
+        `/usr/bin/sysctl -w ${SYSCTL_KEY}=443`,
+        `/usr/bin/tee ${ANCHOR}`,
+        "/usr/bin/update-ca-trust",
+      ],
+    );
+    assert.match(w.root[0].input!, new RegExp(`${SYSCTL_KEY}=443`));
+    assert.equal(w.root[2].input, "-----PEM-----");
+    assert.deepEqual(w.exec, [
+      "systemctl --user show-environment",
+      "systemctl --user daemon-reload",
+      `systemctl --user enable --now ${PROXY_UNIT}`,
+    ]);
+    assert.ok(w.s.caMade === 1 && w.s.proxyUp && w.s.trusted);
+    const record = readRecord(w.kinbotHome, w.home)!;
+    assert.deepEqual(record.changes, {
+      ca: { created: true, fingerprint: "AA:BB" },
+      copy: true,
+      sysctl: { file: SYSCTL_FILE, previous: 1024 },
+      unit: { kind: "systemd", file: proxyUnitFile(w.home) },
+      trust: { kind: "linux", file: ANCHOR, fingerprint: "AA:BB", nss: false },
+    });
+    assert.equal(record.proxy, "installed");
+    const unit = readFileSync(proxyUnitFile(w.home), "utf8");
+    assert.match(unit, /^WorkingDirectory=\/$/m);
+    assert.match(unit, new RegExp(`^ExecStartPre=/usr/bin/sha256sum --check --quiet ${w.dataDir}/bun\\.sha256$`, "m"));
+    assert.match(
+      unit,
+      new RegExp(
+        `^ExecStart=${w.dataDir}/bun/bun --no-env-file --config=/dev/null /home/u/\\.local/share/kinbot/portless/0\\.19\\.0/dist/cli\\.js proxy start --foreground --https -p 443 --skip-trust$`,
+        "m",
+      ),
+    );
+    assert.match(
+      unit,
+      /^ExecStartPre=\S+\/bun\/bun --no-env-file --config=\/dev\/null \/home\/u\/\.kinbot\/runtime\/current\/server\/cli\.mjs address verify-copy$/m,
+    );
+    assert.ok(!unit.includes("/home/u/.bun/bin/bun"), "never the person's own bun");
+    assert.match(lines(result), /administrator password is asked once/);
+  },
+);
 
 test("nothing run as root names a path the person can write: not the home, not the copy of portless, not Bun, not a temp file", async () => {
   const w = world("linux");
@@ -642,39 +647,43 @@ test("macOS rollback: a refused keychain dialog removes the agent again", async 
 
 // ---------- the files written for the service ----------
 
-test("the macOS agent is a valid property list that starts the proxy unprivileged, as the person", () => {
-  const text = proxyPlist({
-    bun: "/Users/u/.local/share/kinbot/bun/bun",
-    entry: "/Users/u/.local/share/kinbot/portless/0.19.0/dist/cli.js",
-    home: "/Users/u",
-  });
-  const parsed = JSON.parse(
-    execFileSync(
-      "python3",
-      ["-I", "-c", "import json,plistlib,sys; print(json.dumps(plistlib.loads(sys.stdin.buffer.read())))"],
-      { input: text, encoding: "utf8" },
-    ),
-  );
-  assert.equal(parsed.Label, "tools.kinbot.portless");
-  assert.deepEqual(parsed.ProgramArguments, [
-    "/Users/u/.local/share/kinbot/bun/bun",
-    "--no-env-file",
-    "--config=/dev/null",
-    "/Users/u/.local/share/kinbot/portless/0.19.0/dist/cli.js",
-    "proxy",
-    "start",
-    "--foreground",
-    "--https",
-    "--unprivileged",
-    "-p",
-    "443",
-    "--skip-trust",
-  ]);
-  assert.equal(parsed.EnvironmentVariables.PORTLESS_STATE_DIR, "/Users/u/.portless");
-  assert.deepEqual([parsed.KeepAlive, parsed.RunAtLoad, "UserName" in parsed], [true, true, false]);
-  assert.equal(parsed.WorkingDirectory, "/", "Bun reads bunfig.toml from where it runs");
-  assert.doesNotMatch(text, /LaunchDaemons|root/);
-});
+test(
+  "the macOS agent is a valid property list that starts the proxy unprivileged, as the person",
+  needsPortlessHost,
+  () => {
+    const text = proxyPlist({
+      bun: "/Users/u/.local/share/kinbot/bun/bun",
+      entry: "/Users/u/.local/share/kinbot/portless/0.19.0/dist/cli.js",
+      home: "/Users/u",
+    });
+    const parsed = JSON.parse(
+      execFileSync(
+        "python3",
+        ["-I", "-c", "import json,plistlib,sys; print(json.dumps(plistlib.loads(sys.stdin.buffer.read())))"],
+        { input: text, encoding: "utf8" },
+      ),
+    );
+    assert.equal(parsed.Label, "tools.kinbot.portless");
+    assert.deepEqual(parsed.ProgramArguments, [
+      "/Users/u/.local/share/kinbot/bun/bun",
+      "--no-env-file",
+      "--config=/dev/null",
+      "/Users/u/.local/share/kinbot/portless/0.19.0/dist/cli.js",
+      "proxy",
+      "start",
+      "--foreground",
+      "--https",
+      "--unprivileged",
+      "-p",
+      "443",
+      "--skip-trust",
+    ]);
+    assert.equal(parsed.EnvironmentVariables.PORTLESS_STATE_DIR, "/Users/u/.portless");
+    assert.deepEqual([parsed.KeepAlive, parsed.RunAtLoad, "UserName" in parsed], [true, true, false]);
+    assert.equal(parsed.WorkingDirectory, "/", "Bun reads bunfig.toml from where it runs");
+    assert.doesNotMatch(text, /LaunchDaemons|root/);
+  },
+);
 
 const UNIT = {
   bun: "/home/u/.local/share/kinbot/bun/bun",
@@ -686,30 +695,34 @@ const UNIT = {
   kinbotHome: "/home/u/.kinbot",
 };
 
-test("the Linux unit is a user unit: no User=, no root, the person's own state folder, run from / with no bunfig, and a copy of Bun checked first", () => {
-  const text = proxyUnit(UNIT);
-  assert.match(text, /WantedBy=default\.target/);
-  assert.match(text, /^WorkingDirectory=\/$/m, "Bun reads bunfig.toml from where it runs: never $HOME");
-  assert.match(text, /Environment=PORTLESS_STATE_DIR=\/home\/u\/\.portless/);
-  assert.match(text, /Environment=KINBOT_HOME=\/home\/u\/\.kinbot/);
-  assert.doesNotMatch(text, /^User=|multi-user|\/usr\/bin\/env node/m);
-  const execLines = text.split("\n").filter((line) => /^Exec(Start|StartPre)=/.test(line));
-  assert.deepEqual(execLines, [
-    "ExecStartPre=/usr/bin/sha256sum --check --quiet /home/u/.local/share/kinbot/bun.sha256",
-    "ExecStartPre=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.kinbot/runtime/current/server/cli.mjs address verify-copy",
-    "ExecStart=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.local/share/kinbot/portless/0.19.0/dist/cli.js proxy start --foreground --https -p 443 --skip-trust",
-  ]);
-  assert.ok(
-    execLines[0].startsWith("ExecStartPre=/usr/bin/sha256sum"),
-    "the system's own program decides first, before any Bun runs",
-  );
-  assert.ok(!text.includes("/.bun/bin/bun"), "never the person's own bun, which a bot may be able to write");
-  assert.deepEqual(proxyArgs("/x/cli.js").slice(0, 3), ["/x/cli.js", "proxy", "start"]);
-});
+test(
+  "the Linux unit is a user unit: no User=, no root, the person's own state folder, run from / with no bunfig, and a copy of Bun checked first",
+  needsPortlessHost,
+  () => {
+    const text = proxyUnit(UNIT);
+    assert.match(text, /WantedBy=default\.target/);
+    assert.match(text, /^WorkingDirectory=\/$/m, "Bun reads bunfig.toml from where it runs: never $HOME");
+    assert.match(text, /Environment=PORTLESS_STATE_DIR=\/home\/u\/\.portless/);
+    assert.match(text, /Environment=KINBOT_HOME=\/home\/u\/\.kinbot/);
+    assert.doesNotMatch(text, /^User=|multi-user|\/usr\/bin\/env node/m);
+    const execLines = text.split("\n").filter((line) => /^Exec(Start|StartPre)=/.test(line));
+    assert.deepEqual(execLines, [
+      "ExecStartPre=/usr/bin/sha256sum --check --quiet /home/u/.local/share/kinbot/bun.sha256",
+      "ExecStartPre=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.kinbot/runtime/current/server/cli.mjs address verify-copy",
+      "ExecStart=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.local/share/kinbot/portless/0.19.0/dist/cli.js proxy start --foreground --https -p 443 --skip-trust",
+    ]);
+    assert.ok(
+      execLines[0].startsWith("ExecStartPre=/usr/bin/sha256sum"),
+      "the system's own program decides first, before any Bun runs",
+    );
+    assert.ok(!text.includes("/.bun/bin/bun"), "never the person's own bun, which a bot may be able to write");
+    assert.deepEqual(proxyArgs("/x/cli.js").slice(0, 3), ["/x/cli.js", "proxy", "start"]);
+  },
+);
 
 test(
   "Bun, run the way the unit runs it, ignores a bunfig.toml (a preload is code) in $HOME, in the folder it runs in and beside the script",
-  { skip: !findBun() && "no bun" },
+  { skip: needsPortlessHost.skip || (!findBun() && "no bun") },
   () => {
     const dir = temp("kb-bunfig-");
     mkdirSync(path.join(dir, "sub"));
@@ -1651,26 +1664,30 @@ test("a proxy that already runs with an unconstrained CA the computer ALREADY tr
   assert.deepEqual([w.root, w.state.asked], [[], 0]);
 });
 
-test("a portless folder that is a link, or open to others, stops the setup before anything is done", async () => {
-  const linked = world("linux");
-  const elsewhere = path.join(path.dirname(linked.home), "elsewhere");
-  mkdirSync(elsewhere, { mode: 0o700 });
-  symlinkSync(elsewhere, linked.stateDir);
-  const result = await setupAddress(linked.deps);
-  assert.equal(!result.ok && result.reason, "state-folder");
-  assert.match(lines(result), /is a link, so it can't be trusted/);
-  assert.deepEqual([linked.root, linked.exec, linked.state.asked, linked.s.caMade], [[], [], 0, 0]);
-  const open = world("linux");
-  mkdirSync(open.stateDir);
-  chmodSync(open.stateDir, 0o777);
-  const second = await setupAddress(open.deps);
-  assert.equal(!second.ok && second.reason, "state-folder");
-  assert.match(lines(second), /can be written by other users/);
-  const data = world("linux");
-  mkdirSync(path.dirname(data.dataDir), { recursive: true });
-  symlinkSync(elsewhere, data.dataDir);
-  assert.equal(!(await setupAddress(data.deps)).ok, true, "the data folder too");
-});
+test(
+  "a portless folder that is a link, or open to others, stops the setup before anything is done",
+  needsPortlessHost,
+  async () => {
+    const linked = world("linux");
+    const elsewhere = path.join(path.dirname(linked.home), "elsewhere");
+    mkdirSync(elsewhere, { mode: 0o700 });
+    symlinkSync(elsewhere, linked.stateDir);
+    const result = await setupAddress(linked.deps);
+    assert.equal(!result.ok && result.reason, "state-folder");
+    assert.match(lines(result), /is a link, so it can't be trusted/);
+    assert.deepEqual([linked.root, linked.exec, linked.state.asked, linked.s.caMade], [[], [], 0, 0]);
+    const open = world("linux");
+    mkdirSync(open.stateDir);
+    chmodSync(open.stateDir, 0o777);
+    const second = await setupAddress(open.deps);
+    assert.equal(!second.ok && second.reason, "state-folder");
+    assert.match(lines(second), /can be written by other users/);
+    const data = world("linux");
+    mkdirSync(path.dirname(data.dataDir), { recursive: true });
+    symlinkSync(elsewhere, data.dataDir);
+    assert.equal(!(await setupAddress(data.deps)).ok, true, "the data folder too");
+  },
+);
 
 test("the journal: what is about to change is in the record BEFORE the root command that changes it", async () => {
   const seen: Record<string, Changes> = {};
@@ -1960,24 +1977,28 @@ test("removal for a proxy Kinbot only reused removes its route and nothing else:
   assert.equal(readRecord(w.kinbotHome, w.home), null);
 });
 
-test("the proxy's service runs Kinbot's own copy of Bun, made in a folder bots only read, and a failure takes the copy away again", async () => {
-  const w = world("linux");
-  const result = await setupAddress(w.deps);
-  assert.equal(result.ok, true, lines(result));
-  assert.equal(readFileSync(path.join(w.dataDir, "bun", "bun"), "utf8"), "bun");
-  assert.ok(readFileSync(proxyUnitFile(w.home), "utf8").includes(`${w.dataDir}/bun/bun`));
-  const failed = world("linux", { systemctlEnableFails: true });
-  await setupAddress(failed.deps);
-  assert.equal(existsSync(path.join(failed.dataDir, "bun")), false);
-  const noBun = world("linux");
-  noBun.deps.copyBun = () => {
-    throw new Error("can't read it");
-  };
-  const refused = await setupAddress(noBun.deps);
-  assert.equal(!refused.ok && refused.reason, "proxy-failed");
-  assert.match(lines(refused), /A copy of Bun for the proxy couldn't be made \(can't read it\)/);
-  assertUntouched(noBun);
-});
+test(
+  "the proxy's service runs Kinbot's own copy of Bun, made in a folder bots only read, and a failure takes the copy away again",
+  needsPortlessHost,
+  async () => {
+    const w = world("linux");
+    const result = await setupAddress(w.deps);
+    assert.equal(result.ok, true, lines(result));
+    assert.equal(readFileSync(path.join(w.dataDir, "bun", "bun"), "utf8"), "bun");
+    assert.ok(readFileSync(proxyUnitFile(w.home), "utf8").includes(`${w.dataDir}/bun/bun`));
+    const failed = world("linux", { systemctlEnableFails: true });
+    await setupAddress(failed.deps);
+    assert.equal(existsSync(path.join(failed.dataDir, "bun")), false);
+    const noBun = world("linux");
+    noBun.deps.copyBun = () => {
+      throw new Error("can't read it");
+    };
+    const refused = await setupAddress(noBun.deps);
+    assert.equal(!refused.ok && refused.reason, "proxy-failed");
+    assert.match(lines(refused), /A copy of Bun for the proxy couldn't be made \(can't read it\)/);
+    assertUntouched(noBun);
+  },
+);
 
 test("removal doesn't say it took the certificate out when it skipped that step, and leaves a CA that isn't the one Kinbot made", async () => {
   const { w, removeDeps } = await installedWorld();

@@ -14,6 +14,7 @@ import {
   stopWindowsGateway,
   systemdUnit,
 } from "./service.mts";
+import { needsPosixService } from "./test-platform.mts";
 
 const spec = serviceSpec({
   runtime: "node",
@@ -98,32 +99,37 @@ const recorder = (answer: (call: Call) => string = () => "") => {
   return { calls, exec };
 };
 
-test("stop and start: systemd stops and starts the unit, launchd unloads the job and loads it again", async () => {
-  const linux = recorder();
-  await stopService(spec, { platform: "linux", exec: linux.exec });
-  await startService(spec, { platform: "linux", exec: linux.exec });
-  assert.deepEqual(linux.calls, [
-    { command: "systemctl", args: ["--user", "stop", "kinbot.service"] },
-    { command: "systemctl", args: ["--user", "start", "kinbot.service"] },
-  ]);
-  const mac = recorder(({ args }) => {
-    if (args[0] === "print") throw new Error("Could not find service");
-    return "";
-  });
-  const home = mkdtempSync(path.join(tmpdir(), "tb-mac-"));
-  await stopService(spec, { platform: "darwin", exec: mac.exec });
-  assert.deepEqual(mac.calls[0].args.slice(0, 1), ["bootout"]);
-  assert.match(mac.calls[0].args[1], /^gui\/\d+\/tools\.kinbot\.gateway$/);
-  mac.calls.length = 0;
-  await startService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
-  assert.ok(
-    mac.calls.some(
-      ({ args }) =>
-        args[0] === "bootstrap" && args[2] === path.join(home, "Library", "LaunchAgents", "tools.kinbot.gateway.plist"),
-    ),
-    JSON.stringify(mac.calls),
-  );
-});
+test(
+  "stop and start: systemd stops and starts the unit, launchd unloads the job and loads it again",
+  needsPosixService,
+  async () => {
+    const linux = recorder();
+    await stopService(spec, { platform: "linux", exec: linux.exec });
+    await startService(spec, { platform: "linux", exec: linux.exec });
+    assert.deepEqual(linux.calls, [
+      { command: "systemctl", args: ["--user", "stop", "kinbot.service"] },
+      { command: "systemctl", args: ["--user", "start", "kinbot.service"] },
+    ]);
+    const mac = recorder(({ args }) => {
+      if (args[0] === "print") throw new Error("Could not find service");
+      return "";
+    });
+    const home = mkdtempSync(path.join(tmpdir(), "tb-mac-"));
+    await stopService(spec, { platform: "darwin", exec: mac.exec });
+    assert.deepEqual(mac.calls[0].args.slice(0, 1), ["bootout"]);
+    assert.match(mac.calls[0].args[1], /^gui\/\d+\/tools\.kinbot\.gateway$/);
+    mac.calls.length = 0;
+    await startService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
+    assert.ok(
+      mac.calls.some(
+        ({ args }) =>
+          args[0] === "bootstrap" &&
+          args[2] === path.join(home, "Library", "LaunchAgents", "tools.kinbot.gateway.plist"),
+      ),
+      JSON.stringify(mac.calls),
+    );
+  },
+);
 
 test("stop on Windows kills the gateway it started", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));

@@ -13,10 +13,11 @@ import {
   openOrganizationsStore,
   organizationName,
 } from "./organizations-store.mts";
+import { later } from "./test-cleanup.mts";
 
 function keysDir(t: TestContext) {
   const dir = mkdtempSync(path.join(tmpdir(), "kinbot-orgs-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
@@ -27,7 +28,7 @@ function open(t: TestContext, dir = keysDir(t)) {
     newId: () => `org_${String(++n).padStart(12, "0")}`,
     now: () => new Date((clock += 1000)).toISOString(),
   });
-  t.after(() => store.close());
+  later(t, () => store.close());
   return { store, dir };
 }
 
@@ -208,7 +209,7 @@ test("every change checks the keys' folder first", (t) => {
   const dir = keysDir(t);
   let checks = 0;
   const store = openOrganizationsStore(dir, { beforeWrite: () => void checks++ });
-  t.after(() => store.close());
+  later(t, () => store.close());
   const opened = checks;
   store.placeUnowned({ bots: [], rooms: [] });
   store.create("Empresa");

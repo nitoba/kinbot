@@ -25,6 +25,7 @@ import {
   vacuumInto,
 } from "./update-backup.mts";
 import { backupsDir } from "./update-paths.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const rows = (file: string) => {
   const db = new DatabaseSync(file);
@@ -328,17 +329,21 @@ test("the backup a restore wants is the newest one taken by the version it goes 
 
 // A bot's sandbox (and a session in a project a bot was made from) puts /dev/null over kinbot.db: it reads as a database with no tables, which
 // an update would copy as an "empty but whole" backup, and a rollback couldn't restore.
-test("a database hidden by the sandbox (a character device) is neither backed up nor replaced, with a plain message", () => {
-  const { home, dbFile } = setup();
-  assert.equal(databaseProblem(dbFile), null, "a real database is fine");
-  assert.equal(databaseProblem(path.join(home, "none.db")), null, "no database yet is fine");
-  assert.equal(databaseProblem("/dev/null"), SANDBOX_MESSAGE);
-  assert.match(SANDBOX_MESSAGE, /inside a bot sandbox.*Run it from a normal terminal/);
-  assert.throws(() => backupDatabase({ home, dbFile: "/dev/null", from: "0.2.1" }), { message: SANDBOX_MESSAGE });
-  assert.equal(latestBackup(home), null, "no backup was written");
-  const good = backupDatabase({ home, dbFile, from: "0.2.1" })!;
-  assert.throws(() => restoreDatabase({ backup: good, dbFile: "/dev/null" }), { message: SANDBOX_MESSAGE });
-});
+test(
+  "a database hidden by the sandbox (a character device) is neither backed up nor replaced, with a plain message",
+  needsSandboxHost,
+  () => {
+    const { home, dbFile } = setup();
+    assert.equal(databaseProblem(dbFile), null, "a real database is fine");
+    assert.equal(databaseProblem(path.join(home, "none.db")), null, "no database yet is fine");
+    assert.equal(databaseProblem("/dev/null"), SANDBOX_MESSAGE);
+    assert.match(SANDBOX_MESSAGE, /inside a bot sandbox.*Run it from a normal terminal/);
+    assert.throws(() => backupDatabase({ home, dbFile: "/dev/null", from: "0.2.1" }), { message: SANDBOX_MESSAGE });
+    assert.equal(latestBackup(home), null, "no backup was written");
+    const good = backupDatabase({ home, dbFile, from: "0.2.1" })!;
+    assert.throws(() => restoreDatabase({ backup: good, dbFile: "/dev/null" }), { message: SANDBOX_MESSAGE });
+  },
+);
 
 test("a database with no tables is not one to back up, and a backup with no tables is not one to put back", () => {
   const { home, dbFile } = setup();

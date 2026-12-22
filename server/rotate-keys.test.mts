@@ -410,14 +410,18 @@ test("a journal cut off in its own write is treated as before the swap", async (
   assert.equal(await f.rotation.pending(), false);
 });
 
-test("the journal and the staging copies are owner-only", async () => {
-  const f = await install();
-  f.crashAt("swapping");
-  await assert.rejects(f.rotation.run(), Killed);
-  const dir = path.join(f.keys, "rotation");
-  for (const file of [path.join(dir, "journal.json"), path.join(dir, "next", "key"), path.join(dir, "prev", "key")])
-    assert.equal(statSync(file).mode & 0o077, 0, `${path.basename(file)} is closed to others`);
-});
+test(
+  "the journal and the staging copies are owner-only",
+  { skip: process.platform === "win32" && "POSIX modes" },
+  async () => {
+    const f = await install();
+    f.crashAt("swapping");
+    await assert.rejects(f.rotation.run(), Killed);
+    const dir = path.join(f.keys, "rotation");
+    for (const file of [path.join(dir, "journal.json"), path.join(dir, "next", "key"), path.join(dir, "prev", "key")])
+      assert.equal(statSync(file).mode & 0o077, 0, `${path.basename(file)} is closed to others`);
+  },
+);
 
 // ---- the review of #195: the router and the voice service as they really are, a restart, and what the journal holds ----
 

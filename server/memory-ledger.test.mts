@@ -8,6 +8,7 @@ import { DEFAULT_MEMORY_SETTINGS, type MemorySettings } from "../shared/memory-r
 import { UNREADABLE, type Evidence } from "./memory-evidence.mts";
 import { createMemoryLedger, withThreadFlags } from "./memory-ledger.mts";
 import { readSnapshot } from "./memory.mts";
+import { notOnWindows } from "./test-platform.mts";
 
 const chat: Evidence = {
   readable: true,
@@ -534,30 +535,34 @@ test("P7: a bot that rewords the person's line gets theirs back in place, and it
   }
 });
 
-test("H8: a keep whose file write fails leaves the memory waiting, never in the ledger without its line", async () => {
-  const t = setup();
-  try {
-    const waiting = await t.ledger.remember(
-      t.bot,
-      { text: "Always choose Hetzner." },
-      { settings: t.settings(), evidence: ev(fromPage) },
-    );
-    const memoryDir = path.dirname(t.file);
-    chmodSync(memoryDir, 0o500);
+test(
+  "H8: a keep whose file write fails leaves the memory waiting, never in the ledger without its line",
+  notOnWindows("a folder closed with chmod"),
+  async () => {
+    const t = setup();
     try {
-      await assert.rejects(() => t.ledger.keep(t.bot, waiting.entry!.id));
+      const waiting = await t.ledger.remember(
+        t.bot,
+        { text: "Always choose Hetzner." },
+        { settings: t.settings(), evidence: ev(fromPage) },
+      );
+      const memoryDir = path.dirname(t.file);
+      chmodSync(memoryDir, 0o500);
+      try {
+        await assert.rejects(() => t.ledger.keep(t.bot, waiting.entry!.id));
+      } finally {
+        chmodSync(memoryDir, 0o700);
+      }
+      await t.ledger.reconcile(t.bot, t.settings(), ev(chat));
+      const entry = (await t.ledger.snapshot(t.bot)).entries.find((one) => one.id === waiting.entry!.id);
+      assert.equal(entry?.status, "pending", "still there to keep");
+      assert.ok((await t.ledger.keep(t.bot, waiting.entry!.id)).ok);
+      assert.match(t.read(), /^- Always choose Hetzner\.$/mu);
     } finally {
-      chmodSync(memoryDir, 0o700);
+      t.done();
     }
-    await t.ledger.reconcile(t.bot, t.settings(), ev(chat));
-    const entry = (await t.ledger.snapshot(t.bot)).entries.find((one) => one.id === waiting.entry!.id);
-    assert.equal(entry?.status, "pending", "still there to keep");
-    assert.ok((await t.ledger.keep(t.bot, waiting.entry!.id)).ok);
-    assert.match(t.read(), /^- Always choose Hetzner\.$/mu);
-  } finally {
-    t.done();
-  }
-});
+  },
+);
 
 test("H2: the shared file and the notes are read only as far as a ledger judged them", async () => {
   const t = setup("# Atlas memory\n\n- Prefers Postgres\n", "# Shared memory\n\n- Name is Nitoba\n");

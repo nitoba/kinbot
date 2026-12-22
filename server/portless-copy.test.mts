@@ -21,6 +21,7 @@ import {
   treeDigest,
 } from "./portless-copy.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { needsPortlessHost } from "./test-platform.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const roots: string[] = [];
@@ -156,25 +157,29 @@ test(
   },
 );
 
-test("a data folder that is a link, or open to others, is not where the proxy's program is kept", () => {
-  const p = fakePackage();
-  const dir = temp();
-  const real = path.join(dir, "real");
-  mkdirSync(real, { mode: 0o700 });
-  symlinkSync(real, path.join(dir, "kinbot"));
-  assert.throws(
-    () => stableEntry({ bundled: p.dir, dataDir: path.join(dir, "kinbot"), digest: p.digest }),
-    /is a link/,
-  );
-  const source = path.join(dir, "bun");
-  writeFileSync(source, "x", { mode: 0o755 });
-  assert.throws(() => copyBun({ source, dataDir: path.join(dir, "kinbot") }), /is a link/);
-  const open = path.join(dir, "open");
-  mkdirSync(open);
-  chmodSync(open, 0o777);
-  assert.throws(
-    () => stableEntry({ bundled: p.dir, dataDir: open, digest: p.digest }),
-    /can be written by other users/,
-  );
-  assert.equal(existsSync(path.join(real, "portless")), false, "nothing was written through the link");
-});
+test(
+  "a data folder that is a link, or open to others, is not where the proxy's program is kept",
+  needsPortlessHost,
+  () => {
+    const p = fakePackage();
+    const dir = temp();
+    const real = path.join(dir, "real");
+    mkdirSync(real, { mode: 0o700 });
+    symlinkSync(real, path.join(dir, "kinbot"));
+    assert.throws(
+      () => stableEntry({ bundled: p.dir, dataDir: path.join(dir, "kinbot"), digest: p.digest }),
+      /is a link/,
+    );
+    const source = path.join(dir, "bun");
+    writeFileSync(source, "x", { mode: 0o755 });
+    assert.throws(() => copyBun({ source, dataDir: path.join(dir, "kinbot") }), /is a link/);
+    const open = path.join(dir, "open");
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    assert.throws(
+      () => stableEntry({ bundled: p.dir, dataDir: open, digest: p.digest }),
+      /can be written by other users/,
+    );
+    assert.equal(existsSync(path.join(real, "portless")), false, "nothing was written through the link");
+  },
+);

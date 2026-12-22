@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile, stat, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, writeFile, stat, rm } from "node:fs/promises";
+import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import http from "node:http";
@@ -132,6 +133,29 @@ test("vault refuses a wrong key or a tampered file without overwriting it", asyn
     await assert.rejects(() => createVault({ file: t.file, keyFile: t.keyFile }).list(), /decrypt/);
   } finally {
     await t.cleanup();
+  }
+});
+
+test("the key's file is never seen half made: everyone starting at once gets the same whole key", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vault-key-"));
+  try {
+    for (let round = 0; round < 40; round++) {
+      const file = path.join(dir, `r${round}`, ".vault-key");
+      const making = Promise.all(Array.from({ length: 8 }, () => loadOrCreateKey(file)));
+      // What a Kinbot ended at any moment would leave.
+      for (let size: number | undefined; size === undefined; await new Promise((resolve) => setImmediate(resolve))) {
+        size = statSync(file, { throwIfNoEntry: false })?.size;
+        assert.ok(size === undefined || size === 32, `${size} bytes`);
+      }
+      const keys = await making;
+      const kept = await readFile(file);
+      assert.equal(kept.length, 32);
+      assert.ok(keys.every((key) => key.equals(kept)));
+      assert.deepEqual(await readdir(path.dirname(file)), [".vault-key"], "nothing is left beside it");
+      if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

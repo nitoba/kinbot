@@ -10,7 +10,31 @@ export type FieldKind = "to" | "amount" | "when" | "from" | "code";
 export type CallValue = { value: string; amount?: number; currency?: string; date?: string };
 export type CallField = CallValue & { kind: FieldKind; path: string };
 /** A value that is not what was asked before. A side that wasn't there is null. */
-export type CallChange = { kind: FieldKind | "other"; path: string; before: CallValue | null; after: CallValue | null };
+export type CallChange = {
+  kind: FieldKind | "other";
+  path: string;
+  before: CallValue | null;
+  after: CallValue | null;
+  /** It changed where the card can't show it: past what fits, or behind a mask. */
+  unseen?: boolean;
+};
+
+/** What isn't plain to see in a call and must be said on its card, highlighted. */
+export type CallWarning = {
+  kind:
+    | "recipients-hidden" // `count` recipients (or the end of one) don't fit
+    | "recipients-differ" // two values name who it goes to, and not the same
+    | "currencies" // `values`: the currencies it says, more than one
+    | "unknown" // `values`: the names of values Kinbot doesn't recognise
+    | "lookalike" // `values`: recipients whose letters may be drawn like others
+    | "invisible" // characters nobody can see
+    | "more-values" // values that don't fit
+    | "mail-unread" // a whole e-mail that couldn't be read
+    | "mail-formatted" // an e-mail with only a formatted version
+    | "mail-two-versions"; // the formatted version says other words than the plain one
+  count?: number;
+  values?: string[];
+};
 
 /** What "Always" would allow, or does: this tool, this recipient, up to this much. */
 export type CallLimit = { recipient: string; others: number; max: { amount: number; currency?: string } | null };
@@ -23,10 +47,16 @@ export type CallSubject =
       tool: string;
       toolTitle: string;
       marks: ToolMark[];
+      /** How many times the bot asked for this same call at once, when it is more than one. */
+      times?: number;
       fields: CallField[];
       /** Every argument, secrets masked, as text. */
       details: { path: string; value: string }[];
+      /** What must be said before anyone answers. */
+      warnings?: CallWarning[];
       changed: CallChange[];
+      /** Changes left out of `changed`, when there are too many. */
+      changedMore?: number;
       /** Whether what is different from was already approved (and not used), or only asked. */
       before: "approved" | "asked" | null;
       /** Offered only when the call can be limited. */
@@ -49,6 +79,8 @@ export type CallApprovalView = {
   decidedAt: string | null;
   decidedBy: string | null;
   subject: CallSubject;
+  /** The conversations it may have been asked from, for showing it only there; empty when that isn't known. */
+  from: { threadId: string; roomId: string | null }[];
   /** Whether who is looking may answer it, and may make it "always". */
   mayAnswer: boolean;
   mayAlways: boolean;

@@ -5,7 +5,7 @@
 // Executor's own tools: `skills`, `search` and `describe` only read what there is. `call` names each app tool it calls, so each is
 // checked. `execute` runs any program, in which nothing can be checked, so a limited bot doesn't get it, nor anything this list
 // doesn't name. `resume` continues only a program a checked `call` of the same bot left waiting.
-import { callHash, HOLD_MS, type CallApprovals, type CallRequest } from "./call-approvals.mts";
+import { callHash, HOLD_MS, type CallApprovals, type CallPlace, type CallRequest } from "./call-approvals.mts";
 import { changes, destination, plain, toolSubject, type ToolSubject } from "./call-subject.mts";
 import type { ToolAccess } from "./tool-access.mts";
 import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
@@ -75,8 +75,8 @@ export type ToolGateDeps = {
   access: Pick<ToolAccess, "limited" | "check" | "server" | "sawServer">;
   approvals: Pick<CallApprovals, "ensure" | "related" | "held" | "take" | "wait" | "get" | "block">;
   botName: (slug: string) => Promise<string>;
-  /** The rooms of the people whose turn the bot is answering: who may approve there may approve this call. */
-  rooms?: (slug: string) => Promise<string[]>;
+  /** The conversations a call may come from (call-origin.mts), of `threadId` when that is known; none when it can't be told. */
+  origin?: (slug: string, threadId?: string | null) => Promise<CallPlace[]>;
   /** Which Executor this bot's calls go to: part of what is approved. */
   executorKey?: (slug: string) => string | null;
   /** Takes what must not be shown out of a value. */
@@ -121,7 +121,7 @@ export function createToolGate({
   access,
   approvals,
   botName,
-  rooms = async () => [],
+  origin = async () => [],
   executorKey = () => null,
   mask = (text) => text,
   allowedByRule = async () => false,
@@ -129,7 +129,14 @@ export function createToolGate({
   log = () => {},
 }: ToolGateDeps) {
   /** A program Executor paused, by its request id: the checked calls that left it waiting. */
-  const paused = new Map<string, { slug: string; calls: { app: string; tool: string }[]; approved: boolean }>();
+  type Asker = { slug: string; calls: { app: string; tool: string }[]; approved: boolean };
+  const paused = new Map<string, Asker>();
+  /**
+   * What Executor asked the bot in the middle of a checked call (an elicitation), by the bot and the question's id. Ids start over
+   * in each session, so two questions may share one: then the answer must be allowed for both.
+   */
+  const questions = new Map<string, Asker[]>();
+  const questionKey = (slug: string, id: unknown) => `${slug}\n${JSON.stringify(id)}`;
 
   /**
    * The request this call is another version of, for "the value changed": one still waiting for the same destination, or one
@@ -151,10 +158,15 @@ export function createToolGate({
    * Whether these calls may run now: all or none. A call that asks is held for the person's answer; an approval is used once, by
    * the exact call it was given for, and what the owner set is read again at that moment.
    */
-  async function decide(slug: string, calls: readonly GateCall[], signal?: AbortSignal): Promise<GateVerdict> {
+  async function decide(
+    slug: string,
+    calls: readonly GateCall[],
+    signal?: AbortSignal,
+    threadId?: string | null,
+  ): Promise<GateVerdict> {
     let waiting: CallRequest[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
-      const asks: { call: GateCall; hash: string; base: SubjectBase }[] = [];
+      const asking = new Map<string, { call: GateCall; base: SubjectBase; times: number }>();
       for (const call of calls) {
         const found = await access.check(slug, call.app, call.tool);
         if (!found.ok) return { ok: false, text: WHY[found.why] };
@@ -173,13 +185,24 @@ export function createToolGate({
             text: `No access: the owner hasn't let you use "${base.toolTitle}" in ${base.appName}. Nothing ran. Say so in the conversation and don't try another way to do it.`,
           };
         }
-        if (found.level === "ask" && !(await allowedByRule(slug, call.app, call.tool, call.input)))
-          asks.push({
-            call,
-            hash: callHash({ on: executorKey(slug), app: call.app, tool: call.tool, input: call.input }),
-            base,
-          });
+        if (found.level === "ask" && !(await allowedByRule(slug, call.app, call.tool, call.input))) {
+          const same = callHash({ app: call.app, tool: call.tool, input: call.input });
+          asking.set(same, { call, base, times: (asking.get(same)?.times ?? 0) + 1 });
+        }
       }
+      // The same call written twice is one request that says so, and its approval is for that many times: never for one of them.
+      const asks = [...asking.values()].map(({ call, base, times }) => ({
+        call,
+        base,
+        times,
+        hash: callHash({
+          on: executorKey(slug),
+          app: call.app,
+          tool: call.tool,
+          input: call.input,
+          ...(times > 1 ? { times } : {}),
+        }),
+      }));
       if (!asks.length) return { ok: true, approved: false };
       if (
         await approvals.take(
@@ -191,19 +214,25 @@ export function createToolGate({
       if (attempt) break;
       waiting = [];
       const bot = { slug, name: await botName(slug) };
-      const people = await rooms(slug).catch(() => []);
+      const from = await origin(slug, threadId).catch(() => []);
       /** The requests of this very call: two of them are two things asked, never one changed. */
       const batch = new Set<string>();
-      for (const { call, hash, base } of asks) {
+      for (const { call, hash, base, times } of asks) {
         const group = `tool:${call.app}.${call.tool}`;
-        const { subject, rule } = toolSubject(call.input, base, mask);
+        const { subject, rule, prints } = await toolSubject(call.input, base, mask);
+        if (times > 1) subject.times = times;
         const before = await changedFrom(slug, group, subject, batch);
         if (before && before.hash !== hash) {
-          subject.changed = changes(before.subject, subject);
+          const { list, more } = changes(before, { subject, prints });
+          // The hash says it is another call: with nothing to point at, that much is said.
+          subject.changed = list.length
+            ? list
+            : [{ kind: "other", path: "…", before: null, after: null, unseen: true }];
+          if (more) subject.changedMore = more;
           subject.before = before.state === "approved" ? "approved" : "asked";
         }
         const request = await approvals.ensure(
-          { bot, hash, group, subject, rooms: people, ...(rule ? { rule } : {}) },
+          { bot, hash, group, subject, from, prints, ...(rule ? { rule } : {}) },
           // A request nobody is waiting on any more, for the same destination with other values, is the old one.
           (old) =>
             !batch.has(old.id) &&
@@ -238,8 +267,18 @@ export function createToolGate({
   /** Remembers the program a checked call left waiting, from the answer Executor gave it. */
   function watcher(slug: string, calls: readonly GateCall[], approved: boolean) {
     let text = "";
+    const asker = { slug, calls: calls.map(({ app, tool }) => ({ app, tool })), approved };
     const bind = (message: unknown) => {
-      if (!record(message) || !record(message.result)) return;
+      if (!record(message)) return;
+      if (typeof message.method === "string" && message.id !== undefined && message.id !== null) {
+        const key = questionKey(slug, message.id);
+        const askers = [...(questions.get(key) ?? []), asker].slice(-20);
+        questions.delete(key);
+        questions.set(key, askers);
+        if (questions.size > MAX_TRACKED) questions.delete(questions.keys().next().value!);
+        return;
+      }
+      if (!record(message.result)) return;
       const result = message.result;
       let body: unknown = result.structuredContent;
       if (!record(body) && Array.isArray(result.content))
@@ -249,7 +288,7 @@ export function createToolGate({
       if (!record(body) || (body.status !== "approval-required" && body.status !== "input-required")) return;
       if (typeof body.requestId !== "string" || body.requestId.length > 100) return;
       paused.delete(body.requestId);
-      paused.set(body.requestId, { slug, calls: calls.map(({ app, tool }) => ({ app, tool })), approved });
+      paused.set(body.requestId, asker);
       if (paused.size > MAX_TRACKED) paused.delete(paused.keys().next().value!);
     };
     const tryParse = (part: string) => {
@@ -287,6 +326,11 @@ export function createToolGate({
       return gone;
     const entry = paused.get(args.requestId);
     if (!entry || entry.slug !== slug) return gone;
+    return mayGoOn(slug, entry, response);
+  }
+
+  /** Whether what a checked call left waiting may go on with this yes: what the owner set is read again. */
+  async function mayGoOn(slug: string, entry: Asker, response: Json): Promise<GateVerdict> {
     const filled = record(response.content) && Object.keys(response.content).length > 0;
     for (const call of entry.calls) {
       const found = await access.check(slug, call.app, call.tool);
@@ -304,6 +348,17 @@ export function createToolGate({
       }
     }
     return { ok: true, approved: entry.approved };
+  }
+
+  /** Whether the bot's yes to a question of Executor's may pass: only to one asked in the middle of a call it may still make. */
+  async function answers(slug: string, message: Json): Promise<boolean> {
+    if (!record(message.result) || message.result.action !== "accept") return true;
+    const key = questionKey(slug, message.id);
+    const askers = questions.get(key);
+    if (!askers) return false;
+    for (const asker of askers) if (!(await mayGoOn(slug, asker, message.result)).ok) return false;
+    questions.delete(key);
+    return true;
   }
 
   type Passed = { body: Buffer; watch?: (chunk: string, ended: boolean) => void };
@@ -329,7 +384,11 @@ export function createToolGate({
     for (const message of messages) {
       if (!record(message)) return { status: 400, reply: { error: "Bad request body." } };
       const method = message.method;
-      if (method === undefined) continue; // The client's answer to something Executor asked
+      if (method === undefined) {
+        // The client's answer to something Executor asked
+        if (await answers(slug, message)) continue;
+        return { status: 403, reply: { error: "This bot has no access to what that question was about any more." } };
+      }
       if (typeof method === "string" && (OPEN_METHODS.has(method) || method.startsWith("notifications/"))) continue;
       if (method !== "tools/call")
         return {
@@ -385,6 +444,7 @@ export function createToolGate({
     sent: unknown,
     list: () => Promise<ToolFacts[]>,
     signal?: AbortSignal,
+    threadId?: string | null,
   ): Promise<Refused | null> {
     const found = await access.server(slug, name);
     if (found.state === "unchanged") return null;
@@ -415,11 +475,12 @@ export function createToolGate({
         };
       const params = record(message.params) ? message.params : {};
       if (typeof params.name !== "string" || !params.name) return answer(message, WHY["unknown-tool"]);
-      if (!found.listed) await list().then((tools) => access.sawServer(slug, name, tools));
+      if (!found.has(params.name)) await list().then((tools) => access.sawServer(slug, name, tools));
       const verdict = await decide(
         slug,
         [{ app: `mcp:${name}`, tool: params.name, input: params.arguments ?? null }],
         signal,
+        threadId,
       );
       if (!verdict.ok) return answer(message, verdict.text);
     }

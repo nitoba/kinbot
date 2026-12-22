@@ -146,7 +146,8 @@ import {
 } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
-import { createFineAccess } from "./fine-access.mts";
+import { createFineAccess, VAULT_MARK } from "./fine-access.mts";
+import { createCallOrigin } from "./call-origin.mts";
 import { carryAsks, createVaultAskStore } from "./vault-asks.mts";
 import { profilePlaces } from "./profile-move-read.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
@@ -378,7 +379,7 @@ import { createBotSessionRoutes, createBotSessions, type SessionBot, type Sessio
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
 import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
-import { createVaultRoutes } from "./routes/vault.mts";
+import { createVaultRoutes, itemName } from "./routes/vault.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
 import {
   createOrganizationsGuard,
@@ -3563,6 +3564,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
           publicUrl: botExecutor.publicUrl,
           organization: botExecutor.organization,
           skippedApps: (botExecutor as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
+          limited: await fineAccess.access.limitedNow(bot.slug).catch(() => false), // ("Acesso fino") no programs, only its apps' tools
         }
       : null;
   const memory = snapshot ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
@@ -4506,6 +4508,7 @@ const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 // ("Acesso fino") What each bot may do in each app, the calls that wait for a person, and who may answer them.
 const fineAccess = createFineAccess({
   keysDir,
+  dataDir: appDir,
   checkKeys,
   // Every bot there is, one whose bot.json can't be read or whose disk isn't mounted included (as the Vault's lists do).
   existingBots: async () => {
@@ -4536,9 +4539,11 @@ const fineAccess = createFineAccess({
     ];
   },
   bot: async (slug) => getBot(slug),
-  guestRooms: async (slug) => [
-    ...new Set((await guestToolGuard.working(slug)).flatMap((turn) => (turn.roomId ? [turn.roomId] : []))),
-  ],
+  origin: createCallOrigin({
+    rooms: () => threadRooms(),
+    threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
+    projectOf: botProject,
+  }),
   rights: (personId, slug) => botRights(personId, slug),
   organizationPeople: (slug) => {
     const org = organizationsLink.store()?.botOrganization(slug);
@@ -4552,11 +4557,17 @@ const fineAccess = createFineAccess({
     void channelHub.needsYou(payload as Parameters<typeof channelHub.needsYou>[0]).catch(() => {});
     return pushStore.send(payload as Parameters<typeof pushStore.send>[0], { audience });
   },
-  tellBot: async (slug, text) => {
-    const bot = await getBot(slug);
-    if (!bot?.mainThreadId) return console.log(`[approvals] ${slug} has no conversation to tell`);
-    await (botPoster ??= makeAlertPost())(bot.mainThreadId, text);
+  tellBot: async (slug, text, threadId) => {
+    const at = threadId ?? (await getBot(slug))?.mainThreadId;
+    if (!at) return console.log(`[approvals] ${slug} has no conversation to tell`);
+    await (botPoster ??= makeAlertPost())(at, text, undefined, slug);
   },
+  revoke: (slug) => void executorProxy.revoke(slug),
+  instructions: (slug) =>
+    void (async () => {
+      const bot = await getBot(slug);
+      if (bot) await writeAgentsMd(bot, await getSettings());
+    })().catch((error: Error) => console.warn(`[tool-access] ${slug}'s instructions weren't written:`, error.message)),
   emit: (event, data) => events.emit(event, data),
   record(req, slug, kind, details, subject) {
     const principal = gatePrincipalOf(req);
@@ -4571,6 +4582,18 @@ const fineAccess = createFineAccess({
     });
   },
   loginIds: async () => (await vault.list()).flatMap((item) => (item.type === "login" ? [item.id] : [])),
+  dropTokens: (id) => botTools.dropTokens(id),
+  recordVault: async (req, id, on) => {
+    const item = await vault.get(id).catch(() => null);
+    actionLogWire.note(req, organizationsLink.store()?.vaultItemOrganization(id), {
+      kind: "vault.ask",
+      subject: { id, ...(itemName(item) ? { name: itemName(item) } : {}) },
+      details: { on },
+    });
+  },
+  recordReset: (req, kind) => {
+    for (const { id } of organizationsLink.store()?.list() ?? []) actionLogWire.note(req, id, { kind });
+  },
   vaultVisible: (req) =>
     vaultOrganizations.inScope(
       vaultOrganizations.ownerScope(new URL(req.url ?? "/", "http://gateway").searchParams.get("org")),
@@ -4889,7 +4912,11 @@ const profileMove = createProfileMove({
   // ("Acesso fino") The profile's logins that asked before each use ask here too.
   carryVaultAsks: (id, ids) =>
     carryAsks(
-      createVaultAskStore({ file: path.join(profilePlaces(profileRoot, homedir(), id).keysDir, "vault-ask.json") }),
+      ((places) =>
+        createVaultAskStore({
+          file: path.join(places.keysDir, "vault-ask.json"),
+          markFile: path.join(places.appDir, VAULT_MARK),
+        }))(profilePlaces(profileRoot, homedir(), id)),
       fineAccess.vaultAsks,
       ids,
     ),
@@ -7830,9 +7857,17 @@ const server = http.createServer(async (req, res) => {
     }
     // (#306) The Executor of the organization the page is in.
     // ("Acesso fino") Before anything is connected or changed in Executor, what is connected now is written down.
-    if (p.startsWith("/api/executor") && req.method !== "GET") await fineAccess.baseline();
+    if (p.startsWith("/api/executor") && req.method !== "GET") {
+      await fineAccess.baseline();
+      res.once("finish", () => fineAccess.access.invalidate()); // and what there is after it is read again
+    }
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
     if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
+    // ("Acesso fino") The bots that connecting this app would limit, said before it is connected.
+    if (p === "/api/executor/programs" && req.method === "GET")
+      return send(res, 200, {
+        bots: await fineAccess.losesPrograms(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5)),
+      });
     if (p === "/api/executor/catalog" && req.method === "GET")
       return send(
         res,
@@ -7881,6 +7916,7 @@ const server = http.createServer(async (req, res) => {
       }
       const client = executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!);
       const found = await client.connection(id);
+      if (found.status === "completed") fineAccess.access.invalidate(); // ("Acesso fino") a new app counts at once
       await actionLogWire.appConnection(req, found, async (app) => (await client.app(app)).name); // (stage 4)
       return send(res, 200, found);
     }

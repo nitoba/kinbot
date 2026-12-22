@@ -18,6 +18,7 @@ import { Modal, Pill, Switch } from "./ui";
 import { Bone, Chip, Empty, ErrorNote, Loading, Note, Row, Rows, Tile } from "./kinbot/finish";
 import { BotsOn, Faces } from "./kinbot/ConnectorParts";
 import { useExecutorBots } from "./kinbot/useExecutorBots";
+import { ProgramsNote } from "./kinbot/ProgramsNote";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
 import { parseSkills, type ProviderSkill } from "../lib/skillsApi";
@@ -825,6 +826,7 @@ export function ConnectApps({
                 </Pill>
               }
             />
+            <ProgramsNote app={[view.entry.id]} className="apps-detail-note" />
             <p className="apps-detail-foot">
               <ShieldCheckIcon size={14} aria-hidden="true" />
               <span>
@@ -856,6 +858,7 @@ export function ConnectApps({
                 {t("apps.accountsUnchecked")}
               </Note>
             )}
+            {appTone(view.app) !== "connected" && <ProgramsNote app={[view.app.slug]} className="apps-detail-note" />}
             {executorBots.label && (
               <Rows className="apps-who">
                 <Row

@@ -35,6 +35,15 @@ export function canonical(value: unknown): string {
 }
 export const callHash = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 
+/** A conversation a call may come from. */
+export type CallPlace = {
+  threadId: string;
+  /** The room it is, and the channel a discussion is under; empty for a bot's own chat. */
+  rooms: string[];
+  /** A person's private chat with the bot. */
+  privateChat: boolean;
+};
+
 export type CallRequest = {
   id: string;
   bot: { slug: string; name: string };
@@ -42,10 +51,12 @@ export type CallRequest = {
   /** What two requests must share to be "the same thing asked again, changed": the tool, or the login and its use. */
   group: string;
   subject: CallSubject;
-  /** The rooms of the people whose turn the call is for: who may approve there may approve this. */
-  rooms: string[];
+  /** The conversations the call may come from; none when that couldn't be told. */
+  from: CallPlace[];
   /** What "Always" would cover (call-subject.mts), kept as hashes; never sent to the page. */
   rule?: AlwaysSpec;
+  /** A hash of each value, to tell that one changed where the card can't show it; never sent to the page. */
+  prints?: Record<string, string>;
   state: CallState;
   createdAt: string;
   expiresAt: string;
@@ -53,7 +64,7 @@ export type CallRequest = {
   decidedBy: string | null;
 };
 
-export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "rooms" | "rule">;
+export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "from" | "rule" | "prints">;
 
 const failure = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -345,6 +356,7 @@ export const viewOf = (
   decidedAt: request.decidedAt,
   decidedBy: request.decidedBy,
   subject: request.subject,
+  from: (request.from ?? []).map(({ threadId, rooms }) => ({ threadId, roomId: rooms[0] ?? null })),
   mayAnswer,
   mayAlways,
 });
@@ -380,7 +392,7 @@ export function createCallApprovalRoutes({
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
-  /** Makes the request's limited "Always", before it is approved. */
+  /** Makes the request's limited "Always", once this yes was the answer that counted. */
   always?: (request: CallRequest) => Promise<void>;
   /** A person answered, for the action log. */
   answered?: (req: IncomingMessage, request: CallRequest, decision: "approve" | "deny", always: boolean) => void;
@@ -412,11 +424,25 @@ export function createCallApprovalRoutes({
       if (forever && (!who.mayAlways || request.subject.kind !== "tool" || !request.subject.limit))
         return (send(res, 403, { error: "This can't be allowed for always.", code: "no-always" }, noStore), true);
       try {
-        if (forever && request.state === "pending") await always(request);
         const done = await approvals.decide(id, body.decision, who.name);
-        answered(req, done, body.decision, forever);
+        // Only now: a refusal given at the same moment by someone else leaves no rule behind.
+        const saved =
+          forever &&
+          (await always(done).then(
+            () => true,
+            () => false,
+          ));
+        answered(req, done, body.decision, saved);
         return (
-          send(res, 200, { request: viewOf(done, { mayAnswer: true, mayAlways: who.mayAlways }) }, noStore),
+          send(
+            res,
+            200,
+            {
+              request: viewOf(done, { mayAnswer: true, mayAlways: who.mayAlways }),
+              ...(forever && !saved ? { alwaysFailed: true } : {}),
+            },
+            noStore,
+          ),
           true
         );
       } catch (error) {

@@ -1,8 +1,16 @@
 // The card of an approval the gateway holds ("Acesso fino", section 48 of the design): one exact call of an app. The header
 // and every label are Kinbot's; every value comes from the gateway's copy of the call and is drawn as plain text, never as
 // markup, so nothing the bot or an app wrote can pass for the card's own words.
-import { useEffect, useState } from "react";
-import type { CallApprovalView, CallSubject, CallValue, FieldKind } from "../../../../shared/call-approvals.mts";
+import { Component, useEffect, useState, type ReactNode } from "react";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
+import type {
+  CallApprovalView,
+  CallChange,
+  CallSubject,
+  CallValue,
+  CallWarning,
+  FieldKind,
+} from "../../../../shared/call-approvals.mts";
 import {
   BanIcon,
   CircleAlertIcon,
@@ -23,7 +31,7 @@ import {
   useCallApprovals,
 } from "../../lib/kinbot/callApprovals";
 import { useNow } from "../../lib/kinbot/useNow";
-import { useApp } from "../../store";
+import { toast, useApp } from "../../store";
 import { Pill } from "../ui";
 import { DrawnCheck } from "./OptionRow";
 import { Receipt } from "./Receipt";
@@ -44,13 +52,18 @@ export function amountText(amount: number, currency?: string, whole = false) {
   return fmt.number(amount, { minimumFractionDigits: 2, ...digits, maximumFractionDigits: 8 });
 }
 
+/** A date in words; one that is no day at all, as it was written. */
+function dateText(date: string, written: string) {
+  const at = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(at.getTime()) ? written : fmt.date(at, "date", "UTC");
+}
 const valueText = (value: CallValue | null) =>
   value === null
     ? t("call.changed.none")
     : value.amount !== undefined
       ? amountText(value.amount, value.currency)
       : value.date
-        ? fmt.date(new Date(`${value.date}T00:00:00Z`), "date", "UTC")
+        ? dateText(value.date, value.value)
         : value.value;
 
 function labelOf(kind: FieldKind | "other", path: string, subject: ToolSubject) {
@@ -71,7 +84,7 @@ function labelOf(kind: FieldKind | "other", path: string, subject: ToolSubject) 
     case "code":
       return t("call.field.code");
     default:
-      return path;
+      return rowName(path);
   }
 }
 
@@ -122,6 +135,49 @@ function headOf(request: CallApprovalView, subject: ToolSubject) {
   return { title, sub: `${plainTitle} · ${subject.appName} · ${subject.toolTitle}. ${why}`, changed: true };
 }
 
+/** What isn't plain to see in the call, before its values: a recipient that doesn't fit, two that disagree, hidden letters. */
+function Warnings({ warnings }: { warnings: readonly CallWarning[] }) {
+  return (
+    <ul className="kin-call-warnings">
+      {warnings.map(({ kind, count = 0, values = [] }) => (
+        <li key={kind} data-warning={kind}>
+          <TriangleAlertIcon size={15} aria-hidden="true" />
+          <span>{t(`call.warn.${kind}` as MessageKey, { count, values: values.join(", ") })}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Change({ change, subject }: { change: CallChange; subject: ToolSubject }) {
+  const label = change.path === "…" ? "" : `${labelOf(change.kind, change.path, subject)}: `;
+  return (
+    <li>
+      <span>{label}</span>
+      {change.unseen ? (
+        <ins>{t("call.changed.unseen")}</ins>
+      ) : (
+        <>
+          <del>{valueText(change.before)}</del> → <ins>{valueText(change.after)}</ins>
+        </>
+      )}
+    </li>
+  );
+}
+
+const MAIL_PARTS: Record<string, MessageKey> = {
+  Subject: "call.mail.subject",
+  Text: "call.mail.text",
+  "Formatted text": "call.mail.formatted",
+};
+/** An argument's name, with what is inside a whole e-mail ("message.raw › Text") in the person's words. */
+function rowName(path: string) {
+  const [at, part] = path.split(" › ");
+  if (!part) return path;
+  const file = /^Attachment (\d+)$/.exec(part);
+  return `${at} › ${file ? t("call.mail.attachment", { number: file[1]! }) : MAIL_PARTS[part] ? t(MAIL_PARTS[part]) : part}`;
+}
+
 /** Every argument of the call, as the gateway wrote it. */
 function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
   if (!subject.details.length) return null;
@@ -131,7 +187,7 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
       <dl className="kin-call-fields" data-mono="">
         {subject.details.map((row) => (
           <div key={row.path}>
-            <dt>{row.path}</dt>
+            <dt>{rowName(row.path)}</dt>
             <dd>{row.value}</dd>
           </div>
         ))}
@@ -144,16 +200,16 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
 function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean }) {
   return (
     <>
+      {(subject.times ?? 1) > 1 && <p className="kin-call-times">{t("call.times", { count: subject.times! })}</p>}
+      {subject.warnings && subject.warnings.length > 0 && <Warnings warnings={subject.warnings} />}
       {subject.changed.length > 0 && subject.before && (
         <div className="kin-call-changed">
           <strong>{t("call.changed.list")}</strong>
           <ul>
             {subject.changed.map((change) => (
-              <li key={change.path}>
-                <span>{labelOf(change.kind, change.path, subject)}: </span>
-                <del>{valueText(change.before)}</del> → <ins>{valueText(change.after)}</ins>
-              </li>
+              <Change key={change.path} change={change} subject={subject} />
             ))}
+            {subject.changedMore ? <li>{t("call.changed.more", { count: subject.changedMore })}</li> : null}
           </ul>
         </div>
       )}
@@ -167,10 +223,15 @@ function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean })
           ))}
         </dl>
       )}
-      {/* What is inside an e-mail sent whole is shown without being asked for. */}
+      {/* What is inside an e-mail sent whole, or was warned about, is shown without being asked for. */}
       <Details
         subject={subject}
-        open={open ?? (!subject.fields.length || subject.details.some((row) => row.path.includes("›")))}
+        open={
+          open ??
+          (!subject.fields.length ||
+            Boolean(subject.warnings?.length) ||
+            subject.details.some((row) => row.path.includes("›")))
+        }
       />
     </>
   );
@@ -179,9 +240,10 @@ function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean })
 /** "R$ 1.240,00 to AWS", or who did what in which app when the call says neither. */
 function receiptOf(request: CallApprovalView, subject: ToolSubject) {
   const amount = subject.fields.find((field) => field.kind === "amount");
-  const to = subject.fields.find((field) => field.kind === "to");
+  const [to, ...others] = subject.fields.filter((field) => field.kind === "to");
+  const missing = subject.warnings?.find((one) => one.kind === "recipients-hidden")?.count ?? 0;
   const what = amount ? valueText(amount) : `${request.bot.name} · ${subject.appName} · ${subject.toolTitle}`;
-  return to ? t("call.receipt.to", { what, to: to.value }) : what;
+  return to ? t("call.receipt.to", { what, to: recipientText(to.value, others.length + missing) }) : what;
 }
 
 /** What the answered card leaves behind: who, when, and the values that were approved. */
@@ -228,6 +290,45 @@ function Settled({ request }: { request: CallApprovalView }) {
   );
 }
 
+/**
+ * One card that can't be drawn never takes the others, or the page, with it; and it can still be refused. Approving what nobody
+ * can read isn't offered.
+ */
+class CardGuard extends Component<
+  { request: CallApprovalView; children: ReactNode },
+  { broken: boolean; failed: boolean }
+> {
+  state = { broken: false, failed: false };
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+  render() {
+    const { request, children } = this.props;
+    if (!this.state.broken) return children;
+    return (
+      <div className="kin-call-blocked kf-card" data-kin-trusted="" data-call-broken={request.id} role="alert">
+        <span aria-hidden="true" className="kin-call-blocked-icon">
+          <TriangleAlertIcon size={18} />
+        </span>
+        <span className="kin-call-blocked-copy">
+          <strong>{t("call.broken.title", { bot: request.bot.name })}</strong>
+          <span>{t(this.state.failed ? "call.failed" : "call.broken.text")}</span>
+        </span>
+        {request.state === "pending" && request.mayAnswer && (
+          <span className="kin-call-blocked-actions">
+            <Pill
+              variant="soft"
+              onClick={() => answerCall(request.id, "deny").catch(() => this.setState({ failed: true }))}
+            >
+              {t("call.deny")}
+            </Pill>
+          </span>
+        )}
+      </div>
+    );
+  }
+}
+
 export function CallApprovalCard({ request }: { request: CallApprovalView }) {
   const bot = useApp((state) => state.bots[request.bot.slug]);
   const offline = useApp((state) => state.offline);
@@ -247,6 +348,7 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
     setSending(decision);
     setFailed(null);
     answerCall(request.id, decision, always)
+      .then((alwaysFailed) => alwaysFailed && toast(t("call.alwaysFailed")))
       .catch((error: unknown) => setFailed(error instanceof Error ? error.message : t("call.failed")))
       .finally(() => setSending(null));
   };
@@ -351,22 +453,39 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
   );
 }
 
+/** The conversation whose approvals are drawn: a chat of the bot's, or a room. */
+export type CallsPlace = { threadId: string | null } | { roomId: string };
 /**
- * The approvals of these bots in a conversation (all of them on Needs you, with `bots` left out), and, where a call was refused
+ * Whether a request belongs in this conversation: one it may have been asked from. One nobody can place is on Needs you and in the
+ * bot's own chats, never in a room.
+ */
+const belongs = (request: CallApprovalView, place: CallsPlace) => {
+  const from = request.from ?? [];
+  return "roomId" in place
+    ? from.some((one) => one.roomId === place.roomId)
+    : !from.length || from.some((one) => one.threadId === place.threadId);
+};
+
+/**
+ * The approvals of these bots asked from a conversation (all of them on Needs you, with both left out), and, where a call was refused
  * for lack of access, the way to open it.
  */
 export function CallRequests({
   bots,
+  place,
   onOpenAccess,
 }: {
   bots?: readonly string[];
+  place?: CallsPlace;
   onOpenAccess?: (slug: string) => void;
 }) {
   const requests = useCallApprovals((state) => state.requests);
   const blocked = useCallApprovals((state) => state.blocked);
   const dismissed = useCallApprovals((state) => state.dismissed);
   useEffect(() => void loadCallApprovals(), []);
-  const mine = requests.filter((request) => !bots || bots.includes(request.bot.slug));
+  const mine = requests.filter(
+    (request) => (!bots || bots.includes(request.bot.slug)) && (!place || belongs(request, place)),
+  );
   const refused = blocked.filter(
     (call) => (bots?.includes(call.bot.slug) ?? false) && !dismissed.includes(blockedKey(call)),
   );
@@ -374,7 +493,9 @@ export function CallRequests({
   return (
     <div className="kin-calls" role="group" aria-label={t("call.list")}>
       {mine.map((request) => (
-        <CallApprovalCard key={request.id} request={request} />
+        <CardGuard key={request.id} request={request}>
+          <CallApprovalCard request={request} />
+        </CardGuard>
       ))}
       {onOpenAccess &&
         refused.map((call) => (

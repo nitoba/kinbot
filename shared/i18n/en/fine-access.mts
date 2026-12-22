@@ -14,7 +14,7 @@ export const EN_FINE_ACCESS = {
   "tools.level.label": "Access to {app}",
   "tools.asBefore": "As before · nothing limited",
   "tools.asBeforeNote":
-    "Apps this bot already had keep working as they did until you pick a level. New apps start at “Read and write”, asking before anything that sends, pays or deletes.",
+    "Apps this bot already had keep working as they did until you pick a level. New apps start at “Read and write”, asking before anything that sends, pays or deletes. The first limit, or a new app, turns Executor's programs off for this bot.",
   "tools.restore": "Back to how it was",
   "tools.summary.none": "None",
   "tools.summary.read": "Read only",
@@ -66,6 +66,18 @@ export const EN_FINE_ACCESS = {
   "tools.unreadable.reset": "Start over with safe defaults",
   "tools.unreadable.confirm":
     "Every bot goes to the defaults: tools that send, pay or delete ask first. The old file is kept aside.",
+  "tools.first.title": "Limit what {bot} can do?",
+  "tools.first.text":
+    "This is the first limit on this bot. With any limit, it calls the apps one tool at a time: Executor's programs, which do many steps at once, go off for it in every app. Routines that use them may stop working. You can go back to how it was in {app}.",
+  "tools.first.confirm": "Limit the bot",
+  "tools.connect.programs":
+    "Connecting this app limits {count, plural, one {# bot} other {# bots}} that had no limits: {bots}. Executor's programs, which do many steps at once, go off for {count, plural, one {it} other {them}}.",
+  "tools.connect.programsMany":
+    "Connecting this app limits the bots that had no limits: {bots} and {count} more. Executor's programs, which do many steps at once, go off for them.",
+  "tools.missing.title": "The access levels are gone",
+  "tools.missing.text":
+    "The file with what each bot can do was here and isn't any more. Until you decide, bots can't use any app tool. If you moved Kinbot to another computer, bring its keys folder too.",
+  "tools.missing.confirm": "Every bot goes to the defaults: tools that send, pay or delete ask first.",
   "tools.saveFailed": "Couldn't save. Try again.",
   "tools.saved": "Saved",
 
@@ -76,6 +88,8 @@ export const EN_FINE_ACCESS = {
   "call.title.write": "{bot} wants to make a change",
   "call.sub": "{app} · {tool}. You approve these values, and only these.",
   "call.details": "Details",
+  "call.times":
+    "The bot asked for this {count} times at once. Approving lets it run {count} times, with these same values.",
   "call.approve": "Approve this time",
   "call.deny": "Refuse",
   "call.sending": "Sending…",
@@ -115,6 +129,27 @@ export const EN_FINE_ACCESS = {
   "call.changed.asked": "The bot had asked with other values. Check them before approving.",
   "call.changed.list": "What changed",
   "call.changed.none": "nothing",
+  "call.changed.unseen": "changed, in a part that doesn't fit here",
+  "call.changed.more": "{count, plural, one {And # more change} other {And # more changes}}",
+  "call.warn.recipients-hidden":
+    "{count, plural, one {# recipient doesn't fit here} other {# recipients don't fit here}}. Refuse if you don't know who they are.",
+  "call.warn.recipients-differ": "The request names more than one recipient, and they aren't the same. Check them all.",
+  "call.warn.currencies": "The request says more than one currency: {values}.",
+  "call.warn.unknown": "Kinbot doesn't recognise some values: {values}. Check them in Details.",
+  "call.warn.lookalike": "Letters that may look like others: {values}. Check who it really is.",
+  "call.warn.invisible": "There are characters here that can't be seen. They are marked with �.",
+  "call.warn.more-values": "Not every value fits here. Check them in Details.",
+  "call.warn.mail-unread": "Kinbot couldn't read this whole e-mail: who it goes to and what it says can't be shown.",
+  "call.warn.mail-formatted": "This e-mail goes out formatted. Its words are in Details, without the layout.",
+  "call.warn.mail-two-versions":
+    "This e-mail has two versions with different words. Who gets it usually sees the formatted one: read “Formatted text” in Details.",
+  "call.mail.subject": "Subject",
+  "call.mail.text": "Text",
+  "call.mail.formatted": "Formatted text",
+  "call.mail.attachment": "Attachment {number}",
+  "call.broken.title": "A request from {bot} can't be shown",
+  "call.broken.text": "Nothing was done. You can refuse it; the bot is told.",
+  "call.alwaysFailed": "Approved this time. “Always” couldn't be saved.",
   "call.approveAmount": "Approve {amount}",
   "call.always": "Always for {recipient}",
   "call.alwaysUpTo": "Always for {recipient} up to {amount}",

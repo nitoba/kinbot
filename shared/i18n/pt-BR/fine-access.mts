@@ -16,7 +16,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.level.label": "Acesso a {app}",
   "tools.asBefore": "Como antes · sem limites",
   "tools.asBeforeNote":
-    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Apps novos começam em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar.",
+    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Apps novos começam em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar. O primeiro limite, ou um app novo, desliga os programas do Executor para este bot.",
   "tools.restore": "Voltar a como antes",
   "tools.summary.none": "Nenhum",
   "tools.summary.read": "Só ler",
@@ -68,6 +68,18 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.unreadable.reset": "Recomeçar com o padrão seguro",
   "tools.unreadable.confirm":
     "Todos os bots vão para o padrão: ferramentas que enviam, pagam ou apagam pedem aprovação. O arquivo antigo fica guardado.",
+  "tools.first.title": "Limitar o que {bot} pode fazer?",
+  "tools.first.text":
+    "Este é o primeiro limite deste bot. Com qualquer limite, ele chama os apps uma ferramenta por vez: os programas do Executor, que fazem vários passos de uma vez, ficam desligados para ele em todos os apps. Rotinas que usam esses programas podem parar. Dá para voltar a como antes em {app}.",
+  "tools.first.confirm": "Limitar o bot",
+  "tools.connect.programs":
+    "Conectar este app limita {count, plural, one {# bot} other {# bots}} que não {count, plural, one {tinha} other {tinham}} limites: {bots}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para {count, plural, one {ele} other {eles}}.",
+  "tools.connect.programsMany":
+    "Conectar este app limita os bots que não tinham limites: {bots} e mais {count}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para eles.",
+  "tools.missing.title": "Os níveis de acesso sumiram",
+  "tools.missing.text":
+    "O arquivo com o que cada bot pode fazer existia aqui e não está mais. Até você decidir, os bots não usam nenhuma ferramenta de app. Se você levou o Kinbot para outro computador, leve também a pasta de chaves.",
+  "tools.missing.confirm": "Todos os bots vão para o padrão: ferramentas que enviam, pagam ou apagam pedem aprovação.",
   "tools.saveFailed": "Não deu para salvar. Tente de novo.",
   "tools.saved": "Salvo",
 
@@ -78,6 +90,8 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.title.write": "{bot} quer fazer uma alteração",
   "call.sub": "{app} · {tool}. Você aprova estes valores, e só estes.",
   "call.details": "Detalhes",
+  "call.times":
+    "O bot pediu isto {count} vezes de uma só vez. Aprovar deixa rodar {count} vezes, com estes mesmos valores.",
   "call.approve": "Aprovar esta vez",
   "call.deny": "Recusar",
   "call.sending": "Enviando…",
@@ -117,6 +131,28 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.changed.asked": "O bot tinha pedido com outros valores. Confira antes de aprovar.",
   "call.changed.list": "O que mudou",
   "call.changed.none": "nada",
+  "call.changed.unseen": "mudou, numa parte que não cabe aqui",
+  "call.changed.more": "{count, plural, one {E mais # mudança} other {E mais # mudanças}}",
+  "call.warn.recipients-hidden":
+    "{count, plural, one {# destinatário não cabe aqui} other {# destinatários não cabem aqui}}. Recuse se não souber quem são.",
+  "call.warn.recipients-differ": "O pedido cita mais de um destinatário, e eles não são o mesmo. Confira todos.",
+  "call.warn.currencies": "O pedido cita mais de uma moeda: {values}.",
+  "call.warn.unknown": "O Kinbot não reconhece alguns valores: {values}. Confira em Detalhes.",
+  "call.warn.lookalike": "Letras que podem se passar por outras: {values}. Confira quem é de verdade.",
+  "call.warn.invisible": "Há caracteres aqui que não dá para ver. Eles estão marcados com �.",
+  "call.warn.more-values": "Nem todo valor cabe aqui. Confira em Detalhes.",
+  "call.warn.mail-unread":
+    "O Kinbot não conseguiu ler este e-mail inteiro: não dá para mostrar para quem vai nem o que diz.",
+  "call.warn.mail-formatted": "Este e-mail vai formatado. As palavras dele estão em Detalhes, sem o visual.",
+  "call.warn.mail-two-versions":
+    "Este e-mail tem duas versões com palavras diferentes. Quem recebe costuma ver a formatada: leia “Texto formatado” em Detalhes.",
+  "call.mail.subject": "Assunto",
+  "call.mail.text": "Texto",
+  "call.mail.formatted": "Texto formatado",
+  "call.mail.attachment": "Anexo {number}",
+  "call.broken.title": "Não deu para mostrar um pedido de {bot}",
+  "call.broken.text": "Nada foi feito. Você pode recusar; o bot fica sabendo.",
+  "call.alwaysFailed": "Aprovado esta vez. Não deu para salvar o “Sempre”.",
   "call.approveAmount": "Aprovar {amount}",
   "call.always": "Sempre para {recipient}",
   "call.alwaysUpTo": "Sempre para {recipient} até {amount}",

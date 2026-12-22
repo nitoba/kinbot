@@ -39,68 +39,90 @@ const words = (text: string) =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
-const SENDS = new Set(
-  "send sends sendmessage sendemail publish publishes post reply replies forward share shares invite notify tweet dispatch submit enviar envia".split(
-    " ",
-  ),
+const set = (list: string) => new Set(list.split(" "));
+const SENDS = set(
+  "send sends sendmessage sendemail publish publishes post reply replies forward share shares invite notify tweet dispatch submit broadcast enviar envia envie publicar responder encaminhar compartilhar convidar",
 );
-const PAYS = new Set(
-  "pay pays payment payments transfer transfers charge refund refunds purchase buy checkout withdraw payout payouts pix pagar paga transferir".split(
-    " ",
-  ),
+const PAYS = set(
+  "pay pays payment payments transfer transfers charge refund refunds purchase buy checkout withdraw payout payouts pix pagar paga pague transferir transferencia comprar cobrar",
 );
-const DELETES = new Set(
-  "delete deletes remove removes destroy purge erase trash wipe drop cancel revoke unsubscribe apagar apaga excluir".split(
-    " ",
-  ),
+const DELETES = set(
+  "delete deletes remove removes destroy purge erase trash wipe drop cancel revoke unsubscribe clear truncate discard uninstall apagar apaga excluir remover cancelar",
 );
-/** Words that are only ever the action, never the thing acted on ("post" and "payment" are both). */
-const ACTIONS = new Set("send sends delete deletes remove removes destroy purge erase wipe pay pays".split(" "));
-const READS = new Set(
-  "get gets list lists search searches read reads find finds fetch query describe show view count check lookup download export preview inspect status retrieve".split(
-    " ",
-  ),
+const WRITES = set(
+  "create update add set put patch write insert upload move rename edit modify mark star archive unarchive copy enable disable start stop run execute exec trigger approve reject assign close reopen merge reset import export restore apply draft save register book schedule confirm accept decline lock unlock pin unpin follow unfollow generate sync deploy install connect disconnect link unlink comment react join leave mute block upsert duplicate clone complete resolve finalize void issue query sql replace subscribe grant change toggle rotate sign append push kick ban retry rerun process convert transform empty flush kill terminate shutdown restart switch swap turn activate deactivate criar atualizar alterar editar salvar gravar mover adicionar definir",
 );
-const WRITES = new Set(
-  "create update add set put patch write insert upload move rename edit modify mark star archive unarchive copy enable disable start stop run execute exec trigger approve reject assign close reopen merge reset import restore apply draft save register book schedule confirm accept decline lock unlock pin unpin follow unfollow generate import sync deploy install uninstall connect disconnect link unlink comment react join leave mute block upsert duplicate clone complete resolve finalize void issue".split(
-    " ",
-  ),
+/** Words that may be the thing read as well as the action: after a leading "get" or "list" they are the thing ("get_post"). */
+const THINGS = set(
+  "post reply replies share shares invite tweet payment payments transfer transfers charge refund refunds purchase checkout payout payouts pix transferencia trash draft comment issue star mark link copy book schedule lock run trigger import export archive block sign process query branch release change register follow merge",
 );
+/** Of those, the ones that are never the action by themselves: a tool that says it reads isn't doubted for them. */
+const NOUNS = set("payment payments transfers refunds payout payouts shares replies transferencia");
+/** What a tool that only reads starts with. "status" and the like say it only when they are the whole of it. */
+const READS = set(
+  "get gets list lists search searches read reads find finds fetch describe show view count lookup inspect retrieve check download listar buscar ler consultar obter",
+);
+const LEADS = set("get gets list lists fetch search retrieve listar buscar obter");
+/** One tool doing two things ("read_and_forward"), or something to somewhere ("get_or_create"). */
+const JOINS = set("and or then");
+/** Things that are sent by being what the tool does ("email_customer"). */
+const SENT = set("email mail message sms text dm");
 
-/** Whether the server itself said anything about the tool, beyond the "not read-only" Executor writes on a tool that said nothing. */
-const annotatedWrite = (facts: ToolFacts) => {
-  const hints = facts.annotations;
-  return (
-    hints?.destructiveHint === true ||
-    (hints?.readOnlyHint === false && Object.keys(hints).some((key) => key !== "readOnlyHint" && key !== "title"))
-  );
+const isWriteWord = (word: string) => SENDS.has(word) || PAYS.has(word) || DELETES.has(word) || WRITES.has(word);
+/** The first word of a description, as it is or without its third person ("Sends", "Deletes"). */
+const verbOf = (text: string) => {
+  const first = words(text)[0] ?? "";
+  return isWriteWord(first) || !first.endsWith("s") ? first : first.slice(0, -1);
 };
+
+const partsOf = (name: string) => name.split(/[./:]+/).map(words);
+/** The first word of what a tool does: of its name's last part. */
+const leadOf = (name: string) => partsOf(name).findLast((part) => part.length > 0)?.[0] ?? "";
+
+/**
+ * Whether a name says the tool only reads: what it does (its last part, "messages.list") starts with a reading word, and nothing
+ * in it could send, pay, delete or write. "list" anywhere else is a thing ("invite_to_list", "trash_list").
+ */
+function readsByName(name: string): boolean {
+  const parts = partsOf(name);
+  const last = parts.findLast((part) => part.length > 0) ?? [];
+  const lead = last[0] ?? "";
+  if (lead === "status" && last.length === 1) return !parts.flat().some(isWriteWord);
+  if (!READS.has(lead)) return false;
+  const rest = [...parts.slice(0, -1).flat(), ...last.slice(1)];
+  if (rest.some((word) => JOINS.has(word)) || (lead === "check" && ["in", "out"].includes(last[1] ?? ""))) return false;
+  return !rest.some((word) => isWriteWord(word) && !(LEADS.has(lead) && THINGS.has(word)));
+}
+
+/** Whether a name has a word that can only be the action, or starts with one that may be ("post_message"). */
+function writesByName(name: string): boolean {
+  const parts = partsOf(name);
+  const lead = leadOf(name);
+  if (isWriteWord(lead) && !NOUNS.has(lead)) return true;
+  return parts.flat().some((word) => isWriteWord(word) && !THINGS.has(word));
+}
 
 /** Reading or writing, and whether it sends, pays or deletes. When in doubt: writing. */
 export function classifyTool(facts: ToolFacts): ToolClass {
   const name = words(facts.name);
-  const first = words(facts.description ?? "")[0];
+  const verb = verbOf(facts.description ?? "");
+  const hints = facts.annotations;
+  const byName = readsByName(facts.name);
+  const saysWrite = hints?.readOnlyHint === false || hints?.destructiveHint === true || facts.readOnly === false;
+  const saysRead = !saysWrite && (hints?.readOnlyHint === true || facts.readOnly === true);
+  // A server that says a tool reads is believed unless the tool's own name says otherwise; with nothing said, its name and the
+  // first word of its description must both allow it.
+  const reads = saysRead
+    ? byName || !writesByName(facts.name)
+    : !saysWrite && byName && !(isWriteWord(verb) && !NOUNS.has(verb));
+  if (reads) return { kind: "read", marks: [] };
   const marks: ToolMark[] = [];
-  const claimsRead = facts.annotations?.readOnlyHint === true || facts.readOnly === true;
-  // The first word of the name that is surely an action, else the first that may be one.
-  const verb =
-    name.find((word) => READS.has(word) || WRITES.has(word) || ACTIONS.has(word)) ??
-    name.find((word) => SENDS.has(word) || PAYS.has(word) || DELETES.has(word));
-  const reading = verb !== undefined && READS.has(verb);
-  // A name that only reads isn't marked for a noun in it ("get_post", "payment_status").
-  const onlyReads = reading && !name.some((word) => WRITES.has(word) || ACTIONS.has(word));
-  if (!onlyReads) {
-    const has = (set: ReadonlySet<string>) =>
-      name.some((word) => set.has(word)) || (first !== undefined && set.has(first));
-    if (has(SENDS)) marks.push("sends");
-    if (has(PAYS)) marks.push("pays");
-    if (has(DELETES)) marks.push("deletes");
-  }
-  if (facts.annotations?.destructiveHint === true && !marks.includes("deletes")) marks.push("deletes");
-  if (marks.length) return { kind: "write", marks };
-  if (claimsRead) return { kind: "read", marks };
-  if (annotatedWrite(facts)) return { kind: "write", marks };
-  return { kind: onlyReads ? "read" : "write", marks };
+  // The things in a name that reads ("get_post") aren't what it does.
+  const has = (list: ReadonlySet<string>) => (!byName && name.some((word) => list.has(word))) || list.has(verb);
+  if (has(SENDS) || (!byName && SENT.has(leadOf(facts.name)))) marks.push("sends");
+  if (has(PAYS)) marks.push("pays");
+  if (has(DELETES) || hints?.destructiveHint === true) marks.push("deletes");
+  return { kind: "write", marks };
 }
 
 export const signature = ({ kind, marks }: ToolClass) =>
@@ -293,6 +315,8 @@ export type AlwaysView = {
 export type ToolAccessView = {
   /** The gateway couldn't read the settings file: the bot's apps are refused until the owner resets it. */
   unreadable: boolean;
+  /** With `unreadable`: the file was there and is gone. */
+  missing?: boolean;
   /** Executor isn't set up, or this bot doesn't get it. */
   executor: "ok" | "off" | "unreachable";
   /** Whether any app is limited: then Executor's free-form programs are off for this bot. */

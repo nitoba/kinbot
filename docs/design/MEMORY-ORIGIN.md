@@ -1,6 +1,6 @@
 # De quem é o que um bot lembra (proposta)
 
-Status: proposta, nada disto está no código. O que já foi feito está em "O que já vale". Decisão pendente do dono.
+Status: aprovada pelo dono em 2026-12-21, as duas partes, na ordem da recomendação e depois da versão de segurança. Nada disto está no código ainda; o que já foi feito está em "O que já vale".
 
 ## O problema
 

@@ -439,6 +439,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/mcp/t3", "bot"],
   ["/mcp/t3/", "bot"],
   ["/mcp/t3/session", "bot"],
+  ["/mcp/t3/whose", "bot"],
   [/^\/mcp\/t3\/up\/([\w.-]{1,64})$/, "bot"],
   // ---------- owner ----------
   ["/api/access", "owner"],

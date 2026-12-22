@@ -42,6 +42,7 @@ import {
   instructionTextError,
   readAdoptedInstructions,
   readInstructions,
+  pointClaudeAtAgents,
   readTextIfExists,
   sanitizeInstructions,
   saveInstructions,
@@ -227,8 +228,12 @@ import {
   replaceFileSync,
   unlinkedDatabase,
   writeInside,
+  writeOver,
   writeUserFile,
 } from "./safe-write.mts";
+import { BOT_SESSIONS_DIR } from "./own-files.mts";
+import { createOwnerConversations, filesMark } from "./people-lock.mts";
+import { createWriteOver, finishWrites } from "./written-over.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
   hashPageKey,
@@ -464,6 +469,7 @@ import {
   withLevels,
   withoutLevel,
   withSavedLevel,
+  type WithThreadAccess,
 } from "./access-levels.mts";
 import { createThreadOwnerFinder } from "./bot-thread-owner.mts";
 import { createAccessRoutes } from "./access-routes.mts";
@@ -557,6 +563,7 @@ import { guardBinaries, lockedOf } from "./binaries.mts";
 import { assertAppKeys, isolationTrustError, prepareAppKeys } from "./app-keys.mts";
 import { answerClosedPage, ISOLATION_OFF } from "./closed-page.mts";
 import { readStartedEmpty } from "./keys-kept.mts";
+import { findAbove } from "./above-folders.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
@@ -688,6 +695,9 @@ function listenerFromParent() {
 const profileRoot = secondaryProfile ? process.env.KINBOT_PROFILE_ROOT! : dataRoot;
 // (#248) A save of .env or profiles.json a power cut stopped. A profile's own are the default gateway's to finish.
 if (!secondaryProfile) await finishSaves(dataRoot);
+/** Both texts of a bot's `AGENTS.md` while it is written over, in a folder the wrapper hides from every session. */
+const savesDir = path.join(dataRoot, BOT_SESSIONS_DIR, "saves");
+await finishWrites(savesDir);
 const profileRootPort = secondaryProfile ? Number(process.env.KINBOT_PROFILE_ROOT_PORT) : cfg.port;
 function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
@@ -1736,6 +1746,42 @@ function onlyOwner() {
   const accounts = account?.store.users().length;
   return accounts === 1 || (accounts === 0 && !existsSync(hadAccountFile));
 }
+/**
+ * With bots isolated, a message to a conversation people read or write waits until its session holds the bot's instructions read-only
+ * (`people-lock.mts`): one that was already open may be from before they joined.
+ */
+const ownerConversations = createOwnerConversations(isolationPlan(isolationPaths).ownerConversations, onlyOwner);
+const withInstructionsHeld = () => process.platform === "linux" && isolationEnabled(dataRoot) && !onlyOwner();
+async function whoseConversations(slug: string, threadIds: readonly string[]) {
+  const whose = await lateWork.whoseAre(slug, threadIds);
+  // What the list last said of one nobody can tell about now stays.
+  await ownerConversations.tell(whose);
+  return whose;
+}
+const whoseConversation = async (slug: string, threadId: string) =>
+  (await whoseConversations(slug, [threadId])).get(threadId);
+const withThreadAccess: WithThreadAccess = (slug, threadId, send) =>
+  accessReconciler.withThreadAccess(slug, threadId, async (mode) => {
+    const environmentId = withInstructionsHeld() ? (await getBot(slug))?.activeEnvironmentId : null;
+    const here = !environmentId || environmentId === "local" || environmentId === readLocalEnvironmentId.last();
+    if (withInstructionsHeld() && here) {
+      // One T3 couldn't answer for is asked about again: as people's, it would lose what its session has running.
+      let whose = await whoseConversation(slug, threadId);
+      if (whose === "unknown") whose = await whoseConversation(slug, threadId);
+      if (whose !== "owner") await botSessions.settle(slug, threadId);
+    }
+    return send(mode);
+  });
+// What a session has mounted is written over, never replaced: a rename would undo the mount in every session that is open.
+writeOver(
+  createWriteOver({
+    which: (file) =>
+      withInstructionsHeld() &&
+      path.basename(file) === "AGENTS.md" &&
+      path.dirname(path.dirname(file)) === path.resolve(cfg.botsRoot),
+    keep: savesDir,
+  }),
+);
 const roomEngine = createRoomEngine({
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   router: roomRouter,
@@ -1782,7 +1828,7 @@ const roomEngine = createRoomEngine({
     );
   }),
   log: (line) => console.log(line),
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  withAccess: withThreadAccess, // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
   userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // a bot that @mentions the person speaks to them even in a chat between bots
 });
 // Opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
@@ -1962,8 +2008,13 @@ const routineAuthors = createRoutineAuthors({
         .dispatch({ commandId: randomUUID(), type: "run.interrupt", ...run })
         .catch((error: Error) => console.error("routine authors: couldn't stop a run:", error.message));
   },
-  onChange: () => events.emit("routine-health"),
+  onChange: () => {
+    events.emit("routine-health");
+    sweepSoon();
+  },
 });
+/** A routine changed hands: a conversation of the owner's may be a person's now (`peopleLock`, made below). */
+let sweepSoon = () => {};
 const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
 const lateWork = createLateWork({
   left: leftThreads,
@@ -3572,6 +3623,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     memory,
     instructions,
     isolation: await botIsolation(bot),
+    heldWithPeople: withInstructionsHeld(),
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -3582,8 +3634,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   await writeInside(dir, file, content);
   if (Buffer.byteLength(content, "utf8") > 24_000)
     console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
-  const claude = path.join(dir, "CLAUDE.md");
-  if (!existsSync(claude)) await fs.symlink("AGENTS.md", claude).catch(() => {});
+  await pointClaudeAtAgents(dir);
 }
 
 /**
@@ -4136,6 +4187,11 @@ async function refreshAllAgentsMd() {
 async function syncAdoptedProjects() {
   isolationPaths.adoptedProjects = (await readAdopted(cfg.botsRoot)).map((entry) => entry.path);
 }
+/** What is above the bots' folders that Kinbot didn't put there, which their sessions read or run. Health says it; nothing is deleted. */
+function filesAbove() {
+  const { above, botClaude } = isolationPlan(isolationPaths);
+  return findAbove(above, botClaude.dir);
+}
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {
   void syncAdoptedProjects()
@@ -4546,6 +4602,7 @@ const t3Tools = createT3ToolsProxy({
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   reader: guestReads,
   boundTo: routineBoundTo,
+  ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
   routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
@@ -5459,6 +5516,7 @@ const gatewayHealth = createGatewayHealth({
     keysDir,
     lost: readStartedEmpty(keysDir),
     leftovers: isolationEnabled(dataRoot) ? findLeftovers(isolationPlan(isolationPaths)) : [],
+    above: filesAbove(),
   }),
   send,
   readBody,
@@ -5745,6 +5803,15 @@ await vaultAccess
       error instanceof Error ? error.message : error,
     ),
   );
+await ownerConversations
+  .tell()
+  .catch((error) =>
+    console.warn("[isolation] Couldn't write whose the conversations are:", (error as Error).message ?? error),
+  );
+for (const { file, does } of filesAbove().planted)
+  console.warn(
+    `[isolation] ${file} isn't Kinbot's, and every bot's session ${does === "runs" ? "may run what it says" : "obeys it"}. If you didn't put it there, delete it.`,
+  );
 try {
   isolation.refresh();
 } catch (error) {
@@ -5913,8 +5980,11 @@ const botSessions = createBotSessions({
       setups: wrapperPrograms().setups,
       instances: isolatedInstances(dataRoot) ?? [],
       containers: new Set(allowed.flat()),
+      peopleHere: !onlyOwner(),
+      files: ({ workspaceRoot }) => (workspaceRoot ? filesMark(workspaceRoot) : null),
     };
   },
+  whose: whoseConversations,
   t3: {
     dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
     providerSessions: async (threadId) => {
@@ -5924,6 +5994,23 @@ const botSessions = createBotSessions({
   },
   log: (line) => console.warn(`[isolation] ${line}`),
 });
+/** The conversations no message of Kinbot's goes to first are looked at as often as the wrapper's other lists are written. */
+let toldHeld = withInstructionsHeld();
+const peopleSweep = () =>
+  void ownerConversations
+    .tell()
+    .then(async () => {
+      const held = withInstructionsHeld();
+      if (held !== toldHeld) await refreshAllAgentsMd(); // the bots' instructions say it from the first person on
+      toldHeld = held;
+      if (held) await botSessions.sweep();
+    })
+    .catch((error) =>
+      console.warn("[isolation] couldn't check the conversations with people:", (error as Error).message ?? error),
+    );
+sweepSoon = peopleSweep;
+setTimeout(peopleSweep, 15_000).unref();
+setInterval(peopleSweep, mcpPollMs).unref();
 const botSessionRoutes = createBotSessionRoutes({
   control: botSessions,
   send,
@@ -7236,7 +7323,7 @@ const privateEngine = createRoomEngine({
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
   spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
   notify: notifyPrivateChat,
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  withAccess: withThreadAccess,
   log: (line) => console.log(line),
 });
 const privateLive = createRoomLive({

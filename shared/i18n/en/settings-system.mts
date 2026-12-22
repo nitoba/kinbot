@@ -152,6 +152,17 @@ export const EN_SETTINGS_SYSTEM = {
   "health.keys.back":
     "If you have the old folder (in ~/.config/kinbot/keys, or in a backup), stop Kinbot, copy what it holds into {keys}, and start Kinbot again.",
   "health.keys.done": "This row goes away when you delete {file}.",
+  "health.above.title": "Files that change every bot",
+  "health.above.message":
+    "{count, plural, one {There is a file that isn't {product}'s in a folder every bot looks in. A bot may have been tricked into writing it.} other {There are # files that aren't {product}'s in folders every bot looks in. A bot may have been tricked into writing them.}}",
+  "health.above.show": "Which",
+  "health.above.obeyed": "{file} (every bot reads it and does what it says)",
+  "health.above.runs": "{file} (it can start a program, or change how programs run, in every bot's conversations)",
+  "health.above.how":
+    "Open each one. If you didn't put it there, delete it; {product} leaves that to you. While bots are isolated, they can't write in these folders.",
+  "health.above.yoursTitle": "Your files that bots also read",
+  "health.above.yours":
+    "{count, plural, one {A file in your own folders is read by bots too, because it is above theirs.} other {# files in your own folders are read by bots too, because they are above theirs.}} If you put {count, plural, one {it} other {them}} there, there is nothing to do.",
   "health.copies.title": "Copies of hidden folders",
   "health.copies.message":
     "{count, plural, one {A copy of a folder Kinbot hides from bots is still where bots can read it.} other {# copies of folders Kinbot hides from bots are still where bots can read them.}}",

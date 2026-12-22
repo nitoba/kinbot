@@ -854,3 +854,33 @@ test("a session whose relay went quiet is forgotten, and one that speaks again i
   await s.open();
   assert.equal((await s.call("t3_thread_read", { threadId: "a-main" })).result.ok, true);
 });
+
+test(
+  "only the wrapper, with the relay's key, learns whose a conversation is; what can't be told is no answer",
+  needsSandboxHost,
+  async (t) => {
+    const asked: string[] = [];
+    const { base, folder } = await serve(t, undefined, {
+      ownersAlone: async (slug, threadId) => {
+        asked.push(`${slug} ${threadId}`);
+        if (threadId === "broken") throw new Error("T3 is away");
+        return threadId === "a-main";
+      },
+    });
+    const ask = async (threadId: string, bearer = SECRET, cwd = folder) => {
+      const answer = await fetch(`${base}/whose`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}` },
+        body: JSON.stringify({ cwd, threadId }),
+      });
+      return [answer.status, ((await answer.json()) as { owner?: boolean }).owner];
+    };
+    assert.deepEqual(await ask("a-main"), [200, true]);
+    assert.deepEqual(await ask("a-routine"), [200, false]);
+    assert.deepEqual(await ask("broken"), [503, undefined]);
+    assert.deepEqual(await ask("nothing", SECRET, "/work/repo"), [200, false], "no bot's folder");
+    asked.length = 0;
+    assert.deepEqual(await ask("a-main", "guess"), [401, undefined]);
+    assert.deepEqual(asked, []);
+  },
+);

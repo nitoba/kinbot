@@ -53,6 +53,7 @@ import {
   wrapperName,
   type IsolationPaths,
 } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
@@ -378,6 +379,7 @@ async function run(
   t.after(() => void (server.close(), busServer.close()));
   writeFileSync(l.fake, FAKE_CLAUDE);
   chmodSync(l.fake, 0o755);
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: path.join(paths.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
@@ -732,10 +734,10 @@ test("a cloudflared a bot plants is never run by the gateway", needsBwrap, async
   const { seen, code, stderr, l } = await run(t);
   assert.equal(code, 0, stderr);
   const pinned = pinnedCloudflared(l.paths.kinbotHome);
-  // Where the gateway keeps the one it downloads, `bin/`, is read-only inside; `tools/` is still the bots'.
+  // Where the gateway keeps the one it downloads, `bin/`, is read-only inside, and so is the rest of the data folder.
   assert.equal(seen["cloudflared-plant"], "denied");
   assert.ok(!existsSync(pinned));
-  assert.equal(seen["old-cloudflared-plant"], "ok");
+  assert.equal(seen["old-cloudflared-plant"], "denied");
   // The old place is never looked at: with none on PATH, the gateway downloads its own.
   assert.equal(findCloudflared(l.paths.kinbotHome, { PATH: path.join(l.root, "empty") }), null);
   // One that changed in `bin/` while the switch was off (or by anything else): refused before it starts.
@@ -892,7 +894,11 @@ test("the wrapper leaves the network, the bot's folder and what the bot needs fr
   assert.equal(seen.network, "ok", "the loopback is reachable");
   assert.equal(seen["bot-folder-write"], "ok");
   assert.equal(readFileSync(path.join(l.botDir, "out.txt"), "utf8"), "x\n");
-  assert.equal(seen["tools-write"], "ok", "the rest of the data folder is the bot's, as before");
+  assert.equal(
+    seen["tools-write"],
+    "denied",
+    "nothing in the data folder but its own is the bot's (above-folders.mts)",
+  );
   assert.equal(seen["attachment-write"], "ok");
   assert.equal(seen["t3-secret-file"], "given-by-the-user");
   assert.equal(seen["shared-memory"], "shared notes");

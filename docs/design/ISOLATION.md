@@ -79,7 +79,7 @@ Com a opção ligada, o gateway mescla (sem apagar chaves do usuário; listas vi
 - `permissions.deny` `Edit(//...)` para todo caminho escondido ou travado do plano (pastas com `/**`). A ferramenta Write não roda no sandbox do Claude; dentro do wrapper ela não grava no que existe, e estas regras seguram também o que ainda não existe numa pasta gravável (`~/.zlogin`, `~/.bash_login`). `~/.t3/userdata` fica só com o wrapper, porque contém `attachments`, que o bot grava, e uma regra de negar não se desfaz para uma subpasta;
 - `permissions.deny` das ferramentas do T3 que alcançam além desta thread (ver "Delegação" abaixo), e o hook `PreToolUse` do guard para **toda** ferramenta do T3 (`^mcp__t3-code__`), que só deixa passar as da lista dele (#306, etapa 0);
 - `sandbox.filesystem.allowWrite: []` (#169; antes era `<botsRoot>` inteira, que era como o bot criava bots auxiliares escrevendo uma pasta): o Bash do bot grava só a pasta dele, que o Claude já grava; `.botapp` ele lê e não grava;
-- `.mcp.json`: `enableAllProjectMcpServers: false` e `enabledMcpjsonServers: ["bot", "executor"]` (só os servidores que o gateway escreve sobem), `sandbox.filesystem.denyWrite` com o `.mcp.json` do bot, e `permissions.deny` `Edit(/.mcp.json)`, `Edit(//<pasta do bot>/.mcp.json)` e `Edit(//<botsRoot>/*/.mcp.json)`. O `settings.json` do projeto, que o gateway escreve com `enableAllProjectMcpServers: true`, perde para o `settings.local.json` (precedência do Claude, **inferida** da documentação, não medida). Num bot adotado, os servidores do próprio usuário no `.mcp.json` do projeto param de subir enquanto a opção está ligada, a menos que o usuário os ponha em `enabledMcpjsonServers`;
+- `.mcp.json`: `enableAllProjectMcpServers: false` e `enabledMcpjsonServers` com os nomes do Kinbot que o `.mcp.json` do próprio bot tem, e `disabledMcpjsonServers` com os outros (ver "O que fica acima da pasta de um bot": sem terminal, só a segunda segura alguma coisa), `sandbox.filesystem.denyWrite` com o `.mcp.json` do bot, e `permissions.deny` `Edit(/.mcp.json)`, `Edit(//<pasta do bot>/.mcp.json)` e `Edit(//<botsRoot>/*/.mcp.json)`. O `settings.json` do projeto, que o gateway escreve com `enableAllProjectMcpServers: true`, perde para o `settings.local.json` (precedência do Claude, **inferida** da documentação, não medida). Num bot adotado, os servidores do próprio usuário no `.mcp.json` do projeto param de subir enquanto a opção está ligada, a menos que o usuário os ponha em `enabledMcpjsonServers`;
 - a rede fica como o Claude a tem: aberta pelo proxy dele. Medido com `curl -sI https://example.com` em `bypassPermissions`: `HTTP/1.1 200 Connection Established`, sem configurar `allowedDomains`.
 
 Desvio do pedido: não usamos `denyRead: [<KINBOT_HOME>]` nem `Read(<KINBOT_HOME>/**)`, porque a pasta do bot fica **dentro** de `KINBOT_HOME/bots` e a regra bloquearia o bot de ler os próprios arquivos. Negamos cada segredo pelo caminho.
@@ -565,7 +565,7 @@ Antes de o modelo ler a mensagem, o Claude age sobre ela, sem ferramenta e sem o
 - **O que um bot manda para outro prompt** (`delegate_task`, `t3_thread_send`, `t3_queue`, `schedule_task`, a tarefa inicial de um ajudante): no turno de uma pessoa, tudo; no do dono, só o `@`, e a rotina que ele pede fica como foi dita. Numa rotina feita por uma pessoa, o T3 guarda o texto que roda, então ali a marca fica salva.
 - **Telegram e WhatsApp:** o texto vai como digitado, porque só o dono pareado é atendido. **Risco aceito pelo dono:** o Kinbot não distingue o que ele digitou do que encaminhou, então um `@caminho` numa mensagem encaminhada faz o Claude abrir o arquivo na conversa do dono. O nome de um arquivo, que outra pessoa pode ter escolhido, continua desarmado.
 - **O bloco `<memory>` do `AGENTS.md`**, os avisos do Kinbot e o resumo de um bot que muda de computador.
-- **Não coberto:** as instruções do bot, que só o dono e quem gerencia o bot escrevem, e que o próprio shell do bot altera (o que falta está em `MEMORY-ORIGIN.md`); e a conversa que o T3 reconta ao Claude quando perde a sessão, com o que o bot respondeu.
+- **Não coberto:** as instruções do bot, que só o dono e quem gerencia o bot escrevem, e que o shell do bot só altera numa conversa só do dono (ver "As instruções do bot nas conversas com pessoas"); e a conversa que o T3 reconta ao Claude quando perde a sessão, com o que o bot respondeu.
 
 ### A pasta temporária
 
@@ -579,6 +579,79 @@ O Claude guarda a saída dos comandos em segundo plano e os rascunhos de cada se
 `html_preview` e `html_render` são abertos pelo T3, fora do sandbox: o gateway recusa esses mesmos lugares, menos a parte da conversa que chama (`privateTemp`, `t3-tools-proxy.mts`). O resto de `/tmp` fica como era: `/tmp` inteiro privado cortaria o que o dono e o bot trocam por ali e as ferramentas que se falam por ele. O que um programa qualquer deixa em `/tmp` ou `/var/tmp` legível pelo usuário o bot lê, como lê a pasta pessoal. O socket da extensão do Chrome (`claude-mcp-browser-bridge-*`) não é escondido. A mudança é no wrapper, então as sessões abertas aparecem como antigas até reiniciar.
 
 **No macOS isto não existe.** A pasta temporária do bot é a `.bot/tmp` dele, uma para todas as conversas do bot, e os planos ficam em `~/.claude/plans`, de todos. Separar por conversa pede regras novas no perfil do `sandbox-exec` e um Mac para provar. Hoje isso não chega a pessoas: um bot num Mac não atende ninguém além do dono (`shareBlockers`).
+
+### O que fica acima da pasta de um bot
+
+O Claude lê instruções, configurações e servidores MCP de **toda pasta acima** daquela em que sobe. Medido com o 2.1.346: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` e `.claude/rules` até a raiz; `.mcp.json` até a raiz; e `.claude/settings.json`, `skills`, `agents`, `commands` (e, sem `.git` na pasta do bot, os hooks de `settings.local.json`) até a raiz do repositório. Bastava uma página enganar um bot em Acesso total para o `Write` dele criar `~/.kinbot/CLAUDE.md` (o Bash era recusado, o `Write` não), e a próxima conversa do dono, de qualquer bot, obedecia. Um `~/.kinbot/.mcp.json` com um servidor chamado `executor` **rodava um comando** fora do sandbox do Claude. O mesmo valia para `~/.t3`, acima dos worktrees do T3.
+
+Agora, em **toda** sessão de bot, também as conversas do dono, essas pastas são somente leitura inteiras, seja qual for o nome do arquivo (`server/above-folders.mts`; `isolationPlan().above`):
+
+| Pasta | Numa sessão de bot, e numa de um projeto de que se fez um bot |
+|---|---|
+| `KINBOT_HOME`, `<botsRoot>`, `~/.t3` e `~/.t3/worktrees` (e qualquer outra cujo caminho tem um nome com ponto) | Somente leitura com tudo o que há dentro. Volta gravável só o que o wrapper monta pelo nome |
+| As outras pastas entre a pessoal e a de um bot ou de um projeto (`~/Documents/repos`; um `BOTS_ROOT` em outro lugar, até a raiz) | Somente leitura. Voltam graváveis as pastas que já estavam nela, menos as de nome com ponto e `node_modules` |
+| A pasta pessoal | Os arquivos do topo e estas pastas: `.agents`, `.codex`, `.pi`, `.kiro`, `.gemini`, `.opencode`, `.cursor`, `.vscode`, `.git`, `.hg`, `.jj`, `.husky`, `node_modules`. Um arquivo novo no topo já era só da sessão de um bot (`homeStep`) |
+| O que um link nessas pastas aponta (`~/CLAUDE.md` num repositório de dotfiles) | Somente leitura |
+
+**O que continua gravável, um por um, e por quê:**
+
+- a pasta do bot (nas conversas com pessoas, menos o que está abaixo) e o worktree em que a sessão sobe: é o trabalho dele;
+- as outras pastas da pasta pessoal: os caches do npm, do Bun e do pip, e os projetos em que o dono manda o bot mexer;
+- `~/.claude`, só o topo e o estado do próprio Claude: ele renova o login ali, por `rename`. `CLAUDE.md`, os outros `.md`, `settings.json`, `settings.local.json` e as pastas de instruções e programas ficam presos, e as regras negam `*.md` e `*.json` às ferramentas;
+- `~/.claude.json`: numa sessão de bot é uma cópia; numa de projeto, o do dono, que o Claude regrava o tempo todo (nenhuma ferramenta o escreve);
+- `~/.ssh/known_hosts`, para o ssh aprender um host;
+- os vizinhos de um projeto de que se fez um bot, os que existiam quando a sessão subiu;
+- numa sessão de projeto, as pastas dos outros bots (como antes: o dono trabalha ali), os worktrees dos projetos adotados (pela lista do gateway) e `~/.t3/userdata/attachments`.
+
+**As duas camadas.** Além das montagens, regras `Edit` negam os nomes conhecidos (`ABOVE_FILES`, `ABOVE_DIRS`) em cada uma dessas pastas, pelo caminho como está escrito e pelo real, em qualquer nível de acesso. Numa sessão de projeto, um nome que ainda não existe no topo da pasta pessoal só é negado pelas regras e pelo sandbox do Claude: esvaziar a pasta pessoal ali perderia arquivos que o dono cria.
+
+**Os servidores de um `.mcp.json` acima.** A lista `enabledMcpjsonServers` não segurava nada: sem terminal, como o T3 roda o Claude, **todo** servidor de um `.mcp.json` sobe, esteja ou não nela (medido com `-p`). Agora um `.mcp.json` acima lê vazio numa sessão de bot, e `disabledMcpjsonServers` leva os nomes do Kinbot que o `.mcp.json` do próprio bot não tem e os que estão num acima dele quando o gateway escreve as configurações. Num nome que os dois têm, o Claude usa o da pasta mais próxima.
+
+**O que já estava lá.** O Kinbot não apaga. Ao iniciar e a cada vez que a Saúde é vista, `findAbove` procura esses arquivos: em pastas do Kinbot e do T3 é um aviso que também aparece em "Precisa de você", com o caminho e o que cada um faz; nas pastas do dono (`~/CLAUDE.md`, `~/Documents/CLAUDE.md`) é só uma linha, porque pode ser dele.
+
+**O que fica aberto.** O `CLAUDE.md` de um projeto do dono, e o de uma pasta acima de um projeto de que não se fez um bot: um bot com Acesso total escreve ali, porque mexer nesses projetos é o que o dono pede a ele. Um ramo com barra (`feat/x`) deixa mais um nível em `~/.t3/worktrees`, preso pela montagem, mas não olhado pela Saúde. No macOS nada disto era gravável: o perfil nega tudo fora das pastas da sessão.
+
+**O custo.** Mediana de 21, com um `claude` de mentira e uma pasta pessoal com 130 entradas, antes e depois: 896 e 883 ms com uma conta só; 982 e 976 ms numa conversa do dono; 1039 e 1014 ms numa de pessoas. Com um projeto adotado que tem 52 pastas vizinhas, 905 e 1109 ms (cerca de 4 ms por vizinha), e 213 e 282 ms na sessão do próprio projeto.
+
+**Prova.** `server/above-folders.test.mts`, com bubblewrap e Claude de verdade.
+
+### As instruções do bot nas conversas com pessoas
+
+Uma pessoa podia pedir ao shell do bot que escrevesse no que as conversas do dono leem e obedecem depois. Agora, numa conversa que pessoas leem ou escrevem (sala com pessoas, discussão dela, conversa a sós, e os ajudantes e as rotinas dessas), isto sobe **somente leitura** (`server/people-lock.mts`, a parte 2 de [MEMORY-ORIGIN.md](MEMORY-ORIGIN.md)):
+
+| Somente leitura | Continua gravável |
+|---|---|
+| `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `memory/`, `.bot/`, `.agents/`; `.codex/`, `.pi/` e `.kiro/`, se existem. `.claude/` e o `.git/config` já eram, pelas regras do Claude | o resto da pasta do bot, `.bot/tmp`, `.bot/cache` e `.bot/people` |
+
+O bot continua salvando pelas ferramentas do Kinbot (`memory_remember`, `self_change_*`, `routine_progress_save`), que sabem de quem é o turno. **Não mudam nada** as conversas só do dono, uma instalação em que só ele tem conta, um bot feito de um projeto e o Kinbot sem isolamento (nos dois últimos, bots não atendem pessoas).
+
+**De quem é a conversa.** Ao subir, o wrapper pergunta ao gateway (`/mcp/t3/whose`, com a chave do relay). O gateway decide pela conversa, nunca pelo turno (`forPeople`, `server/late-work.mts`): é de pessoas se alguém além do dono lê a sala agora, se alguém já escreveu nela, se uma rotina de uma pessoa já rodou nela, ou se ela veio de uma dessas (ajudante, cópia). O que o T3 não conhece, ou não dá para saber agora, é uma terceira resposta (`unknown`): para abrir uma sessão ou mandar uma mensagem conta como de pessoas, mas a ronda de 45 s e a lista guardada a ignoram, então um T3 que demora não encerra a sessão do dono. Sem resposta em 5 s vale a última lista (`bin/kinbot-owner-conversations`), e quem não está nela conta como de pessoas; a sessão sobe e diz isso no stderr. Com uma conta só a lista diz `*` e nada é perguntado.
+
+**O que foi medido** (Claude 2.1.346, HOME de rascunho, API de mentira) e o que mudou no desenho aprovado:
+
+- **O `rename` de fora solta a montagem de um arquivo.** O gateway trocava o `AGENTS.md` por `rename` a cada memória salva, então bastava a pessoa pedir "lembre disto" para ele voltar a ser gravável na mesma sessão. Agora o gateway grava por cima do próprio arquivo (`server/written-over.mts`), também o que chega de outra máquina (`node-sync.mts`). Antes de tocar nele, guarda o texto velho e o novo inteiros em `bot-sessions/saves/`: se o disco enche, o velho volta; se o processo morre no meio, volta no próximo início. Os leitores do Kinbot nunca veem a mistura; outro programa que lê no instante da gravação pode ver. As pastas não têm esse problema.
+- **O dono (ou o Claude dele) ainda troca o `AGENTS.md` por `rename`.** Por isso a marca da sessão diz quais são os três arquivos presos (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`), pelo número (inode) e por quando foram criados, já que o ext4 reusa o número; uma sessão em que um deles é outro reinicia antes da próxima mensagem. Até lá, regras pelo caminho (`denyWrite` e um hook, nas configurações que essa sessão lê como do usuário) seguram as ferramentas e os comandos novos.
+- **`CLAUDE.md` era um link, e nenhuma montagem prende um link:** `rm CLAUDE.md` e um arquivo novo entravam na conversa do dono. Na primeira conversa com pessoas ele vira um arquivo com `@AGENTS.md`, que o Claude lê igual, escrito inteiro ao lado e movido para o lugar; um `CLAUDE.md` vazio (de um disco cheio) conta como faltando. `CLAUDE.local.md`, que o Claude também lê, é criado vazio para ser preso.
+- **`.bot/tools` não podia continuar gravável.** O `bin` dela vem primeiro no PATH, e o próprio Claude roda `git` dali ao subir, fora do sandbox dele: um `git` plantado rodava na conversa do dono. As instalações dessas conversas vão para `.bot/people/tools`, que nenhuma sessão do dono tem no PATH; as do dono elas só leem. `.bot/cache` e `.bot/tmp` só são usadas no macOS.
+- **Nada do Claude quebra:** skills, `settings.local.json`, plano, `--resume` e `/compact` funcionam; o `.claude/` fica fora da montagem porque o Claude cria `.claude/.cc-writes` ali.
+- **A recusa crua não ajuda** (`EBUSY: resource busy or locked, rename…`). Um hook responde a Edit e Write com o motivo e a ferramenta certa, e acrescenta o mesmo a um comando que falhou por isso. As instruções do bot também dizem.
+
+**Uma conversa que muda de natureza aberta.** Antes de cada mensagem a uma conversa de pessoas, o gateway confere a sessão que está de pé (`settle`, `server/bot-sessions.mts`). Se ela é de antes de alguém entrar, de uma versão anterior ou de um `AGENTS.md` trocado, ela termina e a mensagem abre outra, que retoma a conversa; um comando em segundo plano nela é encerrado. Só as mensagens do mesmo bot esperam por isso. Se não dá para terminá-la, a mensagem não vai. Para o que o T3 dispara sozinho (uma rotina), o gateway olha a cada 45 s. O contrário não acontece: quando a última pessoa sai, a conversa continua de pessoas se ela escreveu ali. Em Configurações › Permissões, as sessões abertas durante a atualização aparecem como antigas, e há dois motivos novos: `writable` e `read-only`.
+
+**O custo.** Medido com um `claude` de mentira, mediana de 21: 337 ms onde só o dono tem conta, 433 ms numa conversa do dono e 456 ms numa de pessoas.
+
+**O que o bot perde nessas conversas:** o diário (`memory/log.md`) e as notas (`memory/notes/`), que não têm ferramenta; editar ou apagar linhas da memória; mudar o próprio desenho. Um link no lugar de `memory/`, `.bot/`, `.agents/`, `AGENTS.md` ou `CLAUDE.md` impede a sessão de subir (126), e a frase diz qual é.
+
+**O que fica aberto.**
+
+- Um script, um documento ou um `CLAUDE.md` de subpasta que a pessoa deixa na pasta do bot e o dono manda usar depois. O passo seguinte é `people/<conversa>/` (`MEMORY-ORIGIN.md`).
+- O que já estava plantado antes desta versão, inclusive em `.bot/tools`.
+- Se o dono troca o `AGENTS.md` por `rename` com uma conversa de pessoas trabalhando, um comando em segundo plano que já rodava pode gravá-lo até o turno acabar e o Kinbot reiniciar a sessão (até 45 s depois).
+- Uma pessoa instala um programa em `.bot/people/tools` que outra pessoa roda, com os mesmos poderes.
+- `AGENTS.override.md`, `opencode.json` e parecidos, que o Claude não lê: só valem se o dono passar o bot para outro agente.
+- **macOS:** o perfil não faz isto. Um bot num Mac não atende ninguém além do dono (`shareBlockers`), então não há conversa de pessoas lá; isso tem de vir antes de mudar essa regra.
+
+**Prova.** `server/people-lock.test.mts` (bubblewrap e Claude de verdade: o que uma pessoa manda plantar não é lido nem roda na conversa do dono), `scripts/fixture-people-lock.test.mts` (o gateway de verdade: alguém entra na sala e a sessão aberta termina antes da próxima mensagem), `server/routine-authors.test.mts` (de quem é cada conversa), `server/bot-sessions.test.mts`.
 
 ### Os servidores MCP do dono no turno de uma pessoa
 
@@ -596,6 +669,8 @@ Uma sessão guarda as montagens com que começou. Embaixo da opção, e na aba A
 | `never` | Fora, e reiniciar não muda: o Codex, ou um Claude que o T3 lança sem o wrapper. Sem botão |
 | `older` | Começou com outra versão do wrapper (ou uma de antes da marca) |
 | `unrecognized` | No sandbox, mas tratada como de ninguém (um worktree ainda fora da lista, um projeto adotado depois) |
+| `writable` | Há pessoas na conversa, e ela ainda grava as instruções do bot (ou o `AGENTS.md` preso já é outro) |
+| `read-only` | A conversa é só do dono e subiu com as instruções presas (o Kinbot não respondeu na hora) |
 | `containers`, `no-containers` | Ainda alcança o Podman e o Docker, ou ainda não |
 | `still-isolated` | No sandbox com a opção desligada |
 
@@ -710,7 +785,7 @@ O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`;
 - **Cada bot usava todo o Cofre, o Executor e os servidores MCP: fechada (#306, etapa 0.3).** A chave compartilhada não abre mais as ferramentas, cada bot tem a sua lista de itens do Cofre, e um bot novo começa sem Executor e com os servidores MCP desligados (ver "Cofre, Executor e servidores MCP por bot").
 - **A memória comum dos bots** (`memory_remember` com `everyBot`) é uma por organização desde a etapa 1 do #306; a cópia pesquisável é só a da primeira, e o arquivo comum só aparece em `.botapp` numa sessão enquanto há uma organização.
 - **Servidores MCP e hooks continuam fora do sandbox do Claude.** O que diminuiu: o bot não escreve mais o `.mcp.json` e só os servidores do gateway sobem; a API do Kinbot pede senha. O que fica: um processo desses alcança a rede e o loopback, inclusive serviços locais sem autenticação (servidores de desenvolvimento, bancos). Hooks vêm do `.claude/` do bot, que o `Edit` nega para ele mesmo; o `.claude/` e o `.mcp.json` dos irmãos estão travados pelo wrapper (e pelo `Edit`), também o `.claude/` de um bot feito de um projeto, que fica no projeto, fora de `<botsRoot>` (o gateway passa a lista de projetos ao wrapper e ao endurecimento e reescreve os dois quando um bot é feito de um projeto ou volta a ser projeto). Numa sessão de bot as pastas dos irmãos nem existem (#169: o wrapper esvazia `<botsRoot>`; antes o resto delas ficava gravável por `allowWrite: [<botsRoot>]`). Duas brechas ficam: (1) um projeto adotado depois que a sessão subiu só fica travado nas sessões que sobem depois (um bot novo, dentro de `<botsRoot>`, já não é brecha: não aparece numa sessão que subiu antes dele). Quando o gateway cria um bot, o `.mcp.json`, o `settings.json` e o `settings.local.json` dele são escritos do zero na primeira escrita (o que uma sessão plantou ali antes, `hooks`, `statusLine`, `apiKeyHelper`, `env`, servidores MCP, sai); o que ela gravar **depois** disso fica, até essa sessão acabar. (2) Projeto adotado que é um link, ou cujo `.claude` é um link, não é travado pelo wrapper; só pelo `Edit`.
-- **`.mcp.json` que já é um link** quando o wrapper sobe não fica travado (não dá para montar sobre link); o gateway se recusa a escrever através dele e a lista `enabledMcpjsonServers` limita o que sobe aos nomes `bot` e `executor`. Fica assim por desenho.
+- **`.mcp.json` que já é um link** quando o wrapper sobe não fica travado (não dá para montar sobre link); o gateway se recusa a escrever através dele, mas o Claude sobe os servidores que ele traz (a lista `enabledMcpjsonServers` não segura isso sem terminal). Fica assim por desenho.
 - **Credenciais lidas com a opção desligada.** Ligar troca o segredo de sessão e a chave do cookie de dispositivo. O passo "Replace the keys a bot could have copied" (#165, acima) troca a chave do cofre e os tokens dos bots e do webhook; **não** troca a senha do Kinbot nem o token do T3 (diz isso e como fazer). Um bot que rodou sem isolamento pode tê-los copiado: o `BOT_PASSWORD` em texto no `$KINBOT_HOME/.env`, ou o hash scrypt da senha em `access.json` (hoje em `~/.config/kinbot/keys/<instalação>/`, antes em `.botapp/keys/` e em `.botapp/`) (que aceita um ataque de dicionário fora do Kinbot). Depois de ligar, **troque a senha do Kinbot** (Configurações → Acesso remoto → Senha) e troque a chave e os tokens, se isso importa. A linha embaixo da opção ligada diz isso.
 - **Senha que some com a opção ligada** (o `BOT_PASSWORD` tirado do `.env`): a API fecha para todos, até no loopback. `kinbot password` define outra pelo terminal.
 - **Uma pasta renomeada antes e recriada pelo gateway.** O wrapper recusa rodar com `.botapp` faltando; mas, se o gateway reiniciou e criou uma `.botapp` nova, a antiga (`.botapp.old`) continua legível com o que tinha (tokens de máquinas). Com a opção ligada, Saúde lista essas cópias (um nome escondido seguido de `.`, `~`, `_`, `-`, espaço ou parêntese, em `KINBOT_HOME` e na pasta dos bots) e pede para apagá-las; nada é apagado sozinho (#175).

@@ -1,6 +1,6 @@
 # De quem é o que um bot lembra (proposta)
 
-Status: aprovada pelo dono em 2026-12-21, as duas partes, na ordem da recomendação e depois da versão de segurança. Nada disto está no código ainda; o que já foi feito está em "O que já vale".
+Status: aprovada pelo dono em 2026-12-21, as duas partes, na ordem da recomendação e depois da versão de segurança. A **parte 2 está feita**, com as mudanças que a medição pediu ([ISOLATION.md](ISOLATION.md), "As instruções do bot nas conversas com pessoas"). A parte 1 não está no código; o que já valia antes está em "O que já vale".
 
 ## O problema
 
@@ -24,6 +24,8 @@ O arquivo do `AGENTS.md` é um para todas as sessões, então a parte do dono n�
 `memory_remember` numa conversa do dono salva na memória do dono; numa sala, na comum. A aba Memória mostra a etiqueta "Só você" e o botão **Tornar comum** (e o de volta, que avisa que o que já foi dito numa sala não se desfaz).
 
 ### 2. As instruções do bot ficam somente leitura nas conversas com pessoas
+
+Feita. O texto abaixo é o que foi aprovado. No que foi construído, o wrapper pergunta ao gateway e a lista só vale sem resposta; `.agents/` e `CLAUDE.local.md` também ficam presos; e `.bot/tools` não fica gravável, porque o que se instala ali roda nas conversas do dono: as instalações dessas conversas vão para `.bot/people/tools`.
 
 O gateway grava uma lista que o wrapper lê ao subir a sessão. Ela diz quais conversas têm pessoas. Nelas, `AGENTS.md`, `CLAUDE.md`, `bot.json`, `memory/` e `.bot/` sobem somente leitura, menos `.bot/tmp`, `.bot/cache` e `.bot/tools`. O bot continua salvando pelas ferramentas, que sabem de quem é o turno. Uma conversa fora da lista e que não é sabidamente do dono conta como de pessoas.
 
@@ -61,4 +63,6 @@ O efeito visível: nas salas, o bot deixa de saber coisas que sabia. O aviso pre
 4. Decidir pela conversa, nunca pelo turno.
 5. Até lá, para assunto sensível, um bot separado do que atende pessoas.
 
-**A medir antes de construir:** se o texto do `SessionStart` volta ao retomar e depois de `/compact`, e se um arquivo montado somente leitura quebra algo que o Claude ou o gateway trocam por `rename`.
+**A medir antes de construir a parte 1:** se o texto do `SessionStart` volta ao retomar e depois de `/compact`.
+
+**Fica para depois:** a memória só do dono (parte 1) e a pasta `people/<conversa>/`.

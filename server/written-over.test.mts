@@ -1,0 +1,143 @@
+// A bot's `AGENTS.md` is written over while its sessions hold it (`written-over.mts`), and no text of the owner's is lost at any step of
+// it: a full disk or a killed process leaves the old text or the new one, whole.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { readTextIfExists } from "./instructions.mts";
+import { writeInside, writeOver } from "./safe-write.mts";
+import { testDir } from "./testdirs.mts";
+import { onEachStep } from "./written-over-testkit.mts";
+import { createWriteOver, finishWrites, readWhole } from "./written-over.mts";
+
+after(() => writeOver(null));
+const OLD = `${"old instructions of the owner\n".repeat(40)}end\n`;
+const LONGER = `${"the new text, which is longer\n".repeat(60)}end\n`;
+const SHORTER = "short\n";
+
+function place() {
+  const dir = testDir("written-over-");
+  const bot = path.join(dir, "bots", "alpha");
+  mkdirSync(bot, { recursive: true });
+  const file = path.join(bot, "AGENTS.md");
+  writeFileSync(file, OLD);
+  const keep = path.join(dir, "saves");
+  writeOver(createWriteOver({ which: (one) => one === file, keep }));
+  return {
+    bot,
+    file,
+    keep,
+    disk: () => readFileSync(file, "utf8"),
+    kept: () => (existsSync(keep) ? readdirSync(keep) : []),
+  };
+}
+const base64 = (value: string) => Buffer.from(value).toString("base64");
+const full = () => Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+
+test("a save writes over the file, and leaves nothing behind", async () => {
+  const p = place();
+  const { ino } = statSync(p.file);
+  for (const text of [LONGER, SHORTER, SHORTER]) {
+    await writeInside(p.bot, p.file, text);
+    assert.equal(p.disk(), text);
+  }
+  assert.equal(statSync(p.file).ino, ino);
+  assert.deepEqual(p.kept(), []);
+});
+
+test("a disk that fills at any step leaves the old text, for the file and for Kinbot's own readers", async () => {
+  for (const next of [LONGER, SHORTER])
+    for (const lasts of [false, true]) {
+      let steps = 0;
+      for (let fails = 0; ; fails++) {
+        const p = place();
+        const undo = await onEachStep(p.file, (step, half) => {
+          steps = Math.max(steps, step + 1);
+          if (step !== fails && !(lasts && step > fails)) return;
+          half();
+          throw full();
+        });
+        const error = await writeInside(p.bot, p.file, next).then(
+          () => null,
+          (reason: NodeJS.ErrnoException) => reason,
+        );
+        // The bot's instructions are read and written again from this by the next save.
+        const read = await readTextIfExists(p.file);
+        undo();
+        const where = `step ${fails} of ${steps}, ${lasts ? "and on" : "once"}`;
+        if (error) {
+          assert.equal(error.code, "ENOSPC", where);
+          assert.equal(read, OLD, where);
+          if (!lasts) assert.equal(p.disk(), OLD, where);
+          // Kinbot starts again, on a disk with room.
+          if (p.disk() !== OLD) {
+            await finishWrites(p.keep, () => {});
+            assert.equal(p.disk(), OLD, `${where}: what was said to have failed is undone`);
+          }
+          await writeInside(p.bot, p.file, next);
+        } else assert.equal(read, next, where);
+        assert.equal(p.disk(), next, where);
+        assert.equal((await readWhole(p.file)).toString(), next, where);
+        if (fails > steps) break;
+      }
+      assert.ok(steps >= 7, `${steps} steps`);
+    }
+});
+
+test("a process killed at any step loses neither text", { timeout: 120_000 }, async () => {
+  const program = fileURLToPath(new URL("./written-over-testkit.mts", import.meta.url));
+  for (const next of [LONGER, SHORTER]) {
+    const left = new Set<string>();
+    for (let n = 0; ; n++) {
+      const p = place();
+      const run = spawnSync(process.execPath, [program, p.file, p.keep, next, String(n)], { encoding: "utf8" });
+      const said: string[] = [];
+      const torn = p.disk() !== OLD && p.disk() !== next;
+      await finishWrites(p.keep, (line) => said.push(line));
+      const now = p.disk();
+      assert.ok(now === OLD || now === next, `killed at ${n}: ${now.length} bytes`);
+      if (torn) assert.equal(now, OLD, "put back");
+      left.add(torn ? "torn" : now === OLD ? "old" : "new");
+      assert.deepEqual(said, []);
+      assert.deepEqual(
+        p.kept().filter((name) => name.endsWith(".json") && !name.startsWith(".")),
+        [],
+      );
+      if (run.status === 0) break;
+      assert.ok(n < 40, run.stderr);
+    }
+    assert.deepEqual([...left].toSorted(), ["new", "old", "torn"], "every kind of end was seen");
+  }
+});
+
+test("an edit made by hand after a save was cut stands, and both texts are kept", async () => {
+  const p = place();
+  mkdirSync(p.keep);
+  const saved = { file: p.file, pid: 2 ** 30, before: base64("one\n"), content: base64("two\n") };
+  writeFileSync(path.join(p.keep, "a.json"), JSON.stringify(saved));
+  const said: string[] = [];
+  await finishWrites(p.keep, (line) => said.push(line));
+  assert.equal(p.disk(), OLD);
+  assert.match(said.join(), /left as it is/);
+  assert.match(p.kept().join(), /^a\.json\.\d+\.old$/);
+  await finishWrites(p.keep, (line) => said.push(line));
+  assert.equal(said.length, 1);
+});
+
+test("Kinbot's readers never see part of a save on its way", async () => {
+  const p = place();
+  const seen = new Set<string>();
+  const saves = { over: false };
+  const reading = (async () => {
+    while (!saves.over) {
+      seen.add(await readTextIfExists(p.file));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  })();
+  for (let at = 0; at < 60; at++) await writeInside(p.bot, p.file, at % 2 ? OLD : LONGER);
+  saves.over = true;
+  await reading;
+  for (const text of seen) assert.ok(text === OLD || text === LONGER, `${text.length} bytes`);
+});

@@ -251,3 +251,15 @@ test("(#204) the Visuals section teaches ui_show: when it helps, that errors com
   assert.match(visuals, /request_secret/);
   assert.match(visuals, /only when it helps/);
 });
+
+const at = (heldWithPeople: boolean, isolation: "own" | "off" | "project" = "own") =>
+  renderAgentsMd({ bot: { name: "Roka", slug: "roka" }, settings: {}, botsRoot: "/bots", isolation, heldWithPeople });
+
+test("where people may talk to a bot, it is told what is read-only with them and what saves there", () => {
+  assert.match(
+    at(true),
+    /are read-only for your shell and file tools.*`memory_remember`.*`self_change_\*`.*`routine_progress_save`/,
+  );
+  assert.doesNotMatch(at(false), /read-only for your shell/);
+  for (const isolation of ["off", "project"] as const) assert.equal(at(true, isolation), at(false, isolation));
+});

@@ -3,6 +3,7 @@
 // 1:1 chats keep Kinbot's bubbles; only the room reads this. The new-messages divider is here too.
 import type { RoomTurn } from "../../lib/rooms";
 import { clockTime } from "../../lib/messageTime";
+import { CalendarClockIcon } from "../../icons";
 import { ChatAttachmentList } from "../ChatAttachments";
 import { MessageTime } from "../Cards";
 import { UserMessageText } from "../UserMessageText";
@@ -14,6 +15,24 @@ import { Sent } from "./composer/Sent";
 import { t } from "../../lib/i18n";
 
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
+  if (turn.routine) return <RoutineSpoke name={turn.fromKey ?? ""} at={turn.at} />;
+  return <Written turn={turn} roomId={roomId} />;
+}
+
+/** A bot's routine answered here on its own: nobody asked, and the line above the answer says which. */
+function RoutineSpoke({ name, at }: { name: string; at: string }) {
+  return (
+    <p data-room-author="routine" className="kin-room-routine mt-4 flex items-center gap-2 text-[12.5px] text-muted">
+      <CalendarClockIcon size={16} aria-hidden="true" className="shrink-0" />
+      <span className="min-w-0 truncate">{t("roomMessage.routine", { name })}</span>
+      <span className="shrink-0 text-[11px] text-faint">
+        <MessageTime at={at} />
+      </span>
+    </p>
+  );
+}
+
+function Written({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const sent = turn.status !== "queued" && turn.status !== "running";
   // With people in the room, every message has a name: "You" is only the one looking.
   const me = useMe();

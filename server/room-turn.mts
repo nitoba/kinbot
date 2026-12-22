@@ -1215,6 +1215,25 @@ export function createRoomEngine({
       return true;
     },
 
+    /** The conversation a bot has in this room, made when it has none yet. */
+    async threadOf(roomId: string, slug: string): Promise<string> {
+      const room = await rooms.get(roomId);
+      const member = room?.members.find((one) => one.slug === slug);
+      if (!room || !member) throw new RoomsError("the bot isn't in that room", 409);
+      const { threadId } = await ensureThread(room, member, await bots(), await defaults());
+      if (!threadId) throw new RoomsError("the bot has no conversation in that room", 409);
+      return threadId;
+    },
+
+    /** What was said here after a moment, by people and bots, newest 40 lines, for a routine that watches the room. */
+    async saidSince(roomId: string, since: number): Promise<string[]> {
+      const room = await rooms.get(roomId);
+      if (!room) return [];
+      for (const [slug, bot] of await bots()) names.set(slug, bot.name);
+      const lines = (await readHistory(room)).filter((line) => (Date.parse(line.at) || 0) > since);
+      return lines.slice(-40).map(formatRoomLine);
+    },
+
     /** A turn that was running or queued when the gateway stopped does not resume. */
     async recover(): Promise<string[]> {
       const interrupted = await rooms.interruptRunning();

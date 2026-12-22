@@ -2,6 +2,7 @@
 // Shapes follow runtime-cards.test.mts, bot-messages.test.mts and the installed
 // T3 OrchestrationV2RuntimeRequest, ProviderApprovalDecision and
 // SecretRequestAnswerInput contracts.
+import { triggerRoutines } from "./fixture-routine-triggers.mts";
 import { RICH_MESSAGES } from "./fixture-rich-content.mts";
 import type { FixtureLink } from "./fixture-t3.mts"; // The Work board's linked machines
 import { T3_MISSED_ERROR } from "../shared/routine-run-state.mts"; // T3's own words for a slot it passed over (#58)
@@ -205,6 +206,7 @@ export function validateScenario(scenario: string) {
       "home",
       "home-first-time",
       "routines",
+      "routine-triggers",
       "spend",
       "mcp",
       "connectors",
@@ -2975,6 +2977,7 @@ export function seedRoutines({
   runs,
   model,
   withDigest = false,
+  withTriggers = false,
 }: {
   threads: FixtureThread[];
   items: Map<string, FixtureItem[]>;
@@ -2982,6 +2985,8 @@ export function seedRoutines({
   model: FixtureModel;
   /** a seventh routine whose history has every one of the five run states (#58); only the `routines` scenario has it. */
   withDigest?: boolean;
+  /** The routines of section 49 instead: ones that start when something happens, and a week of runs. */
+  withTriggers?: boolean;
 }) {
   const byId = (id: string) => threads.find((thread) => thread.id === id)!;
   const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -3327,6 +3332,42 @@ export function seedRoutines({
       ),
     );
   }
+  /** The answer of a run, after its message. */
+  const answer = (threadId: string, runId: string, text: string, at: string) =>
+    items.get(threadId)!.push({
+      id: `${runId}-reply`,
+      threadId,
+      runId,
+      ordinal: items.get(threadId)!.length + 1,
+      type: "assistant_message",
+      status: "completed",
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      text,
+    } as FixtureItem);
+  if (withTriggers)
+    tasks.splice(
+      0,
+      tasks.length,
+      ...triggerRoutines({
+        bots: { atlas, dev, financas, pesquisa, saude },
+        task,
+        run,
+        conversation,
+        say: (thread, runId, text, at) => answer(thread.id, runId, text, at),
+        at: atLocal,
+      }),
+    );
+  for (const one of tasks)
+    if (one.schedule.type === "webhook" && withTriggers)
+      one.webhook = {
+        path: `/api/hooks/${one.id}/token`,
+        url: `https://bot.local/api/hooks/${one.id}/token`,
+        hasSecret: false,
+      };
+  /** The calls a webhook routine took, by key: T3 runs one key once (`dedupe`). */
+  const keys = new Set<string>();
   let created = 0;
   const known = (id: string) => tasks.find((candidate) => candidate.id === id);
   return {
@@ -3334,6 +3375,25 @@ export function seedRoutines({
     requests,
     armFailure: () => false,
     inspect: () => ({ tasks, calls }),
+    /** A call to a webhook routine's address, as T3 takes one: the status it answers. */
+    hook(id: string, body: string): number {
+      const found = known(id);
+      if (!found || found.schedule.type !== "webhook") return 404;
+      if (!found.enabled) return 409;
+      const sent = JSON.parse(body || "{}") as { key?: string; about?: string };
+      const key = `${id} ${sent.key}`;
+      calls.push({ tag: "hook", id, ...sent });
+      if (sent.key && keys.has(key)) return 202;
+      keys.add(key);
+      const thread = threads.find((entry) => entry.id === found.threadId)!;
+      const at = new Date().toISOString();
+      const prompt = String(found.prompt).replace("{{body.about}}", `<webhook-data>${sent.about ?? ""}</webhook-data>`);
+      const message = `scheduled-task-message:${id}:webhook:delivery:${keys.size}`;
+      const runId = run(thread, id, prompt, "completed", at, at, {}, undefined, message);
+      answer(thread.id, runId, "Ficou decidido: pagar a AWS hoje (Ana) e revisar a planilha até sexta (Bruno).", at);
+      Object.assign(found, { lastRunAt: at, lastRunStatus: "succeeded", runCount: found.runCount + 1 });
+      return 202;
+    },
     respond(tag: string, payload: any): FixtureResponse | null {
       if (tag === "orchestration.dispatchCommand" && payload.type === "runtime-request.respond") {
         const thread = threads.find((entry) => entry.id === payload.threadId);
@@ -3383,7 +3443,7 @@ export function seedRoutines({
         target.nextRunAt = target.enabled ? nextRunFor(target.schedule) : null;
         if (target.schedule.type === "webhook" && !target.webhook)
           target.webhook = {
-            path: `hooks/${target.id}`,
+            path: withTriggers ? `/api/hooks/${target.id}/token` : `hooks/${target.id}`,
             url: `https://bot.local/hooks/${target.id}`,
             hasSecret: false,
           };
@@ -3454,7 +3514,7 @@ export function seedRoutines({
       }
       return null;
     },
-  } satisfies FixtureInteractions & { tasks: FixtureTask[] };
+  } satisfies FixtureInteractions & { tasks: FixtureTask[]; hook(id: string, body: string): number };
 }
 
 // The Home page (delivery 7). Needs you's four waiting things (an approval, a question, a chat's approval, a failed

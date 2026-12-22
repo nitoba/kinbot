@@ -23,6 +23,8 @@
 //    message is `scheduled-task-message:<task>:<dispatch ms>:<scheduled|manual>`.
 // Shared by the gateway (which records `missed` and classifies history) and the web app (which draws it).
 
+import type { RunCause } from "./routine-triggers.mts";
+
 export const RUN_STATES = ["ok", "quiet", "failed", "missed", "duplicated"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 export type DotState = RunState | "running" | "skipped";
@@ -59,6 +61,8 @@ export type RunMeta = {
   why?: AwakeWhy;
   /** (#299) For a run that started late: when it was due and why it waited. */
   late?: { slot: string; why: AwakeWhy };
+  /** What started it, when Kinbot did (routine-triggers.mts): the conversation went quiet, or somebody pressed Run. */
+  cause?: RunCause;
 };
 /** (#299) A span of the awake journal: what kept a run from its time, from when to when. */
 export type AwakeWhy = { kind: "off" | "stopped" | "asleep" | "t3" | "offline"; from: string; to: string };

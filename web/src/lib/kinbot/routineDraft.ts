@@ -20,6 +20,15 @@ import {
   WEEK_ORDER,
   zoneAbbreviation,
 } from "./routines.ts";
+import {
+  QUIET_MAX,
+  QUIET_MIN,
+  TRIGGER_SCHEDULE,
+  type QuietWhere,
+  type RoutineTrigger,
+  type TriggerAnswer,
+  type TriggerView,
+} from "../../../../shared/routine-triggers.mts";
 
 type Schedule = ScheduledTask["schedule"];
 
@@ -39,6 +48,9 @@ export const EVERY_UNITS: EveryUnit[] = ["minutes", "hours", "days"];
 export const unitLabel = (unit: EveryUnit) => t(`routines.unit.${unit}` as MessageKey);
 const UNIT_MS: Record<EveryUnit, number> = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
 
+/** What "Something happens" waits for: Kinbot watches a conversation, or another program calls the routine's address. */
+export type EventKind = "quiet" | "webhook";
+
 export type RoutineDraft = {
   /** The task being edited; null for a new routine. */
   taskId: string | null;
@@ -55,6 +67,11 @@ export type RoutineDraft = {
   /** How many `unit`s between runs, as typed. */
   every: string;
   unit: EveryUnit;
+  event: EventKind;
+  /** The conversation that has to go quiet, and for how many minutes, as typed. */
+  quiet: { where: QuietWhere | null; minutes: string };
+  /** Where a routine Kinbot starts answers; null: where it does now. */
+  answer: TriggerAnswer | null;
   /** The trigger as T3 stores it. Kept when nothing about it changed, so a save never rewrites what the form can't show
    * (a webhook's signature and filters, a run time's seconds). */
   kept: Schedule | null;
@@ -94,6 +111,9 @@ export function emptyDraft(
     onceAt: "",
     every: "1",
     unit: "hours",
+    event: "quiet",
+    quiet: { where: null, minutes: "30" },
+    answer: null,
     kept: null,
     notifyFinished: base.notifyFinished,
     model: base.model ?? null,
@@ -103,7 +123,11 @@ export function emptyDraft(
 }
 
 /** The form for a task. A trigger the form can't draw (an interval that isn't whole minutes) is kept as it is. */
-export function draftOf(task: ScheduledTask, base: Opening & { model: ModelSelection | null }): RoutineDraft {
+export function draftOf(
+  task: ScheduledTask,
+  base: Opening & { model: ModelSelection | null },
+  trigger: Pick<TriggerView, "trigger" | "answer"> | null = null,
+): RoutineDraft {
   const draft: RoutineDraft = {
     ...emptyDraft(base),
     taskId: task.id,
@@ -130,8 +154,19 @@ export function draftOf(task: ScheduledTask, base: Opening & { model: ModelSelec
     const at = Date.parse(s.runAt);
     return { ...draft, frequency: "once", onceAt: Number.isNaN(at) ? "" : stampIn(at, base.zone) };
   }
-  return { ...draft, frequency: "webhook" };
+  if (!trigger) return { ...draft, frequency: "webhook", event: "webhook" };
+  const { where, minutes } = trigger.trigger;
+  return { ...draft, frequency: "webhook", quiet: { where, minutes: String(minutes) }, answer: trigger.answer };
 }
+
+/** What Kinbot watches for the routine, or null: the clock starts it, or another program. Null while the form has errors in it. */
+export function triggerOf(draft: RoutineDraft): RoutineTrigger | null {
+  if (draft.frequency !== "webhook" || draft.event !== "quiet" || !draft.quiet.where) return null;
+  const minutes = Number(draft.quiet.minutes);
+  return quietMinutes(draft.quiet.minutes) ? { kind: "quiet", where: draft.quiet.where, minutes } : null;
+}
+const quietMinutes = (typed: string) =>
+  /^\d+$/.test(typed.trim()) && Number(typed) >= QUIET_MIN && Number(typed) <= QUIET_MAX;
 
 /** A first routine to start from ("Brief me on calendar and email" in the first-time frame). Each one is a complete draft. */
 export type RoutineIdea = {
@@ -179,7 +214,7 @@ export function toggleDay(days: readonly number[], day: number) {
 
 // ---- Checking ----
 
-export type DraftField = "title" | "prompt" | "bot" | "time" | "days" | "onceAt" | "every";
+export type DraftField = "title" | "prompt" | "bot" | "time" | "days" | "onceAt" | "every" | "where" | "minutes";
 export type DraftErrors = Partial<Record<DraftField, string>>;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -210,6 +245,11 @@ export function draftErrors(draft: RoutineDraft, now: number): DraftErrors {
     if (!/^\d+$/.test(draft.every.trim()) || Number(draft.every) < 1 || Number(draft.every) > 100_000)
       errors.every = t("routines.error.every");
   }
+  if (draft.frequency === "webhook" && draft.event === "quiet") {
+    if (!draft.quiet.where) errors.where = t("routines.error.where");
+    if (!quietMinutes(draft.quiet.minutes))
+      errors.minutes = t("routines.error.minutes", { min: QUIET_MIN, max: QUIET_MAX / 60 });
+  }
   return errors;
 }
 
@@ -239,9 +279,11 @@ export function scheduleOf(draft: RoutineDraft, now: number): Schedule | null {
   const kept = draft.kept;
   const { time, days: noDays, onceAt, every } = draftErrors(draft, now);
   if (time || noDays || onceAt || every) return null;
+  const byKinbot = kept?.type === "webhook" && JSON.stringify(kept.dedupe) === JSON.stringify(TRIGGER_SCHEDULE.dedupe);
   switch (draft.frequency) {
     case "webhook":
-      return kept?.type === "webhook" ? kept : { type: "webhook", signature: null };
+      if (draft.event !== "webhook") return byKinbot ? kept : TRIGGER_SCHEDULE;
+      return kept?.type === "webhook" && !byKinbot ? kept : { type: "webhook", signature: null };
     case "once":
       return kept?.type === "once" && keptOnce(draft)
         ? kept
@@ -300,7 +342,7 @@ export function previewText(draft: RoutineDraft, now: number): string | null {
       return schedule?.type === "interval" ? everyText(schedule.everyMs) : null;
     }
     case "webhook":
-      return t("routines.preview.webhook");
+      return draft.event === "webhook" ? t("routines.preview.webhook") : null;
   }
 }
 
@@ -327,7 +369,7 @@ export function isDirty(draft: RoutineDraft, base: RoutineDraft) {
 export { sameModel };
 
 /** The fields of the trigger: they move as one, since a time means nothing without its days. */
-const TRIGGER = ["frequency", "time", "days", "onceAt", "every", "unit", "kept"] as const;
+const TRIGGER = ["frequency", "time", "days", "onceAt", "every", "unit", "kept", "event", "quiet"] as const;
 
 /**
  * The form after the routine changed underneath it (a save from another device): what the person changed since `base`
@@ -348,6 +390,7 @@ export function rebase(draft: RoutineDraft, base: RoutineDraft, latest: RoutineD
     ...side("botSlug"),
     ...side("notifyFinished"),
     ...side("model"),
+    ...side("answer"),
     ...side(...TRIGGER),
   };
 }

@@ -16,7 +16,8 @@ import {
   testRoutine,
   type RoutineTask,
 } from "../routines";
-import { draftErrors, sameModel, scheduleOf, type RoutineDraft } from "./routineDraft";
+import { draftErrors, sameModel, scheduleOf, triggerOf, type RoutineDraft } from "./routineDraft";
+import { clearTrigger, runTriggered, saveTrigger, useRoutineTriggers } from "./routineTriggers";
 import { t } from "../i18n.ts";
 
 /** What the "When it finishes" switch holds for a routine: its saved choice, else the default for where it runs. */
@@ -62,12 +63,23 @@ export async function saveDraft({
     schedule: parseSchedule(schedule, !!task), // an existing routine keeps a stored interval under a minute
     commandId: uuid(),
   });
+  const trigger = triggerOf(draft);
+  // Not Kinbot's to start any more: before T3 hears of the new time, or a silence could still start it.
+  if (task && !trigger) await clearTrigger(task.id);
   // An omitted mode keeps the stored one in T3; saying it keeps a save from reading as a change of destination.
   const ownModel = !task && !!draft.model && !sameModel(draft.model, base.model);
   let saved = await saveRoutine({
     ...input,
     ...(task ? (task.threadMode ? { threadMode: task.threadMode } : {}) : { enabled: !ownModel }),
   });
+  if (trigger) {
+    try {
+      await saveTrigger(saved.id, { bot: bot.slug, trigger, answer: draft.answer });
+    } catch (error) {
+      if (!task) await removeRoutine(saved).catch(() => {});
+      throw error;
+    }
+  }
   if (task && draft.model && !sameModel(draft.model, base.model) && routinePlace(saved, bot) !== "chat") {
     saved = (await setRoutineModel(saved, bot, draft.model)) ?? saved;
   } else if (ownModel && draft.model) {
@@ -95,8 +107,14 @@ export async function saveDraft({
   return saved;
 }
 
-/** Run now. A webhook routine runs when its sender calls it, so it has no button for this. */
-export const runNow = (task: ScheduledTask) => testRoutine(task);
+/** Run now. A routine another program calls has no button for this; one Kinbot starts is started by Kinbot. */
+export const runNow = async (task: ScheduledTask) => {
+  if (useRoutineTriggers.getState().views[task.id] && task.schedule.type === "webhook") await runTriggered(task.id);
+  else await testRoutine(task);
+};
+/** Whether "Run now" can start it. */
+export const canRun = (task: Pick<ScheduledTask, "id" | "schedule">, views: Readonly<Record<string, unknown>>) =>
+  task.schedule.type !== "webhook" || task.id in views;
 /** The switch: pause or resume. A paused routine keeps its schedule and runs again when resumed. */
 export const setPaused = (task: ScheduledTask, paused: boolean) => changeRoutineEnabled(task, !paused);
 export const deleteRoutine = async (task: ScheduledTask) => {

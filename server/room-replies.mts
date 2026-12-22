@@ -482,6 +482,7 @@ export function personTurn(room: Room, turn: RoomTurn, replies: TurnReplyView[] 
     status: turn.status,
     ...(turn.author ? { author: turn.author } : {}),
     ...(turn.fromKey ? { fromKey: turn.fromKey } : {}),
+    ...(turn.routine ? { routine: {} } : {}),
     attachments: filesOf(room.id, turn.attachments),
     ...(turn.skipped?.length ? { skipped: turn.skipped } : {}),
     runs: turn.runs.map((run) => ({

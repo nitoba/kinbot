@@ -32,6 +32,7 @@ import { loadHelperRequests, receiveHelperRequests } from "../lib/kinbot/helperB
 import { receiveMemoryEvent } from "../lib/kinbot/memoryReview";
 import { routerChanged } from "../lib/kinbot/router";
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/kinbot/routineHealthStore"; // How each routine has been doing
+import { receiveRoutineTriggers } from "../lib/kinbot/routineTriggers"; // what starts a routine besides the clock
 import { receiveRoutineChecks } from "../lib/kinbot/routineChecks"; // (#296, #299) checks, held runs, keep awake
 import { loadToRead, receiveToRead } from "../lib/kinbot/toRead"; // (#292) Home's "To read"
 import { loadDashboard, receiveDashboard } from "../lib/kinbot/dashboard"; // (#307) the dashboard of cards
@@ -527,6 +528,7 @@ function startRuntime() {
     onRoutineHealth: () => {
       receiveRoutineHealth(); // a run finished, or the gateway found a missed one
       receiveRoutineChecks();
+      receiveRoutineTriggers();
       void loadRoutineAuthors(); // (custom roles) a routine was paused with its author's access, or taken over
     },
     onToRead: receiveToRead, // (#292) a routine's result came, or was read on another device

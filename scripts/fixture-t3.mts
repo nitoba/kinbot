@@ -259,7 +259,7 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
                   ? []
                   : scenario === "bot-map"
                     ? BOT_MAP_SAMPLES
-                    : scenario === "routines" || scenario === "spend"
+                    : scenario === "routines" || scenario === "routine-triggers" || scenario === "spend"
                       ? ROUTINES_SAMPLES
                       : scenario === "skills"
                         ? SKILLS_SAMPLES
@@ -325,7 +325,11 @@ export async function startFakeT3(
 ) {
   validateScenario(scenario);
   const roomsLike =
-    scenario === "rooms" || scenario === "room-discussions" || scenario === "context" || scenario === "showcase";
+    scenario === "rooms" ||
+    scenario === "room-discussions" ||
+    scenario === "context" ||
+    scenario === "showcase" ||
+    scenario === "routine-triggers";
   const providerFx =
     scenario === PROVIDERS_SCENARIO ||
     scenario === ACCOUNTS_SCENARIO ||
@@ -781,8 +785,15 @@ export async function startFakeT3(
         })
       : null;
   const routinesBase =
-    scenario === "routines" || scenario === "spend"
-      ? seedRoutines({ threads, items, runs, model: MODEL, withDigest: scenario === "routines" })
+    scenario === "routines" || scenario === "spend" || scenario === "routine-triggers"
+      ? seedRoutines({
+          threads,
+          items,
+          runs,
+          model: MODEL,
+          withDigest: scenario === "routines",
+          withTriggers: scenario === "routine-triggers",
+        })
       : null; // The Routines page
   const spend = scenario === "spend" ? seedSpend({ base: routinesBase!, threads, runs }) : null; // Spend and caps
   const routines = spend ?? routinesBase;
@@ -1208,6 +1219,14 @@ export async function startFakeT3(
         const result = latest.transcribe(Buffer.concat(chunks));
         return json(res, result.status, result.body);
       }
+      const hook = /^\/api\/hooks\/([^/]+)\/token$/.exec(url.pathname);
+      if (hook && routinesBase && req.method === "POST") {
+        const sent: Buffer[] = [];
+        for await (const buffer of req) sent.push(buffer);
+        const status = routinesBase.hook(decodeURIComponent(hook[1]!), Buffer.concat(sent).toString("utf8"));
+        publish();
+        return json(res, status, status === 202 ? { deliveryId: "delivery:fixture" } : { error: "refused" });
+      }
       if (url.pathname === "/.well-known/t3/environment")
         return json(res, 200, {
           label: "Disposable local fixture (fake T3)",
@@ -1605,7 +1624,8 @@ export async function startFakeT3(
             scenario === "access" ||
             scenario === "context" ||
             scenario === "memory-review" ||
-            scenario === "routines") &&
+            scenario === "routines" ||
+            scenario === "routine-triggers") &&
           tag === "orchestration.dispatchCommand" &&
           [
             "thread.create",

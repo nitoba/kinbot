@@ -15,12 +15,13 @@ import {
   type DraftErrors,
   type RoutineDraft,
 } from "../../lib/kinbot/routineDraft";
-import { deleteRoutine, finishedAlert, runNow, saveDraft, setPaused } from "../../lib/kinbot/routineActions";
+import { canRun, deleteRoutine, finishedAlert, runNow, saveDraft, setPaused } from "../../lib/kinbot/routineActions";
 import { rovingKeys } from "../../lib/kinbot/roving";
 import { nextText, upperFirst, type RoutineView } from "../../lib/kinbot/routines";
 import { botCapKey, isCapPaused, routineCapKey } from "../../lib/kinbot/spend";
 import { setCapLimit, useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { loadRoutineModels, useRoutineModels } from "../../lib/kinbot/routineModels";
+import type { TriggerView } from "../../../../shared/routine-triggers.mts";
 import { cheaperModel, sameModel as sameChoice } from "../../../../shared/model.mts";
 import { routineDestination, copyWebhookUrl, chatModelFrom, type RoutineTask } from "../../lib/routines";
 import type { Bot, ModelSelection, ScheduledTask } from "../../lib/types";
@@ -33,6 +34,8 @@ import { capDraft, spendProblem } from "./SpendParts";
 import { DeletedElsewhere, Failure, StateBanner } from "./RoutineStates";
 import { RoutineCheckBlock } from "./RoutineCheck";
 import { takeOverRoutine } from "../../lib/kinbot/routineAuthors";
+import { loadRoutineTriggers, useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
+import { fetchRoom, updateRoom } from "../../lib/rooms";
 import { saveCheckOn, useRoutineChecks } from "../../lib/kinbot/routineChecks";
 
 const TABS = ["setup", "history"] as const;
@@ -112,12 +115,20 @@ export function RoutineEditor({
   const chatModel = useRoutineModel(null, bot);
   const notify = bot ? finishedAlert(task, bot, records) : true;
 
+  const triggers = useRoutineTriggers((s) => s.views);
+  const kept = task ? triggers[task.id] : undefined;
+  // What it watches, not where that stands now: the count going on must not touch the form.
+  const triggerKey = kept ? JSON.stringify({ trigger: kept.trigger, answer: kept.answer }) : "";
+  const trigger = useMemo(
+    () => (triggerKey ? (JSON.parse(triggerKey) as Pick<TriggerView, "trigger" | "answer">) : null),
+    [triggerKey],
+  );
   // What the form opens with. It follows T3 (a save, another device) until the person has changed something.
   const initial = useMemo<RoutineDraft | null>(() => {
     if (!bot) return null;
     const open = { botSlug: bot.slug, notifyFinished: notify, model, zone };
-    return task ? draftOf(task, open) : emptyDraft(open, creating?.idea);
-  }, [task, bot, notify, model, zone, creating]);
+    return task ? draftOf(task, open, trigger) : emptyDraft(open, creating?.idea);
+  }, [task, bot, notify, model, zone, creating, trigger]);
   const [draft, setDraft] = useState(initial);
   const [base, setBase] = useState(initial);
   // T3 moved on (a save, another device): the form follows it, keeping only what the person has changed.
@@ -262,6 +273,14 @@ export function RoutineEditor({
     });
   };
 
+  /** The bot goes back to the room its routine watches, last among the bots there. */
+  const join = (roomId: string) =>
+    void act("pause", t("routines.err.join", { bot: bot.name }), async () => {
+      const room = await fetchRoom(roomId);
+      await updateRoom(roomId, { members: [...room.members.map((member) => member.slug), bot.slug] });
+      await loadRoutineTriggers();
+    });
+
   const place = live ? routineDestination(live, bot) : "chat";
   const where = {
     text:
@@ -272,8 +291,14 @@ export function RoutineEditor({
           : t("routines.where.own"),
     open: live?.threadId && place === "own" ? () => selectThread(bot, live.threadId as string) : null,
   };
-  const placeWords =
-    place === "chat"
+  const answersIn = kept?.answer?.type === "room" ? kept.answer.id : null;
+  const placeWords = answersIn
+    ? t(
+        kept!.trigger.where.type === "room" && kept!.trigger.where.id === answersIn
+          ? "routines.sub.room"
+          : "routines.sub.otherRoom",
+      )
+    : place === "chat"
       ? t("routines.sub.chat", { bot: bot.name })
       : t(place === "new-thread" ? "routines.sub.newThread" : "routines.sub.own");
   const modelNote = !live
@@ -291,7 +316,7 @@ export function RoutineEditor({
       ? `${t("routines.model.check", { used: lastRun.ranOn ? modelDisplayName(lastRun.ranOn, providers) : t("routines.model.another"), pinned: modelDisplayName(lastRun.pinned, providers) })}${place === "chat" ? ` ${t("routines.model.checkChat", { bot: bot.name })}` : ""}`
       : null;
   const webhook =
-    task?.schedule.type === "webhook" && draft.frequency === "webhook"
+    task?.schedule.type === "webhook" && draft.frequency === "webhook" && draft.event === "webhook" && !kept
       ? {
           copy: () =>
             void act("run", t("routines.err.copy"), async () => {
@@ -346,7 +371,7 @@ export function RoutineEditor({
             {view?.author && ` · ${t("routines.access.runsFor", { name: view.author.name })}`}
           </p>
         </div>
-        {task && !deleted && task.schedule.type !== "webhook" && (
+        {task && !deleted && canRun(task, triggers) && (
           <button
             type="button"
             onClick={run}
@@ -441,6 +466,9 @@ export function RoutineEditor({
                 setDraft({ ...draft, botSlug: next });
               }}
               now={now}
+              zone={zone}
+              onDelete={task && !deleted ? () => setConfirmDelete(true) : null}
+              onJoin={join}
               zoneNote={zoneNote}
               where={where}
               model={{

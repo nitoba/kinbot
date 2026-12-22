@@ -18,6 +18,8 @@ import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { labels } from "./labels.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
+import type { TriggerView } from "../../../../shared/routine-triggers.mts";
+import { problemText, triggerWhen } from "./triggerWords.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -348,6 +350,10 @@ export type RoutineView = {
   ran: string;
   /** (custom roles) The person it runs for, and why it is paused for them; absent when it is the server owner's. */
   author?: RoutineAuthorView;
+  /** What Kinbot watches to start it; absent when the clock or another program does. */
+  trigger?: TriggerView;
+  /** When it runs next, when that is known: T3's time, or the end of a silence going on. */
+  nextAt: string | null;
 };
 
 export type RoutineInputs = {
@@ -367,7 +373,16 @@ export type RoutineInputs = {
   held?: Readonly<Record<string, string>>;
   /** (custom roles) Task id → whose it is, when it isn't the server owner's. */
   authors?: Readonly<Record<string, RoutineAuthorView>>;
+  /** Task id → what Kinbot watches for it. */
+  triggers?: Readonly<Record<string, TriggerView>>;
 };
+
+/** What the right-hand column says of a routine Kinbot starts: when the silence ends, what is in the way, or when it last ran. */
+function triggerNext(trigger: TriggerView, task: ScheduledTask, now: number): string {
+  if (trigger.problem) return problemText(trigger.problem);
+  if (trigger.quiet?.state === "counting") return inText(trigger.quiet.dueAt, now);
+  return task.lastRunAt ? agoText(task.lastRunAt, now) : t("routines.next.watching");
+}
 
 /**
  * The conversation a routine's current run is in: the one the gateway observed for it, when that is still the
@@ -522,10 +537,10 @@ export function ranText(task: Pick<ScheduledTask, "runCount" | "lastRunAt">, now
 
 const byNext = (a: RoutineView, b: RoutineView) => {
   // Live ones first by their next run, a routine with nothing scheduled after them, paused ones last.
-  const rank = (view: RoutineView) => (view.enabled ? (view.task.nextRunAt ? 0 : 1) : 2);
+  const rank = (view: RoutineView) => (view.enabled ? (view.nextAt ? 0 : 1) : 2);
   return (
     rank(a) - rank(b) ||
-    (a.task.nextRunAt ?? "").localeCompare(b.task.nextRunAt ?? "") ||
+    (a.nextAt ?? "").localeCompare(b.nextAt ?? "") ||
     a.title.localeCompare(b.title) ||
     a.id.localeCompare(b.id)
   );
@@ -543,6 +558,7 @@ export function routineViews({
   missed = {},
   held = {},
   authors = {},
+  triggers = {},
 }: RoutineInputs) {
   const views: RoutineView[] = [];
   let unlinked = 0;
@@ -558,6 +574,7 @@ export function routineViews({
     const threadId = runThreads[task.id] ?? null;
     const found = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
     const author = authors[task.id];
+    const trigger = task.schedule.type === "webhook" ? triggers[task.id] : undefined;
     const standing: Standing = author?.paused
       ? {
           ...found,
@@ -568,14 +585,23 @@ export function routineViews({
         }
       : task !== t3Task && found.status === "on-schedule"
         ? { ...found, next: t("routines.next.nothingNew") }
-        : found;
+        : trigger && found.status === "on-schedule"
+          ? {
+              ...found,
+              status: trigger.problem && trigger.problem.why !== "unreadable" ? "blocked" : found.status,
+              next: triggerNext(trigger, task, now),
+            }
+          : found;
+    const counting = trigger?.quiet?.state === "counting" && !trigger.problem ? trigger.quiet.dueAt : null;
     views.push({
       id: task.id,
       task,
       bot: owner.bot,
       title: task.title,
       group: groupOf(task.schedule),
-      when: whenText(task.schedule, zone),
+      when: trigger ? triggerWhen(trigger, owner.bot.name) : whenText(task.schedule, zone),
+      nextAt: counting ?? task.nextRunAt ?? null,
+      ...(trigger ? { trigger } : {}),
       enabled: task.enabled && !author?.paused,
       place,
       ran: ranText(task, now, zone),
@@ -604,9 +630,9 @@ export function summaryText(views: readonly RoutineView[], now: number) {
   const upcoming = views
     .filter(
       (view) =>
-        view.enabled && !view.task.blockedByPolicy && view.task.nextRunAt && Date.parse(view.task.nextRunAt) >= now,
+        view.enabled && !view.task.blockedByPolicy && view.nextAt && Date.parse(view.nextAt) >= now,
     )
-    .map((view) => view.task.nextRunAt as string)
+    .map((view) => view.nextAt as string)
     .toSorted()[0];
   return upcoming
     ? t("routines.summary.next", { count, in: inText(upcoming, now) })

@@ -6,6 +6,7 @@ import { pinRoutineModel } from "./kinbot/routineModels";
 import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
 import { RUN_STATES, type DotState } from "../../../shared/routine-run-state.mts"; // The five states
+import { withoutTriggerTail } from "../../../shared/routine-triggers.mts";
 import { parseRunMeta, type RoutineHistoryRow } from "./kinbot/runLines";
 
 export type { RoutineHistoryRow };
@@ -230,7 +231,7 @@ export function parseRoutineTask(value: unknown): RoutineTask {
   return {
     id: nonempty(task.id),
     title: nonempty(task.title),
-    prompt: nonempty(task.prompt),
+    prompt: nonempty(withoutTriggerTail(nonempty(task.prompt))),
     enabled: task.enabled,
     schedule: parseSchedule(task.schedule, true),
     projectId: nonempty(task.projectId),

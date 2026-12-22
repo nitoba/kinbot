@@ -175,6 +175,8 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
       return say("orgLog.vault.asksReset");
     case "tool.reset":
       return say("orgLog.tool.reset");
+    case "tool.no-limits":
+      return say(details.on ? "orgLog.tool.noLimitsOn" : "orgLog.tool.noLimitsOff", { bot });
     case "tool.always-removed":
       return say("orgLog.tool.alwaysRemoved", { app: details.app ?? "", tool: details.tool ?? "", bot });
     case "tool.approved":

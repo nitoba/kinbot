@@ -13,6 +13,7 @@ import { createToolAccess, createToolAccessRoutes, createToolAccessStore, create
 import { createToolGate } from "./tool-gate.mts";
 import { createVaultAskRoutes, createVaultAskStore, createVaultUseGate } from "./vault-asks.mts";
 import { tr } from "./owner-language.mts";
+import type { HearsFrom } from "../shared/tool-access.mts";
 import type { Held } from "../shared/permissions.mts";
 import type { LogKind } from "../shared/action-log.mts";
 
@@ -35,6 +36,8 @@ export type FineAccessDeps = {
   origin: (slug: string, threadId?: string | null) => Promise<CallPlace[]>;
   /** What a person holds in the bot's organization. */
   rights: (personId: string, slug: string) => Held | null;
+  /** Who besides the owner, and from which chat apps, the bot takes messages. */
+  hearsFrom?: (slug: string) => Promise<HearsFrom>;
   /** The people who may approve for this bot (its organization's), for their pushes. */
   organizationPeople: (slug: string) => string[];
   personName: (personId: string) => string;
@@ -88,6 +91,8 @@ const about = (request: CallRequest) =>
     ? tr("call.push.body", { app: request.subject.appName, tool: request.subject.toolTitle })
     : request.subject.title;
 
+const ofExecutor = (appId: string) => !appId.startsWith("mcp:");
+
 const approvesAll = (held: Held | null, places: readonly CallPlace[]) =>
   held !== null &&
   places.length > 0 &&
@@ -139,6 +144,7 @@ export function createFineAccess(deps: FineAccessDeps) {
       deps.instructions(slug);
     },
     onNewApp: (slugs) => slugs.forEach((slug) => deps.instructions(slug)),
+    hearsFrom: deps.hearsFrom,
   });
 
   /**
@@ -233,6 +239,19 @@ export function createFineAccess(deps: FineAccessDeps) {
         (slugs) => slugs.forEach((slug) => deps.instructions(slug)),
         () => {},
       );
+    },
+    ownerName: deps.ownerName,
+    async noLimitsChanged(req, slug, on) {
+      // Off is less than before: what runs for the bot in Executor stops, programs first of all.
+      if (!on) deps.revoke(slug);
+      deps.record(req, slug, "tool.no-limits", { on });
+      if (!on) return;
+      for (const { bot, appId } of approvals.blocked())
+        if (bot.slug === slug && ofExecutor(appId)) approvals.unblock(slug, appId);
+      // Nobody is asked about Executor's apps now. The Vault's requests and the MCP servers' keep waiting.
+      await approvals
+        .release(slug, ({ subject }) => subject.kind === "tool" && ofExecutor(subject.appId))
+        .catch((error: Error) => log(`[approvals] couldn't save what stopped waiting: ${error.message}`));
     },
     changed(req, slug, change) {
       approvals.unblock(slug, change.app);
@@ -381,6 +400,10 @@ export function createFineAccess(deps: FineAccessDeps) {
     /** The first app of an empty Executor is to start limited too: for every bot. */
     async limitFirst(profile: ExecutorProfile | null | undefined) {
       if (profile) await access.startEmpty(executorKey(profile));
+    },
+    /** A bot being made starts with its limits, whatever one with its name left here. */
+    async startsLimited(slug: string) {
+      await access.startsLimited(slug);
     },
     async forget(slug: string) {
       await Promise.all([access.forget(slug), approvals.forget(slug)]);

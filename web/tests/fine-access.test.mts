@@ -419,6 +419,82 @@ test("the Always of a bot is listed on its page and can be removed", async () =>
 
 const toggle = () => document.querySelector('[role="switch"]')!;
 
+const switchOf = () => document.querySelector('[role="switch"][aria-label="No limits"]');
+const noLimits = async () => (await access.view("atlas", false)).noLimits ?? null;
+
+test("No limits: off, it says what it is; on takes a yes to a question in plain words, and the levels show as kept", async () => {
+  await access.set("atlas", "gmail", { level: "read" });
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => switchOf() !== null, "the switch");
+  assert.equal(switchOf()!.getAttribute("aria-checked"), "false");
+  await env.click(switchOf() as Element);
+  await until(() => text().includes("Take the limits off Atlas?"), "the question");
+  for (const said of [
+    "It can send, pay and delete in every app without asking.",
+    "the apps you connect later",
+    "Kinbot can't check each step",
+    "Vault logins set to ask on each use keep asking.",
+  ])
+    assert.ok(text().includes(said), said);
+  assert.ok(!text().includes("Other people talk to this bot"), "nothing says so");
+  assert.equal(await noLimits(), null, "asked, not done");
+  await env.click(env.buttonNamed("Cancel"));
+  await until(() => !text().includes("Take the limits off Atlas?"), "the question gone");
+  assert.equal(await noLimits(), null);
+  await env.click(switchOf() as Element);
+  await env.click(env.buttonNamed("Turn on “No limits”"));
+  await until(() => text().includes("No limits is on"), "on");
+  assert.ok(await noLimits());
+  assert.ok(text().includes("These levels are kept, but don't apply"));
+  assert.ok(text().includes("No limits now"));
+  assert.deepEqual(checked("Access to Gmail"), ["Read only"], "the level there was");
+  assert.ok(
+    radios("Access to Gmail").every((one) => (one as HTMLButtonElement).disabled),
+    "and it can't be changed now",
+  );
+  assert.ok(!text().includes("Executor's programs, where nothing can be checked, are off"));
+  await env.click(switchOf() as Element);
+  await until(() => !text().includes("No limits is on"), "off again");
+  assert.equal(await noLimits(), null);
+  assert.ok(!text().includes("These levels are kept"));
+  assert.ok(radios("Access to Gmail").every((one) => !(one as HTMLButtonElement).disabled));
+});
+
+test("No limits warns louder when other people or a chat app reach the bot; someone invited can only turn it off", async () => {
+  const seen = { person: false };
+  const heard = createToolAccess({
+    store: createToolAccessStore({ file: join(folder, "heard.json"), existingBots: async () => [] }),
+    catalog,
+    executorOn: () => true,
+    hearsFrom: async () => ({ people: true, channels: ["telegram", "whatsapp"] }),
+  });
+  answer.routes = async (req, res, url) => {
+    if (!url.pathname.endsWith("/tool-access") || req.method !== "GET") return false;
+    json(res, 200, await heard.view("atlas", seen.person));
+    return true;
+  };
+  try {
+    await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+    await until(() => switchOf() !== null, "the switch");
+    await env.click(switchOf() as Element);
+    await until(() => text().includes("Other people talk to this bot"), "the people");
+    assert.ok(text().includes("This bot takes messages from Telegram and WhatsApp"));
+    await env.unmount();
+    seen.person = true;
+    await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+    await until(() => text().includes("Only the server's owner can turn this on."), "why not");
+    assert.equal((switchOf() as HTMLButtonElement).disabled, true);
+    await heard.setNoLimits("atlas", true, "Bruno");
+    await env.unmount();
+    await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+    await until(() => text().includes("No limits is on"), "on");
+    assert.match(text(), /On since .+, by Bruno/);
+    assert.equal((switchOf() as HTMLButtonElement).disabled, false, "off is theirs too");
+  } finally {
+    answer.routes = null;
+  }
+});
+
 test("a Vault login's switch: turned on it says it asks and who approves; unreadable, only starting over helps", async () => {
   const store = createVaultAskStore({ file: join(folder, "vault-ask.json") });
   const vaultRoutes = createVaultAskRoutes({ store, ...common, loginIds: async () => ["bank"] });

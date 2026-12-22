@@ -2957,6 +2957,10 @@ async function startsWithNothing(slug: string, { project = false }: { project?: 
         error instanceof Error ? error.message : error,
       ),
     );
+  // ("Acesso fino") Nor "No limits". Levels that can't be read or written give no bot anything.
+  await fineAccess
+    .startsLimited(slug)
+    .catch((error: Error) => console.warn(`[tool-access] ${slug} is new, but:`, error.message));
   await connectorBots.newBot(slug, { mcp: !project });
 }
 /**
@@ -4607,6 +4611,14 @@ const fineAccess = createFineAccess({
     mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
   }),
   rights: (personId, slug) => botRights(personId, slug),
+  hearsFrom: async (slug) => {
+    const own = (await threadRooms()).filter((room) => room.members.some((member) => member.slug === slug));
+    const people = await Promise.all(own.map(async (room) => room.privateChat || (await roomReaders(room))?.length));
+    const channels = (["telegram", "whatsapp"] as const).map(async (id) =>
+      (await channelHub.ownerBot(id))?.slug === slug ? [id] : [],
+    );
+    return { people: people.some(Boolean), channels: (await Promise.all(channels)).flat() };
+  },
   organizationPeople: (slug) => {
     const org = organizationsLink.store()?.botOrganization(slug);
     return org ? (peopleWire?.people.store.roster(org).map((one) => one.personId) ?? []) : [];

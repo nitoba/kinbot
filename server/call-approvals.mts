@@ -342,6 +342,26 @@ export function createCallApprovals({
       onChange();
     },
 
+    /**
+     * The bot's requests that match wait no more, and an approval of one that wasn't used is gone: what it was asked for needs none
+     * now, and an old yes must not be there once it does again. A call still held for one looks again at what the bot may do.
+     */
+    async release(slug: string, matches: (request: CallRequest) => boolean) {
+      let changed = false;
+      for (const request of await current())
+        if (
+          request.bot.slug === slug &&
+          (request.state === "pending" || request.state === "approved") &&
+          matches(request)
+        ) {
+          settle(request, "replaced", null);
+          changed = true;
+        }
+      if (!changed) return;
+      await save();
+      onChange();
+    },
+
     /** A bot that goes takes its requests with it. */
     async forget(slug: string) {
       const list = await load();

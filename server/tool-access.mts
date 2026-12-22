@@ -8,6 +8,7 @@
 //   GET  /api/bots/:slug/tool-access                      -> ToolAccessView
 //   PUT  /api/bots/:slug/tool-access  { app, level }      -> ToolAccessView   (level: a preset, "custom", or null: as before)
 //   PUT  /api/bots/:slug/tool-access  { app, tool, level }-> ToolAccessView   (one tool: "no" | "ask" | "yes")
+//   PUT  /api/bots/:slug/tool-access  { noLimits }        -> ToolAccessView   ("No limits": on is the server's owner's alone)
 //   POST /api/tool-access/reset                           -> { ok }           (the server's owner: every bot goes to the defaults)
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -26,6 +27,7 @@ import {
   type AppSetting,
   type AppState,
   type AppView,
+  type HearsFrom,
   type KnownTool,
   type ToolAccessView,
   type ToolFacts,
@@ -36,7 +38,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { callHash } from "./call-approvals.mts";
 import { covers, limitOf, type AlwaysSpec } from "./call-subject.mts";
-import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
+import { askedByOwner, askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
 import { createExistedMark } from "./existed-mark.mts";
 import { replaceFile } from "./safe-write.mts";
 import { withTimeout } from "./timeout.mts";
@@ -71,6 +73,12 @@ export type AccessFile = {
   /** The MCP servers the gateway has seen a bot call through it: only those can be limited. */
   routed: Record<string, string[]>;
   always: Record<string, AlwaysRule[]>;
+  /**
+   * Bots the server's owner took every limit off ("No limits"): all of Executor's apps, programs included, whatever `settings` says.
+   * What is in `settings` stays as it was and holds again once it is off. The MCP servers keep their levels. A version from before
+   * this reads the file without it, so there the levels hold.
+   */
+  noLimits: Record<string, { at: string; by: string }>;
 };
 export type Read = AccessFile | "unreadable";
 
@@ -100,6 +108,11 @@ function parseFile(value: unknown): AccessFile | null {
   const always = value.always ?? {};
   if (!record(always) || !Object.values(always).every((rules) => Array.isArray(rules) && rules.every(isRule)))
     return null;
+  // What takes the limits off is read whole or not at all, as a rule that allows calls is.
+  const noLimits = value.noLimits ?? {};
+  if (!record(noLimits)) return null;
+  for (const one of Object.values(noLimits))
+    if (!record(one) || typeof one.at !== "string" || typeof one.by !== "string") return null;
   return {
     version: 1,
     seededAt: value.seededAt,
@@ -112,6 +125,7 @@ function parseFile(value: unknown): AccessFile | null {
     settings,
     routed: value.routed,
     always: always as Record<string, AlwaysRule[]>,
+    noLimits: noLimits as AccessFile["noLimits"],
   };
 }
 
@@ -141,11 +155,16 @@ const emptyFile = (bots: readonly string[], startedOver: readonly string[] = [])
   settings: {},
   routed: {},
   always: {},
+  noLimits: {},
 });
 
-/** Whether the file holds a limit: one that only says what was there is no loss. */
+/** Whether the owner took every limit off this bot. By its own key: a bot may be called "constructor". */
+const unlimited = (file: AccessFile, slug: string) => Object.hasOwn(file.noLimits, slug);
+
+/** Whether something was decided in the file: one that only says what was there is no loss. */
 const decided = (file: AccessFile) =>
   file.startedOver.length > 0 ||
+  Object.keys(file.noLimits).length > 0 ||
   [file.settings, file.always, file.later].some((part) => Object.values(part).some((one) => size(one) > 0));
 const size = (value: BotAccess | readonly unknown[]) =>
   Array.isArray(value) ? value.length : Object.keys((value as BotAccess).apps).length;
@@ -401,6 +420,7 @@ export function createToolAccess({
   allServers,
   onChange = () => {},
   onNewApp = () => {},
+  hearsFrom,
   now = () => new Date(),
 }: {
   store: ToolAccessStore;
@@ -416,6 +436,8 @@ export function createToolAccess({
   onChange?: (slug: string) => void;
   /** An app was connected that wasn't there before: these bots of before lose Executor's programs. */
   onNewApp?: (slugs: string[]) => void;
+  /** Who besides the owner, and from which chat apps, this bot takes messages: said before its limits are taken off. */
+  hearsFrom?: (slug: string) => Promise<HearsFrom>;
   now?: () => Date;
 }) {
   /** What an MCP server said it has, the last time its list went through the gateway. */
@@ -481,6 +503,7 @@ export function createToolAccess({
 
   /** Whether the bot is limited by what is written down alone, with no question to Executor. */
   const knownLimited = (file: AccessFile, slug: string) => {
+    if (unlimited(file, slug)) return false;
     const key = catalog.key(slug) ?? "";
     if (Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:"))) return true;
     const apart = (id: string) => !file.free[slug]?.includes(id);
@@ -495,23 +518,30 @@ export function createToolAccess({
     // With nothing written down yet, what is connected now will count as there before.
     if (file === "unreadable" || !file.baselines[key]) return [];
     if (ids.some((id) => file.baselines[key]?.includes(id) || file.later[key]?.includes(id))) return [];
-    return file.bots.filter((slug) => executorOn(slug) && catalog.key(slug) === key && !knownLimited(file, slug));
+    return freeNow(file, key);
   }
+  /** The bots of before on this Executor with nothing limited: a new app changes that, but for one the owner took the limits off. */
+  const freeNow = (file: AccessFile, key: string) =>
+    file.bots.filter(
+      (slug) => executorOn(slug) && catalog.key(slug) === key && !unlimited(file, slug) && !knownLimited(file, slug),
+    );
 
   /** The bots of before that would get the first app of this Executor, which has none yet, with no limit. */
   async function wouldBeFree(key: string): Promise<string[]> {
     const file = await store.read();
     if (file === "unreadable" || file.baselines[key] || !empty.has(key)) return [];
-    return file.bots.filter((slug) => executorOn(slug) && catalog.key(slug) === key && !knownLimited(file, slug));
+    return freeNow(file, key);
   }
 
   /**
    * Whether anything of this bot's is limited, which is when Executor's free-form programs can't run (nothing could be checked in
-   * them). A bot of before, with nothing picked and no app connected since, is not. Errs to limited whenever that can't be told.
+   * them). A bot of before, with nothing picked and no app connected since, is not, nor one the owner took the limits off. Errs to
+   * limited whenever that can't be told.
    */
   async function limited(slug: string): Promise<boolean> {
     const file = await store.read();
     if (file === "unreadable") return true;
+    if (unlimited(file, slug)) return false;
     if (Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:"))) return true;
     if (!file.bots.includes(slug) && !file.free[slug]?.length) {
       await store.noteLimit();
@@ -556,6 +586,9 @@ export function createToolAccess({
     let app = { id: appId, name: appId };
     const file = await store.read();
     if (file === "unreadable") return { ok: false, why: "unreadable", app };
+    // A call held for an answer when the limits went goes on: nothing of the app's needs reading to let it through.
+    if (!appId.startsWith("mcp:") && unlimited(file, slug))
+      return { ok: true, level: "yes", app, tool: { name }, marks: [] };
     let tools: ToolFacts[] | undefined;
     let key = "mcp";
     if (appId.startsWith("mcp:")) {
@@ -743,7 +776,16 @@ export function createToolAccess({
         always: rulesView(file, slug, id),
       });
     }
-    return { unreadable: false, executor, limited: await limited(slug), apps: views, tightenOnly };
+    const hears = tightenOnly ? undefined : await hearsFrom?.(slug).catch(() => undefined);
+    return {
+      unreadable: false,
+      executor,
+      limited: await limited(slug),
+      apps: views,
+      tightenOnly,
+      noLimits: unlimited(file, slug) ? file.noLimits[slug]! : null,
+      ...(hears ? { hears } : {}),
+    };
   }
 
   /** The tools an app can be judged by now; empty when they can't be listed (what was known still holds). */
@@ -778,6 +820,9 @@ export function createToolAccess({
     const { tools, key } = await toolsFor(slug, id);
     let result!: { before: AppState; after: AppState; tightened: boolean };
     await store.change((file) => {
+      // A level saved now would hold nothing, and whoever set it would count on it.
+      if (key !== "mcp" && unlimited(file, slug))
+        throw failure("This bot has no limits now. Turn that off first.", 409, "no-limits");
       const found = stateOf(file, slug, key, id);
       const before: AppState =
         found === "default" ? withLevel("unchanged", "write", tools, now().toISOString()) : found;
@@ -808,6 +853,24 @@ export function createToolAccess({
     return result;
   }
 
+  /**
+   * "No limits", on or off; whether that changed anything. Nothing else in the file is touched, so off is what there was before it.
+   * Who may turn it on is the route's to say: nothing else calls this.
+   */
+  async function setNoLimits(slug: string, on: boolean, by: string): Promise<boolean> {
+    // What is there now is written down first, or an app connected meanwhile would pass for one of before once it is off.
+    if (on) await withTimeout(apps(slug), listMs, "Executor didn't list its apps in time").catch(() => {});
+    let changed = false;
+    await store.change((file) => {
+      if (unlimited(file, slug) === on) return false;
+      changed = true;
+      if (on) file.noLimits[slug] = { at: now().toISOString(), by };
+      else delete file.noLimits[slug];
+    });
+    if (changed) onChange(slug);
+    return changed;
+  }
+
   return {
     limited,
     /** The same by what is written down alone: for words about the bot, never for letting a call through. */
@@ -826,6 +889,13 @@ export function createToolAccess({
     check,
     view,
     set,
+    setNoLimits,
+    /** A bot being made: one that was here with its name, gone without Kinbot knowing, leaves it nothing that lets it do more. */
+    startsLimited: (slug: string) =>
+      store.change((next) => {
+        if (!unlimited(next, slug)) return false;
+        delete next.noLimits[slug];
+      }),
     allowedByRule,
     addRule,
     removeRule,
@@ -863,7 +933,7 @@ export function createToolAccess({
       return empty.has(key) || !file.bots.some((slug) => executorOn(slug) && catalog.key(slug) === key);
     },
     /** The levels of a bot that comes from another profile, as they were there. One with none written, a bot of before there included,
-     * starts at the defaults, as every bot that is new here. */
+     * starts at the defaults, as every bot that is new here. "No limits" doesn't come along: it is turned on here or not at all. */
     adopt: (slug: string, from: BotAccess, always: readonly AlwaysRule[] = []) =>
       store.change((next) => {
         next.always[slug] = [...(next.always[slug] ?? []), ...always].slice(-100);
@@ -879,11 +949,13 @@ export function createToolAccess({
             next.settings[slug] ||
             next.routed[slug] ||
             next.always[slug] ||
-            next.free[slug];
+            next.free[slug] ||
+            unlimited(next, slug);
           if (!had) return false;
           next.bots = next.bots.filter((one) => one !== slug);
           next.startedOver = next.startedOver.filter((one) => one !== slug);
           delete next.free[slug];
+          delete next.noLimits[slug];
           delete next.settings[slug];
           delete next.routed[slug];
           delete next.always[slug];
@@ -914,6 +986,8 @@ export function createToolAccessRoutes({
   changed = () => {},
   wasReset = () => {},
   ruleRemoved = () => {},
+  noLimitsChanged = async () => {},
+  ownerName = async () => "",
 }: {
   access: ToolAccess;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -931,6 +1005,9 @@ export function createToolAccessRoutes({
   wasReset?: (req: IncomingMessage) => void;
   /** A limited "Always" was taken away, for the action log. */
   ruleRemoved?: (req: IncomingMessage, slug: string, rule: AlwaysRule) => void;
+  /** "No limits" was turned on or off: what is running or waiting for the bot, and the action log. */
+  noLimitsChanged?: (req: IncomingMessage, slug: string, on: boolean) => Promise<void>;
+  ownerName?: () => Promise<string>;
 }) {
   const noStore = { "cache-control": "no-store" };
   return {
@@ -963,6 +1040,16 @@ export function createToolAccessRoutes({
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
         requireJson(req);
         const body = (await readBody(req, 4 << 10)) ?? {};
+        if (body.noLimits !== undefined) {
+          const on = body.noLimits;
+          if (typeof on !== "boolean" || body.app !== undefined)
+            return (send(res, 400, { error: "Send noLimits as true or false.", code: "bad-level" }, noStore), true);
+          // On, only for the server's owner: never whoever else the gate may let in. Off is anyone's who manages the bot.
+          if (on && !askedByOwner(req)) return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
+          if (await access.setNoLimits(slug, on, on ? (await ownerName()).trim() : ""))
+            await noLimitsChanged(req, slug, on);
+          return (send(res, 200, await access.view(slug, person), noStore), true);
+        }
         const app = typeof body.app === "string" && body.app.length <= 200 ? body.app : null;
         const tool = typeof body.tool === "string" && body.tool.length <= 300 ? body.tool : null;
         const choice =

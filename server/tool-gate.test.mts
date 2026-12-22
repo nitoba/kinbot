@@ -751,6 +751,177 @@ test("a bot that comes from another profile keeps the levels it had there", asyn
   assert.match((await call("notas-2", "tools.gmail.messages.list", {})).said, /No access/);
 });
 
+const PROGRAM = { code: "await tools.gmail.messages.send({})" };
+
+test("No limits: a new bot runs programs and every tool, in apps connected later too, on the address of an unlimited bot", async (t) => {
+  const { apps, tools, catalog, executor, tool, call, access, waiting } = await setup(t, { holdMs: 10 });
+  assert.match((await tool("nova", "execute", PROGRAM)).said, /programs can't be checked/);
+  assert.equal((await access.view("nova", false)).noLimits, null, "off until the owner turns it on");
+  assert.equal(await access.setNoLimits("nova", true, "Bruno"), true);
+  assert.equal(await access.setNoLimits("nova", true, "Bruno"), false, "on already");
+  assert.equal((await tool("nova", "execute", PROGRAM)).said, "ran");
+  assert.equal((await call("nova", "tools.gmail.messages.delete", input)).said, "ran");
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  assert.equal((await call("nova", "tools.bank.boleto.pay", { amount: 10 })).said, "ran");
+  assert.equal((await tool("nova", "execute", PROGRAM)).said, "ran");
+  assert.ok(executor.calls.every((one) => !one.url.includes("tool_mode")));
+  assert.equal((await waiting()).length, 0);
+  assert.equal(await access.limitedNow("nova"), false, "its instructions offer programs again");
+  const view = await access.view("nova", false);
+  assert.deepEqual([view.limited, view.noLimits?.by], [false, "Bruno"]);
+  assert.match((await tool("outra", "execute", PROGRAM)).said, /programs can't be checked/, "that bot alone");
+});
+
+test("No limits off: the levels there were come back as they were, and with none, the defaults or as before", async (t) => {
+  const { apps, tools, catalog, tool, call, access, accessFile } = await setup(t, {
+    old: ["notas", "diario"],
+    holdMs: 10,
+  });
+  const kept = async () => {
+    const { noLimits: _on, ...rest } = JSON.parse(await fs.readFile(accessFile, "utf8"));
+    return rest;
+  };
+  await access.set("notas", "gmail", { level: "custom" });
+  await access.set("notas", "gmail", { tool: "messages.list", level: "ask" });
+  await access.set("notas", "gmail", { tool: "messages.send", level: "no" });
+  const levels = (await access.view("notas", false)).apps;
+  const before = await kept();
+  await access.setNoLimits("notas", true, "Bruno");
+  assert.equal((await call("notas", "tools.gmail.messages.send", input)).said, "ran");
+  // A level set now would hold nothing: it is refused, not kept for later.
+  await assert.rejects(access.set("notas", "gmail", { level: "none" }), { status: 409, code: "no-limits" });
+  assert.deepEqual((await access.view("notas", false)).apps, levels, "shown as they are kept");
+  await access.setNoLimits("notas", false, "");
+  assert.deepEqual(await kept(), before, "nothing else in the file changed");
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /No access/);
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /Waiting/);
+  assert.match((await tool("notas", "execute", PROGRAM)).said, /programs can't be checked/);
+
+  await access.setNoLimits("nova", true, "Bruno");
+  await access.setNoLimits("nova", false, "");
+  assert.equal((await call("nova", "tools.gmail.messages.list", {})).said, "ran");
+  assert.match((await call("nova", "tools.gmail.messages.send", input)).said, /Waiting/);
+
+  await access.setNoLimits("diario", true, "Bruno");
+  await access.setNoLimits("diario", false, "");
+  assert.equal((await tool("diario", "execute", PROGRAM)).said, "ran", "as before");
+  // An app connected while it was on is a new one once it is off.
+  await access.setNoLimits("diario", true, "Bruno");
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  await access.setNoLimits("diario", false, "");
+  assert.match((await call("diario", "tools.bank.boleto.pay", { amount: 1 })).said, /Waiting/);
+});
+
+test("No limits on a bot whose apps were never listed: one connected meanwhile is new once it is off", async (t) => {
+  const { apps, tools, catalog, call, access } = await setup(t, { old: ["notas"], holdMs: 10 });
+  await access.setNoLimits("notas", true, "Bruno");
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay" }]);
+  catalog.invalidate();
+  await access.setNoLimits("notas", false, "");
+  assert.match((await call("notas", "tools.bank.boleto.pay", { amount: 1 })).said, /Waiting/);
+});
+
+test("No limits survives a restart; a damaged or lost file, or one started over, is never No limits", async (t) => {
+  const mark = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-mark-"));
+  t.after(() => fs.rm(mark, { recursive: true, force: true }));
+  const markFile = path.join(mark, "tool-access-made");
+  const first = await setup(t, { old: ["notas"], markFile });
+  await first.access.setNoLimits("notas", true, "Bruno");
+  const again = async () => setup(t, { old: ["notas"], markFile, dir: first.dir, holdMs: 10 });
+  const { access, tool, accessFile } = await again();
+  assert.equal((await tool("notas", "execute", PROGRAM)).said, "ran");
+  const good = JSON.parse(await fs.readFile(accessFile, "utf8"));
+  const refused = async (label: string) => {
+    const now = await again();
+    assert.match((await now.tool("notas", "execute", PROGRAM)).said, /programs can't be checked/, label);
+    assert.match((await now.call("notas", "tools.gmail.messages.list", {})).said, /can't read/, label);
+    assert.equal((await now.access.view("notas", false)).noLimits ?? null, null, label);
+  };
+  // By itself, the switch is something decided: a file lost after it isn't a first run.
+  await fs.rm(accessFile);
+  await refused("gone");
+  for (const noLimits of [
+    true,
+    ["notas"],
+    { notas: true },
+    { notas: {} },
+    { notas: { at: 1, by: "Bruno" } },
+    "notas",
+  ]) {
+    await fs.writeFile(accessFile, JSON.stringify({ ...good, noLimits }));
+    await refused(JSON.stringify(noLimits));
+  }
+  await fs.writeFile(accessFile, JSON.stringify(good).slice(0, -20));
+  await refused("cut");
+  await access.reset();
+  assert.equal((await access.view("notas", false)).noLimits, null);
+  assert.match((await tool("notas", "execute", PROGRAM)).said, /programs can't be checked/);
+});
+
+test("No limits is one bot's, under its own name: not one named as a word of the language, nor a new one with a name used before", async (t) => {
+  const { access, tool } = await setup(t);
+  await access.setNoLimits("contas", true, "Bruno");
+  for (const name of ["constructor", "valueof"])
+    assert.match((await tool(name, "execute", PROGRAM)).said, /programs can't be checked/, name);
+  await access.forget("contas");
+  assert.match((await tool("contas", "execute", PROGRAM)).said, /programs can't be checked/, "removed");
+  await access.setNoLimits("contas", true, "Bruno");
+  await access.startsLimited("contas");
+  assert.match((await tool("contas", "execute", PROGRAM)).said, /programs can't be checked/, "made again");
+});
+
+test("a new app limits no bot the owner took the limits off", async (t) => {
+  const { access } = await setup(t, { old: ["notas", "diario"] });
+  await access.baseline(["notas"]);
+  await access.setNoLimits("notas", true, "Bruno");
+  assert.deepEqual(await access.wouldLimit("executor|org", ["bank"]), ["diario"]);
+});
+
+test("No limits is for Executor's apps: an MCP server keeps the level it has", async (t) => {
+  const { gate, access } = await setup(t, { holdMs: 10 });
+  await access.setNoLimits("contas", true, "Bruno");
+  const sent = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send_mail", arguments: { to: "a" } } };
+  const held = await gate.server("contas", "mail", sent, async () => [{ name: "send_mail" }]);
+  assert.match(JSON.stringify(held?.reply), /Waiting for a person/);
+  await access.set("contas", "mcp:mail", { level: "none" });
+  const refused = await gate.server("contas", "mail", sent, async () => [{ name: "send_mail" }]);
+  assert.match(JSON.stringify(refused?.reply), /No access/);
+});
+
+test("a person's turn is held to their role with No limits on too", async (t) => {
+  const s = await setup(t);
+  await s.access.setNoLimits("contas", true, "Bruno");
+  const proxy = createExecutorProxy({
+    resolveAuth: async (raw) => ({ botSlug: raw }),
+    profile: () =>
+      executorConfiguration({ EXECUTOR_URL: s.executor.origin, EXECUTOR_ORG: "org", EXECUTOR_TOKEN: "t" }).profile,
+    allowed: () => true,
+    approval: async () => undefined,
+    guard: async () => "Ana's role can't use the apps.",
+    gate: s.gate,
+  });
+  const server = http.createServer((req, res) => void proxy.handle(req, res));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/executor`, {
+    method: "POST",
+    headers: { authorization: "Bearer contas", "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "execute", arguments: PROGRAM },
+    }),
+  });
+  assert.match(await answer.text(), /Ana's role can't use the apps/);
+  assert.equal(s.executor.calls.length, 0);
+});
+
 test("a bot's yes to a question of Executor's passes only while it may still make the call it is about", async (t) => {
   const { executor, call, send, access } = await setup(t, { old: ["notas"] });
   await access.set("notas", "gmail", { level: "write" });

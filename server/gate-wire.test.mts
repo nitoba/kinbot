@@ -56,7 +56,7 @@ test("a WebSocket upgrade is asked of the gate before anything else is done with
 
 test("only the gateway's own servers answer routes, and each hands its requests to the one handler", () => {
   const found: string[] = [];
-  for (const file of readdirSync(here).filter((name) => name.endsWith(".mts") && !name.endsWith(".test.mts")))
+  for (const file of readdirSync(here).filter((name) => name.endsWith(".mts") && !/(\.test|-testkit)\.mts$/.test(name)))
     for (const line of readFileSync(path.join(here, file), "utf8").split("\n"))
       if (/\b(?:http|https)\.createServer\(|\bnew WebSocketServer\(/.test(line) && !/^\s*\/\//.test(line))
         found.push(`${file}: ${line.trim()}`);

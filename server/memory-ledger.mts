@@ -959,6 +959,20 @@ export function createMemoryLedger({
     /** `judgeShared` for the file of a bot's organization (none: nothing of it is read). */
     judgeSharedFor: async (slug: string) => judgeSharedText(await sharedOf(slug).catch(() => null)),
 
+    /**
+     * The conversations each saved line came from, by its key; null for one that came from none the ledger can name (the person's own
+     * words, what was there before reviews, a yes given in a private chat).
+     */
+    origins: async (bot: LedgerBot): Promise<Map<string, (string | null)[]>> => {
+      const found = new Map<string, (string | null)[]>();
+      for (const entry of (await readLedger(bot.slug))?.entries ?? []) {
+        if (entry.status !== "active" && entry.status !== "removed") continue;
+        const key = lineKey(entry.text);
+        found.set(key, [...(found.get(key) ?? []), entry.source.threadId ?? null]);
+      }
+      return found;
+    },
+
     /** Everything the ledger holds for a bot, for tests and the doctor. */
     snapshot: async (bot: LedgerBot) =>
       (await readLedger(bot.slug)) ?? {

@@ -23,6 +23,7 @@ import {
 } from "../shared/memory-review.mts";
 import type { EvidenceProvider } from "./memory-evidence.mts";
 import { createMemoryLedger, type Judge, type LedgerBot, type LedgerResult } from "./memory-ledger.mts";
+import { judgedText } from "./memory-doc.mts";
 import { saveMemoryFile, type MemorySaveResult } from "./memory.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
@@ -368,6 +369,23 @@ export function createMemoryReview({
       return { main: own?.main ?? null, note: own?.note ?? null, shared };
     },
     judgeShared: () => ledger.judgeShared(),
+
+    /**
+     * What of a memory page a bot may be given while it works for a person: the lines that came from a conversation they read
+     * (`reads`), and nothing whose origin isn't known. Headings go too: nothing says where one came from.
+     */
+    async forPerson(slug: string, reads: (threadId: string) => Promise<boolean>): Promise<Judge> {
+      const bot = await botOf(slug);
+      const origins = bot ? await ledger.origins(bot) : new Map<string, (string | null)[]>();
+      const readable = new Map<string | null, boolean>([[null, false]]);
+      for (const threadId of new Set([...origins.values()].flat()))
+        if (threadId !== null) readable.set(threadId, await reads(threadId));
+      return (text) =>
+        judgedText(
+          text,
+          ({ kind, key }) => kind === "line" && origins.has(key) && origins.get(key)!.every((id) => readable.get(id)),
+        );
+    },
 
     async forget(slug: string) {
       await Promise.all([ledger.forgetBot(slug), settings.forget(slug)]).catch((error) =>

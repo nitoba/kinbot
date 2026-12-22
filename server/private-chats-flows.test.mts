@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { ORG_A, ORG_B, isGate, privateKit } from "./fake-private-chats.mts";
 import { waitFor } from "./fake-room-runtime.mts";
 import { createGuestToolGuard, guestToolNeed } from "./guest-turn-tools.mts";
+import { PRIVATE_FILES } from "./room-preamble.mts";
 import { KEEP_MS, UNSURE_MESSAGE } from "./private-memory.mts";
 
 const SECRET = "o fornecedor Acme trocou de CNPJ";
@@ -17,6 +18,8 @@ async function talking(kit: Awaited<ReturnType<typeof privateKit>>, person: stri
   const sent = await kit.call(person, "POST", `/api/dm/${chat.id}/messages`, { text });
   assert.ok(!isGate(sent) && sent.status === 202, JSON.stringify(sent));
   await waitFor(() => kit.runtime.dispatched.some((one) => one.threadId === `thread-${chat.id}`), "the dispatch");
+  const prompt = JSON.stringify(kit.runtime.dispatched.find((one) => one.threadId === `thread-${chat.id}`));
+  assert.ok(prompt.includes(PRIVATE_FILES), "the bot is told to keep it out of the files its other conversations read");
   return chat;
 }
 

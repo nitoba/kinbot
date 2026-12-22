@@ -177,3 +177,57 @@ test("the page's own title line leaves the snippet, unless the match is in it or
   assert.equal(plainOf("# So um titulo"), "So um titulo", "all there is");
   assert.equal(plainOf("sem titulo <mark>aqui</mark>"), "sem titulo aqui");
 });
+
+test("in a person's turn the work log isn't there, and the rest is only what they may be given", async () => {
+  const pages: Record<string, string> = {
+    "memory/log.md": "- pix secret, said to the owner",
+    "notes/both.md": "# Pix secret\n\n- pix on Fridays, from the room\n- pix secret, said to the owner\n",
+    "notes/owner.md": "- pix secret, said to the owner",
+  };
+  const hits = Object.keys(pages).map((path) => ({
+    scope: "bot" as const,
+    path,
+    title: "Pix secret",
+    snippet: [{ text: "pix secret", hit: true }],
+  }));
+  const { search } = fakeSearch({
+    search: async (_slug: string, query: unknown) =>
+      ({ available: true, status: { state: "ready", message: "" }, query: String(query), hits }) as never,
+    read: async (_slug: string, scope: unknown, path: unknown) =>
+      ({ scope, path, title: "Pix secret", body: pages[path as string] }) as never,
+  });
+  let person = true;
+  const only = (body: string) =>
+    body
+      .split("\n")
+      .filter((line) => line.includes("from the room"))
+      .join("\n");
+  const tools = createMemoryMcpTools({ search, guest: async () => (person ? only : null) });
+  const found: any = await tools.call("memory_search", { query: "PIX" }, context());
+  assert.doesNotMatch(found.content[0].text, /secret/i);
+  assert.deepEqual(
+    text(found).hits.map((hit: any) => [hit.path, hit.snippet]),
+    [["notes/both.md", "- pix on Fridays, from the room"]],
+  );
+  const read = async (path: string) => (await tools.call("memory_read", { scope: "bot", path }, context())) as any;
+  assert.equal(text(await read("notes/both.md")).content, "- pix on Fridays, from the room");
+  for (const path of ["memory/log.md", "notes/owner.md"]) {
+    const refused = await read(path);
+    assert.equal(refused.isError, true, path);
+    assert.doesNotMatch(refused.content[0].text, /secret|files directly/);
+  }
+
+  person = false;
+  assert.equal(text(await tools.call("memory_search", { query: "pix" }, context())).hits.length, 3);
+  assert.match(text(await read("memory/log.md")).content, /secret/, "the owner's turn reads it all, as before");
+
+  const unsure = createMemoryMcpTools({
+    search,
+    guest: async () => {
+      throw new Error("T3 is away");
+    },
+  });
+  const refused: any = await unsure.call("memory_search", { query: "pix" }, context());
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /couldn't check/);
+});

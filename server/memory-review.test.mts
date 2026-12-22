@@ -470,3 +470,30 @@ test("the memory every bot reads is changed only by a role that manages them all
     await t.done();
   }
 });
+
+test("what a bot is given of its memory for a person: lines from conversations they read, nothing of unknown origin", async () => {
+  const s = await setup("# Atlas memory\n\n- was here before reviews\n");
+  try {
+    const from = (threadId: string): Evidence => ({ ...chat, origin: { ...chat.origin!, threadId } });
+    await s.review.reconcile({ slug: "atlas", botDir: s.botDir });
+    s.useEvidence(from("thread-owner"));
+    await s.tool({ text: "The owner is selling the company." });
+    s.useEvidence(from("thread-room"));
+    await s.tool({ text: "Deploys after 6 PM." });
+    await s.call("POST", "/api/bots/atlas/memory/entries", { text: "Typed by the owner." });
+    await s.review.rememberConfirmed("atlas", { text: "Said yes in private." }, { name: "Ana" });
+
+    const asked: string[] = [];
+    const only = await s.review.forPerson("atlas", async (threadId) => {
+      asked.push(threadId);
+      return threadId === "thread-room";
+    });
+    const said = only(`${s.file()}\n## A heading\n- written straight into a note\n`);
+    assert.match(s.file(), /selling the company/);
+    assert.equal(said.trim(), "- Deploys after 6 PM.");
+    assert.deepEqual(asked.toSorted(), ["thread-owner", "thread-room"]);
+    assert.equal((await s.review.forPerson("nobody", async () => true))(s.file()).trim(), "");
+  } finally {
+    await s.done();
+  }
+});

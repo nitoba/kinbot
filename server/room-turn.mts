@@ -42,6 +42,7 @@ import {
   PERSON_MESSAGE,
   personAttached,
   personFilesOnly,
+  PRIVATE_FILES,
   privateIntro,
   privateWrote,
 } from "./room-preamble.mts";
@@ -329,6 +330,7 @@ export function promptFor({
     return [
       roomHeader("Private chat", label),
       privateIntro(nameOf(member.slug), label),
+      PRIVATE_FILES,
       guest ? personTurn(who) : "",
       body,
       quote,

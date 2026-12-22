@@ -56,6 +56,9 @@ export const privateIntro = (name: string, who: string) =>
   "Keep it that way: never repeat what is said here in a room, in another chat or in a file others read. " +
   "To remember something, use memory_remember: it asks the person to confirm first, and nothing is kept if they don't. Say it is waiting for their yes, never that it is saved. " +
   "Your tools do only what their role allows; if something needs more, say so and carry on without it.";
+/** (stage 3) After `privateIntro`, on its own line, so a chat from before it still reads as frame. */
+export const PRIVATE_FILES =
+  "Write nothing of this chat in your memory files either: not in memory/log.md, a note or MEMORY.md. Every other conversation of yours reads them.";
 /** Instead of `USER_ADDRESS` in a person's turn: "@user" reaches the person whose message it is. */
 export const PERSON_ADDRESS =
   'When you need the attention of the person who wrote this message in the middle of an exchange with teammates (a question, a decision, something they must see), write "@user": in this turn it reaches them. An exchange between teammates is not shown to them as new unless it does.';
@@ -141,6 +144,7 @@ const PIECES = [
   personTurn(SLOT),
   PERSON_ADDRESS,
   privateIntro(SLOT, SLOT),
+  PRIVATE_FILES,
   privateWrote(SLOT),
   PERSON_MESSAGE,
   personAttached(SLOT, SLOT),

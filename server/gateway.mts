@@ -4526,6 +4526,10 @@ const memoryWire = createMemoryWire({
   maskSnippet: masker.maskSnippet,
   sharedFor: sharedMemoryPlaces.searchable, // (#306) the searchable copy is the first organization's
   beforeKeysWrite: checkKeys,
+  guest: async (slug) => {
+    const reader = await guestReads(slug, null);
+    return reader && memoryReview.forPerson(slug, async (threadId) => (await reader.conversation(threadId)) !== null);
+  },
   judge: {
     // (#66) The search copy holds only what the review ledger judged
     bot: async (bot) => {

@@ -314,7 +314,7 @@ import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
-import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
+import { createGuestToolGuard, EXECUTOR_NEED, OUTSIDE_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
@@ -3080,6 +3080,7 @@ async function hardenClaude(
     plan: isolationPlan(isolationPaths),
     allowWrite: [],
     guard: guardCommand(guardRuntime, dataRoot),
+    outsideGuard: guardCommand(guardRuntime, dataRoot, dir),
     recordFile: hardeningRecordFile(dataRoot, dir),
     autoAllowBash,
     containers: !!slug && (await containerAccess.allowed(slug)),
@@ -4465,6 +4466,7 @@ const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
+  upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   reader: guestReads,
   boundTo: routineBoundTo,
   routineCall: async (slug, name, args) => routineAuthors.calling(name, args, await callingPerson(slug)),
@@ -4625,6 +4627,9 @@ const botTools = createBotTools({
       boundTo: routineBoundTo,
       main: async () => (await getBot(auth.botSlug))?.mainThreadId ?? "",
     })),
+  // The owner's MCP servers that don't go through this gateway: nothing here says what one gives, so only in the owner's turns.
+  outside: async (slug, server, threadId) =>
+    t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization

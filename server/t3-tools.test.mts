@@ -494,7 +494,11 @@ const post = (url: string, bearer: string, body: unknown, headers = {}) =>
   });
 
 /** A T3 that says what reached it, the proxy in front of it, and how to ask the proxy. */
-async function serve(t: TestContext, guard?: (slug: string, name: string) => Promise<string | null>) {
+async function serve(
+  t: TestContext,
+  guard?: (slug: string, name: string) => Promise<string | null>,
+  upGuard?: (slug: string) => Promise<string | null>,
+) {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const folder = path.join(root, "alpha");
@@ -555,6 +559,7 @@ async function serve(t: TestContext, guard?: (slug: string, name: string) => Pro
     log: (line) => logged.push(line),
     now: () => now,
     ...(guard ? { guard } : {}),
+    ...(upGuard ? { upGuard } : {}),
   });
   const gateway = http.createServer((req, res) => void proxy.handle(req, res, new URL(req.url!, "http://x").pathname));
   const t3Port = await listen(t3);
@@ -579,7 +584,7 @@ async function serve(t: TestContext, guard?: (slug: string, name: string) => Pro
     (
       await post(base, TOKEN, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } })
     ).json();
-  return { base, post, open, call, seen, logged, folder, later: (ms: number) => (now += ms) };
+  return { base, post, open, call, seen, logged, folder, serves: proxy.serves, later: (ms: number) => (now += ms) };
 }
 
 test("a session's calls go to T3 with T3's bearer; a refused one never does, and is logged without what it asked", async (t) => {
@@ -712,6 +717,37 @@ test("only MCP's own messages pass, one a request, and the stream stays open", a
   assert.equal(s.seen.at(-1)!.url, "/mcp/up/notes");
   assert.equal((await s.post(`${s.base}/up/other`, TOKEN, {})).status, 404);
   assert.equal((await s.post(s.base, TOKEN, {}, { "x-forwarded-for": "1.2.3.4" })).status, 403);
+});
+
+test("one of the owner's servers behind T3 needs in a person's turn what Executor does; Kinbot's own check themselves", async (t) => {
+  let refusal: string | null = "only an admin of the organization may have you do this";
+  const s = await serve(t, undefined, async (slug) => (assert.equal(slug, "alpha"), refusal));
+  await s.open({ up: ["notes", "bot"] });
+  const ask = (name: string, body: unknown) => s.post(`${s.base}/up/${name}`, TOKEN, body);
+  const read = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get", arguments: {} } };
+  const reached = s.seen.length;
+  for (const method of ["tools/call", "resources/read", "prompts/get", "something/new"]) {
+    const { id, result } = await (await ask("notes", { ...read, method })).json();
+    assert.deepEqual([id, result.isError], [3, true], method);
+    assert.match(result.content[0].text, /only an admin/);
+  }
+  assert.equal((await ask("notes", [{ jsonrpc: "2.0", id: 1, method: "ping" }, read])).status, 403, "nor hidden in a batch");
+  assert.equal((await ask("notes", "{nope")).status, 400);
+  assert.equal(s.seen.length, reached, "T3 never got one");
+  assert.deepEqual([...new Set(s.logged)], ["[t3-tools] alpha: notes refused"]);
+  for (const method of ["initialize", "notifications/initialized", "tools/list"])
+    assert.equal((await ask("notes", { jsonrpc: "2.0", id: 1, method })).status, 200, method);
+  assert.deepEqual((await (await ask("bot", read)).json()).result, { ok: true }, "the gateway checks it where it lands");
+  refusal = null;
+  assert.deepEqual((await (await ask("notes", read)).json()).result, { ok: true });
+
+  assert.equal(s.serves("alpha", "a-main", "notes"), true);
+  for (const [slug, threadId, name] of [
+    ["beta", "a-main", "notes"],
+    ["alpha", "a-other", "notes"],
+    ["alpha", "a-main", "other"],
+  ])
+    assert.equal(s.serves(slug!, threadId!, name!), false);
 });
 
 test("a session whose relay went quiet is forgotten, and one that speaks again is back", async (t) => {

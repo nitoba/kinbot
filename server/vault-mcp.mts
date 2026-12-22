@@ -7,6 +7,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { OUTSIDE_METHOD } from "./isolation-guard.mts";
 import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
 import { mayUse, type VaultGrant } from "./vault-access.mts";
 
@@ -82,6 +83,11 @@ export interface BotToolsDeps {
    * before every call, the Vault's and the extra tools' alike (guest-turn-tools.mts).
    */
   guard?: (name: string, auth: McpAuth, args: Record<string, unknown>) => Promise<string | null>;
+  /**
+   * Why the bot may not use an MCP server that doesn't go through the gateway now, or null: asked by the hook Claude runs before each
+   * call to one (`isolation-guard.mts`), from that conversation.
+   */
+  outside?: (slug: string, server: string, threadId: string) => Promise<string | null>;
   /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
   saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
 }
@@ -254,6 +260,7 @@ export function createBotTools({
   secretFileTtlMs = SECRET_FILE_TTL_MS,
   extra: extraTools = null,
   guard,
+  outside,
 }: BotToolsDeps) {
   // Files from an earlier run have no timer left to delete them.
   const ready = tokenDir
@@ -584,6 +591,15 @@ export function createBotTools({
             ? null
             : { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown tool: ${name}` } };
         return reply(await callTool(name, msg.params?.arguments ?? {}, auth));
+      }
+      case OUTSIDE_METHOD: {
+        if (!outside) return reply({ refused: "Kinbot can't check this tool here." });
+        const server = String(msg.params?.server ?? "");
+        const refused = await outside(auth.botSlug, server, String(msg.params?.threadId ?? "")).catch(
+          () => "Kinbot couldn't check whose message you are answering. Try again in a few seconds.",
+        );
+        if (refused) log(`${auth.botSlug}: an MCP server refused in a person's turn`, auth.botSlug);
+        return reply({ refused });
       }
       default:
         if (isNotification || msg.method.startsWith("notifications/")) return null;

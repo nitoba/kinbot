@@ -167,6 +167,8 @@ export const guestToolNeed = (name: string): GuestToolNeed =>
   Object.hasOwn(GUEST_TOOL_NEEDS, name) ? GUEST_TOOL_NEEDS[name]! : "unclassified";
 /** Every tool of Executor's: each one acts with a connector's account. */
 export const EXECUTOR_NEED: GuestToolNeed = "admin";
+/** An MCP server of the owner's that the gateway neither serves nor sees. */
+export const OUTSIDE_NEED: GuestToolNeed = "server-owner";
 
 /**
  * (stage 4) The permission an admin's tool takes from a role: the one the API asks for the same thing. A tool not listed acts

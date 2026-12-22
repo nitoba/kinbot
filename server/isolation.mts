@@ -39,7 +39,7 @@ import {
   type ClaudePaths,
   type ThreadView,
 } from "./own-files.mts";
-import { T3_TOOL_MATCHER } from "./isolation-guard.mts";
+import { OUTSIDE_TOOL_MATCHER, T3_TOOL_MATCHER } from "./isolation-guard.mts";
 import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
 import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
 
@@ -1846,11 +1846,12 @@ export function installRelay(binDir: string): string {
  * Like the relay, it runs with nothing of the session's: Claude runs a hook in the session's folder, where Bun reads a `bunfig.toml`
  * whose `preload` would run first and could exit 0 for it, and with the session's variables (`NODE_OPTIONS`, `BUN_OPTIONS`) and `HOME`
  * (`.bunfig.toml`). Only the two the guard reads are passed on. Bun also gets `--config=/dev/null` and no `.env` (`BUN_FLAGS`).
+ * `outsideFor`: a bot's folder, for the hook over the MCP servers that don't go through the gateway.
  */
-export const guardCommand = (runtime: string, kinbotHome: string) => {
+export const guardCommand = (runtime: string, kinbotHome: string, outsideFor?: string) => {
   const bun = /^bun(?:\.exe)?$/i.test(path.basename(runtime));
   const flags = bun ? " --no-env-file --config=/dev/null" : "";
-  return `( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" KINBOT_T3_TOOLS="\${KINBOT_T3_TOOLS:-}" ${quote(runtime)}${flags} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} ) || exit 2`;
+  return `( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" KINBOT_T3_TOOLS="\${KINBOT_T3_TOOLS:-}" ${quote(runtime)}${flags} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))}${outsideFor === undefined ? "" : ` --outside ${quote(path.join(outsideFor, ".mcp.json"))}`} ) || exit 2`;
 };
 
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------
@@ -1875,6 +1876,8 @@ export type HardeningOptions = {
   allowWrite?: string[];
   /** The hook command for T3's tools (`guardCommand`), which lets only the ones it lists through; without it they are all denied. */
   guard?: string;
+  /** The hook command for the MCP servers that don't go through the gateway (`guardCommand` with the bot's folder). */
+  outsideGuard?: string;
   /**
    * Whether Claude runs a sandboxed Bash command without asking (`sandbox.autoAllowBashIfSandboxed`). A bot with a Never rule on
    * commands needs it off: a command Claude allows by itself never reaches T3's approval, so the gateway would never see it.
@@ -1990,7 +1993,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ];
     return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
   }
-  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true, containers = false } = options;
+  const { plan, botDir, allowWrite = [], guard, outsideGuard, autoAllowBash = true, privacy = true, containers = false } = options;
   const memory = privacy
     ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
     : { deniedMcpServers: [], "permissions.deny": [] };
@@ -2084,7 +2087,13 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...memory["permissions.deny"],
       ],
       deniedMcpServers: memory.deniedMcpServers,
-      "hooks.PreToolUse": guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : [],
+      "hooks.PreToolUse": [
+        ...(guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : []),
+        // Not in a project, whose file the owner's own sessions read: a bot made from one never works for anybody else.
+        ...(outsideGuard && privacy
+          ? [{ matcher: OUTSIDE_TOOL_MATCHER, hooks: [{ type: "command", command: outsideGuard }] }]
+          : []),
+      ],
     } as Record<string, unknown[]>,
   };
 }

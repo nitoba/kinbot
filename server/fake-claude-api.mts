@@ -112,7 +112,7 @@ export async function fakeClaudeApi() {
  */
 export async function isolatedBot(
   t: TestContext,
-  { claude, bwrap, hardening = {} }: { claude: string; bwrap: string; hardening?: Partial<HardeningOptions> },
+  { claude, bwrap, hardening }: { claude: string; bwrap: string; hardening?: (home: string) => Partial<HardeningOptions> },
 ) {
   const root = testDir("claude-bot-");
   const home = path.join(root, "home");
@@ -138,7 +138,7 @@ export async function isolatedBot(
     plan,
     botDir: bot,
     recordFile: hardeningRecordFile(kinbotHome, bot),
-    ...hardening,
+    ...hardening?.(home),
   });
   const wrapper = installWrapper({
     binDir: path.join(kinbotHome, "bin"),

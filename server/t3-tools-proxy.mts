@@ -3,7 +3,7 @@
 // (`t3-tools-relay.mts`) and stay in this process's memory. What passes is what `t3-tools-rules.mts` lets through, for that bot.
 //   POST /mcp/t3/session   the relay opens a session, or says one is still there (its key only)
 //   *    /mcp/t3           the session's T3 tools
-//   *    /mcp/t3/up/<name> one of the person's MCP servers T3 serves that session itself, as it is
+//   *    /mcp/t3/up/<name> one of the owner's MCP servers T3 serves that session itself: in a person's turn, as Executor's (`upGuard`)
 // A refusal is logged with the bot and the tool, never what was asked.
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -53,6 +53,14 @@ const FORWARDED_RESPONSE = [
  * (its requests repeat the call in headers of their own): without an answer to it, a client speaks the one with `initialize`.
  */
 const METHODS = new Set(["initialize", "ping", "logging/setLevel", "tools/list", "tools/call"]);
+/** What a session may ask of one of the owner's servers whoever it works for: to start, and what there is. The rest uses the account behind it. */
+const UP_OPEN = new Set([...METHODS, "resources/list", "resources/templates/list", "prompts/list"]);
+UP_OPEN.delete("tools/call");
+/** Kinbot's own servers, where T3 hands them out: the gateway checks each call to them where it lands. */
+const OWN_UP = new Set(["bot", "executor"]);
+type UpMessage = { id?: unknown; method?: unknown };
+const usesAccount = (one: UpMessage | null) =>
+  typeof one?.method === "string" && !UP_OPEN.has(one.method) && !one.method.startsWith("notifications/");
 const DOWN = "Kinbot isn't ready to pass on T3's tools. Carry on without them, or try again in a few seconds.";
 
 type Session = {
@@ -136,6 +144,7 @@ export function createT3ToolsProxy({
   ownership,
   files,
   guard,
+  upGuard,
   reader,
   boundTo = async () => undefined,
   routineChanged,
@@ -161,6 +170,8 @@ export function createT3ToolsProxy({
   files?: { botSessions: string; secrets: string; attachments: string };
   /** (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. */
   guard?: (slug: string, name: string) => Promise<string | null>;
+  /** Why this bot may not use one of the owner's MCP servers now, or null: what a connector's account needs. */
+  upGuard?: (slug: string) => Promise<string | null>;
   /** What a person the bot works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
   reader?: (slug: string, threadId: string | null) => Promise<GuestReader | null>;
   /** The conversation a routine posts to, null when it posts to none, undefined when it isn't known. */
@@ -327,7 +338,27 @@ export function createT3ToolsProxy({
     const up = /^\/mcp\/t3\/up\/([\w.-]{1,64})$/.exec(pathname)?.[1];
     if (up !== undefined) {
       if (!session.up.has(up)) return json(res, 404, { error: "not found" });
-      return forward(req, res, session, new URL(`${base}/up/${up}`), body);
+      const target = new URL(`${base}/up/${up}`);
+      if (!body || OWN_UP.has(up)) return forward(req, res, session, target, body);
+      let sent: UpMessage | UpMessage[] | null;
+      try {
+        sent = JSON.parse(body.toString("utf8"));
+      } catch {
+        return json(res, 400, { error: "Bad request body." });
+      }
+      if ([sent].flat().some(usesAccount)) {
+        const refused = await upGuard?.(session.bot.slug).catch(
+          () => "Kinbot couldn't check whose message you are answering.",
+        );
+        if (refused) {
+          log(`[t3-tools] ${session.bot.slug}: ${up} refused`);
+          // As Executor's: one call answers as MCP does, a batch is refused whole.
+          return Array.isArray(sent)
+            ? json(res, 403, { error: refused })
+            : json(res, 200, { jsonrpc: "2.0", id: sent?.id ?? null, result: t3Refusal(refused) });
+        }
+      }
+      return forward(req, res, session, target, Buffer.from(JSON.stringify(sent)));
     }
     if (pathname !== "/mcp/t3") return json(res, 404, { error: "not found" });
     const target = new URL(base);
@@ -399,6 +430,12 @@ export function createT3ToolsProxy({
     send(filter);
   }
 
-  return { handle, sessions: () => sessions.size };
+  /** Whether the server Claude calls `name` reaches this conversation through here, where each call to it is checked. */
+  const serves = (slug: string, threadId: string, name: string) =>
+    [...sessions.values()].some(
+      (session) => session.bot.slug === slug && session.threadId === threadId && session.up.has(name),
+    );
+
+  return { handle, serves, sessions: () => sessions.size };
 }
 export type T3ToolsProxy = ReturnType<typeof createT3ToolsProxy>;

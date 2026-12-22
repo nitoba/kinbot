@@ -79,12 +79,19 @@ function labelOf(kind: FieldKind | "other", path: string, subject: ToolSubject) 
       return t("call.field.amount");
     case "when":
       return t(/due|vencimento/.test(leaf) ? "call.field.due" : "call.field.when");
+    case "subject":
+    case "text":
+    case "formatted":
+    case "file":
+      return t(`call.field.${kind}`);
     case "from":
+      if (leaf === "reply-to") return t("call.field.replyTo");
+      if (leaf === "sender") return t("call.field.sender");
       return t(subject.marks.includes("pays") ? "call.field.payWith" : "call.field.from");
     case "code":
       return t("call.field.code");
     default:
-      return rowName(path);
+      return path;
   }
 }
 
@@ -139,10 +146,10 @@ function headOf(request: CallApprovalView, subject: ToolSubject) {
 function Warnings({ warnings }: { warnings: readonly CallWarning[] }) {
   return (
     <ul className="kin-call-warnings">
-      {warnings.map(({ kind, count = 0, values = [] }) => (
+      {warnings.map(({ kind, values = [] }) => (
         <li key={kind} data-warning={kind}>
           <TriangleAlertIcon size={15} aria-hidden="true" />
-          <span>{t(`call.warn.${kind}` as MessageKey, { count, values: values.join(", ") })}</span>
+          <span>{t(`call.warn.${kind}` as MessageKey, { values: values.join(", ") })}</span>
         </li>
       ))}
     </ul>
@@ -165,17 +172,52 @@ function Change({ change, subject }: { change: CallChange; subject: ToolSubject 
   );
 }
 
-const MAIL_PARTS: Record<string, MessageKey> = {
-  Subject: "call.mail.subject",
-  Text: "call.mail.text",
-  "Formatted text": "call.mail.formatted",
-};
-/** An argument's name, with what is inside a whole e-mail ("message.raw › Text") in the person's words. */
-function rowName(path: string) {
-  const [at, part] = path.split(" › ");
-  if (!part) return path;
-  const file = /^Attachment (\d+)$/.exec(part);
-  return `${at} › ${file ? t("call.mail.attachment", { number: file[1]! }) : MAIL_PARTS[part] ? t(MAIL_PARTS[part]) : part}`;
+/** Recipients shown before "See more": all of them are one press away, and how many there are is always said. */
+const FIRST_PEOPLE = 5;
+function Recipients({ subject }: { subject: ToolSubject }) {
+  const [all, setAll] = useState(false);
+  const people = subject.fields.filter((field) => field.kind === "to");
+  if (!people.length) return null;
+  const more = people.length - FIRST_PEOPLE;
+  return (
+    <>
+      <dl className="kin-call-fields">
+        {(all ? people : people.slice(0, FIRST_PEOPLE)).map((field) => (
+          <div key={field.path} data-field="to">
+            <dt>{labelOf("to", field.path, subject)}</dt>
+            <dd>{field.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {more > 0 && (
+        <p className="kin-call-more">
+          <span>{t("call.people", { count: people.length })}</span>
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? t("call.less") : t("call.more", { count: more })}
+          </button>
+        </p>
+      )}
+    </>
+  );
+}
+
+const WORDS = new Set<FieldKind>(["text", "formatted"]);
+const LONG_TEXT = 400;
+/** A message's own words, in a box of their own with their lines as they are: nothing in it can pass for the card's. */
+function Words({ value }: { value: string }) {
+  const [all, setAll] = useState(false);
+  const lines = value.replaceAll(" ⏎ ", "\n");
+  const long = lines.length > LONG_TEXT;
+  return (
+    <dd className="kin-call-words">
+      <blockquote>{long && !all ? `${lines.slice(0, LONG_TEXT).trimEnd()}…` : lines}</blockquote>
+      {long && (
+        <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
+          {t(all ? "call.less" : "call.wholeText")}
+        </button>
+      )}
+    </dd>
+  );
 }
 
 /** Every argument of the call, as the gateway wrote it. */
@@ -187,7 +229,7 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
       <dl className="kin-call-fields" data-mono="">
         {subject.details.map((row) => (
           <div key={row.path}>
-            <dt>{rowName(row.path)}</dt>
+            <dt>{row.path}</dt>
             <dd>{row.value}</dd>
           </div>
         ))}
@@ -198,6 +240,7 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
 
 /** The values of a call in plain words, what changed, then every argument. All of it is the gateway's copy of the call. */
 function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean }) {
+  const rest = subject.fields.filter((field) => field.kind !== "to");
   return (
     <>
       {(subject.times ?? 1) > 1 && <p className="kin-call-times">{t("call.times", { count: subject.times! })}</p>}
@@ -213,26 +256,36 @@ function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean })
           </ul>
         </div>
       )}
-      {subject.fields.length > 0 && (
+      <Recipients subject={subject} />
+      {rest.length > 0 && (
         <dl className="kin-call-fields">
-          {subject.fields.map((field) => (
-            <div key={`${field.kind}:${field.path}`} data-field={field.kind}>
+          {rest.map((field) => (
+            <div
+              key={`${field.kind}:${field.path}`}
+              data-field={field.kind}
+              data-words={WORDS.has(field.kind) || undefined}
+            >
               <dt>{labelOf(field.kind, field.path, subject)}</dt>
-              <dd>{valueText(field)}</dd>
+              {WORDS.has(field.kind) ? <Words value={field.value} /> : <dd>{valueText(field)}</dd>}
             </div>
           ))}
         </dl>
       )}
-      {/* What is inside an e-mail sent whole, or was warned about, is shown without being asked for. */}
-      <Details
-        subject={subject}
-        open={
-          open ??
-          (!subject.fields.length ||
-            Boolean(subject.warnings?.length) ||
-            subject.details.some((row) => row.path.includes("›")))
-        }
-      />
+      <Details subject={subject} open={open ?? (!subject.fields.length || Boolean(subject.warnings?.length))} />
+      {/* An e-mail's own code says nothing to most people: last, and never opened for them. */}
+      {subject.code && subject.code.length > 0 && (
+        <details className="kin-disclosure kin-call-details" data-code="">
+          <summary>{t("call.code")}</summary>
+          <dl className="kin-call-fields" data-mono="">
+            {subject.code.map((row) => (
+              <div key={row.path}>
+                <dt>{row.path}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
     </>
   );
 }
@@ -241,9 +294,8 @@ function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean })
 function receiptOf(request: CallApprovalView, subject: ToolSubject) {
   const amount = subject.fields.find((field) => field.kind === "amount");
   const [to, ...others] = subject.fields.filter((field) => field.kind === "to");
-  const missing = subject.warnings?.find((one) => one.kind === "recipients-hidden")?.count ?? 0;
   const what = amount ? valueText(amount) : `${request.bot.name} · ${subject.appName} · ${subject.toolTitle}`;
-  return to ? t("call.receipt.to", { what, to: recipientText(to.value, others.length + missing) }) : what;
+  return to ? t("call.receipt.to", { what, to: recipientText(to.value, others.length) }) : what;
 }
 
 /** What the answered card leaves behind: who, when, and the values that were approved. */

@@ -3,7 +3,17 @@
 // secrets masked. And what a limited "Always" covers: this tool, these destinations and everything else as it was, up to an
 // amount; only the words of a message and its dates may differ.
 import { callHash } from "./call-approvals.mts";
-import { readMail, recipientsIn, sameWords, type Mail, type Recipient } from "./call-mail.mts";
+import { CAPS, tooBig } from "./call-caps.mts";
+import {
+  mailIn,
+  PEOPLE_HEADERS,
+  readMail,
+  recipientsIn,
+  sameWords,
+  type Mail,
+  type PeopleHeader,
+  type Recipient,
+} from "./call-mail.mts";
 import type {
   CallChange,
   CallField,
@@ -20,13 +30,15 @@ const SECRET_KEY =
 const MAX_ROWS = 100;
 const MAX_VALUE = 400;
 const MAX_FIELDS = 30;
-/** Recipients a card names one by one; past them it says how many are missing. */
-const MAX_TO = 40;
-/** Past this many values a call isn't looked into: it is said to be too big, and only its hash speaks for it. */
-export const MAX_READ = 2_000;
-/** Whole e-mails read in one call, and characters of one recipient that are shown. */
-const MAX_MAILS = 5;
+/** Recipients of a call, and characters of one: all of them are on the card, or the call isn't put up. */
+const MAX_TO = 200;
 const MAX_PERSON = 800;
+/** Characters of a message's words shown before "Details". */
+const MAX_TEXT = 2_000;
+/** Whole e-mails read in one call. */
+const MAX_MAILS = 5;
+/** Values whose change is told one by one, by their hash; the rest have one for all of them. */
+const MAX_PRINTS = 200;
 
 /**
  * Characters that show nothing or turn the text around: controls, direction marks, joiners, fillers and tags. Not the ones that
@@ -68,9 +80,16 @@ const pathTo = (path: string, name: string) =>
   /^[^.[\]"›…()]+$/u.test(name) ? (path ? `${path}.${name}` : name) : `${path}[${JSON.stringify(name)}]`;
 
 /** Every leaf of the arguments, by its path ("message.to[0]"), up to one more than `limit`: past it there is no use in going on. */
-export function flatten(value: unknown, limit = MAX_READ, path = "", key = "", out: Flat[] = [], depth = 0): Flat[] {
+export function flatten(
+  value: unknown,
+  limit: number = CAPS.values,
+  path = "",
+  key = "",
+  out: Flat[] = [],
+  depth = 0,
+): Flat[] {
   if (out.length > limit) return out;
-  if (depth < 12 && value !== null && typeof value === "object") {
+  if (depth <= CAPS.depth && value !== null && typeof value === "object") {
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length && out.length <= limit; index++)
         flatten(value[index], limit, `${path}[${index}]`, key, out, depth + 1);
@@ -90,13 +109,18 @@ export function flatten(value: unknown, limit = MAX_READ, path = "", key = "", o
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : (JSON.stringify(value) ?? ""));
 
+/** The start of a text, with its size when that isn't all. It ends between two words, so half a secret is never taken for words. */
+function cutAt(value: string, max: number): string {
+  if (value.length <= max) return plain(value);
+  const head = value.slice(0, max);
+  const space = head.search(/\s\S*$/);
+  return `${plain(space > max - 200 ? head.slice(0, space) : head)}… (${size(value.length)})`;
+}
+
 /** One value as the card writes it. */
-export function shown(flat: Flat, mask: (text: string) => string): string {
+export function shown(flat: Flat): string {
   if (SECRET_KEY.test(flat.key) && flat.value !== "" && flat.value !== null) return "••••••";
-  const value = textOf(flat.value);
-  if (value.length > 4_000) return `${plain(mask(value.slice(0, 120)))}… (${size(value.length)})`;
-  const masked = plain(mask(value));
-  return masked.length > MAX_VALUE ? `${masked.slice(0, MAX_VALUE)}… (${size(value.length)})` : masked;
+  return cutAt(textOf(flat.value), MAX_VALUE);
 }
 
 // ---------- what a value is ----------
@@ -131,6 +155,8 @@ const FROM = new Set(
 const CODE = new Set(
   "barcode boleto codigo codigodebarras linhadigitavel digitableline pixcopiaecola qrcode emv".split(" "),
 );
+/** Of those, the ones that are the title of what is sent, and one line. */
+const TITLES = new Set(["subject", "title", "reference"]);
 /** Copies of a message: more of them is never one contradicting another. */
 const COPIES = new Set(["cc", "bcc"]);
 /** What may differ from one use of an "Always" to the next: a message's words. Its dates too. */
@@ -230,13 +256,8 @@ function isDate(value: string): boolean {
   return day !== undefined && realDate(day);
 }
 
-function valueOf(
-  flat: Flat,
-  kind: FieldKind | "other",
-  named: ReadonlySet<string>,
-  mask: (text: string) => string,
-): CallValue {
-  const value = shown(flat, mask);
+function valueOf(flat: Flat, kind: FieldKind | "other", named: ReadonlySet<string>): CallValue {
+  const value = shown(flat);
   if (kind === "amount") {
     const amount = parseAmount(flat.value, flat.key);
     const { codes, code } = currencyOf(named, flat);
@@ -250,122 +271,126 @@ function valueOf(
   return { value };
 }
 
-/** What isn't plain to see in a call, said on its card. `values`: what it is about, as the card writes it. */
+/** A call as it is read once: its values, what the card says of them first, and what must be said about them. */
 type Read = {
   flats: Flat[];
   fields: CallField[];
   warnings: CallWarning[];
-  /** A whole e-mail in one value: nothing here can tell a new one goes to the same place. */
-  opaque: boolean;
+  /** The whole e-mails in it: what they hold is said, and the code itself goes last and closed. */
+  code: { path: string; value: string }[];
 };
-export type Mails = ReadonlyMap<string, Mail | null>;
+type Mails = ReadonlyMap<string, Mail>;
 
-/** Every whole e-mail among the arguments, by its path; null for one that can't be read. */
-export async function mailsIn(input: unknown): Promise<Mails> {
-  const found = new Map<string, Mail | null>();
-  const flats = flatten(input);
-  if (flats.length > MAX_READ) return found;
-  for (const flat of flats)
-    if (norm(flat.key) === "raw" && typeof flat.value === "string" && flat.value)
-      found.set(flat.path, found.size < MAX_MAILS ? await readMail(flat.value).catch(() => null) : null);
+/** Whether the tool is one that writes messages, by its name or its app's: then what should be an e-mail must be one. */
+const isMailTool = ({ appId, tool, marks }: { appId: string; tool: string; marks: readonly ToolMark[] }) =>
+  marks.includes("sends") || /mail|message|draft/i.test(`${appId} ${tool}`);
+
+/** Every whole e-mail among the arguments, by its path; throws for one that isn't in the only form that is taken. */
+async function mailsIn(flats: readonly Flat[], mailTool: boolean): Promise<Mails> {
+  const found = new Map<string, Mail>();
+  for (const flat of flats) {
+    const bytes = typeof flat.value === "string" && flat.value ? mailIn(flat.key, flat.value, mailTool) : null;
+    if (!bytes) continue;
+    if (found.size >= MAX_MAILS) throw tooBig(`it has more than ${MAX_MAILS} whole e-mails`);
+    found.set(flat.path, await readMail(bytes));
+  }
   return found;
 }
 
 /** An address first and whole, then the name that goes with it: a name that looks like an address never stands for it. */
-function addressText({ address, name }: { address: string; name: string }, mask: (text: string) => string): string {
-  const label = plain(mask(name));
-  return `${plain(address)}${label ? ` (${label})` : ""}`;
-}
+const addressText = ({ address, name }: { address: string; name: string }) =>
+  `${plain(address)}${name ? ` (${plain(name)})` : ""}`;
 
-/** How many words there are in what was left out of a recipient. */
-const pieces = (text: string) => text.split(/[\s,;]+/).filter(Boolean).length;
+const bytesText = (count: number) => (count < 1000 ? `${count} B` : size(count));
+
+/** What the headers of an e-mail are on the card: who gets it, and who it says it is from. */
+const HEADER_KIND: Record<PeopleHeader, FieldKind> = {
+  to: "to",
+  cc: "to",
+  bcc: "to",
+  "apparently-to": "to",
+  from: "from",
+  sender: "from",
+  "reply-to": "from",
+};
+const ORDER: FieldKind[] = ["to", "amount", "when", "subject", "text", "formatted", "file", "from", "code"];
 
 /** The call's values in plain words, recipients first, and what about them must be said. */
-function read(input: unknown, marks: readonly ToolMark[], mask: (text: string) => string, mails: Mails): Read {
-  const flats = flatten(input);
-  if (flats.length > MAX_READ)
-    return { flats: [], fields: [], warnings: [{ kind: "too-big", count: MAX_READ }], opaque: true };
+function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
   const currencies = currenciesIn(flats);
-  const to: CallField[] = [];
-  const rest: CallField[] = [];
+  const fields: CallField[] = [];
   const warnings: CallWarning[] = [];
-  let opaque = false;
-  let cut = 0;
-  /** How much each recipient counts for, if it doesn't fit: an address one, what isn't one its words. */
-  const weights: number[] = [];
+  const code: Read["code"] = [];
   const unknown: string[] = [];
+  let recipients = 0;
   /** What names each recipient that isn't a copy: two that aren't one thing may not agree. */
   const named = new Map<string, Set<string>>();
-  const person = (path: string, written: string, value = plain(mask(written))) => {
-    // What doesn't fit is counted, word by word: it is never just left out.
-    if (written.length > MAX_PERSON) cut += pieces(written.slice(MAX_PERSON));
-    weights.push(Math.max(1, pieces(written.slice(0, MAX_PERSON))));
-    to.push({
-      kind: "to",
-      path,
-      value: written.length > MAX_PERSON ? `${plain(mask(written.slice(0, MAX_PERSON)))}…` : value,
-    });
-    if (lookalike(written.slice(0, 10 * MAX_PERSON))) add(warnings, "lookalike", value.slice(0, 120));
+  const person = (kind: FieldKind, path: string, written: string, value = plain(written)) => {
+    // Nothing of who a call goes to is ever left out: what a card can't show whole isn't put up at all.
+    if (kind === "to" && ++recipients > MAX_TO) throw tooBig(`it goes to more than ${MAX_TO} recipients`);
+    if (written.length > MAX_PERSON) throw tooBig("one of its recipients is too long");
+    fields.push({ kind, path, value });
+    if (lookalike(written)) add(warnings, "lookalike", value.slice(0, 120));
   };
-  const people = (path: string, list: readonly Recipient[]) =>
+  const people = (kind: FieldKind, path: string, list: readonly Recipient[]) =>
     list.forEach((one, index) => {
       const at = index ? `${path}[${index}]` : path;
-      if ("address" in one) return person(at, one.address, addressText(one, mask));
-      person(at, one.raw);
+      if ("address" in one) return person(kind, at, one.address, addressText(one));
+      person(kind, at, one.raw);
       add(warnings, "recipients-raw");
     });
+  const words = (kind: FieldKind, path: string, value: string) => {
+    if (value.trim()) fields.push({ kind, path, value: cutAt(value, MAX_TEXT) });
+  };
   for (const flat of flats) {
     if (hidden(flat.key) || (typeof flat.value === "string" && hidden(flat.value))) add(warnings, "invisible");
     const path = plain(flat.path).slice(0, 200);
-    if (norm(flat.key) === "raw" && typeof flat.value === "string") {
-      opaque = true;
-      const mail = mails.get(flat.path);
-      if (!mail) {
-        add(warnings, "mail-unread");
-        continue;
-      }
-      for (const header of ["to", "cc", "bcc"] as const)
-        people(
-          header,
-          mail.to.flatMap((one) => (one.header === header ? one.people : [])),
-        );
-      people(
-        "header",
-        mail.odd.map((raw) => ({ raw })),
+    const mail = mails.get(flat.path);
+    if (mail) {
+      code.push({ path, value: cutAt(flat.value as string, MAX_VALUE) });
+      for (const header of PEOPLE_HEADERS) people(HEADER_KIND[header], header, mail.people[header] ?? []);
+      const names = Object.values(mail.people).flatMap((list) =>
+        list.map((one) => ("raw" in one ? one.raw : one.name)),
       );
-      const names = mail.to.flatMap((one) => one.people.map((each) => ("raw" in each ? each.raw : each.name)));
       if ([mail.subject, mail.text, mail.html, ...names].some((text) => hidden(text ?? ""))) add(warnings, "invisible");
-      if (mail.beyond) add(warnings, mail.beyond === "all" ? "mail-too-big" : "mail-beyond-text");
-      if (
-        mail.beyond !== "all" &&
-        mail.html !== null &&
-        !(mail.html && mail.text !== null && sameWords(mail.html, mail.text))
-      )
-        add(warnings, mail.text ? "mail-two-versions" : "mail-formatted");
+      const two = mail.html !== null && !(mail.html && mail.text !== null && sameWords(mail.html, mail.text));
+      words("subject", `${path} › subject`, mail.subject);
+      words("text", `${path} › text`, mail.text ?? "");
+      if (two) words("formatted", `${path} › formatted`, mail.html || "—");
+      mail.files.forEach((file, index) =>
+        fields.push({
+          kind: "file",
+          path: `${path} › file ${index + 1}`,
+          value: `${plain(file.name || "?").slice(0, 200)} (${plain(file.type).slice(0, 80)}, ${bytesText(file.bytes)})`,
+        }),
+      );
+      if (mail.beyond) add(warnings, "mail-beyond-text");
+      if (two) add(warnings, mail.text ? "mail-two-versions" : "mail-formatted");
       continue;
     }
     if (flat.value === null || flat.value === "" || CURRENCY.has(norm(flat.key))) continue;
     const kind = kindOfKey(flat, marks);
     if (norm(flat.key) === "userid" && flat.value === "me") continue; // "The account that calls", in Google's words
     if (!kind) {
-      if (!FREE.has(norm(flat.key))) unknown.push(path);
+      if (!FREE.has(norm(flat.key)) || typeof flat.value === "object") unknown.push(path);
+      else words(TITLES.has(norm(flat.key)) ? "subject" : "text", path, textOf(flat.value));
       continue;
     }
-    if (typeof flat.value === "boolean") {
+    if (typeof flat.value === "boolean" || typeof flat.value === "object") {
       unknown.push(path);
       continue;
     }
     if (kind !== "to") {
-      rest.push({ kind, path, ...valueOf(flat, kind, currencies, mask) });
+      fields.push({ kind, path, ...valueOf(flat, kind, currencies) });
       continue;
     }
-    const group = recipientGroup(flat);
-    if (group) named.set(group, (named.get(group) ?? new Set()).add(norm(textOf(flat.value))));
     const written = textOf(flat.value);
+    const group = recipientGroup(flat);
+    if (group) named.set(group, (named.get(group) ?? new Set()).add(norm(written)));
     // A list of addresses is read piece by piece; a name, a phone or a key is itself, unless it is written in code.
-    if (typeof flat.value === "string" && written.includes("@")) people(path, recipientsIn(written));
+    if (typeof flat.value === "string" && written.includes("@")) people("to", path, recipientsIn(written));
     else {
-      person(path, written);
+      person("to", path, written);
       if (written.includes("=?")) add(warnings, "recipients-raw");
     }
   }
@@ -377,12 +402,11 @@ function read(input: unknown, marks: readonly ToolMark[], mask: (text: string) =
     if (codes.length > 1) add(warnings, "currencies", ...codes);
   }
   if (unknown.length) add(warnings, "unknown", ...unknown.slice(0, 5));
-  const hiddenPeople = weights.slice(MAX_TO).reduce((sum, one) => sum + one, cut);
-  if (hiddenPeople > 0) warnings.unshift({ kind: "recipients-hidden", count: hiddenPeople });
-  const order: FieldKind[] = ["amount", "when", "from", "code"];
-  rest.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-  if (rest.length > MAX_FIELDS) add(warnings, "more-values");
-  return { flats, fields: [...to.slice(0, MAX_TO), ...rest.slice(0, MAX_FIELDS)], warnings, opaque };
+  const sorted = fields.toSorted((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  const everyone = sorted.filter((field) => field.kind === "to");
+  const rest = sorted.filter((field) => field.kind !== "to");
+  if (rest.length > MAX_FIELDS || flats.length > MAX_ROWS) add(warnings, "more-values");
+  return { flats, fields: [...everyone, ...rest.slice(0, MAX_FIELDS)], warnings, code };
 }
 
 /** One warning of each kind, with what it is about. */
@@ -392,40 +416,11 @@ function add(warnings: CallWarning[], kind: CallWarning["kind"], ...values: stri
   else if (values.length) had.values = [...new Set([...(had.values ?? []), ...values])].slice(0, 5);
 }
 
-const bytes = (count: number) => (count < 1000 ? `${count} B` : size(count));
-
-/** What is inside a whole e-mail, a row each: its words, its formatted version and every part that isn't text. */
-function mailRows(path: string, mail: Mail, mask: (text: string) => string) {
-  const inside = (name: string, value: string) =>
-    value ? [{ path: `${path} › ${name}`, value: shown({ path, key: name, value }, mask) }] : [];
-  const files = mail.files.slice(0, MAX_FIELDS).map((file, index) => ({
-    path: `${path} › Attachment ${index + 1}`,
-    value: `${plain(mask(file.name || "?")).slice(0, 200)} (${plain(file.type).slice(0, 80)}, ${bytes(file.bytes)})`,
-  }));
-  return [
-    ...inside("Subject", mail.subject),
-    ...inside("Text", mail.text ?? ""),
-    ...(mail.beyond !== "all" &&
-    mail.html !== null &&
-    !(mail.text !== null && mail.html && sameWords(mail.html, mail.text))
-      ? inside("Formatted text", mail.html || "?")
-      : []),
-    ...files,
-    ...(mail.files.length > files.length
-      ? [{ path: `${path} › …`, value: `+${mail.files.length - files.length}` }]
-      : []),
-  ];
-}
-
-export function details(input: unknown, mask: (text: string) => string, mails: Mails = new Map()) {
-  const flat = flatten(input);
-  const more = flat.length > MAX_READ ? `+${MAX_READ - MAX_ROWS}…` : `+${flat.length - MAX_ROWS}`;
-  const rows = flat.slice(0, MAX_ROWS).flatMap((one) => {
-    const path = plain(one.path).slice(0, 200);
-    const mail = mails.get(one.path);
-    return [{ path, value: shown(one, mask) }, ...(mail ? mailRows(path, mail, mask) : [])];
-  });
-  if (flat.length > MAX_ROWS) rows.push({ path: "…", value: more });
+/** Every argument but the whole e-mails, whose code goes apart. */
+function details(flats: readonly Flat[], mails: Mails) {
+  const own = flats.filter((flat) => !mails.has(flat.path));
+  const rows = own.slice(0, MAX_ROWS).map((one) => ({ path: plain(one.path).slice(0, 200), value: shown(one) }));
+  if (own.length > MAX_ROWS) rows.push({ path: "…", value: `+${own.length - MAX_ROWS}` });
   return rows;
 }
 
@@ -462,12 +457,16 @@ export function roundUp(amount: number): number {
 export function alwaysSpec(
   input: unknown,
   base: { appId: string; tool: string; toolTitle: string; marks: readonly ToolMark[] },
-  mask: (text: string) => string,
 ): AlwaysSpec | null {
-  if (base.marks.includes("deletes")) return null;
-  const { flats, fields, warnings, opaque } = read(input, base.marks, mask, new Map());
-  if (opaque || warnings.length || flats.length > MAX_ROWS || fields.some((field) => field.kind === "code"))
-    return null;
+  const flats = flatten(input);
+  return specOf(read(flats, base.marks, new Map()), base);
+}
+function specOf(
+  { flats, fields, warnings, code }: Read,
+  base: { appId: string; tool: string; toolTitle: string; marks: readonly ToolMark[] },
+): AlwaysSpec | null {
+  if (base.marks.includes("deletes") || code.length || warnings.length) return null;
+  if (flats.length > MAX_ROWS || fields.some((field) => field.kind === "code")) return null;
   const to = fields.filter((field) => field.kind === "to");
   if (!to.length) return null;
   const amounts = fields.filter((field) => field.kind === "amount");
@@ -559,11 +558,24 @@ const sideOf = (subject: ToolSubject, path: string): CallValue | null => {
   return row ? { value: row.value } : null;
 };
 
+const print = (value: unknown) => callHash(value).slice(0, 16);
 /** A short hash of each value, by its path: what tells that one changed where the card can't show it. Never sent to the page. */
-export function printsOf(input: unknown): Record<string, string> {
-  const flats = flatten(input);
-  if (flats.length > MAX_READ) return {};
-  return Object.fromEntries(flats.map((flat) => [plain(flat.path).slice(0, 200), callHash(flat.value).slice(0, 16)]));
+function printsOf(flats: readonly Flat[]): Record<string, string> {
+  const prints = Object.fromEntries(
+    flats.slice(0, MAX_PRINTS).map((flat) => [plain(flat.path).slice(0, 120), print(flat.value)]),
+  );
+  if (flats.length > MAX_PRINTS) prints["…"] = print(flats.slice(MAX_PRINTS).map(({ path, value }) => [path, value]));
+  return prints;
+}
+
+/** Two long texts from where they first differ, so the change is what is seen. */
+function around(before: string, after: string): [string, string] {
+  let at = 0;
+  while (at < before.length && before[at] === after[at]) at++;
+  const from = Math.max(0, at - 40);
+  const part = (text: string) =>
+    `${from ? "…" : ""}${text.slice(from, from + 160)}${text.length > from + 160 ? "…" : ""}`;
+  return before.length > 200 || after.length > 200 ? [part(before), part(after)] : [before, after];
 }
 
 /**
@@ -585,14 +597,20 @@ export function changes(
       after.fields.find((field) => field.path === path)?.kind ??
       before.fields.find((field) => field.path === path)?.kind ??
       "other";
-    out.push({ kind, path, before: one, after: two });
+    const [was, is] = one && two ? around(one.value, two.value) : ["", ""];
+    out.push({
+      kind,
+      path,
+      before: one && two ? { ...one, value: was } : one,
+      after: one && two ? { ...two, value: is } : two,
+    });
   }
   // A list's own path is told by any of its people's ("to" by "to[2]").
   const told = new Set(out.flatMap((change) => [change.path, change.path.replace(/\[\d+\]$/, "")]));
   for (const path of new Set([...Object.keys(had), ...Object.keys(has)]))
     if (had[path] !== has[path] && !told.has(path))
       out.push({ kind: "other", path, before: sideOf(before, path), after: sideOf(after, path), unseen: true });
-  const order = ["amount", "to", "when", "from", "code", "other"];
+  const order = ["amount", "to", "when", "from", "code", "subject", "text", "formatted", "file", "other"];
   const list = out.toSorted(
     (a, b) => Number(a.unseen ?? false) - Number(b.unseen ?? false) || order.indexOf(a.kind) - order.indexOf(b.kind),
   );
@@ -607,26 +625,52 @@ export const destination = (subject: ToolSubject) =>
     .toSorted()
     .join("\n");
 
-export async function toolSubject(
-  input: unknown,
-  base: { appId: string; appName: string; tool: string; toolTitle: string; marks: ToolMark[] },
-  mask: (text: string) => string,
-): Promise<{ subject: ToolSubject; rule: AlwaysSpec | null; prints: Record<string, string> }> {
-  const mails = await mailsIn(input);
-  const { fields, warnings } = read(input, base.marks, mask, mails);
-  const rule = alwaysSpec(input, base, mask);
+export type CallBase = { appId: string; appName: string; tool: string; toolTitle: string; marks: ToolMark[] };
+export type CallRead = { subject: ToolSubject; rule: AlwaysSpec | null; prints: Record<string, string> };
+
+/**
+ * One call looked into whole: what its card says, what "Always" would cover, and the prints that tell a later change. Throws
+ * `CallRefused` for one that isn't put up for approval. It may take long on a call made for that, so the gateway has it done on
+ * another thread (call-reader.mts), and only takes the secrets out of what comes back (`masked`).
+ */
+export async function toolSubject(input: unknown, base: CallBase): Promise<CallRead> {
+  const flats = flatten(input);
+  const mails = await mailsIn(flats, isMailTool(base));
+  const found = read(flats, base.marks, mails);
+  const rule = specOf(found, base);
   return {
     subject: {
       kind: "tool",
       ...base,
-      fields,
-      details: details(input, mask, mails),
-      ...(warnings.length ? { warnings } : {}),
+      fields: found.fields,
+      details: details(flats, mails),
+      ...(found.code.length ? { code: found.code } : {}),
+      ...(found.warnings.length ? { warnings: found.warnings } : {}),
       changed: [],
       before: null,
       limit: rule ? limitOf(rule) : null,
     },
     rule,
-    prints: printsOf(input),
+    prints: printsOf(flats),
+  };
+}
+
+/** The same with every secret the gateway knows taken out of what will be shown or kept. */
+export function masked({ subject, rule, prints }: CallRead, mask: (text: string) => string): CallRead {
+  const row = <Row extends { value: string }>(one: Row): Row => ({ ...one, value: mask(one.value) });
+  const kept = rule && { ...rule, recipient: mask(rule.recipient) };
+  return {
+    subject: {
+      ...subject,
+      fields: subject.fields.map(row),
+      details: subject.details.map(row),
+      ...(subject.code ? { code: subject.code.map(row) } : {}),
+      ...(subject.warnings
+        ? { warnings: subject.warnings.map((one) => (one.values ? { ...one, values: one.values.map(mask) } : one)) }
+        : {}),
+      limit: kept ? limitOf(kept) : null,
+    },
+    rule: kept,
+    prints,
   };
 }

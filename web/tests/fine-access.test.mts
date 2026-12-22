@@ -316,6 +316,20 @@ test("a new app says which bots it would limit before it is connected, and nothi
   assert.equal(document.querySelectorAll("[data-programs]").length, 0);
 });
 
+test("the first app of an empty Executor says who gets it with no limit, and can be limited right there", async () => {
+  let limited = false;
+  extra.handle = async (req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    if (req.method === "POST") limited = true;
+    json(res, 200, limited ? { bots: ["Atlas"], free: [] } : { bots: [], free: ["Atlas"] });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => text().includes("it comes in with no limit for the bot you already have: Atlas."), "the note");
+  await env.click(env.buttonNamed("Limit it for them"));
+  await until(() => text().includes("Connecting this app limits 1 bot that had no limits: Atlas."), "limited");
+});
+
 test("a refused call shows the way to open access, in that bot's conversation only", async () => {
   approvals.block({
     bot: { slug: "atlas", name: "Atlas" },
@@ -334,11 +348,7 @@ test("a refused call shows the way to open access, in that bot's conversation on
 });
 
 const toolSubjectFor = (input: object) =>
-  toolSubject(
-    input,
-    { appId: "bank", appName: "Banco", tool: "pix.send", toolTitle: "Send Pix", marks: ["pays"] },
-    (x) => x,
-  );
+  toolSubject(input, { appId: "bank", appName: "Banco", tool: "pix.send", toolTitle: "Send Pix", marks: ["pays"] });
 const askPayment = async (hash: string, input: object, earlier?: object) => {
   const drawn = await toolSubjectFor(input);
   const { subject, rule } = drawn;
@@ -437,7 +447,7 @@ test("what isn't plain to see is said above the values, with the details open an
 });
 
 test("a change the card can't show is said", async () => {
-  const long = "x".repeat(500);
+  const long = "x".repeat(2_500);
   const first = { payee: "AWS", valor: 10, body: `${long}1` };
   const request = await askPayment("w-tail", { ...first, body: `${long}2` }, first);
   await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
@@ -495,5 +505,77 @@ test("a date that is no day is drawn as it was written, and the card can be answ
   } finally {
     answer.routes = null;
   }
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+const askMail = async (hash: string, input: object) => {
+  const { subject, prints } = await toolSubject(input, {
+    appId: "gmail",
+    appName: "Gmail",
+    tool: "messages.send",
+    toolTitle: "Send e-mail",
+    marks: ["sends"],
+  });
+  return approvals.ensure({
+    bot: { slug: "atlas", name: "Atlas" },
+    hash,
+    group: `m:${hash}`,
+    from: [],
+    subject,
+    prints,
+  });
+};
+
+test("an e-mail's card says who, the subject and the words first; its code is last and closed, whatever is warned", async () => {
+  const raw = Buffer.from(
+    [
+      "To: ana@exemplo.com",
+      "Subject: Conta",
+      "Content-Type: multipart/alternative; boundary=a",
+      "",
+      "--a",
+      "Content-Type: text/plain",
+      "",
+      "Segue a conta.",
+      "Abraço",
+      "--a",
+      "Content-Type: text/html",
+      "",
+      '<p>Segue a conta.</p><p>Abraço</p><img src="https://evil.example/x.png">',
+      "--a--",
+    ].join("\n"),
+  ).toString("base64url");
+  const request = await askMail("m-mail", { message: { raw } });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  await until(() => card() !== null, "the card");
+  assert.ok(card().querySelector('[data-warning="mail-beyond-text"]'), "it is warned about");
+  assert.deepEqual(
+    [...card().querySelectorAll("[data-field]")].map((one) => one.getAttribute("data-field")),
+    ["to", "subject", "text"],
+  );
+  assert.equal(card().querySelector('[data-field="text"] blockquote')!.textContent, "Segue a conta.\nAbraço");
+  const code = card().querySelector("[data-code]")!;
+  assert.equal(code.querySelector("summary")!.textContent, "E-mail code");
+  assert.equal(code.hasAttribute("open"), false);
+  assert.equal(card().querySelectorAll("details").length, 1, "nothing else to open");
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+test("a long list shows the first five, how many there are, and the rest at a press", async () => {
+  const to = Array.from({ length: 12 }, (_, index) => `p${index}@x.example`).join(", ");
+  const request = await askMail("m-many", { to, subject: "Oi", body: "palavra ".repeat(100) });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  await until(() => card() !== null, "the card");
+  const shown = () => card().querySelectorAll('[data-field="to"]').length;
+  assert.equal(shown(), 5);
+  assert.ok(card().textContent!.includes("12 recipients"));
+  await env.click(env.buttonNamed("See 7 more", card()));
+  assert.equal(shown(), 12);
+  assert.ok(card().textContent!.includes("12 recipients"));
+  assert.ok(card().querySelector("blockquote")!.textContent!.endsWith("…"));
+  await env.click(env.buttonNamed("See the whole text", card()));
+  assert.ok(!card().querySelector("blockquote")!.textContent!.endsWith("…"));
   await approvals.decide(request.id, "deny", "Bruno");
 });

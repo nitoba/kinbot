@@ -79,6 +79,14 @@ const MESSAGES = set(
   "email emails mail mails message messages sms dm dms chat comment comments reply replies invite invites invitation invitations notification notifications mensagem mensagens comentario convite",
 );
 const MAKES = set("create add insert put new make compose write append schedule upsert criar adicionar escrever");
+/** What a change of these does beyond itself: people are told, money moves, or somebody gets in. */
+const TELLS = set(
+  "campaign campaigns newsletter newsletters event events meeting meetings webinar forwarding evento eventos",
+);
+const MONEY = set("money funds dinheiro");
+const LETS_IN = set(
+  "permission permissions collaborator collaborators acl access role roles member members owner owners ownership delegate delegates guest guests permissao permissoes",
+);
 /** "check" ticks a thing off as often as it looks at it: it only reads what can only be looked at. */
 const LOOKED_AT = set(
   "status balance availability health existence exists eligibility permission permissions limits quota spelling grammar",
@@ -162,13 +170,14 @@ export function classifyTool(facts: ToolFacts): ToolClass {
     has(SENDS) ||
     (!byName && SENT.has(leadOf(facts.name))) ||
     makesMessage(name) ||
+    has(TELLS) ||
     (MAKES.has(verb) && makesMessage([verb, ...about]))
   )
     marks.push("sends");
-  if (has(PAYS)) marks.push("pays");
+  if (has(PAYS) || has(MONEY)) marks.push("pays");
   if (has(DELETES) || hints?.destructiveHint === true) marks.push("deletes");
   // What runs whatever it is given, or says nothing this list knows, can't be told apart from what sends or deletes.
-  if (!marks.length && (has(ANYTHING) || !has(CHANGES))) marks.push("unclear");
+  if (!marks.length && (has(ANYTHING) || has(LETS_IN) || !has(CHANGES))) marks.push("unclear");
   return { kind: "write", marks };
 }
 

@@ -15,7 +15,7 @@ export const EN_FINE_ACCESS = {
   "tools.level.label": "Access to {app}",
   "tools.asBefore": "As before · nothing limited",
   "tools.asBeforeNote":
-    "Apps this bot already had keep working as they did until you pick a level. New apps start at “Read and write”, asking before anything that sends, pays or deletes. The first limit, or a new app, turns Executor's programs off for this bot.",
+    "Apps this bot already had keep working as they did until you pick a level. New apps start at “Read and write”, asking before anything that sends, pays or deletes. The first limit, or a new app, turns Executor's programs off for this bot. Only the first app of an Executor with none comes in with no limit, unless you choose to limit it when you connect it.",
   "tools.restore": "Back to how it was",
   "tools.summary.none": "None",
   "tools.summary.read": "Read only",
@@ -76,6 +76,11 @@ export const EN_FINE_ACCESS = {
     "Connecting this app limits {count, plural, one {# bot} other {# bots}} that had no limits: {bots}. Executor's programs, which do many steps at once, go off for {count, plural, one {it} other {them}}.",
   "tools.connect.programsMany":
     "Connecting this app limits the bots that had no limits: {bots} and {count} more. Executor's programs, which do many steps at once, go off for them.",
+  "tools.connect.free":
+    "This is the first app here, so it comes in with no limit for {count, plural, one {the bot} other {the bots}} you already have: {bots}. {count, plural, one {It} other {They}} can send, pay and delete with it without asking.",
+  "tools.connect.freeMany":
+    "This is the first app here, so it comes in with no limit for the bots you already have: {bots} and {count} more. They can send, pay and delete with it without asking.",
+  "tools.connect.limitFirst": "Limit it for them",
   "tools.missing.title": "The access levels are gone",
   "tools.missing.text":
     "The file with what each bot can do was here and isn't any more. Until you decide, bots can't use any app tool. If you moved Kinbot to another computer, bring its keys folder too.",
@@ -129,6 +134,17 @@ export const EN_FINE_ACCESS = {
   "call.field.payWith": "Pay with",
   "call.field.from": "From",
   "call.field.code": "Code",
+  "call.field.subject": "Subject",
+  "call.field.text": "Text",
+  "call.field.formatted": "Formatted text",
+  "call.field.file": "Attachment",
+  "call.field.replyTo": "Reply to",
+  "call.field.sender": "Sent by",
+  "call.people": "{count} recipients",
+  "call.more": "See {count} more",
+  "call.less": "See less",
+  "call.wholeText": "See the whole text",
+  "call.code": "E-mail code",
   "call.changed.amount": "The amount changed: {before} → {after}",
   "call.changed.values": "The values changed",
   "call.changed.approved": "You approved {before}. The bot did nothing; approve again if this is right.",
@@ -138,30 +154,19 @@ export const EN_FINE_ACCESS = {
   "call.changed.none": "nothing",
   "call.changed.unseen": "changed, in a part that doesn't fit here",
   "call.changed.more": "{count, plural, one {And # more change} other {And # more changes}}",
-  "call.warn.recipients-hidden":
-    "{count, plural, one {# recipient doesn't fit here} other {# recipients don't fit here}}. Refuse if you don't know who they are.",
   "call.warn.recipients-raw":
     "Part of the list of recipients isn't a plain address, so it is shown as it was written. Check it before you approve.",
-  "call.warn.too-big":
-    "This request has more than {count} values, too many for Kinbot to check. Only the first ones are in Details. Refuse if you weren't expecting it.",
   "call.warn.mail-beyond-text":
     "The formatted version of this e-mail has pictures, styles or fields that can show, hide or change what it says. They can't be shown here.",
-  "call.warn.mail-too-big":
-    "The formatted version of this e-mail is too big for Kinbot to read. What it says isn't shown here.",
   "call.warn.recipients-differ": "The request names more than one recipient, and they aren't the same. Check them all.",
   "call.warn.currencies": "The request says more than one currency: {values}.",
   "call.warn.unknown": "Kinbot doesn't recognise some values: {values}. Check them in Details.",
   "call.warn.lookalike": "Letters that may look like others: {values}. Check who it really is.",
   "call.warn.invisible": "There are characters here that can't be seen. They are marked with �.",
   "call.warn.more-values": "Not every value fits here. Check them in Details.",
-  "call.warn.mail-unread": "Kinbot couldn't read this whole e-mail: who it goes to and what it says can't be shown.",
-  "call.warn.mail-formatted": "This e-mail goes out formatted. Its words are in Details, without the layout.",
+  "call.warn.mail-formatted": "This e-mail goes out formatted. Its words are below, without the layout.",
   "call.warn.mail-two-versions":
-    "This e-mail has two versions with different words. Who gets it usually sees the formatted one: read “Formatted text” in Details.",
-  "call.mail.subject": "Subject",
-  "call.mail.text": "Text",
-  "call.mail.formatted": "Formatted text",
-  "call.mail.attachment": "Attachment {number}",
+    "This e-mail has two versions with different words. Who gets it usually sees the formatted one: read “Formatted text” below.",
   "call.broken.title": "A request from {bot} can't be shown",
   "call.broken.text": "Nothing was done. You can refuse it; the bot is told.",
   "call.alwaysFailed": "Approved this time. “Always” couldn't be saved.",

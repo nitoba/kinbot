@@ -8,16 +8,25 @@ const at = (slug: string) => `/api/bots/${encodeURIComponent(slug)}/tool-access`
 export const getToolAccess = (slug: string, signal?: AbortSignal) =>
   apiRequest<ToolAccessView>(at(slug), { cache: "no-store", signal });
 
-/** The bots that connecting this app (by any of these names) would limit: Executor's programs go off for them. */
-export const botsAnAppLimits = (app: readonly string[], signal?: AbortSignal) =>
-  apiRequest<{ bots: string[] }>(
+const namesIn = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((name) => typeof name === "string") : [];
+/**
+ * What connecting this app (by any of these names) means for the bots there are: `bots` are limited by it, and Executor's programs go
+ * off for them; `free` get it with no limit, as it is the first app there.
+ */
+export const connectingMeans = (app: readonly string[], signal?: AbortSignal) =>
+  apiRequest<{ bots?: unknown; free?: unknown }>(
     `/api/executor/programs?${app.map((id) => `app=${encodeURIComponent(id)}`).join("&")}`,
     {
       cache: "no-store",
       signal,
       headers: withOrganization(),
     },
-  ).then(({ bots }) => (Array.isArray(bots) ? bots.filter((name) => typeof name === "string") : []));
+  ).then(({ bots, free }) => ({ bots: namesIn(bots), free: namesIn(free) }));
+
+/** The first app of an Executor with none is to start limited for the bots there are. */
+export const limitFirstApp = () =>
+  apiRequest<{ ok: boolean }>("/api/executor/programs", { method: "POST", body: "{}", headers: withOrganization() });
 
 export const setAppLevel = (slug: string, app: string, level: AppLevel | null) =>
   apiRequest<ToolAccessView>(at(slug), { method: "PUT", body: JSON.stringify({ app, level }) });

@@ -5,7 +5,8 @@ import type { ToolMark } from "./tool-access.mts";
 export type CallState = "pending" | "approved" | "denied" | "expired" | "used" | "replaced";
 
 /** What a value of the call is, so the page can name and write it. Anything else is under "details". */
-export type FieldKind = "to" | "amount" | "when" | "from" | "code";
+/** "subject", "text" and "formatted" are a message's own words, "file" one it carries. */
+export type FieldKind = "to" | "amount" | "when" | "from" | "code" | "subject" | "text" | "formatted" | "file";
 /** `value` is the text as it is in the call; `amount`/`currency` or `date` (YYYY-MM-DD) when it could be read as one. */
 export type CallValue = { value: string; amount?: number; currency?: string; date?: string };
 export type CallField = CallValue & { kind: FieldKind; path: string };
@@ -22,18 +23,14 @@ export type CallChange = {
 /** What isn't plain to see in a call and must be said on its card, highlighted. */
 export type CallWarning = {
   kind:
-    | "recipients-hidden" // `count` recipients (or the end of one) don't fit
     | "recipients-raw" // a piece of a recipient list that isn't exactly one address: shown as it was written
-    | "too-big" // more than `count` values: the call wasn't looked into
     | "recipients-differ" // two values name who it goes to, and not the same
     | "currencies" // `values`: the currencies it says, more than one
     | "unknown" // `values`: the names of values Kinbot doesn't recognise
     | "lookalike" // `values`: recipients whose letters may be drawn like others
     | "invisible" // characters nobody can see
     | "more-values" // values that don't fit
-    | "mail-unread" // a whole e-mail that couldn't be read
     | "mail-beyond-text" // the formatted version has pictures, styles, fields or the like
-    | "mail-too-big" // the formatted version is too big to read
     | "mail-formatted" // an e-mail with only a formatted version
     | "mail-two-versions"; // the formatted version says other words than the plain one
   count?: number;
@@ -56,6 +53,8 @@ export type CallSubject =
       fields: CallField[];
       /** Every argument, secrets masked, as text. */
       details: { path: string; value: string }[];
+      /** The code of the whole e-mails in it, whose words are in `fields`: only for who wants to see it. */
+      code?: { path: string; value: string }[];
       /** What must be said before anyone answers. */
       warnings?: CallWarning[];
       changed: CallChange[];

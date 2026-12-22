@@ -16,7 +16,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.level.label": "Acesso a {app}",
   "tools.asBefore": "Como antes · sem limites",
   "tools.asBeforeNote":
-    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Apps novos começam em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar. O primeiro limite, ou um app novo, desliga os programas do Executor para este bot.",
+    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Apps novos começam em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar. O primeiro limite, ou um app novo, desliga os programas do Executor para este bot. Só o primeiro app de um Executor vazio entra sem limites, a não ser que você escolha limitar ao conectar.",
   "tools.restore": "Voltar a como antes",
   "tools.summary.none": "Nenhum",
   "tools.summary.read": "Só ler",
@@ -77,6 +77,11 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
     "Conectar este app limita {count, plural, one {# bot} other {# bots}} que não {count, plural, one {tinha} other {tinham}} limites: {bots}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para {count, plural, one {ele} other {eles}}.",
   "tools.connect.programsMany":
     "Conectar este app limita os bots que não tinham limites: {bots} e mais {count}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para eles.",
+  "tools.connect.free":
+    "Este é o primeiro app daqui, então ele entra sem limites para {count, plural, one {o bot} other {os bots}} que você já tem: {bots}. {count, plural, one {Ele pode} other {Eles podem}} enviar, pagar e apagar nele sem perguntar.",
+  "tools.connect.freeMany":
+    "Este é o primeiro app daqui, então ele entra sem limites para os bots que você já tem: {bots} e mais {count}. Eles podem enviar, pagar e apagar nele sem perguntar.",
+  "tools.connect.limitFirst": "Limitar para eles",
   "tools.missing.title": "Os níveis de acesso sumiram",
   "tools.missing.text":
     "O arquivo com o que cada bot pode fazer existia aqui e não está mais. Até você decidir, os bots não usam nenhuma ferramenta de app. Se você levou o Kinbot para outro computador, leve também a pasta de chaves.",
@@ -130,6 +135,17 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.field.payWith": "Pagar com",
   "call.field.from": "De",
   "call.field.code": "Código",
+  "call.field.subject": "Assunto",
+  "call.field.text": "Texto",
+  "call.field.formatted": "Texto formatado",
+  "call.field.file": "Anexo",
+  "call.field.replyTo": "Responder para",
+  "call.field.sender": "Enviado por",
+  "call.people": "{count} destinatários",
+  "call.more": "Ver mais {count}",
+  "call.less": "Ver menos",
+  "call.wholeText": "Ver o texto todo",
+  "call.code": "Código do e-mail",
   "call.changed.amount": "O valor mudou: {before} → {after}",
   "call.changed.values": "Os valores mudaram",
   "call.changed.approved": "Você aprovou {before}. O bot não fez nada; aprove de novo se estiver certo.",
@@ -139,31 +155,19 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.changed.none": "nada",
   "call.changed.unseen": "mudou, numa parte que não cabe aqui",
   "call.changed.more": "{count, plural, one {E mais # mudança} other {E mais # mudanças}}",
-  "call.warn.recipients-hidden":
-    "{count, plural, one {# destinatário não cabe aqui} other {# destinatários não cabem aqui}}. Recuse se não souber quem são.",
   "call.warn.recipients-raw":
     "Um pedaço da lista de destinatários não é um endereço simples, então aparece como foi escrito. Confira antes de aprovar.",
-  "call.warn.too-big":
-    "Este pedido tem mais de {count} valores, demais para o Kinbot conferir. Só os primeiros estão em Detalhes. Recuse se não esperava por isto.",
   "call.warn.mail-beyond-text":
     "A versão formatada deste e-mail tem imagens, estilos ou campos que podem mostrar, esconder ou mudar o que ele diz. Não dá para mostrar isso aqui.",
-  "call.warn.mail-too-big":
-    "A versão formatada deste e-mail é grande demais para o Kinbot ler. O que ela diz não aparece aqui.",
   "call.warn.recipients-differ": "O pedido cita mais de um destinatário, e eles não são o mesmo. Confira todos.",
   "call.warn.currencies": "O pedido cita mais de uma moeda: {values}.",
   "call.warn.unknown": "O Kinbot não reconhece alguns valores: {values}. Confira em Detalhes.",
   "call.warn.lookalike": "Letras que podem se passar por outras: {values}. Confira quem é de verdade.",
   "call.warn.invisible": "Há caracteres aqui que não dá para ver. Eles estão marcados com �.",
   "call.warn.more-values": "Nem todo valor cabe aqui. Confira em Detalhes.",
-  "call.warn.mail-unread":
-    "O Kinbot não conseguiu ler este e-mail inteiro: não dá para mostrar para quem vai nem o que diz.",
-  "call.warn.mail-formatted": "Este e-mail vai formatado. As palavras dele estão em Detalhes, sem o visual.",
+  "call.warn.mail-formatted": "Este e-mail vai formatado. As palavras dele estão abaixo, sem o visual.",
   "call.warn.mail-two-versions":
-    "Este e-mail tem duas versões com palavras diferentes. Quem recebe costuma ver a formatada: leia “Texto formatado” em Detalhes.",
-  "call.mail.subject": "Assunto",
-  "call.mail.text": "Texto",
-  "call.mail.formatted": "Texto formatado",
-  "call.mail.attachment": "Anexo {number}",
+    "Este e-mail tem duas versões com palavras diferentes. Quem recebe costuma ver a formatada: leia “Texto formatado” abaixo.",
   "call.broken.title": "Não deu para mostrar um pedido de {bot}",
   "call.broken.text": "Nada foi feito. Você pode recusar; o bot fica sabendo.",
   "call.alwaysFailed": "Aprovado esta vez. Não deu para salvar o “Sempre”.",

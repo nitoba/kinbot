@@ -3,6 +3,12 @@ import { createRouter, type SendFn } from "./router.mts";
 import { safeEqual } from "../safe-equal.mts";
 import type { IncomingMessage } from "node:http";
 
+const HELD = {
+  paused: "This routine is paused by a spending limit.",
+  author:
+    "This routine is paused: the person it runs for left the organization or may no longer have routines. The server owner can take it over in Routines.",
+};
+
 export function createWebhookRoutes({
   webhookToken,
   authed,
@@ -14,8 +20,11 @@ export function createWebhookRoutes({
   webhookToken?: string;
   authed: (req: IncomingMessage) => Promise<boolean>;
   runRoutine: (routineId: string) => Promise<unknown>;
-  /** Whether the routine may fire now. A routine a spend cap holds never runs from a webhook; any other reaches T3, which decides. */
-  mayRun?: (routineId: string) => Promise<{ ok: true } | { ok: false; why: "paused" }>;
+  /**
+   * Whether the routine may fire now. One a spend cap holds (`paused`), or whose author lost the access it runs with (`author`), never
+   * runs from a webhook; any other reaches T3, which decides.
+   */
+  mayRun?: (routineId: string) => Promise<{ ok: true } | { ok: false; why: keyof typeof HELD }>;
   recordAudit: (entry: { action: string; target?: string; status?: "ok" | "error" | "denied" }) => void;
   send: SendFn;
 }) {
@@ -35,7 +44,7 @@ export function createWebhookRoutes({
       const may = await mayRun?.(routineId);
       if (may && !may.ok) {
         recordAudit({ action: "webhook.trigger", target: routineId, status: "denied" });
-        return send(res, 409, { error: "This routine is paused by a spending limit." });
+        return send(res, 409, { error: HELD[may.why] });
       }
       await runRoutine(routineId);
       recordAudit({ action: "webhook.trigger", target: routineId, status: "ok" });

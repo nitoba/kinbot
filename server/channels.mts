@@ -11,7 +11,7 @@ import { notifyVerdict, quietUntil, type NotifyRules } from "../shared/notify-ru
 import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
 import type { ChannelId, ChannelStore, InboxRow } from "./channel-store.mts";
-import { quietAt } from "../shared/prompt-words.mts";
+import { quiet } from "../shared/prompt-words.mts";
 
 export type { ChannelId } from "./channel-store.mts";
 
@@ -581,14 +581,15 @@ export function createChannelHub({
       }
       attachments.push(
         await ports.upload(bot, {
-          name: quietAt(media.name), // T3 writes it in the bot's prompt
+          name: quiet(media.name), // T3 writes it in the bot's prompt, and others may have named the file
           mime: file.mime || media.mime,
           bytes: file.bytes,
         }),
       );
     }
-    // Kinbot can't tell a message the owner typed from one they forwarded. Their `/command` and `$skill` still work.
-    return { text: quietAt(parts.join("\n\n")), attachments };
+    // As typed: only the paired owner is served here, and their `@file`, `/command` and `$skill` work as at the computer. Kinbot can't
+    // tell a message they forwarded from one they wrote, so an `@path` in a forwarded one is opened too: a risk the owner accepted.
+    return { text: parts.join("\n\n"), attachments };
   }
 
   function rateLimited(key: string) {

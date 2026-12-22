@@ -160,8 +160,8 @@ const WORDING = PIECES.join(SLOT);
 /** The frame's own lines that say how to @mention, which a bot must copy as they are. */
 const FRAME_AT = PIECES.filter((piece) => quiet(piece) !== piece);
 /** A piece of a room's prompt with nothing in it acted on (`quiet`), whoever wrote it, but for the frame's own wording. */
-export const quietPiece = (text: string): string =>
-  FRAME_AT.reduce((said, line) => said.replaceAll(quiet(line), line), quiet(text));
+export const quietPiece = (text: string, bot?: { codex?: boolean }): string =>
+  FRAME_AT.reduce((said, line) => said.replaceAll(quiet(line), line), quiet(text, bot));
 /**
  * This much of the frame's wording in a row is never the person's words. A window that falls in the frame holds far
  * more than this (it is up to 238 characters of it); a person who writes "in a room with the user" (23) stays found.

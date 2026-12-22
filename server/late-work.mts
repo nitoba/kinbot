@@ -43,7 +43,13 @@ export type LateThread = {
   /** What it waits on the person for. `blocking: false`: it goes on meanwhile. */
   pendingRuntimeRequest?: { kind?: unknown; blocking?: boolean } | null;
 };
-type Message = { id?: unknown; runId?: unknown; scheduledTaskId?: unknown; createdBy?: unknown };
+type Message = {
+  id?: unknown;
+  runId?: unknown;
+  scheduledTaskId?: unknown;
+  createdBy?: unknown;
+  creationSource?: unknown;
+};
 type LateRun = { id?: unknown; status?: unknown; userMessageId?: unknown; requestedAt?: unknown };
 export type LateProjection = {
   runs?: LateRun[] | null;
@@ -108,6 +114,7 @@ export function createLateWork({
   roleOf = () => null,
   onlyOwner = () => false,
   left,
+  mainOf = async () => null,
 }: {
   rooms: () => Promise<readonly LateRoom[]>;
   routines: Pick<RoutineAuthors, "concerns" | "whoseRun" | "asAuthor" | "whoseCheck">;
@@ -124,7 +131,9 @@ export function createLateWork({
   /** Whether nobody but the server owner ever had an account here: then a room with nobody on record had nobody else. */
   onlyOwner?: () => boolean;
   /** The conversations T3 kept of rooms that are gone: nobody knows any more who they were for. */
-  left?: Pick<LeftThreads, "has" | "of">;
+  left?: Pick<LeftThreads, "has" | "of" | "lost">;
+  /** The bot's main conversation: the owner's, whatever is on record of the others. */
+  mainOf?: (slug: string) => Promise<string | null>;
 }) {
   const ofRoutine = (author: Parameters<RoutineAuthors["asAuthor"]>[0], threadId: string | null): GuestTurn => ({
     author: routines.asAuthor(author),
@@ -178,6 +187,21 @@ export function createLateWork({
     if (!concerned) return null;
 
     const [all, projectId] = await Promise.all([threads(), projectOf(slug)]);
+    /**
+     * With the list of the rooms' left conversations lost: whether this one, of no room there is, is known not to be one. The bot's main
+     * one; or one the owner or a routine began, and Kinbot, who writes a room's messages, never wrote in.
+     */
+    const accounted = async (threadId: string, seen: LateProjection) => {
+      if (roomOf.has(threadId) || (await mainOf(slug)) === threadId) return true;
+      const began = (seen?.runs ?? [])
+        .toSorted((a, b) => Date.parse(String(a.requestedAt ?? "")) - Date.parse(String(b.requestedAt ?? "")) || 0)
+        .map((run) => (seen?.messages ?? []).find((one) => one?.id === run.userMessageId));
+      const first = began[0];
+      return (
+        (first?.createdBy === "user" || Boolean(first?.scheduledTaskId)) &&
+        !began.some((one) => one?.creationSource === "server" && !one.scheduledTaskId)
+      );
+    };
     const byId = new Map(all.map((thread) => [thread.id, thread]));
     const read = new Map<string, Promise<LateProjection>>();
     const seenOf = (threadId: string) => {
@@ -268,6 +292,7 @@ export function createLateWork({
       const root = chain.at(-1)!;
       const seen = await seenOf(root);
       if (!seen) return UNKNOWN;
+      if (!alone && left?.lost && !(await accounted(root, seen))) return UNKNOWN;
       let runs: readonly LateRun[] = going(thread, seen?.runs ?? []);
       if (chain.length > 1) {
         // A helper no room recorded, a routine's or the owner's: T3 says which run started it.

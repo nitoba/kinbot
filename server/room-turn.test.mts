@@ -1237,7 +1237,7 @@ test("a file's name reaches T3, which writes it in the prompt, naming no other f
   const named = { ...file, name: "notes @~ .pdf" };
   await engine.send(room.id, { text: "", mentions: ["beta"], attachments: [named] });
   await waitFor(() => runtime.dispatched.length === 1, "the dispatch");
-  assert.deepEqual(runtime.dispatched[0].attachments, [{ ...named, name: "notes @\u2060~ .pdf" }]);
+  assert.deepEqual(runtime.dispatched[0].attachments, [{ ...named, name: "notes \u2060@~ .pdf" }]);
   await waitFor(async () => (await rooms.get(room.id))!.turns[0].attachments?.[0].id !== named.id, "T3's copy");
   assert.equal((await rooms.get(room.id))!.turns[0].attachments?.[0].name, named.name);
   await engine.stop(room.id);

@@ -133,6 +133,6 @@ test("buildContextSnapshot and executeBotFailover wake a NAS Bot on Air M5 with 
 
 test("the conversation a bot is given on another machine names no file; what the owner writes now does", () => {
   const prompt = buildFailoverPrompt({ slug: "a", name: "A" } as Bot, "NAS", "### User\n@~/before", "see @~/now");
-  assert.match(prompt, /@\u2060~\/before/);
+  assert.match(prompt, /\u2060@~\/before/);
   assert.match(prompt, /see @~\/now/);
 });

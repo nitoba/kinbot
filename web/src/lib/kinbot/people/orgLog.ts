@@ -217,6 +217,8 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
         name: named(name, "orgLog.anApp"),
       });
     }
+    case "routine.taken-over":
+      return say("orgLog.routine.takenOver", { bot });
     case "routine.created":
     case "routine.changed":
     case "routine.deleted": {

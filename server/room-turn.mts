@@ -66,7 +66,7 @@ import {
   type SpendRefusalReason,
   type TurnAttribution,
 } from "../shared/room-people.mts";
-import { quiet, unquiet } from "../shared/prompt-words.mts";
+import { onCodex, quiet, unquiet } from "../shared/prompt-words.mts";
 import { turnsFromProjection, type UsageProjection } from "./bot-usage.mts";
 import { liveRunFromProjection, type LiveProjection, type LiveTurn } from "./spend-live.mts";
 
@@ -339,10 +339,11 @@ export function promptFor({
           : FILES_ONLY
       : "";
   const typed = ownerOnly && !fromKey && !guest && !mine ? asked : null;
+  const runs = onCodex(member.model);
   const prompt = (parts: string[]) =>
     parts
       .filter((part) => part !== "")
-      .map((part) => (part === typed ? part : quietPiece(part)))
+      .map((part) => (part === typed ? part : quietPiece(part, runs)))
       .join("\n\n");
   if (mine) {
     // (stage 3) A private chat: the frame's header, then the private rules instead of the room's. The person is always a guest.

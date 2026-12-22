@@ -7,6 +7,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { unquietAll } from "../shared/prompt-words.mts";
 import { OUTSIDE_METHOD } from "./isolation-guard.mts";
 import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
 import { mayUse, type VaultGrant } from "./vault-access.mts";
@@ -549,7 +550,8 @@ export function createBotTools({
   }
 
   /** One JSON-RPC message → response object, or null for notifications. */
-  async function handleRpc(msg: RpcMessage, auth: McpAuth): Promise<RpcResponse | null> {
+  async function handleRpc(sent: RpcMessage, auth: McpAuth): Promise<RpcResponse | null> {
+    const msg = unquietAll(sent); // What a bot copied from its prompt goes out without the marks
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
       return { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32600, message: "Invalid request" } };
     }

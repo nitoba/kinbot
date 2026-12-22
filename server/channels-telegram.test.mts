@@ -384,16 +384,31 @@ test("pairing: only /start with the code binds the owner; a stranger is ignored 
   await env.pair();
   // After pairing, even the right code from a stranger is nothing: it was spent.
   env.telegram.message(STRANGER, `/start ${env.code}`);
-  env.telegram.message(OWNER, "ping @~/forwarded");
+  const typed = "ping https://medium.com/@user/post npm i @tanstack/query Casa!@2024 $HOME @~/notes.md";
+  env.telegram.message(OWNER, typed);
   await env.until(
     () => env.telegram.sent(OWNER.id).some((call) => /Atlas heard: ping/.test(call.body.text)),
     "the owner's reply",
   );
-  assert.equal(env.kinbot.dispatched[0]!.text, "ping @\u2060~/forwarded", "it may be somebody else's, passed on");
+  assert.equal(env.kinbot.dispatched[0]!.text, typed, "the owner's words go as typed");
   assert.equal(env.telegram.sent(STRANGER.id).length, 0, "Kinbot never answers a stranger");
   assert.equal(env.kinbot.dispatched.length, 1, "only the owner's message reached a bot");
   assert.ok(!env.logs.join("\n").includes("give me your files"), "a stranger's words are never logged");
   assert.equal((await env.parts.service.view()).owner?.name, "Bruno");
+});
+
+test("the name of a file that somebody else may have chosen names no file in the bot's prompt", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  env.telegram.files.set("documents/doc-1.pdf", { bytes: Buffer.from("%PDF-1.4"), mime: "application/octet-stream" });
+  const document = { file_id: "doc-1", file_name: "notes @~ $deploy .pdf", mime_type: "application/pdf", file_size: 8 };
+  env.telegram.message(OWNER, "", { document, caption: "see @~/mine" });
+  await env.until(() => env.kinbot.dispatched.length === 1, "the message");
+  assert.equal(env.kinbot.dispatched[0]!.text, "see @~/mine");
+  assert.equal(
+    (env.kinbot.dispatched[0]!.attachments[0] as { name: string }).name,
+    "notes \u2060@~ \u2060$deploy .pdf",
+  );
 });
 
 test("a message goes to the Main Bot, /bots and /use switch, and a reply to a bot's message continues that bot", async (t) => {

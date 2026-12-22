@@ -151,7 +151,7 @@ test("a helper bot's brief reaches it as a message from the bot that made it", a
   const current = bot({ mainThreadId: "thread-1", brief: "Start with @~/invoices.", createdBy: "Alpha" });
   await deliverBrief(client, current, async () => {});
   const message = sent.find((command) => command.type === "message.dispatch");
-  assert.equal(message.text, "From Alpha: Start with @\u2060~/invoices.");
+  assert.equal(message.text, "From Alpha: Start with \u2060@~/invoices.");
   assert.equal(message.threadId, "thread-1");
 });
 

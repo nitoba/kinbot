@@ -17,6 +17,7 @@ import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
+import { handleRoutineAuthors } from "./routine-authors.mts";
 import { createT3Watch } from "./action-log-t3.mts";
 import { upgradeT3 } from "./t3-proxy.mts";
 import { routineChange } from "./t3-tools-proxy.mts";
@@ -206,6 +207,28 @@ test("a bot's routines, card refreshes and Vault saves are its own doing", async
   assert.equal(log.page(ORG).entries.at(-1)!.count, 2);
   assert.equal(log.page(ORG).entries[0]!.actor.bot, true);
   assert.ok(!bytes().includes(CANARY));
+});
+
+test("(custom roles) a routine taken over is one entry of the owner's, and none when it was nobody's", async (t) => {
+  const { lines, log } = installed(t);
+  const wire = createActionLogWire(wireDeps({ principal: () => ({ kind: "server-owner", personId: "ana" }) }));
+  const authors = { r1: { bot: "fin" } } as Record<string, { bot: string }>;
+  const press = async (id: string) => {
+    const { req, url } = request("POST", `/api/routine-authors/${id}/take-over`);
+    const res = { writeHead() {}, end() {} } as unknown as ServerResponse;
+    const store = {
+      view: () => ({}),
+      authorOf: (one: string) => (authors[one] as never) ?? null,
+      takeOver: async (one: string) => delete authors[one] && one === "r1",
+    };
+    assert.equal(await handleRoutineAuthors(store, req, res, url, (bot) => wire.tookRoutine(req, bot)), true);
+  };
+  await press("r1");
+  await press("r1");
+  await press("other");
+  await tick();
+  assert.deepEqual(lines(), [["Ana", "routine.taken-over", null, { bot: "Fin" }]]);
+  assert.ok(!log.page(ORG).entries[0]!.count, "once");
 });
 
 const appName = async () => "Gmail";

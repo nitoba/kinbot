@@ -8,6 +8,9 @@ export const EN_ORG_LOG = {
   "orgLog.error.title": "Couldn't load the log",
   "orgLog.error.text": "Nothing is lost: what happens keeps being recorded.",
   "orgLog.retry": "Try again",
+  "orgLog.broken.title": "The log starts over on {date}",
+  "orgLog.broken.text":
+    "Its file was damaged and couldn't be read. Kinbot kept it on the server and started a new one, so what happened before isn't shown.",
   "orgLog.more": "Load more",
   "orgLog.moreFailed": "Couldn't load more. Try again.",
   "orgLog.empty.title": "Nothing in the log yet",
@@ -119,6 +122,7 @@ export const EN_ORG_LOG = {
   "orgLog.routine.changed": "{actor} changed a routine of {bot}",
   "orgLog.routine.paused": "{actor} paused a routine of {bot}",
   "orgLog.routine.resumed": "{actor} turned a routine of {bot} back on",
+  "orgLog.routine.takenOver": "{actor} took over a routine of {bot}",
   "orgLog.routine.deleted": "{actor} deleted a routine of {bot}",
   "orgLog.routine.ownCreated": "{actor} created a routine",
   "orgLog.routine.ownChanged": "{actor} changed one of its routines",

@@ -921,3 +921,32 @@ test("a bot's Vault lines are that bot's in the audit, never those of a bot call
     await t.cleanup();
   }
 });
+
+test("a bot's own tools take what it copied from its prompt without the marks, a password above all", async () => {
+  const t = await tempVault();
+  try {
+    const called: unknown[] = [];
+    const bot = createBotTools({
+      vault: t.vault,
+      access: EVERY_ITEM,
+      findBotByThread: async () => null,
+      listTabs: async () => [],
+      typeIntoTab: async () => {},
+      secretsDir: path.join(t.dir, "t3-secrets"),
+      tokenDir: path.join(t.dir, "bot-secrets"),
+      extra: {
+        tools: [{ name: "say", description: "", inputSchema: { type: "object" } }],
+        call: async (_name: string, args: unknown) => (called.push(args), { content: [] }),
+      },
+    } as unknown as BotToolsDeps);
+    t.pending.push(bot.ready);
+    const args = { password: "Casa!@\u20602024", links: ["https://m.com/@\u2060a", "npm i \u2060@x/y"] };
+    await bot.handleRpc(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "say", arguments: args } } as never,
+      SCOUT,
+    );
+    assert.deepEqual(called, [{ password: "Casa!@2024", links: ["https://m.com/@a", "npm i @x/y"] }]);
+  } finally {
+    await t.cleanup();
+  }
+});

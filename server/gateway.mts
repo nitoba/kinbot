@@ -1714,7 +1714,7 @@ const privateRules = createPrivateChatRules({
     liveRooms.current?.poke();
   },
 });
-/** The bots' names, kept by the room roster's refreshes, for a request's card. */
+/** The bots' names as they last were (`listBots`), for what can't wait to read them. */
 const botNames = new Map<string, string>();
 /** (stage 2.11) Why a bot can't run for a person in a room (`shareBlockers`); a bot that can't be read can't. */
 async function botGuestBlockers(slug: string): Promise<string[]> {
@@ -1967,6 +1967,7 @@ const routineAuthors = createRoutineAuthors({
 const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
 const lateWork = createLateWork({
   left: leftThreads,
+  mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
   rooms: () => threadRooms(),
   routines: routineAuthors,
   checking: () => routineGate.checking(),
@@ -3010,7 +3011,13 @@ async function requireStartedOff(
   );
 }
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
-const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
+const listBots = async () => {
+  const bots = await mainBots.list();
+  for (const bot of bots) botNames.set(bot.slug, bot.name);
+  return withLevels(bots, accessLevels, accessPending);
+};
+// Before anything happens: the action log writes a bot's name down with what it did.
+await listBots().catch((error: Error) => console.error("bots' names:", error.message));
 // Running dev servers in this machine's Bot workspaces: one shared, short-lived scan for every open chat.
 const devServers = createDevServerScanner(listBots);
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
@@ -6453,7 +6460,6 @@ function dismissedOf(personId: string) {
 const noOne = { roleOf: () => null, mayOpen: () => false, admins: () => [] };
 /** What T3 holds waiting for a person, from the shell stream's threads that are not archived. */
 const waitingNow = async () => {
-  for (const bot of await listBots().catch(() => [])) botNames.set(bot.slug, bot.name);
   const threads = (await shellThreads(false).catch(() => [])) as (ApprovalShellThread & { updatedAt?: string })[];
   return threads.flatMap((thread) => {
     const request = thread.pendingRuntimeRequest;
@@ -6862,7 +6868,7 @@ const webhookRoutes = () =>
     },
     // A routine a spend cap holds, or (custom roles) one paused with its author's access, never runs from a webhook; any other reaches T3.
     mayRun: async (id) =>
-      routineAuthors.mayRun(id) ? spendGuard.mayRun(id) : { ok: false as const, why: "paused" as const },
+      routineAuthors.mayRun(id) ? spendGuard.mayRun(id) : { ok: false as const, why: "author" as const },
     recordAudit,
     send,
   }));
@@ -8156,7 +8162,7 @@ const server = http.createServer(async (req, res) => {
     if (await linkPreviewRoutes.handle(req, res, url)) return; // (#302)
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
-    if (await handleRoutineAuthors(routineAuthors, req, res, url)) return;
+    if (await handleRoutineAuthors(routineAuthors, req, res, url, (bot) => actionLogWire.tookRoutine(req, bot))) return;
     if (await routineGate.handle(req, res, url, readBody)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")

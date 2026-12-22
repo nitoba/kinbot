@@ -9,6 +9,9 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.error.title": "Não foi possível carregar o registro",
   "orgLog.error.text": "Nada se perde: as ações continuam sendo registradas.",
   "orgLog.retry": "Tentar de novo",
+  "orgLog.broken.title": "O registro recomeça em {date}",
+  "orgLog.broken.text":
+    "O arquivo dele foi danificado e não deu para ler. O Kinbot o guardou no servidor e começou outro, então o que aconteceu antes não aparece.",
   "orgLog.more": "Carregar mais",
   "orgLog.moreFailed": "Não foi possível carregar mais. Tente de novo.",
   "orgLog.empty.title": "Nada no registro ainda",
@@ -120,6 +123,7 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.routine.changed": "{actor} mudou uma rotina de {bot}",
   "orgLog.routine.paused": "{actor} pausou uma rotina de {bot}",
   "orgLog.routine.resumed": "{actor} religou uma rotina de {bot}",
+  "orgLog.routine.takenOver": "{actor} assumiu uma rotina de {bot}",
   "orgLog.routine.deleted": "{actor} apagou uma rotina de {bot}",
   "orgLog.routine.ownCreated": "{actor} criou uma rotina",
   "orgLog.routine.ownChanged": "{actor} mudou uma das próprias rotinas",

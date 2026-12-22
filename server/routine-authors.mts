@@ -528,10 +528,12 @@ const PAUSED =
 
 /** `GET /api/routine-authors` and `POST /api/routine-authors/<id>/take-over`; the server owner's, behind the gateway's session. */
 export async function handleRoutineAuthors(
-  authors: Pick<RoutineAuthors, "view" | "takeOver">,
+  authors: Pick<RoutineAuthors, "view" | "takeOver" | "authorOf">,
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
+  /** A routine of this bot's changed hands. */
+  took: (bot: string) => void = () => {},
 ): Promise<boolean> {
   if (url.pathname !== "/api/routine-authors" && !url.pathname.startsWith("/api/routine-authors/")) return false;
   const send = (status: number, body: unknown) => {
@@ -545,7 +547,9 @@ export async function handleRoutineAuthors(
   if (!id || action !== "take-over" || more.length) return send(404, { error: "Not found" });
   if (req.method !== "POST") return send(405, { error: "Use POST" });
   try {
-    await authors.takeOver(decodeURIComponent(id));
+    const taskId = decodeURIComponent(id);
+    const author = authors.authorOf(taskId);
+    if ((await authors.takeOver(taskId)) && author) took(author.bot);
     return send(200, { tasks: authors.view() });
   } catch {
     return send(502, { error: "Couldn't take the routine over. Try again." });

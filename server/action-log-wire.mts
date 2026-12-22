@@ -50,7 +50,7 @@ function routineEntry(
   actor: ActorRef,
   bot: Bot,
   orgId: string,
-  change: "created" | "changed" | "deleted",
+  change: "created" | "changed" | "deleted" | "taken-over",
   enabled: boolean | null,
 ) {
   logEvent({
@@ -178,6 +178,17 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
     });
   }
 
+  /** The server owner took over a routine of this bot's that was somebody's. */
+  function tookRoutine(req: IncomingMessage, slug: string) {
+    const actor = actorOf(req);
+    const org = deps.botOrg(slug);
+    if (!actor || !org) return;
+    void deps.bots().then((bots) => {
+      const bot = bots.find((one) => one.slug === slug);
+      if (bot) routineEntry(actor, bot, org, "taken-over", null);
+    });
+  }
+
   /** Who is pinning a dashboard card now: a bot's tool call runs inside `asBot`; anything else is the owner's page. */
   const acting = new AsyncLocalStorage<ActorRef>();
   const asBot = <T,>(slug: string, run: () => T): T =>
@@ -224,5 +235,5 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
       details: { ...(count === undefined ? {} : { count }), ...(contact ? { item: "contact" as const } : {}) },
     });
 
-  return { note, t3Watch, botRoutine, cardRoutine, asBot, botSaved, vaultNote, appConnection };
+  return { note, t3Watch, botRoutine, tookRoutine, cardRoutine, asBot, botSaved, vaultNote, appConnection };
 }

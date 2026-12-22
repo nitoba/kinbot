@@ -6,7 +6,7 @@ import path from "node:path";
 import type { Bot, BotPatch } from "./main-bot.mts";
 import type { Machine } from "./machines.mts";
 import type { T3ThreadProjection } from "./t3-adapter.mts";
-import { quiet } from "../shared/prompt-words.mts";
+import { onCodex, quiet } from "../shared/prompt-words.mts";
 
 export type BotPlacementRole = "active" | "standby" | "moved_away" | "superseded";
 export type BotPlacement = {
@@ -264,7 +264,7 @@ export function buildFailoverPrompt(
       "",
       "Recent conversation context from before the host went offline:",
       "---",
-      quiet(snapshot.trim()),
+      quiet(snapshot.trim(), onCodex(bot.model)),
       "---",
     );
   }

@@ -33,3 +33,43 @@ test("a call with its own deadline fails after it and leaves no pending entry; w
   await assert.rejects(timed.call("tag", {}, { timeoutMs: 5 }), { name: "T3TimeoutError" });
   assert.equal(timed.pending.size, 0);
 });
+
+test("what T3 says of a conversation comes without a prompt's marks; a routine keeps its own, to be written back", async () => {
+  const client = new T3Client({ baseUrl: "http://127.0.0.1:1", token: "t" });
+  const server = new EventTarget() as EventTarget & Record<string, unknown>;
+  const said = { items: [{ text: "npm i \u2060@x/y, @\u2060Alpha", name: "\u2060@a.txt" }] };
+  const answer = (message: object) =>
+    queueMicrotask(() => server.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) })));
+  Object.assign(server, {
+    readyState: WebSocket.OPEN,
+    close() {},
+    send(data: string) {
+      const { _tag, id, tag } = JSON.parse(data);
+      if (_tag !== "Request") return;
+      if (/subscribe/.test(tag)) answer({ _tag: "Chunk", requestId: id, values: [said] });
+      answer({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value: said } });
+    },
+  });
+  const [realFetch, RealSocket] = [globalThis.fetch, globalThis.WebSocket];
+  globalThis.fetch = (async () => Response.json({ ticket: "x" })) as unknown as typeof fetch;
+  globalThis.WebSocket = Object.assign(
+    function () {
+      setTimeout(() => server.dispatchEvent(new Event("open")));
+      return server;
+    },
+    { OPEN: 1, CLOSED: 3 },
+  ) as unknown as typeof WebSocket;
+  try {
+    await client.connect();
+    const clean = { items: [{ text: "npm i @x/y, @Alpha", name: "@a.txt" }] };
+    assert.deepEqual(await client.call("orchestration.getThreadProjection"), clean);
+    const seen: unknown[] = [];
+    await client.stream("orchestration.subscribeThread", {}, (item) => seen.push(item)).done;
+    await client.stream("scheduledTasks.subscribe", {}, (item) => seen.push(item)).done;
+    assert.deepEqual(seen, [clean, said]);
+  } finally {
+    client.close();
+    globalThis.fetch = realFetch;
+    globalThis.WebSocket = RealSocket;
+  }
+});

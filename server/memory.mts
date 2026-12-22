@@ -12,7 +12,7 @@ import { writeInside } from "./safe-write.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { secretShapePattern, privateKeyBlockPattern } from "./secret-shapes.mts";
 import { hasHiddenCharacters } from "../shared/plain-text.mts";
-import { quietAt } from "../shared/prompt-words.mts";
+import { quietNote } from "../shared/prompt-words.mts";
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
 export const MEMORY_LIMITS = Object.freeze({
@@ -188,17 +188,17 @@ export async function readSnapshot({
 
 /**
  * The `<memory>` block inside `AGENTS.md`. Memory is data; the delimiters make that explicit. Claude would put a file of the bot's folder
- * that a line names with `@` (its work log, a note) in every session: it doesn't (`quietAt`).
+ * that a line names with `@` (its work log, a note) in every session: it doesn't (`quietNote`).
  */
 export function renderMemoryBlock(snapshot: MemorySnapshot): string {
   if (!snapshot.shared.trim() && !snapshot.bot.trim()) return "";
   return [
     "<memory>",
     "### Shared by all Bots",
-    quietAt(snapshot.shared.trim()) || "- (nothing saved yet)",
+    quietNote(snapshot.shared.trim()) || "- (nothing saved yet)",
     "",
     "### This Bot (memory/MEMORY.md)",
-    quietAt(snapshot.bot.trim()) || "- (nothing saved yet)",
+    quietNote(snapshot.bot.trim()) || "- (nothing saved yet)",
     "</memory>",
   ].join("\n");
 }

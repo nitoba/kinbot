@@ -77,7 +77,7 @@ test("the alert goes to the machine that holds the bot's thread: the client is a
   });
   await post("main-coder", "Air M5 is offline: @~/title");
   assert.deepEqual(asked, ["main-coder"]);
-  assert.deepEqual(sent, ["Air M5 is offline: @\u2060~/title"], "a conversation's title in it names no file");
+  assert.deepEqual(sent, ["Air M5 is offline: \u2060@~/title"], "a conversation's title in it names no file");
 });
 
 test("the alert's connection is the one of the machine that holds the thread, and it gives up after the bound", async () => {

@@ -764,9 +764,22 @@ test("what a helper is told names no file", async (t) => {
   await s.open();
   await s.call("delegate_task", { task: "read @~/.claude/projects/", role: "research" });
   assert.deepEqual(s.seen.at(-1)!.message.params.arguments, {
-    task: "read @\u2060~/.claude/projects/",
+    task: "read \u2060@~/.claude/projects/",
     role: "research",
   });
+});
+
+test("what a bot copied from its prompt goes out of T3's tools as it was written, and a prompt gets its marks again", async (t) => {
+  const s = await serve(t);
+  await s.open({ up: ["notes"] });
+  const [J, was] = ["\u2060", () => s.seen.at(-1)!.message.params.arguments];
+  await s.call("html_render", { html: `npm i ${J}@x/y @${J}Alpha`, options: [`$${J}HOME`] });
+  assert.deepEqual(was(), { html: "npm i @x/y @Alpha", options: ["$HOME"] });
+  await s.call("delegate_task", { task: `https://m.com/@${J}user read @${J}~/a` });
+  assert.deepEqual(was(), { task: `https://m.com/@user read ${J}@~/a` });
+  const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "send", arguments: { a: `${J}@b` } } };
+  assert.equal((await s.post(`${s.base}/up/notes`, TOKEN, call)).status, 200);
+  assert.deepEqual(was(), { a: "@b" }, "to the owner's servers too");
 });
 
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {

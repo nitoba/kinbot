@@ -38,6 +38,15 @@ test("a routine the guard doesn't hold goes through to T3, as it did before spen
   assert.deepEqual(hook.audit, ["off-in-t3:ok", "held:denied"]);
 });
 
+test("a routine paused with its author's access says that, not a spending limit", async () => {
+  const hook = fire(async () => ({ ok: false, why: "author" }));
+  const refused = await hook.post("held");
+  assert.equal(refused.statusCode, 409);
+  assert.match(refused.body.error, /left the organization or may no longer have routines.*take it over/);
+  assert.doesNotMatch(refused.body.error, /spending/);
+  assert.deepEqual([hook.ran, hook.audit], [[], ["held:denied"]]);
+});
+
 test("a routine held by a cap says so", async () => {
   const hook = fire(async () => ({ ok: false, why: "paused" }));
   const refused = await hook.post("held");

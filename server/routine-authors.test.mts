@@ -1,7 +1,7 @@
 // (custom roles) What a person starts that outlives their turn is judged by what they hold when it runs: a routine's run, a helper
 // still going, a conversation that woke by itself. A routine whose author lost access is paused until someone takes it over.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { effectivePermissions, type Held } from "../shared/permissions.mts";
@@ -85,6 +85,7 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
       roleOf: (id) => world.held[id]?.role ?? null,
       onlyOwner: () => world.alone,
       left: world.left,
+      mainOf: async (slug) => `${slug}-main`,
     });
   /** Which of these a bot may use now; `caller`: asked by T3's tools, which say which conversation calls. */
   const may = async (slug = "ops", caller: string | null = null) => {
@@ -821,9 +822,46 @@ test("a room is gone and T3 kept its conversation: what that one does later is n
   k.world.alone = false;
   writeFileSync(file, "{");
   k.world.left = createLeftThreads(file, () => {});
-  assert.deepEqual(await k.may(), NONE, "a file that can't be read");
-  await assert.rejects(k.world.left.add([{ threadId: "x", slug: "ops" }]));
-  assert.equal(readFileSync(file, "utf8"), "{", "and is kept as it is");
+  const kept = readdirSync(path.dirname(file)).filter((name) => name.startsWith("left-threads.json.broken-"));
+  assert.equal(kept.length, 1, "a file that can't be read is set aside");
+  assert.equal(readFileSync(path.join(path.dirname(file), kept[0]!), "utf8"), "{", "and kept as it is");
+  const began = (id: string, first: object) => {
+    k.world.threads = [live(id)];
+    k.world.projections[id] = {
+      runs: [{ id: "r", status: "running", userMessageId: "m", requestedAt: "2026-12-21T11:00:00Z" }],
+      messages: [{ id: "m", ...first }],
+    };
+  };
+  const later = () => (k.world.left = createLeftThreads(file, () => {}));
+  for (const restarted of [false, true]) {
+    if (restarted) later();
+    woke(k, "room-thread");
+    assert.deepEqual(await k.may("ops", "room-thread"), NONE, "one nobody knows is nobody's");
+    began("ops-main", { createdBy: "agent", creationSource: "server" });
+    assert.deepEqual(await k.may("ops", "ops-main"), ALL, "the bot's main conversation is the owner's");
+    began("chat", { createdBy: "user" });
+    assert.deepEqual(await k.may("ops", "chat"), ALL, "one the owner began");
+    began("fired", { createdBy: "agent", scheduledTaskId: "r1" });
+    assert.deepEqual(await k.may("ops", "fired"), ALL, "one of the owner's routine");
+    began("gone-room", { createdBy: "agent", creationSource: "server" });
+    assert.deepEqual(await k.may("ops", "gone-room"), NONE, "one Kinbot wrote in");
+    k.world.projections["gone-room"]!.runs!.unshift({
+      id: "r0",
+      userMessageId: "m0",
+      requestedAt: "2026-12-21T10:00:00Z",
+    });
+    k.world.projections["gone-room"]!.messages!.push({ id: "m0", createdBy: "user" });
+    assert.deepEqual(await k.may("ops", "gone-room"), NONE, "whoever wrote first");
+    const { rooms } = k.world;
+    k.world.rooms = [
+      { ...room([{ status: "completed", author: OWNER, runs: [{ slug: "ops", runId: "r" }] }]), spokeBefore: [] },
+    ];
+    began(k.world.rooms[0]!.members[0]!.threadId!, { createdBy: "agent", creationSource: "server" });
+    assert.deepEqual(await k.may("ops", k.world.threads[0]!.id), ALL, "a room there is: as before");
+    k.world.rooms = rooms;
+  }
+  await later().add([{ threadId: "x", slug: "ops" }]);
+  assert.equal(later().has("x"), true, "and the new one is written");
 });
 
 test("a routine fired near a change of hands is judged by both, as T3's clock may be behind", async (t) => {

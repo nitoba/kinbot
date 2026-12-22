@@ -289,3 +289,22 @@ test("checkAlive never replaces a socket that is still closing", () => {
   reconnects.at(-1)();
   assert.equal(sockets.length, 2);
 });
+
+test("what T3 says of a conversation shows without a prompt's marks; a routine keeps its own, to be saved again", async () => {
+  const client = new T3Client();
+  client.connect();
+  sockets[0].open();
+  const said = { text: "npm i \u2060@x/y, @\u2060Alpha" };
+  const ask = async (tag: string) => {
+    const answer = client.call(tag);
+    sockets[0].reply(sockets[0].sent.at(-1), said);
+    return answer;
+  };
+  assert.deepEqual(await ask("orchestration.getThreadProjection"), { text: "npm i @x/y, @Alpha" });
+  assert.deepEqual(await ask("scheduledTasks.list"), said);
+  const seen: unknown[] = [];
+  client.stream("orchestration.subscribeThread", {}, (item: unknown) => seen.push(item));
+  const { id } = sockets[0].sent.at(-1);
+  sockets[0].onmessage({ data: JSON.stringify({ _tag: "Chunk", requestId: id, values: [said] }) });
+  assert.deepEqual(seen, [{ text: "npm i @x/y, @Alpha" }]);
+});

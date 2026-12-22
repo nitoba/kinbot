@@ -97,6 +97,7 @@ export const LOG_KINDS = {
   "connection.disconnected": { category: "connections", details: ["connection"] },
   "routine.created": { category: "routines", details: ["bot"] },
   "routine.changed": { category: "routines", details: ["bot", "on"] },
+  "routine.taken-over": { category: "routines", details: ["bot"] },
   "routine.deleted": { category: "routines", details: ["bot"] },
   "org.created": { category: "organization", details: [] },
   "org.changed": { category: "organization", details: ["field"] },
@@ -140,6 +141,8 @@ export type LogPage = {
   people: { id: string; name: string }[];
   /** How long the log keeps an entry. */
   retentionDays: number;
+  /** When the log's file was damaged and a new one started, if it was: what was before isn't here. */
+  brokenAt?: string | null;
   /** How the asker counts money (Settings › Usage and limits), for a limit's amounts. */
   display?: SpendDisplay | null;
 };

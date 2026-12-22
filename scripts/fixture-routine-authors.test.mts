@@ -146,10 +146,27 @@ test(
       await until(async () => !(await sweep()), "the routine paused in T3");
       assert.deepEqual((await authors())["routine-sweep"], { name: "Bruno", paused: "no-permission" });
 
+      const hook = await owner.post("/api/webhooks/routine-sweep", {});
+      assert.equal(hook.status, 409);
+      assert.match(hook.body.error, /the person it runs for left the organization or may no longer have routines/);
+
       const taken = await owner.post("/api/routine-authors/routine-sweep/take-over", {});
       assert.equal(taken.status, 200, JSON.stringify(taken.body));
       assert.equal(taken.body.tasks["routine-sweep"], undefined);
       assert.equal(await sweep(), true);
+      const logged = async () =>
+        ((await owner.get(`/api/organizations/${org}/log?kind=routines`)).body.entries as any[])
+          .toReversed()
+          .map(({ actor, kind, details }) => [actor.name, kind, details.bot]);
+      await until(async () => (await logged()).length > 1, "the routines in the log");
+      assert.deepEqual(
+        await logged(),
+        [
+          ["Atlas", "routine.created", "Atlas"], // The first thing done since a restart: the bot by its name, not its id
+          [ANA.name, "routine.taken-over", "Atlas"],
+        ],
+        "one entry each",
+      );
       // The run T3 still has going was fired while it was Bruno's: taking the routine over doesn't make that run the owner's.
       reached.length = 0;
       const after = async () => (await call("watch_pull_request", { number: 1 })).content?.[0]?.text ?? "";

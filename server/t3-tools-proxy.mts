@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
+import { unquietAll } from "../shared/prompt-words.mts";
 import { linkSecret, privateTemp, secretNames } from "./own-files.mts";
 import { bearerToken, tokenMatches } from "./bot-token.mts";
 import { localRequest } from "./executor-proxy.mts";
@@ -365,7 +366,7 @@ export function createT3ToolsProxy({
       if (!body || OWN_UP.has(up)) return forward(req, res, session, target, body);
       let sent: UpMessage | UpMessage[] | null;
       try {
-        sent = JSON.parse(body.toString("utf8"));
+        sent = unquietAll(JSON.parse(body.toString("utf8")));
       } catch {
         return json(res, 400, { error: "Bad request body." });
       }
@@ -389,7 +390,7 @@ export function createT3ToolsProxy({
 
     let message: any;
     try {
-      message = JSON.parse(body.toString("utf8"));
+      message = unquietAll(JSON.parse(body.toString("utf8"))); // Before `quietPrompts` puts back the marks a prompt needs
     } catch {}
     // One message a request, as MCP has it: a batch would hide calls from the check.
     if (!message || typeof message !== "object" || Array.isArray(message))

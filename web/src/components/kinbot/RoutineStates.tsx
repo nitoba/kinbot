@@ -262,7 +262,7 @@ export function StateBanner({
           icon={LockIcon}
           title={t("routines.owner.title", { name: view.author.name })}
           actions={
-            <CardButton onClick={onTakeOver} disabled={locked}>
+            <CardButton onClick={onTakeOver} main disabled={locked}>
               {t("routines.owner.take")}
             </CardButton>
           }

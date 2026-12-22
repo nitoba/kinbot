@@ -542,14 +542,14 @@ export function createToolAccess({
     onChange(slug);
   }
 
-  async function removeRule(slug: string, id: string) {
-    let gone = false;
+  /** The rule taken away, or null when there is none with that id. */
+  async function removeRule(slug: string, id: string): Promise<AlwaysRule | null> {
+    let gone: AlwaysRule | null = null;
     await store.change((file) => {
       const rules = file.always[slug] ?? [];
-      const kept = rules.filter((rule) => rule.id !== id);
-      gone = kept.length !== rules.length;
+      gone = rules.find((rule) => rule.id === id) ?? null;
       if (!gone) return false;
-      file.always[slug] = kept;
+      file.always[slug] = rules.filter((rule) => rule.id !== id);
     });
     if (gone) onChange(slug);
     return gone;
@@ -781,6 +781,7 @@ export function createToolAccessRoutes({
   knowsBot,
   changed = () => {},
   wasReset = () => {},
+  ruleRemoved = () => {},
 }: {
   access: ToolAccess;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -796,6 +797,8 @@ export function createToolAccessRoutes({
   ) => void;
   /** Every bot went to the defaults. */
   wasReset?: (req: IncomingMessage) => void;
+  /** A limited "Always" was taken away, for the action log. */
+  ruleRemoved?: (req: IncomingMessage, slug: string, rule: AlwaysRule) => void;
 }) {
   const noStore = { "cache-control": "no-store" };
   return {
@@ -814,7 +817,9 @@ export function createToolAccessRoutes({
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
         if (!(await knowsBot(bot!))) return (send(res, 404, { error: "Bot not found" }), true);
         // Taking a rule away is anyone's who manages the bot.
-        if (!(await access.removeRule(bot!, id!))) return (send(res, 404, { error: "No such rule." }, noStore), true);
+        const gone = await access.removeRule(bot!, id!);
+        if (!gone) return (send(res, 404, { error: "No such rule." }, noStore), true);
+        ruleRemoved(req, bot!, gone);
         return (send(res, 200, await access.view(bot!, askedByPerson(req)), noStore), true);
       }
       const slug = ROUTE.exec(url.pathname)?.[1];

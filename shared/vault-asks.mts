@@ -7,6 +7,8 @@ export type VaultAskView = {
 export type VaultAsksAnswer = {
   /** The settings can't be read: every login asks until the owner resets them. */
   unreadable: boolean;
+  /** With `unreadable`: they were there and are gone. */
+  missing?: boolean;
   /** By item id; an item not here doesn't ask. */
   items: Record<string, VaultAskView>;
 };

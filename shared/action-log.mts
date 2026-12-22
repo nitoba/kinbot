@@ -91,6 +91,8 @@ export const LOG_KINDS = {
   "tool.approved": { category: "approvals", details: ["bot", "app", "tool", "always"] },
   "tool.denied": { category: "approvals", details: ["bot", "app", "tool"] },
   "tool.level": { category: "approvals", details: ["bot", "app", "tool", "level"] },
+  "tool.always-removed": { category: "approvals", details: ["bot", "app", "tool"] },
+  "tool.reset": { category: "approvals", details: [] },
   "limit.set": { category: "limits", details: ["scope", "from", "to"] },
   "privacy.bot": { category: "privacy", details: ["on"] },
   "privacy.room": { category: "privacy", details: ["on"] },
@@ -105,6 +107,9 @@ export const LOG_KINDS = {
   // ("Acesso fino") One use of a login by a bot, answered. Never a value.
   "vault.use-approved": { category: "vault", details: ["bot", "site"] },
   "vault.use-denied": { category: "vault", details: ["bot", "site"] },
+  // Whether a login asks before each use, and every login asking again after its settings were started over.
+  "vault.ask": { category: "vault", details: ["on"] },
+  "vault.asks-reset": { category: "vault", details: [] },
   "connection.connected": { category: "connections", details: ["connection"] },
   "connection.disconnected": { category: "connections", details: ["connection"] },
   "routine.created": { category: "routines", details: ["bot"] },

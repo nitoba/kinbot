@@ -10,6 +10,11 @@ const LIMITS = [
     file: "tool-access.json",
     says: "every bot can use every tool of its connected apps again, with no approval, whatever level you set",
   },
+  {
+    by: "vault-asks.mts",
+    file: "vault-ask.json",
+    says: "bots use every login they have without asking, those you set to ask included",
+  },
 ] as const;
 
 /** The limits in use here that the version in `target` would ignore. A file that can't be read counts: it is holding calls now. */
@@ -22,7 +27,8 @@ export function limitsIgnored(target: string, keysDir: string): string[] {
 
 function inUse(file: string): boolean {
   try {
-    const { settings, later } = JSON.parse(readFileSync(file, "utf8"));
+    const { settings, later, items } = JSON.parse(readFileSync(file, "utf8"));
+    if (items) return Object.values(items as Record<string, { ask?: unknown }>).some((item) => item.ask === true);
     return Object.keys(settings).length > 0 || Object.keys(later ?? {}).length > 0;
   } catch {
     return true;

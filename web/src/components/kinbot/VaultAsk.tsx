@@ -150,7 +150,7 @@ export function VaultAskProblem({ asks }: { asks: VaultAsks }) {
     <Note
       tone="danger"
       icon={<ShieldAlertIcon size={16} />}
-      title={t("vaultAsk.unreadable.title")}
+      title={t(asks.answer.missing ? "vaultAsk.missing.title" : "vaultAsk.unreadable.title")}
       action={
         <Pill
           variant="soft"
@@ -164,7 +164,7 @@ export function VaultAskProblem({ asks }: { asks: VaultAsks }) {
         </Pill>
       }
     >
-      {t("vaultAsk.unreadable.text")}
+      {t(asks.answer.missing ? "vaultAsk.missing.text" : "vaultAsk.unreadable.text")}
     </Note>
   );
 }

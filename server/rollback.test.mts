@@ -92,16 +92,18 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
 
 test("`kinbot rollback` to a version from before the bots' levels says they stop holding, and only then", (t) => {
   if (process.platform === "win32") return t.skip("symlinked versions");
-  const go = (levels: string | null, target: "older" | "same") => {
+  const go = (levels: string | null, target: "older" | "same", asks: string | null = null) => {
     const home = testDir("kb-rollback-");
     const before = installed(home, "0.11.0");
-    if (target === "older") rmSync(path.join(before, "server", "tool-gate.mts"));
+    if (target === "older")
+      for (const name of ["tool-gate.mts", "vault-asks.mts"]) rmSync(path.join(before, "server", name));
     const left = installed(home, "0.12.0");
     symlinkSync(before, path.join(home, "runtime", "previous"));
     symlinkSync(left, path.join(home, "runtime", "current"));
     const keys = appKeysDir(home, home);
     mkdirSync(keys, { recursive: true });
     if (levels !== null) writeFileSync(path.join(keys, "tool-access.json"), levels);
+    if (asks !== null) writeFileSync(path.join(keys, "vault-ask.json"), asks);
     const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
       env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
       encoding: "utf8",
@@ -116,4 +118,7 @@ test("`kinbot rollback` to a version from before the bots' levels says they stop
   assert.equal(go(set, "same"), false, "a version that knows them");
   assert.equal(go(JSON.stringify({ settings: {}, later: {} }), "older"), false, "no limit set");
   assert.equal(go(null, "older"), false);
+  const asking = (ask: boolean) => JSON.stringify({ version: 1, items: { bank: { ask } } });
+  assert.equal(go(null, "older", asking(true)), true, "a login that asks");
+  assert.equal(go(null, "older", asking(false)), false);
 });

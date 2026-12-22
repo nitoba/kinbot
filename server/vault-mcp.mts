@@ -98,6 +98,7 @@ export interface BotToolsDeps {
     item: { id: string; title?: string },
     use: "password" | "username" | "secret-file",
     site: string,
+    threadId?: string | null,
   ) => Promise<{ asked: false } | { asked: true; refused: string | null }>;
   /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
   saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
@@ -274,6 +275,8 @@ export function createBotTools({
   outside,
   askUse = async () => ({ asked: false }),
 }: BotToolsDeps) {
+  /** The token files on disk now, by the login they are of. */
+  const written = new Map<string, Set<string>>();
   // Files from an earlier run have no timer left to delete them.
   const ready = tokenDir
     ? fs
@@ -357,7 +360,7 @@ export function createBotTools({
     const bot = await botFor(args.threadId, auth);
     const login = await loginFor(args, auth);
     if (!login || login.type !== "login") return toolError("No login with that id. Check vault_list.");
-    const value = field === "password" ? login.password : login.username;
+    let value = field === "password" ? login.password : login.username;
     if (!value) return toolError(`That login has no saved ${field}.`);
     const websites = repeatedValues(login, "website");
     const domain = websites.map(siteDomain).filter(Boolean).join(", ");
@@ -397,7 +400,13 @@ export function createBotTools({
           `A lookalike site could take the password. If this really is the same service, ask the user (question tool) to confirm and add this site to the login in Settings › Vault, or to sign in themselves with Take over.`,
       );
     }
-    const asked = await askUse(auth.botSlug, { id: login.id, title: login.title }, field, hostOf(tab.url));
+    const asked = await askUse(
+      auth.botSlug,
+      { id: login.id, title: login.title },
+      field,
+      hostOf(tab.url),
+      args.threadId as string,
+    );
     if (asked.asked) {
       if (asked.refused) return toolError(asked.refused);
       // The person took their time: the page, the login and the bot's right to it are read again, and it must be the same site.
@@ -408,6 +417,9 @@ export function createBotTools({
         return toolError(
           "The page changed while you waited for the approval, so nothing was typed. Open the sign-in page again and ask once more.",
         );
+      // Changed meanwhile: the old one is never typed.
+      value = field === "password" ? still?.password : still?.username;
+      if (!value) return toolError(`That login has no saved ${field} any more. Nothing was typed.`);
     }
     await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value, environmentId });
     log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`, bot.slug);
@@ -528,6 +540,7 @@ export function createBotTools({
             );
           if (!login.password) return toolError("That login has no saved token.");
           if (!tokenDir) return toolError("Reading tokens isn't set up on this server.");
+          let token = login.password;
           const asked = await askUse(
             auth.botSlug,
             { id: login.id, title: login.title },
@@ -538,12 +551,18 @@ export function createBotTools({
             if (asked.refused) return toolError(asked.refused);
             // Access taken away while the person decided counts.
             const still = await loginFor(args, auth);
-            if (still?.botCanRead !== true) return toolError("That login can't be read any more.");
+            if (still?.botCanRead !== true || !still.password) return toolError("That login can't be read any more.");
+            token = still.password;
           }
           await ready;
           const file = path.join(tokenDir, randomBytes(16).toString("hex"));
-          await fs.writeFile(file, login.password, { mode: 0o600, flag: "wx" });
-          setTimeout(() => fs.rm(file, { force: true }).catch(() => {}), secretFileTtlMs).unref?.();
+          const files = written.get(login.id) ?? new Set();
+          written.set(login.id, files.add(file));
+          await fs.writeFile(file, token, { mode: 0o600, flag: "wx" });
+          setTimeout(() => {
+            files.delete(file);
+            void fs.rm(file, { force: true }).catch(() => {});
+          }, secretFileTtlMs).unref?.();
           log(`vault: wrote token file for login ${login.id}, bot ${bot.slug}`, bot.slug);
           return toolJson({
             file,
@@ -645,7 +664,14 @@ export function createBotTools({
   }
 
   /** `ready` settles once tokenDir has been emptied and re-created; await it before removing tokenDir's parent. */
-  return { callTool, handleRpc, ready };
+  /** Takes away the token files written for this login: from now on each one asks first ("Acesso fino"). */
+  async function dropTokens(loginId: string) {
+    const files = [...(written.get(loginId) ?? [])];
+    written.delete(loginId);
+    await Promise.all(files.map((file) => fs.rm(file, { force: true })));
+  }
+
+  return { callTool, handleRpc, ready, dropTokens };
 }
 export type BotTools = ReturnType<typeof createBotTools>;
 

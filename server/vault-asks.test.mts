@@ -59,7 +59,7 @@ async function setup(t: TestContext, { holdMs = 30_000, ttlMs = 60_000 } = {}) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
   }
-  return { dir, file, vault, bank, token, store, approvals, typed, tab, run, asksFor };
+  return { dir, file, vault, bank, token, store, approvals, tools, typed, tab, run, asksFor };
 }
 
 test("a login that doesn't ask is used as before", async (t) => {
@@ -125,6 +125,54 @@ test("an approval not used yet is for its own site only", async (t) => {
   tab.url = "https://bank.example/login";
   assert.equal((await run("vault_fill_password", bank.id)).error, false);
   assert.equal(typed.length, 1);
+});
+
+test("a password changed while the person decided is the one used, never the old one", async (t) => {
+  const { bank, token, vault, store, run, typed, approvals, asksFor, dir } = await setup(t);
+  for (const id of [bank.id, token.id]) await store.set(id, true);
+  const first = run("vault_fill_password", bank.id);
+  const request = await asksFor();
+  await vault.update(bank.id, { password: "n0va" });
+  await approvals.decide(request.id, "approve", "Bruno");
+  assert.equal((await first).error, false);
+  assert.deepEqual(typed, ["n0va"]);
+  const key = run("vault_secret_file", token.id);
+  const second = await asksFor();
+  await vault.update(token.id, { password: "tok-novo" });
+  await approvals.decide(second.id, "approve", "Bruno");
+  const { file } = JSON.parse((await key).said);
+  assert.equal(await fs.readFile(file, "utf8"), "tok-novo");
+  assert.equal((await fs.readdir(path.join(dir, "tokens"))).length, 1);
+});
+
+test("the key files already given of one login can be taken away, and only its own", async (t) => {
+  const { token, vault, tools, run, dir } = await setup(t);
+  const other = await vault.create({
+    type: "login",
+    title: "Outra",
+    website: "https://api.other.example",
+    password: "tok-outro",
+    botCanRead: true,
+  });
+  for (const id of [token.id, token.id, other.id]) assert.equal((await run("vault_secret_file", id)).error, false);
+  await tools.dropTokens(token.id);
+  const left = await fs.readdir(path.join(dir, "tokens"));
+  assert.equal(left.length, 1);
+  assert.equal(await fs.readFile(path.join(dir, "tokens", left[0]!), "utf8"), "tok-outro");
+});
+
+test("a list of logins that ask that is gone makes every login ask, and says so; a first run asks for none", async (t) => {
+  const { dir, bank } = await setup(t);
+  const file = path.join(dir, "keys", "vault-ask.json");
+  const store = createVaultAskStore({ file, markFile: path.join(dir, "data", "vault-ask-made") });
+  assert.equal(await store.asks(bank.id), false);
+  await store.set("another", true);
+  await fs.rm(file);
+  assert.equal(await store.asks(bank.id), true);
+  const { unreadable, missing } = await store.view();
+  assert.deepEqual([unreadable, missing], [true, true]);
+  await store.reset([bank.id]);
+  assert.deepEqual([await store.asks(bank.id), await store.asks("another")], [true, false]);
 });
 
 test("nobody answers: refused, nothing typed", async (t) => {

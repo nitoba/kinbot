@@ -1,5 +1,5 @@
 // Vault logins that ask before each use (DESIGN.md, 2026-12-21 "Acesso fino"). Which ones do is kept in the keys' folder, out
-// of a bot's reach; a file that can't be read makes every login ask, until the owner resets it on screen. Every way a bot has of
+// of a bot's reach; a file that can't be read, or that was there and is gone, makes every login ask, until the owner resets it on screen. Every way a bot has of
 // using a login (vault-mcp.mts: filling the password or the username, writing a token file) passes here first: one approval of
 // one use on one site, from the gateway's own list of approvals (call-approvals.mts). Signing in is one use: the same approval
 // fills the username and the password on that site, once each, within two minutes.
@@ -9,9 +9,10 @@
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { callHash, HOLD_MS, type CallApprovals } from "./call-approvals.mts";
+import { callHash, HOLD_MS, type CallApprovals, type CallPlace } from "./call-approvals.mts";
 import { plain } from "./call-subject.mts";
 import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
+import { createExistedMark } from "./existed-mark.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { VaultAsksAnswer, VaultAskView } from "../shared/vault-asks.mts";
 
@@ -33,13 +34,17 @@ function parse(value: unknown): Saved | null {
 
 export function createVaultAskStore({
   file,
+  markFile,
   beforeWrite = () => {},
   log = () => {},
 }: {
   file: string;
+  /** Where it is written, away from `file`, that `file` was made once. */
+  markFile?: string;
   beforeWrite?: () => void;
   log?: (line: string) => void;
 }) {
+  const mark = createExistedMark(markFile, log);
   let chain: Promise<unknown> = Promise.resolve();
   const exclusive = <T,>(job: () => Promise<T>): Promise<T> => {
     const next = chain.then(job);
@@ -51,13 +56,20 @@ export function createVaultAskStore({
     try {
       text = await fs.readFile(file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, items: {} };
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        if (!(await mark.isThere())) return { version: 1, items: {} };
+        log(`[vault] ${file} is gone, so every login asks.`);
+        return "unreadable";
+      }
       log(`[vault] couldn't read ${file}, so every login asks: ${(error as Error).message}`);
       return "unreadable";
     }
     try {
       const parsed = parse(JSON.parse(text));
-      if (parsed) return parsed;
+      if (parsed) {
+        await mark.put();
+        return parsed;
+      }
     } catch {}
     log(`[vault] ${file} isn't what Kinbot wrote, so every login asks.`);
     return "unreadable";
@@ -66,6 +78,7 @@ export function createVaultAskStore({
     beforeWrite();
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
+    await mark.put();
   }
   const change = (id: string, edit: (item: VaultAskView) => VaultAskView) =>
     exclusive(async () => {
@@ -80,7 +93,12 @@ export function createVaultAskStore({
   return {
     async view(): Promise<VaultAsksAnswer> {
       const now = await exclusive(read);
-      return now === "unreadable" ? { unreadable: true, items: {} } : { unreadable: false, items: now.items };
+      if (now !== "unreadable") return { unreadable: false, items: now.items };
+      const missing = await fs.access(file).then(
+        () => false,
+        (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+      );
+      return { unreadable: true, missing, items: {} };
     },
     /** Whether this login asks. What can't be read, asks. */
     async asks(id: string): Promise<boolean> {
@@ -122,14 +140,15 @@ export function createVaultUseGate({
   store,
   approvals,
   botName,
-  rooms = async () => [],
+  origin = async () => [],
   holdMs = HOLD_MS,
   now = () => Date.now(),
 }: {
   store: VaultAskStore;
   approvals: Pick<CallApprovals, "ensure" | "take" | "wait" | "get">;
   botName: (slug: string) => Promise<string>;
-  rooms?: (slug: string) => Promise<string[]>;
+  /** The conversations a use may come from (call-origin.mts), of `threadId` when it is known. */
+  origin?: (slug: string, threadId?: string | null) => Promise<CallPlace[]>;
   holdMs?: number;
   now?: () => number;
 }) {
@@ -145,6 +164,7 @@ export function createVaultUseGate({
     item: { id: string; title?: string },
     field: VaultUse,
     site: string,
+    threadId?: string | null,
   ): Promise<UseVerdict> {
     if (!(await store.asks(item.id))) return { asked: false };
     const kind = field === "secret-file" ? "secret-file" : "sign-in";
@@ -171,7 +191,7 @@ export function createVaultUseGate({
       bot: { slug, name: await botName(slug) },
       hash,
       group: `vault:${item.id}:${kind}`,
-      rooms: await rooms(slug).catch(() => []),
+      from: await origin(slug, threadId).catch(() => []),
       subject: { kind: "vault", itemId: item.id, title, site: plain(site).slice(0, 200), use: kind },
     });
     if (request.state === "pending") await approvals.wait([request.id], holdMs);
@@ -205,6 +225,7 @@ export function createVaultAskRoutes({
   loginIds,
   visible = () => () => true,
   changed = () => {},
+  wasReset = () => {},
   isPerson = askedByPerson,
 }: {
   store: VaultAskStore;
@@ -216,8 +237,10 @@ export function createVaultAskRoutes({
   loginIds: () => Promise<readonly string[]>;
   /** The items this request's organization holds. */
   visible?: (req: IncomingMessage) => (id: string) => boolean;
-  /** For the action log. */
-  changed?: (req: IncomingMessage, id: string, ask: boolean) => void;
+  /** A switch was turned, for the action log and what the bots already have of that login. */
+  changed?: (req: IncomingMessage, id: string, ask: boolean) => void | Promise<void>;
+  /** Every one of these logins asks from now on. */
+  wasReset?: (req: IncomingMessage, ids: readonly string[]) => void | Promise<void>;
   /** Someone invited, not the server's owner: they only turn a switch on. */
   isPerson?: (req: IncomingMessage) => boolean;
 }) {
@@ -237,7 +260,9 @@ export function createVaultAskRoutes({
       requireJson(req);
       if (reset) {
         if (isPerson(req)) return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
-        await store.reset(await loginIds());
+        const ids = await loginIds();
+        await store.reset(ids);
+        await wasReset(req, ids);
         return (send(res, 200, { ok: true }, noStore), true);
       }
       const body = (await readBody(req, 1 << 10)) ?? {};
@@ -252,7 +277,7 @@ export function createVaultAskRoutes({
         if (!failed.status) throw error;
         return (send(res, failed.status, { error: failed.message, code: failed.code }, noStore), true);
       }
-      changed(req, id!, body.ask);
+      await changed(req, id!, body.ask);
       return (send(res, 200, { ask: body.ask }, noStore), true);
     },
   };

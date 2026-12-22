@@ -58,6 +58,12 @@ export type FineAccessDeps = {
   ) => void;
   /** Every login in the Vault, and the items the organization of a request holds. */
   loginIds: () => Promise<readonly string[]>;
+  /** The key files a bot was given of this login go: it asks each time from now on (vault-mcp.mts). */
+  dropTokens: (loginId: string) => Promise<void>;
+  /** An entry about a Vault login's switch, in the log of the organization that has it. */
+  recordVault: (req: IncomingMessage, loginId: string, on: boolean) => void | Promise<void>;
+  /** An entry in the log of every organization: what was started over is theirs all. */
+  recordReset: (req: IncomingMessage, kind: "tool.reset" | "vault.asks-reset") => void;
   vaultVisible: (req: IncomingMessage) => (id: string) => boolean;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
@@ -68,6 +74,9 @@ export type FineAccessDeps = {
   /** How long a change to the connections waits for a silent Executor or T3 before it goes on. */
   baselineMs?: number;
 };
+
+/** In the data folder: that `vault-ask.json` was made once (existed-mark.mts). */
+export const VAULT_MARK = "vault-ask-made";
 
 const executorKey = (profile: ExecutorProfile) => `${profile.apiUrl}|${profile.organization}`;
 
@@ -208,7 +217,10 @@ export function createFineAccess(deps: FineAccessDeps) {
     requireJson: deps.requireJson,
     checkOrigin: deps.checkOrigin,
     knowsBot: async (slug) => Boolean(await deps.bot(slug).catch(() => null)),
-    wasReset: () => {
+    ruleRemoved: (req, slug, rule) =>
+      deps.record(req, slug, "tool.always-removed", { app: rule.appId.replace(/^mcp:/, ""), tool: rule.toolTitle }),
+    wasReset: (req) => {
+      deps.recordReset(req, "tool.reset");
       deps.revoke();
       void deps.existingBots().then(
         (slugs) => slugs.forEach((slug) => deps.instructions(slug)),
@@ -229,6 +241,7 @@ export function createFineAccess(deps: FineAccessDeps) {
 
   const vaultAsks = createVaultAskStore({
     file: path.join(deps.keysDir, "vault-ask.json"),
+    markFile: path.join(deps.dataDir, VAULT_MARK),
     beforeWrite: deps.checkKeys,
     log,
   });
@@ -236,7 +249,7 @@ export function createFineAccess(deps: FineAccessDeps) {
     store: vaultAsks,
     approvals,
     botName: async (slug) => (await deps.bot(slug).catch(() => null))?.name ?? slug,
-    rooms: deps.guestRooms,
+    origin: deps.origin,
     holdMs: deps.holdMs,
   });
   const vaultRoutes = createVaultAskRoutes({
@@ -247,6 +260,14 @@ export function createFineAccess(deps: FineAccessDeps) {
     checkOrigin: deps.checkOrigin,
     loginIds: deps.loginIds,
     visible: deps.vaultVisible,
+    async changed(req, id, ask) {
+      if (ask) await deps.dropTokens(id);
+      await deps.recordVault(req, id, ask);
+    },
+    async wasReset(req, ids) {
+      await Promise.all(ids.map((id) => deps.dropTokens(id)));
+      deps.recordReset(req, "vault.asks-reset");
+    },
   });
 
   const approvalRoutes = createCallApprovalRoutes({

@@ -356,11 +356,16 @@ test("an app that was failing or signed out when the apps were written down neve
   apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "unknown" });
   apps.push({ id: "app_3", slug: "drive", name: "Drive", status: "needs-connection" });
   await access.baseline(["notas"]);
+  const shown = async () => (await access.view("notas", false)).apps.map((app) => app.id);
+  assert.deepEqual(await shown(), ["gmail"], "nothing says the others were ever signed in");
   apps[1]!.status = "connected";
   apps[2]!.status = "ready";
   catalog.invalidate();
   assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
   assert.equal(executor.calls.length, 1);
+  apps[2]!.status = "needs-connection";
+  catalog.invalidate();
+  assert.deepEqual(await shown(), ["gmail", "bank", "drive"], "one that was, and lost its sign-in, is there");
   // Limited by hand, it can go back to how it was.
   await access.set("notas", "bank", { level: "none" });
   await access.set("notas", "bank", { level: null });

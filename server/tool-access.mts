@@ -50,6 +50,8 @@ export type AccessFile = {
   bots: string[];
   /** Per Executor, the apps it had at its first list, in any state (one with its sign-in run out was there too); "mcp": the owner's MCP servers at the first start. */
   baselines: Record<string, string[]>;
+  /** Of those, the ones not signed in then and not seen signed in since: nothing says they ever were, so the page leaves them out. */
+  idle: Record<string, string[]>;
   /** Per Executor, the apps seen connected after that: they stay limited for a bot of before even while the list can't be read. */
   later: Record<string, string[]>;
   settings: Record<string, BotAccess>;
@@ -86,6 +88,7 @@ function parseFile(value: unknown): AccessFile | null {
     seededAt: value.seededAt,
     bots: value.bots,
     baselines: value.baselines,
+    idle: lists(value.idle) ? value.idle : {},
     later: lists(value.later) ? value.later : {},
     settings,
     routed: value.routed,
@@ -97,6 +100,7 @@ const emptyFile = async (bots: readonly string[]): Promise<AccessFile> => ({
   seededAt: new Date().toISOString(),
   bots: [...bots],
   baselines: {},
+  idle: {},
   later: {},
   settings: {},
   routed: {},
@@ -367,10 +371,14 @@ export function createToolAccess({
     if (file === "unreadable") return list;
     const connected = list.filter((app) => app.connected).map((app) => app.id);
     const before = file.baselines[key];
-    if (!before || connected.some((id) => !before.includes(id) && !file.later[key]?.includes(id))) {
+    if (
+      !before ||
+      connected.some((id) => file.idle[key]?.includes(id) || (!before.includes(id) && !file.later[key]?.includes(id)))
+    ) {
       let grew = false;
       const after = await store.change((next) => {
         const first = (next.baselines[key] ??= list.map((app) => app.id));
+        next.idle[key] = (before ? (next.idle[key] ?? []) : first).filter((id) => !connected.includes(id));
         const since = [...new Set([...(next.later[key] ?? []), ...connected.filter((id) => !first.includes(id))])];
         grew = since.length > (next.later[key]?.length ?? 0);
         if (since.length) next.later[key] = since;
@@ -546,7 +554,8 @@ export function createToolAccess({
     for (const app of list) {
       const stored = file.settings[slug]?.apps[app.id];
       // An app that was never connected for anyone has nothing to limit yet.
-      if (!app.connected && !stored && !file.baselines[key]?.includes(app.id)) continue;
+      const had = file.baselines[key]?.includes(app.id) && !file.idle[key]?.includes(app.id);
+      if (!app.connected && !stored && !had) continue;
       const tools = app.connected ? await catalog.tools(slug, app).catch(() => null) : null;
       const state = tools ? await settled(slug, key, app.id, tools) : (stored ?? "unchanged");
       file = await store.read();

@@ -6,13 +6,14 @@ import { botsAnAppLimits } from "../../lib/kinbot/toolAccess";
 import { Note } from "./finish";
 
 export function ProgramsNote({ app, className }: { app: readonly string[]; className?: string }) {
-  const [bots, setBots] = useState<string[]>([]);
   const key = app.join("\n");
+  const [answer, setAnswer] = useState<{ key: string; bots: string[] } | null>(null);
+  // What was said of another app is nothing about this one.
+  const bots = answer?.key === key ? answer.bots : [];
   useEffect(() => {
     const cut = new AbortController();
-    setBots([]);
     botsAnAppLimits(key.split("\n"), cut.signal).then(
-      (names) => !cut.signal.aborted && setBots(names),
+      (names) => !cut.signal.aborted && setAnswer({ key, bots: names }),
       () => {}, // Not known: the bot's own page still says it
     );
     return () => cut.abort();

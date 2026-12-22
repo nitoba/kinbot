@@ -254,17 +254,17 @@ test("(#204) the Visuals section teaches ui_show: when it helps, that errors com
 
 test("a limited Bot is never told to run programs in Executor or to use its admin app", () => {
   for (const kind of ["cloud", "self-hosted"]) {
-    const render = (limited: boolean) =>
+    const textOf = (limited: boolean) =>
       renderAgentsMd({
         bot: { name: "Roka", slug: "roka" },
         settings: {},
         botsRoot: "/bots",
         executor: { kind, publicUrl: "https://executor.example", organization: "org", limited },
       });
-    const text = render(true);
+    const text = textOf(true);
     assert.doesNotMatch(text, /`execute`|Executor Admin|oauthClients|appAccounts|creating OAuth apps/);
     assert.match(text, /`call`/);
     assert.match(text, /executor_send_file/);
-    assert.match(render(false), kind === "cloud" ? /`execute`/ : /Executor Admin/, "the others as before");
+    assert.match(textOf(false), kind === "cloud" ? /`execute`/ : /Executor Admin/, "the others as before");
   }
 });

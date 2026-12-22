@@ -90,35 +90,37 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
   assert.equal(readlinkSync(path.join(home, "runtime", "current")), before);
 });
 
+/** What a rollback says of the limits in use. */
+const saysLimits = (levels: string | null, target: "older" | "same", asks: string | null = null) => {
+  const home = testDir("kb-rollback-");
+  const before = installed(home, "0.11.0");
+  if (target === "older")
+    for (const name of ["tool-gate.mts", "vault-asks.mts"]) rmSync(path.join(before, "server", name));
+  const left = installed(home, "0.12.0");
+  symlinkSync(before, path.join(home, "runtime", "previous"));
+  symlinkSync(left, path.join(home, "runtime", "current"));
+  const keys = appKeysDir(home, home);
+  mkdirSync(keys, { recursive: true });
+  if (levels !== null) writeFileSync(path.join(keys, "tool-access.json"), levels);
+  if (asks !== null) writeFileSync(path.join(keys, "vault-ask.json"), asks);
+  const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Switched back to 0\.11\.0\./);
+  return result.stdout.includes("ignores them");
+};
+
 test("`kinbot rollback` to a version from before the bots' levels says they stop holding, and only then", (t) => {
   if (process.platform === "win32") return t.skip("symlinked versions");
-  const go = (levels: string | null, target: "older" | "same", asks: string | null = null) => {
-    const home = testDir("kb-rollback-");
-    const before = installed(home, "0.11.0");
-    if (target === "older")
-      for (const name of ["tool-gate.mts", "vault-asks.mts"]) rmSync(path.join(before, "server", name));
-    const left = installed(home, "0.12.0");
-    symlinkSync(before, path.join(home, "runtime", "previous"));
-    symlinkSync(left, path.join(home, "runtime", "current"));
-    const keys = appKeysDir(home, home);
-    mkdirSync(keys, { recursive: true });
-    if (levels !== null) writeFileSync(path.join(keys, "tool-access.json"), levels);
-    if (asks !== null) writeFileSync(path.join(keys, "vault-ask.json"), asks);
-    const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
-      env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Switched back to 0\.11\.0\./);
-    return result.stdout.includes("ignores them");
-  };
   const set = JSON.stringify({ settings: { notas: { apps: {} } }, later: {} });
-  assert.equal(go(set, "older"), true);
-  assert.equal(go("{ broken", "older"), true, "it is holding every call now");
-  assert.equal(go(set, "same"), false, "a version that knows them");
-  assert.equal(go(JSON.stringify({ settings: {}, later: {} }), "older"), false, "no limit set");
-  assert.equal(go(null, "older"), false);
+  assert.equal(saysLimits(set, "older"), true);
+  assert.equal(saysLimits("{ broken", "older"), true, "it is holding every call now");
+  assert.equal(saysLimits(set, "same"), false, "a version that knows them");
+  assert.equal(saysLimits(JSON.stringify({ settings: {}, later: {} }), "older"), false, "no limit set");
+  assert.equal(saysLimits(null, "older"), false);
   const asking = (ask: boolean) => JSON.stringify({ version: 1, items: { bank: { ask } } });
-  assert.equal(go(null, "older", asking(true)), true, "a login that asks");
-  assert.equal(go(null, "older", asking(false)), false);
+  assert.equal(saysLimits(null, "older", asking(true)), true, "a login that asks");
+  assert.equal(saysLimits(null, "older", asking(false)), false);
 });

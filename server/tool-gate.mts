@@ -34,6 +34,8 @@ const toolResult = (id: unknown, text: string) => ({
   result: { content: [{ type: "text", text }], isError: true },
 });
 
+const questionKey = (slug: string, id: unknown) => `${slug}\n${JSON.stringify(id)}`;
+
 /** A JSON-RPC message's id, or null. */
 const idOf = (message: unknown) => (record(message) ? (message.id ?? null) : null);
 
@@ -136,7 +138,6 @@ export function createToolGate({
    * in each session, so two questions may share one: then the answer must be allowed for both.
    */
   const questions = new Map<string, Asker[]>();
-  const questionKey = (slug: string, id: unknown) => `${slug}\n${JSON.stringify(id)}`;
 
   /**
    * The request this call is another version of, for "the value changed": one still waiting for the same destination, or one

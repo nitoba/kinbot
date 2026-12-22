@@ -272,10 +272,10 @@ export function createToolCatalog({
     if (found && age < ms.stale) {
       // The bot doesn't wait for a list it has: the new one takes its place when it comes.
       if (!found.next) {
-        const next = (found.next = read());
+        const coming = (found.next = read());
         const at = now();
-        next.then(
-          () => map.get(key) === found && map.set(key, { at, value: next }),
+        coming.then(
+          () => map.get(key) === found && map.set(key, { at, value: coming }),
           () => delete found.next,
         );
       }
@@ -516,8 +516,8 @@ export function createToolAccess({
     }
     const file = await store.read();
     if (file === "unreadable" || file.routed[slug]?.includes(name)) return;
-    await store.change((next) => {
-      next.routed[slug] = [...new Set([...(next.routed[slug] ?? []), name])];
+    await store.change((edit) => {
+      edit.routed[slug] = [...new Set([...(edit.routed[slug] ?? []), name])];
     });
     onChange(slug);
   }

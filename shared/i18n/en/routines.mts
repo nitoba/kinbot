@@ -144,6 +144,15 @@ export const EN_ROUTINES = {
   "routines.paused.body": "It won't run until you resume it.",
   "routines.paused.webhook": "Webhook calls are ignored while it is paused.",
   "routines.paused.resume": "Resume",
+  "routines.access.title": "Paused: its author lost access",
+  "routines.access.left":
+    "{name} asked for it and is no longer in the organization. Take it over and it runs with your permissions.",
+  "routines.access.noPermission":
+    "{name} asked for it and may no longer manage routines. Take it over and it runs with your permissions.",
+  "routines.access.takeOver": "Take over",
+  "routines.access.done": "{title} is yours now",
+  "routines.access.failed": "Couldn't take over {title}",
+  "routines.access.runsFor": "runs with {name}'s permissions",
   "routines.blocked.title": "This routine can't run",
   "routines.where.chat": "{bot}'s chat",
   "routines.where.newThread": "A new conversation each run",
@@ -289,6 +298,7 @@ export const EN_ROUTINES = {
   "routines.everyShort.minute": "{count, plural, one {Every min} other {Every # min}}",
   "routines.next.missed": "Missed",
   "routines.next.paused": "Paused",
+  "routines.next.pausedAccess": "Paused: {name} lost access",
   "routines.next.pausedLimit": "Paused by the limit",
   "routines.week.ran": "Ran",
   "routines.week.waiting": "Waits for you",

@@ -2,8 +2,10 @@
 // reached through the gateway at /t3/ws. See docs/t3-api.md.
 import { socketProtocols } from "./pageKey.ts";
 import { t } from "./i18n.ts";
+import { cleanFrom } from "../../../shared/prompt-words.mts";
 
 type Pending = {
+  tag: string;
   resolve: (v: unknown) => void;
   reject: (e: unknown) => void;
   onChunk?: (v: any) => void;
@@ -178,14 +180,14 @@ export class T3Client {
         this.raw({ _tag: "Ack", requestId: id });
         for (const v of msg.values) {
           try {
-            p.onChunk?.(v);
+            p.onChunk?.(cleanFrom(p.tag, raw)(v));
           } catch (e) {
             console.error("stream handler failed", e);
           }
         }
       } else if (msg._tag === "Exit") {
         this.pending.delete(id);
-        if (msg.exit._tag === "Success") p.resolve(msg.exit.value);
+        if (msg.exit._tag === "Success") p.resolve(cleanFrom(p.tag, raw)(msg.exit.value));
         else if (p.stream && isInterrupt(msg.exit.cause)) p.resolve(undefined);
         else p.reject(new T3RpcError(describeCause(msg.exit.cause), msg.exit.cause));
       }
@@ -209,6 +211,7 @@ export class T3Client {
               reject(new T3RpcError(t("t3.noDelivery")));
             }, options.timeoutMs);
       this.pending.set(id, {
+        tag,
         resolve: (value) => {
           clearTimeout(timer);
           resolve(value as T);
@@ -226,7 +229,7 @@ export class T3Client {
     if (this.environmentId && this.state === "closed") this.connect();
     const id = String(this.nextId++);
     const done = new Promise<void>((resolve, reject) => {
-      this.pending.set(id, { resolve: () => resolve(), reject, onChunk: onItem, stream: true });
+      this.pending.set(id, { tag, resolve: () => resolve(), reject, onChunk: onItem, stream: true });
     });
     done.catch((e) => console.warn(`stream ${tag} ended`, e));
     const request = JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] });

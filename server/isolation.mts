@@ -30,6 +30,9 @@ import {
   claudeLockedPaths,
   BOT_SESSIONS_DIR,
   claudeConfigPaths,
+  claudeConversationRules,
+  sessionIdStep,
+  tempStep,
   claudeFilePaths,
   claudeFolderStep,
   claudeStatePaths,
@@ -38,7 +41,7 @@ import {
   type ClaudePaths,
   type ThreadView,
 } from "./own-files.mts";
-import { T3_TOOL_MATCHER } from "./isolation-guard.mts";
+import { OUTSIDE_TOOL_MATCHER, T3_TOOL_MATCHER } from "./isolation-guard.mts";
 import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
 import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
 
@@ -1493,6 +1496,7 @@ export function renderWrapper({
     ...c.botKeepDirs.map(({ dir, view }) => threadViewStep(dir, view)),
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
     accountsStep(c.botClaude, c.botUserSettings, relay),
+    tempStep,
   ].join(" ");
   // Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), and the import's backups (`botImportBackups`),
   // hidden in a bot's session and in one of a bot made from a project. A file that isn't there is left alone.
@@ -1624,6 +1628,7 @@ ${links.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
+${sessionIdStep}
 set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
 ${holdStep}
@@ -1845,11 +1850,12 @@ export function installRelay(binDir: string): string {
  * Like the relay, it runs with nothing of the session's: Claude runs a hook in the session's folder, where Bun reads a `bunfig.toml`
  * whose `preload` would run first and could exit 0 for it, and with the session's variables (`NODE_OPTIONS`, `BUN_OPTIONS`) and `HOME`
  * (`.bunfig.toml`). Only the two the guard reads are passed on. Bun also gets `--config=/dev/null` and no `.env` (`BUN_FLAGS`).
+ * `outsideFor`: a bot's folder, for the hook over the MCP servers that don't go through the gateway.
  */
-export const guardCommand = (runtime: string, kinbotHome: string) => {
+export const guardCommand = (runtime: string, kinbotHome: string, outsideFor?: string) => {
   const bun = /^bun(?:\.exe)?$/i.test(path.basename(runtime));
   const flags = bun ? " --no-env-file --config=/dev/null" : "";
-  return `( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" KINBOT_T3_TOOLS="\${KINBOT_T3_TOOLS:-}" ${quote(runtime)}${flags} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} ) || exit 2`;
+  return `( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" KINBOT_T3_TOOLS="\${KINBOT_T3_TOOLS:-}" ${quote(runtime)}${flags} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))}${outsideFor === undefined ? "" : ` --outside ${quote(path.join(outsideFor, ".mcp.json"))}`} ) || exit 2`;
 };
 
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------
@@ -1879,6 +1885,8 @@ export type HardeningOptions = {
   allowWrite?: string[];
   /** The hook command for T3's tools (`guardCommand`), which lets only the ones it lists through; without it they are all denied. */
   guard?: string;
+  /** The hook command for the MCP servers that don't go through the gateway (`guardCommand` with the bot's folder). */
+  outsideGuard?: string;
   /**
    * Whether Claude runs a sandboxed Bash command without asking (`sandbox.autoAllowBashIfSandboxed`). A bot with a Never rule on
    * commands needs it off: a command Claude allows by itself never reaches T3's approval, so the gateway would never see it.
@@ -1994,7 +2002,16 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ];
     return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
   }
-  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true, containers = false } = options;
+  const {
+    plan,
+    botDir,
+    allowWrite = [],
+    guard,
+    outsideGuard,
+    autoAllowBash = true,
+    privacy = true,
+    containers = false,
+  } = options;
   const memory = privacy
     ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
     : { deniedMcpServers: [], "permissions.deny": [] };
@@ -2012,6 +2029,10 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
   ];
   // Only in the bots' folder: in a project, the owner's own sessions read the same rules.
   const account = privacy ? claudeLockedPaths(plan.botClaude) : { dirs: [], files: [] };
+  // Only there too: the owner's own sessions in a project resume by the same files.
+  const conversations = privacy
+    ? claudeConversationRules(plan.botClaude, canonicalPath)
+    : { hidden: [], unread: [], unwritten: [] };
   const folders = new Set([
     ...plan.hideDirs,
     ...plan.botHideDirs,
@@ -2049,10 +2070,12 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
       "sandbox.autoAllowBashIfSandboxed": autoAllowBash,
       // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
       enableAllProjectMcpServers: false,
+      // Claude's own notes from every conversation, read into the next one: what a bot remembers is Kinbot's memory, which the owner sees.
+      ...(privacy ? { autoMemoryEnabled: false } : {}),
       ...(containers ? { "sandbox.network.allowAllUnixSockets": true } : {}),
     },
     lists: {
-      "sandbox.filesystem.denyRead": secrets,
+      "sandbox.filesystem.denyRead": [...secrets, ...conversations.hidden],
       // Bash in Claude's sandbox writes only under its working folder and what is listed here. The gateway lists nothing (#169): a
       // helper bot is made by `bot_create`, and `.botapp` holds what the gateway trusts (the registry of bots made from projects, the
       // settings, the default access level), so a bot reads it and writes none of it.
@@ -2071,6 +2094,10 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
         ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${folders.has(secret) ? "/**" : ""})`),
+        // A search would find what other conversations left in `tool-results`. The Claude installed here (2.1.346) has neither; Bash has both.
+        ...(privacy ? ["Grep", "Glob"] : []),
+        ...conversations.unread.map((files) => `Read(${ruleAbsolute(files)})`),
+        ...conversations.unwritten.map((files) => `Edit(${ruleAbsolute(files)})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
         // The guard lets T3's tools through by a list of its own; these also leave the tool list. Without it, none of them runs.
@@ -2078,7 +2105,13 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...memory["permissions.deny"],
       ],
       deniedMcpServers: memory.deniedMcpServers,
-      "hooks.PreToolUse": guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : [],
+      "hooks.PreToolUse": [
+        ...(guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : []),
+        // Not in a project, whose file the owner's own sessions read: a bot made from one never works for anybody else.
+        ...(outsideGuard && privacy
+          ? [{ matcher: OUTSIDE_TOOL_MATCHER, hooks: [{ type: "command", command: outsideGuard }] }]
+          : []),
+      ],
     } as Record<string, unknown[]>,
   };
 }

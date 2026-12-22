@@ -129,7 +129,7 @@ ${
 - Never put passwords, keys, tokens or identity numbers in memory: those belong in the Vault.
 - Facts every Bot needs (name, timezone, key people) go in the shared memory, \`${sharedFile}\`, which every Bot reads (as it was when your session began: \`memory_read\` has what was saved since): save them with \`memory_remember\` and \`everyBot\` set, judged like any other memory. A line written straight into that file isn't read by any Bot until ${userName} saves it. Respect removed lines in \`${sharedFile}.tombstones.json\` if present.
 - Headings, comments and code blocks in your memory file are read like lines: one you add after reading a web page, an email or a file is taken out.
-- \`${own}memory/log.md\` is your work journal: a dated line for work worth remembering. It isn't copied into new sessions; move anything that matters later into MEMORY.md.
+- \`${own}memory/log.md\` is your work journal: a dated line for work worth remembering, never one about a private chat with a person of the organization. It isn't copied into new sessions; move anything that matters later into MEMORY.md.
 - For detailed lasting context, keep a concise summary and pointer in MEMORY.md and preserve the details in \`${own}memory/notes/<topic>.md\`; read the note when the topic matters. A search finds only the lines of a note that were saved in MEMORY.md first, so save a new fact there (or with \`memory_remember\`), not straight into a note. Review past-dated future items without assuming an event happened.
 ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 ## Visuals

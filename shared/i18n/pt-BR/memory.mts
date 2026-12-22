@@ -200,6 +200,8 @@ export const PT_MEMORY: Record<keyof typeof EN_MEMORY, string> = {
     "A busca não está disponível agora. Seus bots continuam lendo os arquivos de memória como antes.",
   "memSearchLib.stopped": "A busca parou por enquanto. Seus bots continuam lendo os arquivos de memória como antes.",
 
+  "memory.shown.one": "O que este bot lembra pode aparecer para quem fala com ele.",
+  "memory.shown.any": "O que um bot lembra pode aparecer para quem fala com ele.",
   "memory.secret":
     "Não foi salvo: isto parece uma senha ou uma chave de acesso: “{found}”. Nada se perdeu, o que você escreveu continua aqui. Guarde no Cofre e tire do texto para salvar.",
 };

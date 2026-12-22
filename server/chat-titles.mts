@@ -199,12 +199,18 @@ export function createChatNameTools({
   getBot,
   threads,
   rename,
+  theirs,
   log = () => {},
 }: {
   titles: ReturnType<typeof createChatTitles>;
   getBot: (slug: string) => Promise<NameableBot | null>;
   threads: () => Promise<NameableThread[]>;
   rename: (threadId: string, title: string) => Promise<void>;
+  /**
+   * (custom roles) In a person's turn, whether a chat is one they are being answered in and may read; any other isn't there for them.
+   * Null in the server owner's.
+   */
+  theirs?: (auth: { botSlug: string }) => Promise<((threadId: string) => Promise<boolean>) | null>;
   log?: (line: string) => void;
 }) {
   return async function callChatNameTool(
@@ -214,12 +220,17 @@ export function createChatNameTools({
   ): Promise<ToolResult> {
     if (name !== "chat_name_set") return toolError(`Unknown tool ${name}`);
     try {
-      const slug = context.auth?.botSlug;
+      const { auth } = context;
+      const slug = auth?.botSlug;
       const bot = slug ? await getBot(slug) : null;
       if (!bot) return toolError("Only a bot can name its chats.");
       const title = cleanTitle(args.title);
       if (!title) return toolError("Give a short name of a few words.");
-      const mine = (await threads()).filter((thread) => !thread.archivedAt && isTaggedBotChat(bot, thread));
+      const all = (await threads()).filter((thread) => !thread.archivedAt && isTaggedBotChat(bot, thread));
+      // The same object goes on: it is what the call's people are kept by.
+      const may = await theirs?.(auth as { botSlug: string });
+      const mine: NameableThread[] = [];
+      for (const thread of all) if (!may || (await may(thread.id))) mine.push(thread);
       const asked = typeof args.threadId === "string" ? args.threadId : "";
       let chat: NameableThread | undefined;
       if (asked) {

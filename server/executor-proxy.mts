@@ -11,6 +11,7 @@
 // Nothing is logged here and no upstream message is repeated: an answer that carried the token must not reach a bot or a log.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { unquietAll } from "../shared/prompt-words.mts";
 import { executorMcpDefinition, type ExecutorElicitationMode, type ExecutorProfile } from "./executor-config.mts";
 import type { McpAuth } from "./vault-mcp.mts";
 
@@ -105,6 +106,17 @@ function readBody(req: IncomingMessage, signal: AbortSignal, timeoutMs: number):
     req.on("end", onEnd);
     req.on("error", onError);
   });
+}
+
+/** The body without the marks a bot copied from its prompt (prompt-words.mts); the same bytes when it has none. */
+function unmarked(body: Buffer): Buffer {
+  try {
+    const said = JSON.parse(body.toString("utf8"));
+    const clean = unquietAll(said);
+    return clean === said ? body : Buffer.from(JSON.stringify(clean));
+  } catch {
+    return body;
+  }
 }
 
 const isToolCall = (one: unknown) =>
@@ -202,7 +214,7 @@ export function createExecutorProxy({
     let body: Buffer | undefined;
     if (req.method === "POST") {
       try {
-        body = await readBody(req, controller.signal, bodyTimeoutMs);
+        body = unmarked(await readBody(req, controller.signal, bodyTimeoutMs));
       } catch (error) {
         release();
         const status = (error as { status?: number }).status ?? 400;

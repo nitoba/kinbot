@@ -2,10 +2,12 @@
 // the room's rules, what was said, then "The user's message:" and the person's words, then "It's your turn, <name>.".
 // T3 stores that whole prompt as the user message of the member's thread, so its previews and search snippets would
 // show the frame. The frame's wording lives here, the one source promptFor and `discussionHint` build it from, and this
-// file imports nothing so the web's search can read snippets with it too.
+// file imports nothing of the server's so the web's search can read snippets with it too.
 //
 // The readers below decide nothing from text alone: callers use them only on a user message of a room member's thread
 // (`roomThreadIds`), where every message is a framed prompt. Anywhere else the text is the person's or the Bot's own.
+import { quiet, unquiet } from "../shared/prompt-words.mts";
+
 const ROOM_RULES =
   "This is a shared conversation, not your private chat: keep private details from your one-to-one chats out of it. " +
   "Your final reply of this turn is the one message the room sees; keep it short. " +
@@ -56,6 +58,9 @@ export const privateIntro = (name: string, who: string) =>
   "Keep it that way: never repeat what is said here in a room, in another chat or in a file others read. " +
   "To remember something, use memory_remember: it asks the person to confirm first, and nothing is kept if they don't. Say it is waiting for their yes, never that it is saved. " +
   "Your tools do only what their role allows; if something needs more, say so and carry on without it.";
+/** (stage 3) After `privateIntro`, on its own line, so a chat from before it still reads as frame. */
+export const PRIVATE_FILES =
+  "Write nothing of this chat in your memory files either: not in memory/log.md, a note or MEMORY.md. Every other conversation of yours reads them.";
 /** Instead of `USER_ADDRESS` in a person's turn: "@user" reaches the person whose message it is. */
 export const PERSON_ADDRESS =
   'When you need the attention of the person who wrote this message in the middle of an exchange with teammates (a question, a decision, something they must see), write "@user": in this turn it reaches them. An exchange between teammates is not shown to them as new unless it does.';
@@ -72,7 +77,7 @@ export const programFilesOnly = (name: string) => `The user's program "${name}" 
 const PROGRAM = /the user's program "([^"\n]{1,60})"/gi;
 /** The programs whose words are in a prompt (the turn's, or the room's history in it), by their key's name. */
 export const programsIn = (text: string): string[] => [
-  ...new Set([...text.matchAll(PROGRAM)].map((match) => match[1]!)),
+  ...new Set([...unquiet(text).matchAll(PROGRAM)].map((match) => match[1]!)),
 ];
 
 const PROGRAM_LINE = "program> ";
@@ -141,6 +146,7 @@ const PIECES = [
   personTurn(SLOT),
   PERSON_ADDRESS,
   privateIntro(SLOT, SLOT),
+  PRIVATE_FILES,
   privateWrote(SLOT),
   PERSON_MESSAGE,
   personAttached(SLOT, SLOT),
@@ -151,6 +157,11 @@ const PIECES = [
   FILES_ONLY,
 ].flatMap((line) => line.split(SLOT));
 const WORDING = PIECES.join(SLOT);
+/** The frame's own lines that say how to @mention, which a bot must copy as they are. */
+const FRAME_AT = PIECES.filter((piece) => quiet(piece) !== piece);
+/** A piece of a room's prompt with nothing in it acted on (`quiet`), whoever wrote it, but for the frame's own wording. */
+export const quietPiece = (text: string, bot?: { codex?: boolean }): string =>
+  FRAME_AT.reduce((said, line) => said.replaceAll(quiet(line), line), quiet(text, bot));
 /**
  * This much of the frame's wording in a row is never the person's words. A window that falls in the frame holds far
  * more than this (it is up to 238 characters of it); a person who writes "in a room with the user" (23) stays found.
@@ -169,7 +180,7 @@ export const roomMessageWords = (text: string): string => roomMessage(text).word
 /** The same, and the name of the access key whose program sent them, when it wasn't the person. */
 export function roomMessage(text: string): { words: string; fromKey: string | null } {
   if (!text.startsWith(HEADER)) return { words: text, fromKey: null };
-  const lines = text.split("\n");
+  const lines = unquiet(text).split("\n");
   for (const [index, line] of lines.entries()) {
     if (lines[index - 1] !== "") continue;
     const [name] = programsIn(line);
@@ -247,7 +258,8 @@ function endsWithStartOf(text: string, line: string) {
  * window holds none of them. T3's snippet is one line: up to 238 characters of the message with its spacing
  * collapsed, starting just before the match, with "…" where it cuts the message.
  */
-export function roomSnippetWords(snippet: string): string {
+export function roomSnippetWords(found: string): string {
+  const snippet = unquiet(found);
   const cutStart = snippet.startsWith("…");
   const cutEnd = snippet.length > 1 && snippet.endsWith("…");
   const text = snippet.slice(cutStart ? 1 : 0, cutEnd ? -1 : undefined).trim();

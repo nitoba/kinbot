@@ -98,6 +98,30 @@ test("a room the reader's role doesn't read is just a room, in both languages", 
   ]);
 });
 
+test("a bot or a login the reader's role doesn't reach is just that, in both languages", () => {
+  const bot = { id: null, name: "", color: null, serverOwner: false, bot: true };
+  const lines = [
+    entry("routine.created", { details: { bot: "" } }),
+    entry("routine.deleted", { actor: bot, details: { bot: "" } }),
+    entry("vault.granted", { details: { all: true } }),
+    entry("vault.added", {}),
+    entry("vault.added", { details: { item: "contact" } }),
+  ];
+  const say = () => lines.map((line) => mod.orgLog.sentenceText(line));
+  assert.deepEqual(say(), [
+    "Maria Fernanda created a routine of a bot",
+    "A bot deleted one of its routines",
+    "Maria Fernanda let a bot use every Vault item",
+    "Maria Fernanda saved a login in the Vault",
+    "Maria Fernanda saved a contact in the Vault",
+  ]);
+  mod.setLocale("pt-BR");
+  const words = say();
+  assert.match(words[0]!, / um bot$/);
+  assert.match(words[1]!, /^Um bot /);
+  assert.match(words[3]!, / um login /);
+});
+
 test("each change reads as a whole sentence, in Portuguese and in English", () => {
   const sentence = mod.orgLog.sentenceText;
   const role = entry("role.assigned", {
@@ -143,6 +167,8 @@ test("each change reads as a whole sentence, in Portuguese and in English", () =
     sentence(entry("routine.changed", { actor: { name: "", serverOwner: true }, details: { bot: "Fin", on: false } })),
     "The server owner paused a routine of Fin",
   );
+  const taken = entry("routine.taken-over", { details: { bot: "Fin" } });
+  assert.equal(sentence(taken), "Maria Fernanda took over a routine of Fin");
   // (owner's decision) An approval in a private chat: the fact, with whom and of what kind. Never whose chat it is.
   const alone = entry("approval.private", { details: { what: "command", bot: "Fin", approved: true } });
   assert.equal(sentence(alone), "Maria Fernanda approved a command in a private chat with Fin");
@@ -166,6 +192,7 @@ test("each change reads as a whole sentence, in Portuguese and in English", () =
     "Maria Fernanda turned private chats with Fin off · 40 times",
   );
   mod.setLocale("pt-BR");
+  assert.equal(sentence(taken), "Maria Fernanda assumiu uma rotina de Fin");
   assert.equal(sentence(alone), "Maria Fernanda aprovou um comando numa conversa a sós com Fin");
   assert.equal(
     sentence(entry("approval.private", { details: { what: "command", bot: "Fin", approved: false } })),
@@ -295,6 +322,24 @@ test("the page lists the organization's entries and loads more after the last on
   assert.equal(rows().length, 3);
   assert.equal(new URL(calls[1]!, "http://x").searchParams.get("cursor"), "7");
   assert.equal(env.buttonNamed("Load more"), undefined);
+});
+
+test("a log whose file was damaged says since when it starts over, in both languages, and still shows what came after", async () => {
+  seed();
+  answer = () => Response.json(page([entry("org.created", { id: 9 })], { brokenAt: at(20, 12) }));
+  await mount();
+  assert.match(text(), /The log starts over on December 20, 2026/);
+  assert.match(text(), /Its file was damaged/);
+  assert.equal(rows().length, 1);
+  await env.unmount();
+  mod.setLocale("pt-BR");
+  await mount();
+  assert.match(text(), /O registro recomeça em 20 de dezembro de 2026/);
+  assert.match(text(), /O arquivo dele foi danificado/);
+  await env.unmount();
+  answer = () => Response.json(page([entry("org.created", { id: 9 })], { brokenAt: null }));
+  await mount();
+  assert.doesNotMatch(text(), /danificado/);
 });
 
 test("a filter asks again, and a filter with nothing says so and offers to clear it", async () => {

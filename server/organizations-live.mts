@@ -100,6 +100,10 @@ export function linkOrganizations({
     store: () => store,
     place,
     placeSoon,
+    /** The organization a room is in, or would be made in; null while there is only one (or none yet). */
+    roomHome(room: RoomRef): string | null {
+      return store && store.count() >= 2 ? roomHome(store, room) : null;
+    },
     /**
      * Why a room's members can't be together, or null. With one organization (or none yet), never. A room without a row is
      * given one here, in the same step as the check, where the check put it: a room is never checked against one

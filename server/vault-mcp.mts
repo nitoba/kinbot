@@ -7,6 +7,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { unquietAll } from "../shared/prompt-words.mts";
+import { OUTSIDE_METHOD } from "./isolation-guard.mts";
 import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
 import { mayUse, type VaultGrant } from "./vault-access.mts";
 
@@ -73,14 +75,20 @@ export interface BotToolsDeps {
   }) => Promise<unknown>;
   secretsDir?: string | null;
   tokenDir?: string | null;
-  log?: (line: string) => void;
+  /** `botSlug`: the bot it is about, for the audit; the line is words, never where a slug is read from. */
+  log?: (line: string, botSlug: string) => void;
   secretFileTtlMs?: number;
   extra?: ExtraTools | null | (() => ExtraTools | null | Promise<ExtraTools | null>);
   /**
    * (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. Asked
    * before every call, the Vault's and the extra tools' alike (guest-turn-tools.mts).
    */
-  guard?: (name: string, auth: McpAuth) => Promise<string | null>;
+  guard?: (name: string, auth: McpAuth, args: Record<string, unknown>) => Promise<string | null>;
+  /**
+   * Why the bot may not use an MCP server that doesn't go through the gateway now, or null: asked by the hook Claude runs before each
+   * call to one (`isolation-guard.mts`), from that conversation.
+   */
+  outside?: (slug: string, server: string, threadId: string) => Promise<string | null>;
   /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
   saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
 }
@@ -253,6 +261,7 @@ export function createBotTools({
   secretFileTtlMs = SECRET_FILE_TTL_MS,
   extra: extraTools = null,
   guard,
+  outside,
 }: BotToolsDeps) {
   // Files from an earlier run have no timer left to delete them.
   const ready = tokenDir
@@ -317,7 +326,10 @@ export function createBotTools({
       await vault
         .remove(id)
         .catch((removeError: unknown) =>
-          log(`vault: couldn't take item ${id} out again: ${(removeError as Error)?.message ?? removeError}`),
+          log(
+            `vault: couldn't take item ${id} out again for bot ${slug}: ${(removeError as Error)?.message ?? removeError}`,
+            slug,
+          ),
         );
       throw error;
     }
@@ -367,6 +379,7 @@ export function createBotTools({
     if (!websites.some((site) => matchesSite(tab.url, site))) {
       log(
         `vault: refused ${field} fill for login ${login.id} on ${hostOf(tab.url)} (saved for ${domain}), bot ${bot.slug}`,
+        bot.slug,
       );
       return toolError(
         `Refused: your tab is on ${hostOf(tab.url) || "an unknown page"}, but this login is saved for ${domain} (and its subdomains). ` +
@@ -374,7 +387,7 @@ export function createBotTools({
       );
     }
     await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value, environmentId });
-    log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`);
+    log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`, bot.slug);
     return toolJson({
       filled: true,
       field,
@@ -462,12 +475,13 @@ export function createBotTools({
               if (!saved.updated) await keepFor(auth.botSlug, saved.item.id);
               noteSaved(auth.botSlug, saved.item, saved.updated);
             } catch (error) {
-              log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`);
+              log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`, bot.slug);
               return toolError(SAVE_FAILED);
             }
             const { item, updated } = saved;
             log(
               `vault: ${updated ? "updated" : "saved"} login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`,
+              bot.slug,
             );
             return toolJson({
               saved: true,
@@ -495,7 +509,7 @@ export function createBotTools({
           const file = path.join(tokenDir, randomBytes(16).toString("hex"));
           await fs.writeFile(file, login.password, { mode: 0o600, flag: "wx" });
           setTimeout(() => fs.rm(file, { force: true }).catch(() => {}), secretFileTtlMs).unref?.();
-          log(`vault: wrote token file for login ${login.id}, bot ${bot.slug}`);
+          log(`vault: wrote token file for login ${login.id}, bot ${bot.slug}`, bot.slug);
           return toolJson({
             file,
             site: siteDomain(login.website),
@@ -523,7 +537,7 @@ export function createBotTools({
           const item = await vault.create({ ...fields, type: "contact" }, { place: placeFor(auth.botSlug) });
           await keepFor(auth.botSlug, item.id);
           noteSaved(auth.botSlug, item, false);
-          log(`vault: saved contact ${item.id}, bot ${bot.slug}`);
+          log(`vault: saved contact ${item.id}, bot ${bot.slug}`, bot.slug);
           return toolJson({ saved: true, contactId: item.id, title: item.title });
         }
         default:
@@ -536,7 +550,8 @@ export function createBotTools({
   }
 
   /** One JSON-RPC message → response object, or null for notifications. */
-  async function handleRpc(msg: RpcMessage, auth: McpAuth): Promise<RpcResponse | null> {
+  async function handleRpc(sent: RpcMessage, auth: McpAuth): Promise<RpcResponse | null> {
+    const msg = unquietAll(sent); // What a bot copied from its prompt goes out without the marks
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
       return { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32600, message: "Invalid request" } };
     }
@@ -563,9 +578,9 @@ export function createBotTools({
       case "tools/call": {
         const name = msg.params?.name;
         const known = extra?.tools.some((t) => t.name === name) || TOOLS.some((t) => t.name === name);
-        const refused = known && guard ? await guard(String(name), auth) : null;
+        const refused = known && guard ? await guard(String(name), auth, msg.params?.arguments ?? {}) : null;
         if (refused) {
-          log(`${auth.botSlug}: ${String(name)} refused in a person's turn`);
+          log(`${auth.botSlug}: ${String(name)} refused in a person's turn`, auth.botSlug);
           return reply(toolError(refused));
         }
         if (extra?.tools.some((t) => t.name === name)) {
@@ -579,6 +594,15 @@ export function createBotTools({
             : { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown tool: ${name}` } };
         return reply(await callTool(name, msg.params?.arguments ?? {}, auth));
       }
+      case OUTSIDE_METHOD: {
+        if (!outside) return reply({ refused: "Kinbot can't check this tool here." });
+        const server = String(msg.params?.server ?? "");
+        const refused = await outside(auth.botSlug, server, String(msg.params?.threadId ?? "")).catch(
+          () => "Kinbot couldn't check whose message you are answering. Try again in a few seconds.",
+        );
+        if (refused) log(`${auth.botSlug}: an MCP server refused in a person's turn`, auth.botSlug);
+        return reply({ refused });
+      }
       default:
         if (isNotification || msg.method.startsWith("notifications/")) return null;
         return { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
@@ -589,6 +613,12 @@ export function createBotTools({
   return { callTool, handleRpc, ready };
 }
 export type BotTools = ReturnType<typeof createBotTools>;
+
+/** The audit row of a line `log` was given. Whose it is comes with the line, never from its words. */
+export function toolAudit(line: string, botSlug: string) {
+  const [, action, target] = /^\S+:\s+(\S+)\s*(.*)$/.exec(line) ?? [];
+  return { botSlug, action: action ?? "mcp.tool", target: target || null, status: "ok" as const };
+}
 
 function hostOf(url: string) {
   try {

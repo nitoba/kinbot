@@ -49,7 +49,8 @@ export function roleText(role: unknown): string {
 }
 
 export const actorName = (entry: LogEntryView) =>
-  entry.actor.name || t(entry.actor.serverOwner ? "orgLog.serverOwner" : "orgLog.someone");
+  entry.actor.name ||
+  t(entry.actor.bot ? "orgLog.someBot" : entry.actor.serverOwner ? "orgLog.serverOwner" : "orgLog.someone");
 
 const money = (value: unknown) => (typeof value === "number" ? formatUsd(value) : "");
 
@@ -101,7 +102,7 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
     return value && typeof value === "object" && "name" in value ? given(text) : text;
   };
   const channel = roomNamed(name);
-  const item = named(name, details.item === "contact" ? "orgLog.aContact" : "orgLog.anItem");
+  const item = named(name, details.item === "contact" ? "orgLog.aContact" : "orgLog.aLogin");
   const subjectBot = named(name, "orgLog.aBot");
   /** A custom role's own name: the subject of a role's line is never a built-in one. */
   const roleName = named(name, "orgLog.aRole");
@@ -216,6 +217,8 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
         name: named(name, "orgLog.anApp"),
       });
     }
+    case "routine.taken-over":
+      return say("orgLog.routine.takenOver", { bot });
     case "routine.created":
     case "routine.changed":
     case "routine.deleted": {

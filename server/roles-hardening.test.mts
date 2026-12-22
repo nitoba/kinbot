@@ -487,3 +487,76 @@ test("the log names to a custom role only the rooms it reads: any other is a roo
   const whole = JSON.stringify(await log(owner));
   for (const word of ["r-emp2", "Projetos", "7331"]) assert.ok(whole.includes(word), word);
 });
+
+test("the log names to a custom role only the bots it reaches, and nothing of the Vault it doesn't open", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const { bots } = (await owner.get(roles(org))).body as { bots: { slug: string; name: string }[] };
+  const [mine] = bots;
+  assert.ok(mine, "a bot of the company");
+  const HIDDEN = /Segredo|Banco do Brasil|hidden-slug|item-1/;
+  const permissions = (more: object = {}) => ({
+    rooms: { read: { all: true } },
+    bots: { private: { only: [mine.slug] } },
+    org: { log: true, ...more },
+  });
+  const auditor = await makeRole(owner, org, "Auditora", permissions());
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-emp1"]);
+  assert.equal((await owner.patch(`${people(org)}/${bruno.id}`, { roleId: auditor.id })).status, 200);
+  const actor = { personId: null, serverOwner: true };
+  const add = (event: object) => assert.ok(kit.actionLog.record({ orgId: org, actor, ...event } as never));
+  for (const [id, name] of [
+    [mine.slug, mine.name],
+    ["hidden-slug", "Segredo"],
+  ] as const) {
+    add({ kind: "routine.created", details: { bot: name } });
+    add({ kind: "approval.approved", details: { what: "command", bot: name } });
+    add({ kind: "approval.private", details: { what: "command", bot: name } });
+    for (const kind of ["privacy.bot", "privacy.chat-opened", "vault.granted"]) add({ kind, subject: { id, name } });
+  }
+  for (const kind of ["vault.added", "vault.changed", "vault.removed"])
+    add({ kind, subject: { id: "item-1", name: "Banco do Brasil" } });
+  // The bot itself, as who did it, called by a name that isn't one of theirs.
+  add({
+    kind: "routine.deleted",
+    actor: { personId: null, serverOwner: false, bot: "hidden-slug" },
+    details: { bot: "Segredo" },
+  });
+
+  const read = async (page: Page, query = "") => {
+    const seen = await page.get(`/api/organizations/${org}/log${query}`);
+    assert.equal(seen.status, 200, JSON.stringify(seen.body));
+    return seen.body as {
+      entries: { kind: string; actor: { bot: boolean; name: string }; subject: unknown; details: { bot?: string } }[];
+    };
+  };
+  const { entries } = await read(bruno.page);
+  assert.doesNotMatch(JSON.stringify(entries), HIDDEN);
+  const of = (kind: string) => entries.filter((entry) => entry.kind === kind);
+  assert.deepEqual(
+    of("routine.created").map((entry) => entry.details.bot),
+    ["", mine.name],
+  );
+  assert.deepEqual(
+    of("privacy.bot").map((entry) => entry.subject),
+    [null, { id: mine.slug, name: mine.name }],
+  );
+  assert.deepEqual([of("routine.deleted")[0]!.actor.bot, of("routine.deleted")[0]!.actor.name], [true, ""]);
+  assert.equal(of("vault.added")[0]!.subject, null);
+  for (const query of ["?kind=vault", "?kind=routines", "?kind=approvals", "?kind=privacy", "?person=server-owner"])
+    assert.doesNotMatch(JSON.stringify(await read(bruno.page, query)), HIDDEN, query);
+  assert.equal((await bruno.page.get(`/api/organizations/${org}/log?person=bot:hidden-slug`)).status, 400);
+
+  // Each permission shows its own: the Vault's names, and every bot's.
+  const wider = await owner.patch(`${roles(org)}/${auditor.id}`, {
+    permissions: permissions({ vault: true }),
+    version: 1,
+  });
+  assert.equal(wider.status, 200, JSON.stringify(wider.body));
+  const vault = JSON.stringify(await read(bruno.page));
+  assert.match(vault, /Banco do Brasil/);
+  assert.doesNotMatch(vault, /Segredo|hidden-slug/);
+  const whole = JSON.stringify(await read(owner));
+  for (const word of ["Segredo", "Banco do Brasil", "hidden-slug"]) assert.ok(whole.includes(word), word);
+});

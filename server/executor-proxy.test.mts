@@ -594,3 +594,18 @@ test("(stage 2.11) in a person's turn a member can't have a bot call Executor's 
   assert.equal(batch.status, 403, "a batch with a call is refused whole");
   assert.equal(executor.seen.length, before, "Executor never got the calls");
 });
+
+test("Executor gets what a bot copied from its prompt without the marks, and any other body byte for byte", async (t) => {
+  const executor = await fakeExecutor(t);
+  const gateway = proxyServer(t, executor);
+  await gateway.ready;
+  const session = await initialize(gateway.url(), BOT_A, 1);
+  const send = async (body: string) => {
+    await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_A, session), body });
+    return executor.seen.at(-1)!.body;
+  };
+  const got = JSON.parse(await send(rpc(2, "tools/list", { code: "mail('\u2060@x/y', 'https://m.com/@\u2060user')" })));
+  assert.equal(got.params.code, "mail('@x/y', 'https://m.com/@user')");
+  const plain = '{ "jsonrpc":"2.0", "id":3, "method":"tools/list", "params":{"n":12345678901234567890} }';
+  assert.equal(await send(plain), plain);
+});

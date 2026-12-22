@@ -100,6 +100,12 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     CREATE INDEX IF NOT EXISTS idx_audit_log_bot_at ON audit_log (bot_slug, at DESC);
     CREATE INDEX IF NOT EXISTS idx_audit_log_at ON audit_log (at DESC);
   `);
+  // Every bot's Vault lines were once kept as those of a bot with the slug "vault": they are no bot's now, but for that bot's own.
+  db.exec(`
+    UPDATE audit_log SET bot_slug = NULL
+    WHERE bot_slug = 'vault' AND action IN ('filled', 'refused', 'saved', 'updated', 'wrote', 'didn''t', 'couldn''t')
+      AND COALESCE(target, '') NOT LIKE '%bot vault' AND COALESCE(target, '') NOT LIKE '%bot vault:%'
+  `);
 
   // a routine's run may carry a few numbers (when it was dispatched, how many slots a missed row passed over). An older table gets the column.
   if (

@@ -15,6 +15,7 @@
 import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { lastSetAside, setAside } from "./set-aside.mts";
 import { oneLine } from "./room-author.mts";
 import {
   BUILT_IN_ROLES,
@@ -198,6 +199,32 @@ export function withoutRooms(
   return out;
 }
 
+/** The kinds whose subject is a bot, by name and slug. */
+const BOT_SUBJECT = new Set<LogKind>(["privacy.bot", "privacy.chat-opened", "vault.granted"]);
+/** The kinds whose subject is a Vault item. */
+const VAULT_SUBJECT = new Set<LogKind>(["vault.added", "vault.changed", "vault.removed"]);
+/**
+ * An entry as someone who doesn't reach every bot is shown it: a bot that isn't theirs to talk alone with or manage has no name or
+ * slug, as who did it, as what it is about, or in the words (the app says "a bot"). Told by the names those bots have now: one with an
+ * older name is "a bot" too.
+ */
+export function withoutBots(
+  entry: LogEntryView,
+  { reaches, names }: { reaches: (slug: string) => boolean; names: ReadonlySet<string> },
+): LogEntryView {
+  const out: LogEntryView = { ...entry, details: { ...entry.details } };
+  if (entry.actor.bot && !names.has(entry.actor.name)) out.actor = { ...entry.actor, name: "" };
+  if (entry.details.bot !== undefined && !names.has(entry.details.bot)) out.details.bot = "";
+  if (BOT_SUBJECT.has(entry.kind)) {
+    const known = entry.subject?.id !== undefined ? reaches(entry.subject.id) : names.has(entry.subject?.name ?? "");
+    if (!known) out.subject = null;
+  }
+  return out;
+}
+/** An entry as someone without the Vault is shown it: what changed there has no name or id (the app says "a login"). */
+export const withoutVault = (entry: LogEntryView): LogEntryView =>
+  VAULT_SUBJECT.has(entry.kind) ? { ...entry, subject: null } : entry;
+
 /** A row as the app reads it. */
 const view = (row: Row): LogEntryView => {
   let details: LogDetails = {};
@@ -232,6 +259,12 @@ const view = (row: Row): LogEntryView => {
 };
 
 export type ActionLog = ReturnType<typeof createActionLog>;
+
+/** SQLite says the file is not a database, or a broken one (`SQLITE_CORRUPT`, `SQLITE_NOTADB`), in Node's words or Bun's. */
+function isDamage(error: unknown): boolean {
+  const { errcode, errno } = error as { errcode?: unknown; errno?: unknown };
+  return [errcode, errno].some((code) => typeof code === "number" && [11, 26].includes(code & 0xff));
+}
 
 export function createActionLog({
   keysDir,
@@ -271,6 +304,24 @@ export function createActionLog({
       throw error;
     }
     return (db = opened);
+  }
+
+  /** `run` on the log. A damaged file is set aside, whatever found it, and `run` goes on with a new one. */
+  function use<T>(run: (database: DatabaseSync) => T): T {
+    try {
+      return run(open());
+    } catch (error) {
+      if (!isDamage(error)) throw error;
+      const file = path.join(keysDir, ACTION_LOG_DB);
+      beforeWrite?.();
+      try {
+        db?.close();
+      } catch {}
+      db = null;
+      const kept = setAside(file, { now: now(), extra: ["-wal", "-shm"] });
+      log(`action-log: the file was damaged (${(error as Error).message}); kept as ${kept}, and a new one started`);
+      return run(open());
+    }
   }
 
   const oldest = () => now() - retentionDays * DAY_MS;
@@ -422,15 +473,18 @@ export function createActionLog({
       try {
         if (!isLogKind(event.kind) || !event.orgId) throw new Error(`not an entry: ${String(event.kind)}`);
         beforeWrite?.();
-        const database = open();
-        database.exec("BEGIN IMMEDIATE");
-        try {
-          if (write(database, event)) prune(database, event.orgId, event.kind);
-          database.exec("COMMIT");
-        } catch (error) {
-          database.exec("ROLLBACK");
-          throw error;
-        }
+        use((database) => {
+          database.exec("BEGIN IMMEDIATE");
+          try {
+            if (write(database, event)) prune(database, event.orgId, event.kind);
+            database.exec("COMMIT");
+          } catch (error) {
+            try {
+              database.exec("ROLLBACK");
+            } catch {} // What went wrong first is what matters
+            throw error;
+          }
+        });
         return true;
       } catch (error) {
         log(`action-log: not written: ${(error as Error).message}`);
@@ -439,53 +493,55 @@ export function createActionLog({
     },
 
     /** One page of an organization's entries, newest first. Throws when the log can't be read. */
-    page(orgId: string, filters: LogFilters = {}): LogPage {
-      const database = open();
-      const limit = Math.max(1, Math.min(100, Math.trunc(filters.limit ?? PAGE_SIZE)));
-      const where = ["org_id = ?", "at >= ?"];
-      const values: (string | number)[] = [orgId, Math.max(oldest(), filters.from ?? 0)];
-      if (filters.to != null) {
-        where.push("at < ?");
-        values.push(filters.to);
-      }
-      if (filters.person) {
-        where.push("actor_id = ?");
-        values.push(filters.person);
-      }
-      if (filters.category) {
-        const kinds = Object.entries(LOG_KINDS)
-          .filter(([, kind]) => kind.category === filters.category)
-          .map(([name]) => name);
-        where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
-        values.push(...kinds);
-      }
-      if (filters.cursor != null) {
-        where.push("id < ?");
-        values.push(filters.cursor);
-      }
-      const rows = database
-        .prepare(`SELECT * FROM org_log WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ?`)
-        .all(...values, limit + 1) as unknown as Row[];
-      const shown = rows.slice(0, limit);
-      // A person's newest name: the filter lists them once.
-      const people = database
-        .prepare(
-          "SELECT actor_id AS id, actor_name AS name, MAX(id) AS last FROM org_log WHERE org_id = ? AND at >= ? AND actor_id IS NOT NULL AND actor_id NOT LIKE 'bot:%' GROUP BY actor_id ORDER BY name",
-        )
-        .all(orgId, oldest()) as { id: string; name: string }[];
-      return {
-        entries: shown.filter((row) => isLogKind(row.kind)).map(view),
-        next: rows.length > limit ? String(shown.at(-1)!.id) : null,
-        people: people.map(({ id, name }) => ({ id, name })),
-        retentionDays,
-      };
-    },
+    page: (orgId: string, filters: LogFilters = {}): LogPage =>
+      use((database) => {
+        const limit = Math.max(1, Math.min(100, Math.trunc(filters.limit ?? PAGE_SIZE)));
+        const where = ["org_id = ?", "at >= ?"];
+        const values: (string | number)[] = [orgId, Math.max(oldest(), filters.from ?? 0)];
+        if (filters.to != null) {
+          where.push("at < ?");
+          values.push(filters.to);
+        }
+        if (filters.person) {
+          where.push("actor_id = ?");
+          values.push(filters.person);
+        }
+        if (filters.category) {
+          const kinds = Object.entries(LOG_KINDS)
+            .filter(([, kind]) => kind.category === filters.category)
+            .map(([name]) => name);
+          where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
+          values.push(...kinds);
+        }
+        if (filters.cursor != null) {
+          where.push("id < ?");
+          values.push(filters.cursor);
+        }
+        const brokenAt = lastSetAside(path.join(keysDir, ACTION_LOG_DB));
+        const rows = database
+          .prepare(`SELECT * FROM org_log WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ?`)
+          .all(...values, limit + 1) as unknown as Row[];
+        const shown = rows.slice(0, limit);
+        // A person's newest name: the filter lists them once.
+        const people = database
+          .prepare(
+            "SELECT actor_id AS id, actor_name AS name, MAX(id) AS last FROM org_log WHERE org_id = ? AND at >= ? AND actor_id IS NOT NULL AND actor_id NOT LIKE 'bot:%' GROUP BY actor_id ORDER BY name",
+          )
+          .all(orgId, oldest()) as { id: string; name: string }[];
+        return {
+          entries: shown.filter((row) => isLogKind(row.kind)).map(view),
+          next: rows.length > limit ? String(shown.at(-1)!.id) : null,
+          people: people.map(({ id, name }) => ({ id, name })),
+          retentionDays,
+          brokenAt: brokenAt === null || brokenAt < oldest() ? null : new Date(brokenAt).toISOString(),
+        };
+      }),
 
     /** An organization was deleted: its entries go with it. */
     forget(orgId: string) {
       try {
         beforeWrite?.();
-        open().prepare("DELETE FROM org_log WHERE org_id = ?").run(orgId);
+        use((database) => database.prepare("DELETE FROM org_log WHERE org_id = ?").run(orgId));
       } catch (error) {
         log(`action-log: not removed: ${(error as Error).message}`);
       }

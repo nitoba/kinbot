@@ -117,6 +117,21 @@ export function readAuthor(value: unknown): MessageAuthor | null {
   };
 }
 
+/**
+ * Whose a room's turn is, for what the bot may do in it. Null: the server owner's or a program's, as a message with no author is. An
+ * author that can't be read isn't the owner: it is somebody who may do nothing. In a private chat it is always the chat's person.
+ */
+export function turnAuthor(
+  room: { privateChat?: unknown },
+  turn: { author?: unknown; fromKey?: string },
+): MessageAuthor | null {
+  if (turn.fromKey) return null;
+  const author = readAuthor(turn.author);
+  if (author || (!room.privateChat && (turn.author === undefined || turn.author === null))) return author;
+  const personId = (room.privateChat as { personId?: unknown } | undefined)?.personId;
+  return { personId: typeof personId === "string" ? personId : "", name: "", serverOwner: false, role: null };
+}
+
 /** Whether a message is a person's (not the server owner's own): the bots they reach are the ones that can be shared. */
 export const isGuest = (author: MessageAuthor | null | undefined): author is MessageAuthor =>
   Boolean(author && !author.serverOwner);

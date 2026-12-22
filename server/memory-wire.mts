@@ -1,7 +1,7 @@
 // Bot memory on Kinbot's own ai-memory, wired from what the gateway already has (issue #112, step 1). gateway.mts only
 // calls this and mounts what it returns; the pieces are memory-*.mts: the pinned release, the process and its keys, the
 // copy of the Markdown files, search, the bot tools, the routes and the Health row.
-import { createMemoryMcpTools } from "./memory-mcp.mts";
+import { createMemoryMcpTools, type GuestPages } from "./memory-mcp.mts";
 import { createMemoryRoutes } from "./memory-routes.mts";
 import { createMemorySearch } from "./memory-search.mts";
 import { createMemoryStore, type StoreDeps } from "./memory-store.mts";
@@ -24,6 +24,7 @@ export function createMemoryWire({
   mask,
   maskSnippet,
   sharedFor,
+  guest,
 }: {
   home: string;
   keysDir: string;
@@ -47,6 +48,8 @@ export function createMemoryWire({
   maskSnippet?: (text: string) => string;
   /** (#306) Whether a bot's organization's shared memory is the searchable one (the first organization's). */
   sharedFor?: (slug: string) => boolean;
+  /** What the people the bot works for right now may be given of its memory; null in the server owner's turn. */
+  guest?: (slug: string) => Promise<GuestPages | null>;
 }) {
   // The sync is made after the store, but the store's `onReady` needs it: one late-bound call.
   let sync: ReturnType<typeof createMemorySync> | null = null;
@@ -83,7 +86,7 @@ export function createMemoryWire({
       await store.forgetBot(slug).catch((error) => log(`memory: couldn't forget ${slug}: ${(error as Error).message}`));
     },
     /** The bot tools, or null while memory search isn't on this machine (off, or not installed). */
-    tools: createMemoryMcpTools({ search, log }),
+    tools: createMemoryMcpTools({ search, guest, log }),
     enabled: () => store.enabled(),
     routes: createMemoryRoutes({ search, botExists, send, mask, maskSnippet }),
     status: () => store.status(),

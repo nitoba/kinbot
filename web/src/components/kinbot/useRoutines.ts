@@ -8,6 +8,7 @@ import { displayTimezone } from "../../lib/routines";
 import { routineViews, routineZone, runThreadOf, zoneNote } from "../../lib/kinbot/routines";
 import { refreshRoutineHealth, useRoutineHealth, watchRoutineHealth } from "../../lib/kinbot/routineHealthStore";
 import { loadRoutineChecks, useRoutineChecks } from "../../lib/kinbot/routineChecks";
+import { loadRoutineAuthors, useRoutineAuthors } from "../../lib/kinbot/routineAuthors";
 import { refreshRoutineAlerts, refreshRoutineRuns, useApp } from "../../store";
 import { useWorkRows } from "../useWorkOverview";
 import { useNow } from "./useNeedsYou";
@@ -46,6 +47,12 @@ export function useRoutines() {
   // Another device may have linked a routine or changed its alerts; the gateway holds the runs it has seen.
   useEffect(() => void refreshRoutineAlerts(), []);
   useEffect(() => void loadRoutineChecks(), []);
+  // (custom roles) Whose each routine is: asked again when T3 turned one on or off, as Kinbot does when a person's access changes.
+  const authors = useRoutineAuthors((s) => s.authors);
+  const switches = tasks.map((task) => `${task.id}\u0000${task.enabled}`).join("\n");
+  useEffect(() => {
+    if (switches) void loadRoutineAuthors();
+  }, [switches]);
   // Re-asked when a task appears or ran again: the gateway answers from the runs it has seen.
   const known = tasks.map((task) => `${task.id}\u0000${task.lastRunAt ?? ""}`).join("\n");
   useEffect(() => {
@@ -79,12 +86,12 @@ export function useRoutines() {
 
   return useMemo(
     () => ({
-      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone, missed, held }),
+      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone, missed, held, authors }),
       now,
       zone,
       zoneNote: note,
       loaded,
     }),
-    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed, held],
+    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed, held, authors],
   );
 }

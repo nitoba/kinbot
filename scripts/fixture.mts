@@ -780,8 +780,10 @@ export async function createFixture({
   let child: ChildProcessByStdio<null, Readable, Readable> | undefined;
   let closed = false;
   let logs = "";
-  const memoryBin = scenario === "memory" ? await testBinary() : null;
-  if (scenario === "memory" && !memoryBin)
+  // FIXTURE_MEMORY: memory search in another scenario, over what the test wrote.
+  const wantsMemory = scenario === "memory" || process.env.FIXTURE_MEMORY === "1";
+  const memoryBin = wantsMemory ? await testBinary() : null;
+  if (wantsMemory && !memoryBin)
     throw new Error("The memory scenario needs the pinned ai-memory (memory-testbin.mts).");
   // With no port asked for, the gateway's first start takes any free one (PORT=0) and says which, so no
   // other listener can take it between a choice and the bind. Restarts keep that port, and with it the URL.

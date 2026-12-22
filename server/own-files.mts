@@ -2,6 +2,7 @@
 // its thread's; and of Claude's own folder, a copy of its own. Kept in `$KINBOT_HOME/bot-sessions`, which the wrapper hides and mounts
 // the session's parts of (docs/design/ISOLATION.md):
 //   threads/<thread id>/attachments, secrets   links to T3's files: the relay links the first, the gateway the second
+//                       plans, tmp             the plans Claude wrote in it; a link to its temporary files (`tempStep`)
 //   claude/<Claude's name for the folder it starts in>.<which folder that is>/...   Claude's folders (`KEPT`), and its `.claude.json`; another account's
 //                                              (`accountsStep`) in `at<its folder's name>/`; `.of` names the folder
 // The steps are shell for the wrapper (`renderWrapper`), each ending in `;`. They set `e` (Claude's name for the folder), `c` (that
@@ -38,6 +39,8 @@ const KEPT = [
   "agent-memory",
   "scheduled-tasks",
 ];
+/** The ones of those that only the same conversation needs, and no `Read` rule can guard: a file under one couldn't be written either. */
+const KEPT_BY_THREAD = ["plans"];
 /** Folders a session fills for itself: empty in each. `sessions`, `daemon` and `ide` hold keys that reach other running sessions. */
 const FRESH = [
   "sessions",
@@ -69,6 +72,34 @@ export const claudeLockedPaths = ({ dir, others }: ClaudePaths) => ({
     ["CLAUDE.md", "settings.json", "settings.local.json", "remote-settings.json"].map((name) => path.join(one, name)),
   ),
 });
+
+/**
+ * What Claude keeps of conversations, in every account, for the rules on a bot's own tools: the wrapper leaves a session this bot's part of
+ * it, which is every conversation of the bot's, the owner's among them. Claude itself reads and writes these outside its sandbox, so
+ * resuming, `/compact` and undoing an edit go on. Checked with Claude Code 2.1.346 (docs/design/ISOLATION.md):
+ *   `hidden`  no command reads them
+ *   `unread`  nor do Read, Grep, Glob and a file named with `@`. Not all of `projects`: `tool-results` in it holds an output too long
+ *             for the conversation, which Claude has the bot read; no rule stops a list of those folders (`@folder/`) and leaves that
+ *             (`prompt-words.mts` stops other people's `@`). Nor `plans`: a file under a `Read` rule can't be written, and plan mode
+ *             writes there. Each conversation has its own instead (`KEPT_BY_THREAD`).
+ *   `unwritten`  nor written: a line put in a transcript is read back as what was said.
+ */
+export function claudeConversationRules({ dir, others }: ClaudePaths, realPath: (file: string) => string) {
+  /** The folder in every account, also by where a link leads. */
+  const at = (name: string) =>
+    [dir, ...others].map((one) => path.join(one, name)).flatMap((one) => [...new Set([one, realPath(one)])]);
+  const projects = at("projects");
+  return {
+    hidden: [...projects, ...KEPT.flatMap(at)],
+    unread: [
+      ...projects.flatMap((one) =>
+        ["*.jsonl*", "memory/**", "session-memory/**"].map((inside) => `${one}/**/${inside}`),
+      ),
+      ...KEPT.filter((name) => !KEPT_BY_THREAD.includes(name)).flatMap((name) => at(name).map((one) => `${one}/**`)),
+    ],
+    unwritten: projects.map((one) => `${one}/**`),
+  };
+}
 
 /** What an account's folder lends a session that runs on another one, whose own may link here. The rest of it is not there. */
 const LENT = [
@@ -180,7 +211,7 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
     `for n in ${LOCKED_DIRS.join(" ")} CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${quote(botSettings)} "$p" "$@";`,
     `p=$(readlink -f -- "$a/projects") && [ -d "$p" ] && ! holds "$p" && { if [ -n "$e" ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
     `for n in ${[...KEPT, ...FRESH].join(" ")}; do mkdir -p -m 700 -- "$a/$n" 2>/dev/null; p=$(readlink -f -- "$a/$n") && [ -d "$p" ] && ! holds "$p" || continue; `,
-    `case "$n" in ${KEPT.join(" | ")}) [ -n "$g" ] && room "$g/$n" && { set -- --bind "$g/$n" "$p" "$@"; continue; } ;; esac; set -- --tmpfs "$p" "$@"; done;`,
+    `case "$n" in ${KEPT_BY_THREAD.join(" | ")}) [ -n "$V" ] && room "$V/$n" && { set -- --bind "$V/$n" "$p" "$@"; continue; } ;; ${KEPT.filter((name) => !KEPT_BY_THREAD.includes(name)).join(" | ")}) [ -n "$g" ] && room "$g/$n" && { set -- --bind "$g/$n" "$p" "$@"; continue; } ;; esac; set -- --tmpfs "$p" "$@"; done;`,
     `[ -e "$a/history.jsonl" ] || ( umask 077; : > "$a/history.jsonl" ) 2>/dev/null; for f in ${EMPTY.map((name) => `"$a/${name}"`).join(" ")}; do ${empty('"$f"')}; done; ${copies('"$a/.claude.json"')};`,
     `case "$Z$N$O" in "$N$a$N") j=$(readlink -f -- ${quote(config)}) || j=; f=$a/.claude.json; l=$j; [ -n "$C" ] && { f=$(readlink -f -- "$f"); l=$f; }; [ -e "$f" ] || [ -n "$C" ] || ( umask 077; echo '{}' > "$f" ) 2>/dev/null;`,
     `[ -f "$l" ] && { if [ -n "$g" ] && [ ! -L "$g/claude.json" ] && [ -f "$f" ] && [ ! -L "$f" ] && ${seed('--seed "$l" "$g/claude.json" "$w"')} && [ -f "$g/claude.json" ]; then set -- --bind "$g/claude.json" "$f" "$@"; [ -n "$C" ] || set -- --setenv CLAUDE_CONFIG_DIR ${quote(dir)} "$@"; [ "$j" = "$f" ] || [ ! -f "$j" ] || set -- --dev-bind /dev/null "$j" "$@"; else echo "kinbot-claude: $l couldn't be kept from this session." >&2; fi; } ;; esac;`,
@@ -190,6 +221,47 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
     `${copies(quote(config))};`,
   ].join(" ");
 };
+
+/**
+ * What programs keep in a temporary folder, by user, for every session and terminal of that user: the output of Claude's background
+ * commands and its scratch files, the sockets its sessions and daemon take messages on, and the ones T3 Code's and OpenCode's terminals
+ * answer on, which type in a shell outside the sandbox.
+ */
+const PRIVATE_TEMP = [
+  "claude-UID",
+  "claude-host-UID",
+  "cc-daemon-UID",
+  "cc-socks",
+  "cc-socks-UID",
+  "t3code-UID",
+  "opencode-pty-UID",
+];
+/** Files other sessions left for themselves at the top of it: what was pasted, sent and read there. */
+const PRIVATE_TEMP_FILES = ["claude-paste-", "claude-upload-", "claude-pdf-"];
+/** Whether `file` (a real path) in the temporary folder `root` is one a bot's session doesn't see (`tempStep`). */
+export function privateTemp(file: string, root: string, uid = process.getuid?.() ?? 0): boolean {
+  const [top = ""] = path.relative(realpathSync(root), file).split(path.sep);
+  return (
+    PRIVATE_TEMP.some((name) => name.replace("UID", String(uid)) === top) ||
+    PRIVATE_TEMP_FILES.some((start) => top.startsWith(start))
+  );
+}
+
+/** `si`: the conversation Claude opens, from the arguments T3 gives it (`$@`, before anything is put in front); empty when not said. */
+export const sessionIdStep = `si=; sr=; sn=; for a in "$@"; do case "$sn" in id) si=$a ;; resume) sr=$a ;; esac; sn=; case "$a" in --session-id) sn=id ;; --session-id=*) si=\${a#*=} ;; --resume | -r) sn=resume ;; --resume=*) sr=\${a#*=} ;; esac; done; si=\${si:-$sr}; case "$si" in *[!0-9a-f-]*) si= ;; esac`;
+
+/**
+ * Those of `PRIVATE_TEMP` as empty folders of the session's own, in every temporary folder Claude may use (`tq`: the one it does) and the
+ * user's runtime folder. A folder that isn't there is made first, or one made while the session runs would show. The conversation's own
+ * part of Claude's is put back at the same path, so what it leaves there is still there when it goes on, and T3, outside, can show a
+ * picture the bot made in it; `tmp` in the thread's view says which it is (`t3-tools-proxy.mts`). After `e` and `V`. Its own names start
+ * with `t`, but for `tt`, `tb` and `td`. `tp`: closed to other users, where bubblewrap can (0.5 on); only this session sees them anyway.
+ */
+export const tempStep =
+  `tp=; "$BWRAP" --die-with-parent --dev-bind / / --perms 0700 --tmpfs /tmp -- true >/dev/null 2>&1 && tp="--perms 0700"; tu=$(id -u); tq=$(readlink -f -- "\${CLAUDE_CODE_TMPDIR:-\${TMPDIR:-/tmp}}"); for tr in /tmp "\${TMPDIR:-}" "\${CLAUDE_CODE_TMPDIR:-}" "\${XDG_RUNTIME_DIR:-/run/user/$tu}"; do tr=$(readlink -f -- "$tr") && [ -d "$tr" ] && [ -w "$tr" ] || continue; ` +
+  `tx=$(readlink -f -- "\${XDG_RUNTIME_DIR:-/run/user/$tu}"); for tn in ${PRIVATE_TEMP.map((name) => name.replace("UID", "$tu")).join(" ")}; do [ "$tr" = "$tx" ] && case "$tn" in cc-*) ;; *) continue ;; esac; mkdir -m 700 -- "$tr/$tn" 2>/dev/null; tf=$(readlink -f -- "$tr/$tn") && [ -d "$tf" ] && [ -O "$tf" ] && ! holds "$tf" || continue; ` +
+  `[ "$tr/$tn" = "$tq/claude-$tu" ] && [ -n "$e" ] && [ -n "$si" ] && room "$tf/$e" && room "$tf/$e/$si" && { set -- --bind "$tf/$e/$si" "$tf/$e/$si" "$@"; [ -n "$V" ] && ln -sfn -- "$tf/$e/$si" "$V/tmp"; }; set -- $tp --tmpfs "$tf" "$@"; done; ` +
+  `for tf in ${PRIVATE_TEMP_FILES.map((start) => `"$tr"/${start}*`).join(" ")}; do [ -O "$tf" ] && [ ! -L "$tf" ] || continue; if [ -d "$tf" ]; then set -- --tmpfs "$tf" "$@"; elif [ -f "$tf" ]; then set -- --dev-bind /dev/null "$tf" "$@"; fi; done; done;`;
 
 const SECRET = /^[0-9a-f]{32}$/;
 /** The names of `request_secret`'s files in what T3 answered. */

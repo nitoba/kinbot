@@ -1,12 +1,13 @@
 // T3's tools for an isolated bot, through the gateway: what each bot reaches, with a T3 made up here (docs/design/ISOLATION.md).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
+import type { GuestTurn } from "./guest-turn-tools.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { rewriteLine } from "./t3-tools-relay.mts";
 import { checkT3Call, filterT3Result, filterT3Tools } from "./t3-tools-rules.mts";
@@ -499,7 +500,8 @@ const post = (url: string, bearer: string, body: unknown, headers = {}) =>
   });
 
 /** A T3 that says what reached it, the proxy in front of it, and how to ask the proxy. */
-async function serve(t: TestContext, guard?: (slug: string, name: string) => Promise<string | null>) {
+type ProxyOptions = Parameters<typeof createT3ToolsProxy>[0];
+async function serve(t: TestContext, guard?: ProxyOptions["guard"], more: Partial<ProxyOptions> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const folder = path.join(root, "alpha");
@@ -560,6 +562,7 @@ async function serve(t: TestContext, guard?: (slug: string, name: string) => Pro
     log: (line) => logged.push(line),
     now: () => now,
     ...(guard ? { guard } : {}),
+    ...more,
   });
   const gateway = http.createServer((req, res) => void proxy.handle(req, res, new URL(req.url!, "http://x").pathname));
   const t3Port = await listen(t3);
@@ -584,7 +587,7 @@ async function serve(t: TestContext, guard?: (slug: string, name: string) => Pro
     (
       await post(base, TOKEN, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } })
     ).json();
-  return { base, post, open, call, seen, logged, folder, later: (ms: number) => (now += ms) };
+  return { base, post, open, call, seen, logged, folder, serves: proxy.serves, later: (ms: number) => (now += ms) };
 }
 
 test("a session's calls go to T3 with T3's bearer; a refused one never does, and is logged without what it asked", async (t) => {
@@ -646,6 +649,37 @@ test("(stage 2.11) in a person's turn a tool their role doesn't allow is refused
   assert.deepEqual(asked, ["alpha:t3_thread_read"]);
 });
 
+const turn = (personId: string): GuestTurn => ({
+  author: { personId, name: personId, serverOwner: false, role: "admin" },
+  roomId: null,
+  privateChat: false,
+  orgId: "org",
+  threadId: "a-main",
+});
+test("(custom roles) whom a call is for is asked once, by its conversation: what it may do, reads and makes go by one answer", async (t) => {
+  const asked: unknown[] = [];
+  const given: string[][] = [];
+  const saw = (turns: readonly GuestTurn[]) => void given.push(turns.map(({ author }) => author.personId));
+  let answers: GuestTurn[][] | null = [[turn("rita")], []]; // Her turn ends right after the first question
+  const { open, call } = await serve(t, async (_slug, _name, turns) => (saw(turns), null), {
+    working: async (slug, threadId) => {
+      asked.push([slug, threadId]);
+      if (!answers) throw new Error("T3 is away");
+      return answers.shift()!;
+    },
+    reader: async (_slug, _threadId, turns) => (saw(turns), null),
+    routineCall: async (_slug, _name, _args, turns) => (saw(turns), null),
+  });
+  assert.equal((await open()).status, 200);
+  await call("schedule_task", { prompt: "x", schedule: { type: "interval", everyMs: 3_600_000 } });
+  assert.deepEqual(asked, [["alpha", "a-main"]]);
+  assert.deepEqual(given, [["rita"], ["rita"], ["rita"]]);
+  answers = null;
+  given.length = 0;
+  assert.match(JSON.stringify(await call("t3_thread_list", {})), /couldn't check/);
+  assert.deepEqual(given, []);
+});
+
 test("a secret the person typed is put where the session that asked reads it; a page reaches T3 with no file named (#178)", async (t) => {
   const s = await serve(t);
   const root = path.dirname(s.folder);
@@ -698,6 +732,56 @@ test("a secret the person typed is put where the session that asked reads it; a 
   }
 });
 
+const image = (file: string) => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "IMAGE");
+  return file;
+};
+test("a page shows the session's own temporary files and no other conversation's", needsSandboxHost, async (t) => {
+  const s = await serve(t);
+  const root = path.dirname(s.folder);
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = path.join(root, "tmp");
+  t.after(() => void (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)));
+  const claude = path.join(root, "tmp", `claude-${process.getuid!()}`, "-alpha");
+  const own = image(path.join(claude, "mine", "scratchpad", "a.png"));
+  const other = image(path.join(claude, "theirs", "scratchpad", "a.png"));
+  const pasted = image(path.join(root, "tmp", "claude-paste-0a", "a.png"));
+  const plain = image(path.join(root, "tmp", "chart.png"));
+  const view = path.join(root, "bot-sessions", "threads", "a-main");
+  mkdirSync(view, { recursive: true });
+  symlinkSync(path.join(claude, "mine"), path.join(view, "tmp"));
+  await s.open({ view });
+  const shows = async (file: string) =>
+    (await s.call("html_render", { html: `<img src="${file}">` })).result.ok === true;
+  assert.deepEqual(await Promise.all([own, plain, other, pasted].map(shows)), [true, true, false, false]);
+  await s.open({ view: "" });
+  assert.equal(await shows(own), false, "nobody says it is this session's");
+});
+
+test("what a helper is told names no file", async (t) => {
+  const s = await serve(t);
+  await s.open();
+  await s.call("delegate_task", { task: "read @~/.claude/projects/", role: "research" });
+  assert.deepEqual(s.seen.at(-1)!.message.params.arguments, {
+    task: "read \u2060@~/.claude/projects/",
+    role: "research",
+  });
+});
+
+test("what a bot copied from its prompt goes out of T3's tools as it was written, and a prompt gets its marks again", async (t) => {
+  const s = await serve(t);
+  await s.open({ up: ["notes"] });
+  const [J, was] = ["\u2060", () => s.seen.at(-1)!.message.params.arguments];
+  await s.call("html_render", { html: `npm i ${J}@x/y @${J}Alpha`, options: [`$${J}HOME`] });
+  assert.deepEqual(was(), { html: "npm i @x/y @Alpha", options: ["$HOME"] });
+  await s.call("delegate_task", { task: `https://m.com/@${J}user read @${J}~/a` });
+  assert.deepEqual(was(), { task: `https://m.com/@user read ${J}@~/a` });
+  const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "send", arguments: { a: `${J}@b` } } };
+  assert.equal((await s.post(`${s.base}/up/notes`, TOKEN, call)).status, 200);
+  assert.deepEqual(was(), { a: "@b" }, "to the owner's servers too");
+});
+
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {
   const s = await serve(t);
   await s.open();
@@ -720,6 +804,45 @@ test("only MCP's own messages pass, one a request, and the stream stays open", a
   assert.equal(s.seen.at(-1)!.url, "/mcp/up/notes");
   assert.equal((await s.post(`${s.base}/up/other`, TOKEN, {})).status, 404);
   assert.equal((await s.post(s.base, TOKEN, {}, { "x-forwarded-for": "1.2.3.4" })).status, 403);
+});
+
+test("one of the owner's servers behind T3 needs in a person's turn what Executor does; Kinbot's own check themselves", async (t) => {
+  let refusal: string | null = "only an admin of the organization may have you do this";
+  const s = await serve(t, undefined, { upGuard: async (slug) => (assert.equal(slug, "alpha"), refusal) });
+  await s.open({ up: ["notes", "bot"] });
+  const ask = (name: string, body: unknown) => s.post(`${s.base}/up/${name}`, TOKEN, body);
+  const read = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get", arguments: {} } };
+  const reached = s.seen.length;
+  for (const method of ["tools/call", "resources/read", "prompts/get", "something/new"]) {
+    const { id, result } = await (await ask("notes", { ...read, method })).json();
+    assert.deepEqual([id, result.isError], [3, true], method);
+    assert.match(result.content[0].text, /only an admin/);
+  }
+  assert.equal(
+    (await ask("notes", [{ jsonrpc: "2.0", id: 1, method: "ping" }, read])).status,
+    403,
+    "nor hidden in a batch",
+  );
+  assert.equal((await ask("notes", "{nope")).status, 400);
+  assert.equal(s.seen.length, reached, "T3 never got one");
+  assert.deepEqual([...new Set(s.logged)], ["[t3-tools] alpha: notes refused"]);
+  for (const method of ["initialize", "notifications/initialized", "tools/list"])
+    assert.equal((await ask("notes", { jsonrpc: "2.0", id: 1, method })).status, 200, method);
+  assert.deepEqual(
+    (await (await ask("bot", read)).json()).result,
+    { ok: true },
+    "the gateway checks it where it lands",
+  );
+  refusal = null;
+  assert.deepEqual((await (await ask("notes", read)).json()).result, { ok: true });
+
+  assert.equal(s.serves("alpha", "a-main", "notes"), true);
+  for (const [slug, threadId, name] of [
+    ["beta", "a-main", "notes"],
+    ["alpha", "a-other", "notes"],
+    ["alpha", "a-main", "other"],
+  ])
+    assert.equal(s.serves(slug!, threadId!, name!), false);
 });
 
 test("a session whose relay went quiet is forgotten, and one that speaks again is back", async (t) => {

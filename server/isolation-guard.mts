@@ -2,14 +2,24 @@
 // (docs/design/ISOLATION.md). Deny by default: a tool that isn't listed here, a newer T3's included, is refused. The gateway copies
 // this file next to the wrapper (`$KINBOT_HOME/bin`, read-only for bots) and the hook runs it with Kinbot's own runtime. It reads the
 // hook's JSON on stdin and exits 2 with a reason to refuse the call; the command around it turns any other failure into 2 too.
+// In the bots' folder it also runs before a call to any MCP server that doesn't go through the gateway (`--outside <the bot's .mcp.json>`):
+// the owner's own servers in `~/.claude.json`, their claude.ai account's connectors. It asks the gateway whether the bot works for a
+// person of an organization right then; an answer that doesn't come is a no.
 // No imports beyond Node's: it runs from that copy.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** The name Claude gives each of T3's tools. */
 const PREFIX = "mcp__t3-code__";
 /** The hook's matcher: every one of T3's tools goes through the guard. */
 export const T3_TOOL_MATCHER = "^mcp__t3-code__";
+
+/** The servers whose every call the gateway checks itself: Claude starts them from its address only. */
+const GATEWAY_SERVERS = ["bot", "executor", "t3-code"];
+/** The matcher of the calls to every other MCP server, and of what reads any server's resources. */
+export const OUTSIDE_TOOL_MATCHER = `^mcp__(?!(?:${GATEWAY_SERVERS.join("|")})__)|McpResource`;
+/** The gateway's answer to that question, on the bots' own tool server. */
+export const OUTSIDE_METHOD = "kinbot/outside_server";
 
 const PREVIEW_TOOLS = [
   "t3_preview_list",
@@ -254,10 +264,52 @@ export function t3ToolVerdict(
   return relayed ? null : directVerdict(name, input, ownThreadId);
 }
 
+type HookEvent = { tool_name?: unknown; tool_input?: unknown; mcp_server?: { name?: unknown } };
+
+/** The server a call is to: as Claude says it, or by the tool's name. Empty when it is every server's (a list of resources). */
+export function serverOf(event: HookEvent): string {
+  if (typeof event.mcp_server?.name === "string") return event.mcp_server.name;
+  const named = /^mcp__(.+?)__/.exec(String(event.tool_name ?? ""))?.[1];
+  const asked = (event.tool_input as { server?: unknown } | null | undefined)?.server;
+  return named ?? (typeof asked === "string" ? asked : "");
+}
+
+const ASK_MS = 5_000;
+const NOT_ASKED =
+  "Kinbot didn't say whether this tool may run now. Carry on without it, or try again in a few seconds.";
+/** Why the gateway keeps this call out, or null. A gateway that is restarting is asked again for a while. */
+async function askGateway(configFile: string, event: HookEvent, threadId: string): Promise<string | null> {
+  const server = serverOf(event);
+  const { url, headers } = JSON.parse(readFileSync(configFile, "utf8")).mcpServers.bot;
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: OUTSIDE_METHOD, params: { server, threadId } });
+  const until = Date.now() + ASK_MS;
+  for (;;) {
+    try {
+      const answer = await fetch(url, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body,
+        signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
+      });
+      const refused = ((await answer.json()) as { result?: { refused?: unknown } }).result?.refused;
+      return refused === null ? null : typeof refused === "string" ? refused : NOT_ASKED;
+    } catch {
+      if (Date.now() + 500 > until) return NOT_ASKED;
+      await new Promise((next) => setTimeout(next, 500));
+    }
+  }
+}
+
 async function main() {
   let text = "";
   for await (const chunk of process.stdin) text += chunk;
-  const event = JSON.parse(text) as { tool_name?: unknown; tool_input?: unknown };
+  const event = JSON.parse(text) as HookEvent;
+  if (process.argv[2] === "--outside") {
+    const refused = await askGateway(process.argv[3]!, event, process.env.T3CODE_THREAD_ID ?? "");
+    if (!refused) process.exit(0);
+    process.stderr.write(`${refused}\n`);
+    process.exit(2);
+  }
   const input =
     event.tool_input && typeof event.tool_input === "object" && !Array.isArray(event.tool_input)
       ? (event.tool_input as Input)

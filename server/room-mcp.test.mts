@@ -12,6 +12,7 @@ import { createRoomEngine, promptFor } from "./room-turn.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
 import { later } from "./test-cleanup.mts";
 import type { MessageAuthor } from "./room-author.mts";
+import type { McpAuth } from "./vault-mcp.mts";
 
 const bots = ["alpha", "beta", "gamma"].map((slug) => ({
   slug,
@@ -30,8 +31,10 @@ async function setup(
     guestBlockers,
     guestMayAdd,
     privateRunning,
+    workingFor,
     ...options
   }: {
+    workingFor?: (auth: McpAuth) => Promise<MessageAuthor[]>;
     hasPending?: () => Promise<boolean>;
     privateRunning?: (slug: string) => Promise<boolean>;
     projection?: (threadId: string) => Promise<unknown>;
@@ -87,6 +90,7 @@ async function setup(
     ...(guestBlockers ? { guestBlockers } : {}),
     ...(guestMayAdd ? { guestMayAdd } : {}),
     ...(privateRunning ? { privateRunning } : {}),
+    ...(workingFor ? { workingFor } : {}),
   });
   const call = async (name: string, args: Record<string, unknown>, auth: { botSlug: string } = BOT("alpha")) => {
     const result = (await tools.call(name, args, { botFor: async () => ({ slug: "x" }), auth })) as {
@@ -325,6 +329,36 @@ test("resolving waits for a participant that needs the user", async (t) => {
   assert.equal((await discussions.discussionOf(child.id)).state.state, "active");
 });
 
+test("(custom roles) in a person's turn, being in several rooms or discussions at once names none of them", async (t) => {
+  const rita: MessageAuthor = { personId: "rita", name: "Rita", serverOwner: false, role: "member" };
+  let working: MessageAuthor[] = [];
+  const { call, channelAnswering, rooms } = await setup(t, { workingFor: async () => working });
+  await channelAnswering("infra");
+  for (const title of ["First", "Second"]) {
+    const child = (await rooms.get((await call("room_discussion_open", { title })).json.id))!;
+    const turn = {
+      id: `c-${title}`,
+      at: "2026-01-02T00:00:00.000Z",
+      text: "go",
+      mentions: [],
+      replyTo: null,
+      status: "running" as const,
+      runs: [],
+      author: rita,
+    };
+    await rooms.appendTurn(child.id, turn);
+    await rooms.setTurnRun(child.id, turn.id, { slug: "alpha", runId: `run-${title}` });
+  }
+  await channelAnswering("design");
+  working = [rita];
+  const open = (await call("room_discussion_open", { title: "T" })).text;
+  assert.match(open, /more than one room/);
+  assert.doesNotMatch(open, /infra|design/);
+  const resolve = (await call("room_discussion_resolve", { summary: "done" })).text;
+  assert.match(resolve, /more than one discussion/);
+  assert.doesNotMatch(resolve, /First|Second/);
+});
+
 test("a Bot in two discussions at once must say which one it resolves", async (t) => {
   const { call, channelAnswering, rooms } = await setup(t);
   await channelAnswering("infra");
@@ -498,4 +532,70 @@ test("a person's turn brings into a discussion only the channel's bots and those
   assert.equal((await call("room_discussion_open", { title: "Ours", with: ["Beta"] })).error, false);
   may = true;
   assert.equal((await call("room_discussion_open", { title: "Work", with: ["Gamma"] })).error, false);
+});
+
+test("(custom roles) work for one person opens no discussion as another's message: a routine beside the owner's turn", async (t) => {
+  const rita: MessageAuthor = { personId: "rita", name: "Rita", serverOwner: false, role: "admin" };
+  let working: MessageAuthor[] | null = [rita];
+  const kit = await setup(t, {
+    guestBlockers: async () => [],
+    workingFor: async () => {
+      if (!working) throw new Error("T3 is away");
+      return working;
+    },
+  });
+  await kit.channelAnswering("infra"); // the owner's message
+  assert.match((await kit.call("room_discussion_open", { title: "Keys" })).text, /working for someone else/);
+  working = null;
+  assert.equal((await kit.call("room_discussion_open", { title: "Keys" })).error, true, "what can't be told");
+  assert.deepEqual(kit.sent, []);
+  working = [];
+  assert.equal((await kit.call("room_discussion_open", { title: "Keys" })).error, false);
+  await kit.channelAnswering("hers", "beta", "Look at this", rita);
+  working = [rita];
+  assert.equal(
+    (await kit.call("room_discussion_open", { title: "Mine" }, BOT("beta"))).error,
+    false,
+    "her own message",
+  );
+});
+
+test("(custom roles) a room or a discussion that isn't the person's turn's is answered as one that isn't there", async (t) => {
+  const rita: MessageAuthor = { personId: "rita", name: "Rita", serverOwner: false, role: "admin" };
+  let working: MessageAuthor[] = [];
+  const kit = await setup(t, { guestBlockers: async () => [], workingFor: async () => working });
+  await kit.channelAnswering("owners"); // the owner's message, being answered
+  const made = await kit.call("room_discussion_open", { title: "Payroll" });
+  const child = (await kit.rooms.get(made.json.id))!;
+  await kit.rooms.appendTurn(child.id, {
+    id: "c-1",
+    at: "2026-01-02T00:00:00.000Z",
+    text: "go",
+    mentions: [],
+    replyTo: null,
+    status: "running",
+    runs: [],
+  });
+  await kit.rooms.setTurnRun(child.id, "c-1", { slug: "alpha", runId: "run-c" });
+  await kit.rooms.create({ name: "idle", members: [ALPHA, BETA] });
+  working = [rita];
+  const asked = async (room: string) =>
+    (await kit.call("room_discussion_open", { title: "T", room })).text.replaceAll(room, "ROOM");
+  const missing = await asked("nothing-like-it");
+  for (const room of ["owners", "idle", child.name]) assert.equal(await asked(room), missing, room);
+  assert.equal((await kit.call("room_discussion_resolve", { summary: "done" })).error, true);
+  assert.equal((await kit.call("room_discussion_resolve", { summary: "done", discussion: "Payroll" })).error, true);
+  working = [];
+  assert.equal((await kit.call("room_discussion_resolve", { summary: "done" })).error, false, "the owner's turn");
+  assert.match((await kit.call("room_discussion_open", { title: "T", room: "nope" })).text, /not a member/);
+  await kit.channelAnswering("hers", "beta", "Look", rita);
+  working = [rita];
+  assert.equal((await kit.call("room_discussion_open", { title: "Hers", room: "hers" }, BOT("beta"))).error, false);
+});
+
+test("(custom roles) a message whose author can't be read opens no discussion as the owner's", async (t) => {
+  const kit = await setup(t, { guestBlockers: async () => [] });
+  await kit.channelAnswering("infra", "alpha", "go", { name: "?" } as unknown as MessageAuthor);
+  assert.match((await kit.call("room_discussion_open", { title: "Keys" })).text, /can't tell whose message/);
+  assert.deepEqual(kit.sent, []);
 });

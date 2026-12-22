@@ -467,6 +467,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
         <div className="kin-mr-grid">
           <div className="kin-mr-main flex min-w-0 flex-col gap-3.5">
             {!narrow && <MemoryHero bot={bot} stats={review.stats} mode={mode} onSettings={() => setSheet(true)} />}
+            <p className="text-[12.5px] leading-[18px] text-pretty text-muted">{t("memory.shown.one")}</p>
             {stale && (
               <div
                 role="status"

@@ -32,7 +32,8 @@ test("what lists, searches, counts or tells people of rooms never reads the priv
     assert.ok(gateway.includes(needle), needle);
   // And the chats are in the places that need to know a thread is a bot's own: nothing else calls `threadRooms`.
   const uses = [...gateway.matchAll(/threadRooms\(\)/g)].length;
-  assert.equal(uses, 8, "a new place that reads the chats' threads is a decision: say why in this test");
+  // The ninth: the work a person started that outlives their turn (late-work.mts). The tenth: what a bot may read for a person (guest-reads.mts), which has to know a private chat to keep it from everyone else.
+  assert.equal(uses, 10, "a new place that reads the chats' threads is a decision: say why in this test");
 });
 
 test("the private chats' requests reach the admins only as needs, and a chat is the gate's alone to open", () => {

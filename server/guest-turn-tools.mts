@@ -6,22 +6,37 @@
 // (stage 4) A custom role is read as it stands when the tool is called: each admin's tool asks its own permission (the Vault,
 // routines, connectors, managing this bot).
 //
-// A bot that answers a person in a room and, at the same moment, its owner elsewhere is held to the person's role for both:
-// the tool server can't tell which conversation a call comes from, and the stricter answer is the safe one.
-import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
+// (stage 4) What a person starts outlives their turn. A routine's run, a helper still going and a conversation that woke by itself are
+// judged as that person's turn is, by what they hold at that moment (`late-work.mts`, `routine-authors.mts`). What would run where
+// nobody can say whose it is (a message to another conversation, a watch on a pull request) only an admin may start.
+//
+// T3's tools say which conversation calls, and only whom that one works for counts. The bot's own server and Executor can't tell: there,
+// a bot that answers a person in a room and, at the same moment, its owner elsewhere is held to the person's role for both, as the
+// stricter answer is the safe one. A conversation that only waits for an answer isn't counted (`late-work.mts`).
+import { isGuest, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { effectivePermissions, isAll, type Held, type Perm } from "../shared/permissions.mts";
 import { can } from "./permission-check.mts";
 
 type OrgRole = NonNullable<MessageAuthor["role"]>;
-/** `admin`: an organization's admin or owner may; `server-owner`: no person may (the API's route is the server owner's). */
-export type GuestToolNeed = "admin" | "server-owner";
+/**
+ * `anyone`: whoever may talk to the bot. `admin`: an organization's admin or owner may, or a custom role with the tool's permission; `built-in-admin`: no custom role, as
+ * what it starts can't be told to be the person's; `server-owner`: no person may (the API's route is the server owner's).
+ * `unclassified`: a tool nobody gave a need, so no person may.
+ */
+export type GuestToolNeed = "anyone" | "admin" | "built-in-admin" | "server-owner" | "unclassified";
+
+function anyones(names: readonly string[]): Record<string, GuestToolNeed> {
+  return Object.fromEntries(names.map((name) => [name, "anyone"]));
+}
 
 /**
- * The tools a person's role must allow, by name, on the bots' tool server ("bot") and T3's tools for bots ("t3-code"). They
+ * What a person's role must allow, by the tool's name, on the bots' tool server ("bot") and T3's tools for bots ("t3-code"). They
  * mirror the API: what `route-classes.mts` gives admins (`vault.manage`, `bot.manage`, `memory.manage`, `routines.manage`,
  * `executor.manage`) needs an admin; what it keeps unscoped (the dashboard, the projects board, helper bots) is the server
- * owner's. Every other tool (answering, reading the room, memory search, ui cards) is any member's.
+ * owner's. What acts on GitHub with the owner's account needs what a connector does. An allowlist: every tool either server has is
+ * here (guest-turn-tools.test.mts), and one that isn't is refused. Which conversations and routines a tool reaches is
+ * `guest-reads.mts`'s to say, whatever the need.
  */
 export const GUEST_TOOL_NEEDS: Readonly<Record<string, GuestToolNeed>> = {
   // The Vault: the owner's logins, tokens and contacts.
@@ -44,6 +59,12 @@ export const GUEST_TOOL_NEEDS: Readonly<Record<string, GuestToolNeed>> = {
   schedule_task: "admin",
   delete_scheduled_task: "admin",
   run_scheduled_task_now: "admin",
+  // Work that goes on elsewhere, or later, with nothing that says whose it is.
+  t3_thread_send: "built-in-admin",
+  t3_thread_launch: "built-in-admin",
+  create_threads: "built-in-admin",
+  t3_queue: "built-in-admin",
+  watch_pull_request: "built-in-admin",
   // A connector's account (Executor).
   executor_send_file: "admin",
   executor_send_file_resume: "admin",
@@ -58,16 +79,101 @@ export const GUEST_TOOL_NEEDS: Readonly<Record<string, GuestToolNeed>> = {
   projects_get: "server-owner",
   projects_save: "server-owner",
   projects_delete: "server-owner",
+  // A routine's words: what it was asked, what it noted, what it checks.
+  list_scheduled_tasks: "admin",
+  routine_progress_read: "admin",
+  routine_check_read: "admin",
+  // GitHub, as the owner's account.
+  pull_request_create: "admin",
+  pull_request_update: "admin",
+  pull_request_respond: "admin",
+  pull_request_review: "admin",
+  ci_rerun: "admin",
+  create_issue: "admin",
+  comment_on_issue: "admin",
+  set_issue_state: "admin",
+  ...anyones([
+    // Answering: the reply, its cards, its questions.
+    "ui_show",
+    "location_ask",
+    "app_connect",
+    "chat_name_set",
+    "room_discussion_open",
+    "room_discussion_resolve",
+    "send_to_user",
+    "request_secret",
+    "html_preview",
+    "html_render",
+    "t3_submit_output",
+    // The bot's memory, which every conversation of its has.
+    "memory_search",
+    "memory_read",
+    // Helpers: T3 gives a task only to the conversation that started it.
+    "delegate_task",
+    "task_status",
+    "task_cancel",
+    "orchestrator_capabilities",
+    "t3_background_wait",
+    // Conversations: the ones the person may read, and changes only in the call's own.
+    "t3_thread_list",
+    "t3_thread_search",
+    "t3_thread_read",
+    "t3_thread_wait",
+    "t3_thread_update",
+    "t3_thread_organize",
+    "t3_thread_group",
+    "t3_thread_interrupt",
+    "t3_workflow_stop",
+    "t3_pending_request",
+    // The bot's own project and folder, where it works for them.
+    "t3_project_list",
+    "t3_project_read",
+    "t3_worktree_status",
+    "t3_worktree_list",
+    // Its project's own repository: reading, and what a conversation shows as linked.
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "unwatch_pull_request",
+    "list_thread_pull_requests",
+    "pull_request_read",
+    "pull_request_list",
+    "ci_logs",
+    "read_pull_request_guide",
+    "list_issues",
+    "read_issue",
+    "link_issue",
+    "unlink_issue",
+    "list_thread_issues",
+    // The preview browser: T3 gives a call only its own conversation's tabs.
+    "t3_preview_list",
+    "t3_preview_close",
+    "preview_act",
+    "preview_dialog",
+    "preview_evaluate",
+    "preview_navigate",
+    "preview_open",
+    "preview_recording_start",
+    "preview_recording_stop",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_snapshot",
+    "preview_status",
+    "preview_wait_for",
+  ]),
 };
-/** What a tool needs in a person's turn, by its name; undefined for any member's. */
-export const guestToolNeed = (name: string): GuestToolNeed | undefined =>
-  Object.hasOwn(GUEST_TOOL_NEEDS, name) ? GUEST_TOOL_NEEDS[name] : undefined;
+/** What a tool needs in a person's turn, by its name. */
+export const guestToolNeed = (name: string): GuestToolNeed =>
+  Object.hasOwn(GUEST_TOOL_NEEDS, name) ? GUEST_TOOL_NEEDS[name]! : "unclassified";
 /** Every tool of Executor's: each one acts with a connector's account. */
 export const EXECUTOR_NEED: GuestToolNeed = "admin";
+/** An MCP server of the owner's that the gateway neither serves nor sees. */
+export const OUTSIDE_NEED: GuestToolNeed = "server-owner";
 
 /**
- * (stage 4) The permission an admin's tool takes from a role: the one the API asks for the same thing. A tool not listed is
- * one of Executor's. A permission over bots is asked of the bot that is calling.
+ * (stage 4) The permission an admin's tool takes from a role: the one the API asks for the same thing. A tool not listed acts
+ * with an account of the owner's (Executor's, GitHub's). A permission over bots is asked of the bot that is calling.
  */
 export function guestToolPerm(tool: string | undefined): Perm {
   if (tool?.startsWith("vault_")) return "org.vault";
@@ -84,7 +190,7 @@ const rankOf = (author: MessageAuthor) => (author.role ? RANK[author.role] : -1)
 type RoomsView = ReadonlyArray<{
   id: string;
   parentId?: string | null;
-  members: ReadonlyArray<{ slug: string }>;
+  members: ReadonlyArray<{ slug: string; threadId?: string | null }>;
   /** (stage 3) Set on a private chat's record (private-chats.mts). */
   privateChat?: unknown;
   turns: ReadonlyArray<{ status: string; author?: unknown; fromKey?: string }>;
@@ -92,9 +198,26 @@ type RoomsView = ReadonlyArray<{
 
 /**
  * Whose a running turn is, for the spend gate: the person, and the room it counts for, or (a private chat) the organization of the
- * chat with no room.
+ * chat with no room. `threadId`: the conversation it goes on in, null when it is in none (a routine's check) or not known yet.
  */
-export type GuestTurn = { author: MessageAuthor; roomId: string | null; privateChat: boolean; orgId: string | null };
+export type GuestTurn = {
+  author: MessageAuthor;
+  roomId: string | null;
+  privateChat: boolean;
+  orgId: string | null;
+  threadId: string | null;
+};
+/** Everyone in these turns, each once. */
+export const peopleOf = (turns: readonly GuestTurn[]): MessageAuthor[] => [
+  ...new Map(turns.map(({ author }) => [author.personId, author])).values(),
+];
+/** What goes on after a person's turn (`late-work.mts`). Both throw when it can't be told. */
+export type LateWorkReader = {
+  /** Whose work the bot is doing besides the rooms' running turns, and the conversations that only wait for an answer. */
+  working: (slug: string) => Promise<{ turns: GuestTurn[]; parked: ReadonlySet<string> }>;
+  /** Whose work this conversation is doing. */
+  calling: (slug: string, threadId: string) => Promise<GuestTurn[]>;
+};
 const privateChatOrg = (mark: unknown): string | null => {
   const orgId = (mark as { orgId?: unknown } | null | undefined)?.orgId;
   return typeof orgId === "string" && orgId ? orgId : null;
@@ -132,18 +255,20 @@ export function guestTurns(
 ): GuestTurn[] {
   const found: GuestTurn[] = [];
   for (const room of rooms) {
-    if (!room.members.some((member) => member.slug === slug)) continue;
+    const member = room.members.find((one) => one.slug === slug);
+    if (!member) continue;
+    const threadId = member.threadId ?? null;
     if (ignorePrivate && room.privateChat) continue;
     for (const turn of room.turns) {
-      if (turn.status !== "running" || turn.fromKey) continue;
-      const author = readAuthor(turn.author);
+      if (turn.status !== "running") continue;
+      const author = turnAuthor(room, turn);
       if (!isGuest(author)) continue;
       const chatOrg = privateChatOrg(room.privateChat);
       // A private chat counts for its organization and its person, never a room (an unreadable mark counts for no one: refused below).
       found.push(
         room.privateChat
-          ? { author, roomId: null, privateChat: true, orgId: chatOrg }
-          : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null },
+          ? { author, roomId: null, privateChat: true, orgId: chatOrg, threadId }
+          : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null, threadId },
       );
     }
   }
@@ -164,11 +289,19 @@ export const managesEveryBot = (held: Held) => isAll(effectivePermissions(held).
  * (`rights`). A custom role is judged by what it says now, for this tool and this bot; for what reaches every bot of the
  * organization (`everyBot`, its shared memory), it must manage them all.
  */
-function mayRunTool(author: MessageAuthor, slug: string, perm: Perm, rights?: GuestRights, everyBot = false): boolean {
+function mayRunTool(
+  author: MessageAuthor,
+  slug: string,
+  perm: Perm,
+  rights?: GuestRights,
+  everyBot = false,
+  builtIn = false,
+): boolean {
   const written = rankOf(author) >= RANK.admin;
   if (!rights) return written;
   const now = rights(author.personId, slug);
   if (!now) return false;
+  if (builtIn) return written && !now.custom && RANK[now.role] >= RANK.admin;
   const allowed = can(now, perm, perm === "bots.manage" ? slug : undefined);
   if (!now.custom) return written && allowed;
   return allowed && (!everyBot || managesEveryBot(now));
@@ -180,10 +313,12 @@ export function guestToolRefusal(
   author: MessageAuthor | null,
   may: (author: MessageAuthor) => boolean = (one) => rankOf(one) >= RANK.admin,
 ): string | null {
-  if (!need || !author) return null;
-  if (need === "admin" && may(author)) return null;
-  const who = need === "admin" ? "an admin of the organization" : "the server's owner";
-  return `You are answering a person in a room right now, and only ${who} may have you do this. Tell them it needs someone who may, and carry on without it.`;
+  if (!need || need === "anyone" || !author) return null;
+  if (need === "unclassified")
+    return "You are working for a person of the organization right now, and Kinbot doesn't know what this tool would give them, so it stays out. Carry on without it.";
+  if (need !== "server-owner" && may(author)) return null;
+  const who = need !== "server-owner" ? "an admin of the organization" : "the server's owner";
+  return `You are working for a person of the organization right now, and only ${who} may have you do this. Tell them it needs someone who may, and carry on without it.`;
 }
 
 /**
@@ -206,31 +341,49 @@ export function createGuestToolGuard(
   spend?: { check: (attribution: TurnAttribution) => Promise<SpendDecision>; orgOf: (roomId: string) => string | null },
 ) {
   let rights: GuestRights | undefined;
-  /** `perm`: what an admin's tool takes, when it isn't told by the tool's own name (`guestToolPerm`). */
+  let lateWork: LateWorkReader | undefined;
+  /**
+   * Every person whose work a call is for: what `caller`, the conversation it comes from, is doing, or with none known, what the bot is
+   * doing anywhere. Asked once for each call, so everything decided in it is about the same people. Throws when it can't be told.
+   */
+  const working = async (slug: string, caller: string | null = null): Promise<GuestTurn[]> => {
+    if (caller && lateWork) return lateWork.calling(slug, caller);
+    const running = guestTurns(await rooms(), slug);
+    const late = await lateWork?.working(slug);
+    return [...running.filter(({ threadId }) => !(threadId && late?.parked.has(threadId))), ...(late?.turns ?? [])];
+  };
+  /**
+   * `perm`: what an admin's tool takes, when it isn't told by the tool's own name (`guestToolPerm`). `asked`: whose work the call is for,
+   * when that was asked for more than this check.
+   */
   const guard = async (
     slug: string,
     need: GuestToolNeed | undefined,
     tool?: string,
     perm: Perm = guestToolPerm(tool),
     everyBot = false,
+    asked: () => Promise<readonly GuestTurn[]> = () => working(slug),
   ): Promise<string | null> => {
     const starts = tool !== undefined && STARTS_WORK.has(tool) && spend !== undefined;
-    if (!need && !starts) return null;
+    if ((!need || need === "anyone") && !starts) return null;
     let turns: GuestTurn[];
     try {
-      turns = guestTurns(await rooms(), slug, { ignorePrivate: tool !== undefined && PRIVATE_CHAT_OK.has(tool) });
+      const held = tool !== undefined && PRIVATE_CHAT_OK.has(tool);
+      turns = (await asked()).filter((turn) => !(held && turn.privateChat));
     } catch {
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
     // Every person the bot is answering must be allowed: the tool server can't tell which of them it is calling for.
     for (const each of turns) {
-      const refused = guestToolRefusal(need, each.author, (author) => mayRunTool(author, slug, perm, rights, everyBot));
+      const refused = guestToolRefusal(need, each.author, (author) =>
+        mayRunTool(author, slug, perm, rights, everyBot, need === "built-in-admin"),
+      );
       if (refused) return refused;
     }
     let turn: GuestTurn | null = null;
     for (const each of turns) if (!turn || rankOf(each.author) < rankOf(turn.author)) turn = each;
     if (!starts || !turn) return null;
-    const orgId = turn.privateChat ? turn.orgId : turn.roomId ? spend.orgOf(turn.roomId) : null;
+    const orgId = turn.roomId ? spend.orgOf(turn.roomId) : turn.orgId;
     // A private chat whose organization can't be read is not checked: nothing starts. A room in no organization has no limits.
     if (!orgId && turn.privateChat) return `${LIMIT_WORDS["not-checked"]} Tell them, and carry on without starting it.`;
     if (!orgId) return null;
@@ -240,9 +393,14 @@ export function createGuestToolGuard(
     return decision.ok ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
   };
   return Object.assign(guard, {
+    working,
     /** (stage 4) Where what a person holds now is read from. */
     readsRights(read: GuestRights) {
       rights = read;
+    },
+    /** (stage 4) Where the work that outlived a person's turn is read from (`late-work.mts`). */
+    readsLateWork(read: LateWorkReader) {
+      lateWork = read;
     },
   });
 }

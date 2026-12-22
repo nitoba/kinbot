@@ -1,3 +1,4 @@
+import { loadRoutineAuthors } from "../lib/kinbot/routineAuthors";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n.ts";
 import { clearOutbox } from "../lib/outbox";
@@ -519,6 +520,7 @@ function startRuntime() {
     onRoutineHealth: () => {
       receiveRoutineHealth(); // a run finished, or the gateway found a missed one
       receiveRoutineChecks();
+      void loadRoutineAuthors(); // (custom roles) a routine was paused with its author's access, or taken over
     },
     onToRead: receiveToRead, // (#292) a routine's result came, or was read on another device
     onDashboard: receiveDashboard, // (#307) a card was pinned, redrawn or unpinned

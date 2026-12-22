@@ -2056,8 +2056,8 @@ const gitDenied = (plan: IsolationPlan, botDir: string) => [
 
 /**
  * A bot's instructions come from its own root: the files Claude would load as such from the folders inside are left out. What the bot's own
- * (`CLAUDE.md`, `.claude`) import goes on loading, so these are names and not all there is in a subfolder: the exclusion is for imports
- * too. Claude offers no skill of a subfolder while its sandbox is on.
+ * (`CLAUDE.md`, `.claude`) import goes on loading, but for a file with one of these names: the exclusion is for imports too, so it names
+ * files and not all there is in a subfolder. Claude offers no skill of a subfolder while its sandbox is on.
  */
 function nestedInstructions(botDir: string): string[] {
   const dirs = [...new Set([botDir, canonicalPath(botDir)])];

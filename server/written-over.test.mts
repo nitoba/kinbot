@@ -18,12 +18,12 @@ const OLD = `${"old instructions of the owner\n".repeat(40)}end\n`;
 const LONGER = `${"the new text, which is longer\n".repeat(60)}end\n`;
 const SHORTER = "short\n";
 
-function place() {
+function place(text = OLD) {
   const dir = testDir("written-over-");
   const bot = path.join(dir, "bots", "alpha");
   mkdirSync(bot, { recursive: true });
   const file = path.join(bot, "AGENTS.md");
-  writeFileSync(file, OLD);
+  writeFileSync(file, text);
   const keep = path.join(dir, "saves");
   writeOver(createWriteOver({ which: (one) => one === file, keep }));
   return {
@@ -215,6 +215,71 @@ test("a file somebody repaired after a save left it in pieces is theirs, and wha
         assert.equal(old.length, 1, `${where}: ${p.kept()}`);
         assert.equal(JSON.parse(readFileSync(path.join(p.keep, old[0]!), "utf8")).before, base64(OLD), where);
         assert.deepEqual(p.kept(), old, where);
+      }
+});
+
+test("a repair made only of bytes of the two texts is theirs too", async () => {
+  // What there was, what was being saved, where that was cut, and what the owner made of it.
+  const repairs: Record<string, [old: string, next: string, torn: string, repaired: string]> = {
+    "the leftover at the end removed": [
+      "one\ntwo\nthree\nfour\n",
+      "ONE\nTWO\n",
+      "ONE\nTWO\nthree\nfour\n",
+      "ONE\nTWO\n",
+    ],
+    "the cut line completed": ["say hello\nend\n", "say howdy\nend\n", "say howlo\nend\n", "say howdy\nend\n"],
+    "one of two new lines kept": ["x\n", "x\n- one\n- two\n", "x\n- one\n- t", "x\n- one\n"],
+    "only the second box ticked": [
+      "- [ ] a\n- [ ] b\n",
+      "- [x] a\n- [x] b\n",
+      "- [x] a\n- [ ] b\n",
+      "- [ ] a\n- [x] b\n",
+    ],
+  };
+  for (const [how, [old, next, torn, repaired]] of Object.entries(repairs))
+    for (const running of [false, true])
+      for (const first of ["read", "write"]) {
+        const where = `${how}, ${running ? "while Kinbot runs" : "at the start"}, ${first}`;
+        const p = place(old);
+        if (running) {
+          // The save stops half way, and nothing more can be written.
+          const undo = await onEachStep(p.file, (_step, half) => {
+            if (!p.kept().some((name) => /^[0-9a-f]{32}\.json$/.test(name))) return;
+            if (p.disk() === old) half();
+            throw full();
+          });
+          await assert.rejects(writeInside(p.bot, p.file, next), where);
+          undo();
+        } else {
+          mkdirSync(p.keep);
+          writeFileSync(p.file, torn);
+          const saved = { file: p.file, pid: 2 ** 30, before: base64(old), content: base64(next) };
+          writeFileSync(path.join(p.keep, `${keptName(p.file)}.json`), JSON.stringify(saved));
+          const undo = await onEachStep(p.file, () => {
+            throw full();
+          });
+          await finishWrites(p.keep, () => {});
+          undo();
+        }
+        assert.ok(![old, repaired].includes(p.disk()), `${where}: in pieces`);
+        assert.equal(await readTextIfExists(p.file), old, where);
+        writeFileSync(p.file, repaired);
+        if (first === "read") assert.equal(await readTextIfExists(p.file), repaired, where);
+        // A save that fails now goes back to the repaired text.
+        let cut = false;
+        const undo = await onEachStep(p.file, (_step, half) => {
+          if (cut || !p.kept().some((name) => /^[0-9a-f]{32}\.json$/.test(name))) return;
+          half();
+          cut = p.disk() !== repaired;
+          if (cut) throw full();
+        });
+        await assert.rejects(writeInside(p.bot, p.file, LONGER), where);
+        undo();
+        assert.equal(p.disk(), repaired, where);
+        const kept = p.kept();
+        assert.equal(kept.length, 1, `${where}: ${kept}`);
+        assert.match(kept[0]!, /\.old$/, where);
+        assert.equal(JSON.parse(readFileSync(path.join(p.keep, kept[0]!), "utf8")).before, base64(old), where);
       }
 });
 

@@ -639,7 +639,7 @@ O bot continua salvando pelas ferramentas do Kinbot (`memory_remember`, `self_ch
 
 **As instruções de um bot vêm só da raiz da pasta dele.** O endurecimento leva `claudeMdExcludes` com `CLAUDE.md`, `CLAUDE.local.md` e `.claude/**` de toda subpasta, menos a `.claude` do próprio bot. Vale nas sessões que começam na pasta do bot; uma que começa num worktree do repositório dele, em `~/.t3/worktrees`, não tem o `settings.local.json`, e nela as subpastas ainda são lidas. Medido com o 2.1.346:
 
-- continuam sendo lidos o `CLAUDE.md`, o `AGENTS.md`, o `CLAUDE.local.md` e o `.claude/` da raiz do bot, e o que eles importam com `@`. Por isso são nomes, e não a subpasta inteira, que levaria os imports, nem `<bot>/*/**`, que levaria também as regras da raiz;
+- continuam sendo lidos o `CLAUDE.md`, o `AGENTS.md`, o `CLAUDE.local.md` e o `.claude/` da raiz do bot, e o que eles importam com `@`, menos um arquivo chamado `CLAUDE.md` ou `CLAUDE.local.md` numa subpasta (`@docs/CLAUDE.md`), ou num `.claude/` de subpasta, que a exclusão também leva: com outro nome, ele carrega. Por isso são nomes, e não a subpasta inteira, que levaria os imports, nem `<bot>/*/**`, que levaria também as regras da raiz;
 - skills de subpasta não aparecem enquanto o sandbox do Claude está ligado, que é sempre o caso no Linux isolado; sem ele, aparecem;
 - projetos adotados e seus worktrees não levam a exclusão;
 - **o custo:** um repositório clonado dentro da pasta do bot perde o `CLAUDE.md` dele. O bot ainda pode abri-lo, como qualquer arquivo.

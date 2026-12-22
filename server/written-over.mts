@@ -13,8 +13,11 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { openNoLink, overwrite, processAlive, replaceFile } from "./safe-write.mts";
 
-/** `old`: the whole text. `at`: where both texts are kept. `writing`: the write is on its way; if not, it left the file in pieces. */
-type Kept = { old: Buffer; next: Buffer; at: string; writing: boolean };
+/**
+ * `old`: the whole text. `at`: where both texts are kept. `writing`: a write is on its way; if not, one left the file in pieces: `left`, the
+ * bytes then on the disk (null: they couldn't be read).
+ */
+type Kept = { old: Buffer; next: Buffer; at: string; writing: boolean; left: Buffer | null };
 /** Each file being written now, or that a failed write left in pieces, by path. */
 const whole = new Map<string, Kept>();
 /** How many writes over each file began: a read that one crossed is made again. */
@@ -40,7 +43,7 @@ export async function readWhole(file: string): Promise<Buffer> {
 /** The whole text of a file that is in the middle of a write or was left so, or null: for a reader that opened it its own way and got `now`. */
 export function wholeOf(file: string, now: Buffer | null): Buffer | null {
   const kept = whole.get(path.resolve(file));
-  return kept && (kept.writing || (now && inPieces(now, kept.old, kept.next))) ? kept.old : null;
+  return kept && (kept.writing || (now && asLeft(now, kept))) ? kept.old : null;
 }
 
 /**
@@ -56,6 +59,15 @@ function inPieces(now: Buffer, old: Buffer, next: Buffer) {
   );
 }
 
+/** Whether the disk still holds what the failed write left, or the old text. A repair can be made of bytes of both texts too. */
+const asLeft = (now: Buffer, { old, next, left }: Kept) =>
+  now.equals(old) || (left ? now.equals(left) : inPieces(now, old, next));
+/** A write over the file failed: what it left there. */
+async function leave(file: string, kept: Kept) {
+  kept.left = await read(file).catch(() => null);
+  kept.writing = false;
+}
+
 const setAside = async (file: string, at: string, warn: (message: string) => void) => {
   await fs.rename(at, `${at}.${Date.now()}.old`);
   warn(`A save of ${file} was cut off, and the file changed since: it was left as it is. The texts are in ${at}.*.old`);
@@ -67,7 +79,7 @@ async function settled(key: string, kept: Kept): Promise<boolean> {
   const now = await fs
     .readFile(key)
     .catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : kept.old));
-  if (now && inPieces(now, kept.old, kept.next)) return false;
+  if (now && asLeft(now, kept)) return false;
   if (whole.get(key) !== kept || kept.writing) return true; // another look, or a save, was first
   whole.delete(key);
   await setAside(key, kept.at, console.warn).catch(() => {});
@@ -105,8 +117,14 @@ export function createWriteOver({ which, keep }: { which: (file: string) => bool
     // What a failed write left in pieces goes back first: what is on the disk is then one text again.
     const left = whole.get(key);
     if (left && !(await settled(key, left))) {
-      await overwrite(file, left.old, mode);
-      await forget(file);
+      left.writing = true;
+      try {
+        await overwrite(file, left.old, mode);
+        await forget(file);
+      } catch (error) {
+        await leave(file, left);
+        throw error;
+      }
     }
     const before = await read(file);
     if (before.equals(bytes) && ((await fs.lstat(file)).mode & 0o777) === mode) return;
@@ -115,7 +133,7 @@ export function createWriteOver({ which, keep }: { which: (file: string) => bool
     const kept = { file: key, pid: process.pid, before: before.toString("base64"), content: bytes.toString("base64") };
     await replaceFile(keptAt(file), JSON.stringify(kept), 0o600, { sync: true });
     await flush(keep);
-    const now: Kept = { old: before, next: bytes, at: keptAt(file), writing: true };
+    const now: Kept = { old: before, next: bytes, at: keptAt(file), writing: true, left: null };
     whole.set(key, now);
     began.set(key, (began.get(key) ?? 0) + 1);
     try {
@@ -124,7 +142,7 @@ export function createWriteOver({ which, keep }: { which: (file: string) => bool
       const isBack = async () => (await read(file)).equals(before);
       if (!(await isBack().catch(() => false))) await overwrite(file, before, mode).catch(() => {});
       if (await isBack().catch(() => false)) await forget(file).catch(() => {});
-      now.writing = false;
+      await leave(file, now);
       throw error;
     }
     whole.delete(key);
@@ -148,9 +166,11 @@ export async function finishWrites(keep: string, warn: (message: string) => void
       const now = await read(file).catch(() => null);
       if (now && (await fs.lstat(path.dirname(file))).isDirectory() && inPieces(now, old, next)) {
         if (!now.equals(next))
-          await overwrite(file, old, (await fs.lstat(file)).mode & 0o777).catch((error) => {
+          await overwrite(file, old, (await fs.lstat(file)).mode & 0o777).catch(async (error) => {
             // Still in pieces: Kinbot's readers get the old text, and the next save puts it back first.
-            whole.set(path.resolve(file), { old, next, at, writing: false });
+            const kept: Kept = { old, next, at, writing: true, left: null };
+            whole.set(path.resolve(file), kept);
+            await leave(file, kept);
             throw error;
           });
         await fs.rm(at, { force: true });

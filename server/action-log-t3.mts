@@ -25,6 +25,15 @@ export type ApprovalRequest = {
 export type T3WatchHandlers = {
   routine: (request: RoutineRequest) => (() => void) | null;
   approval: (request: ApprovalRequest) => Promise<(() => void) | null>;
+  /**
+   * (custom roles) Whose a routine is after the owner's own page changed, deleted or started it (`routine-authors.mts`). It gets the
+   * request as sent, to tell a new prompt from a new name, and keeps none of it.
+   */
+  ownerRoutine?: (
+    action: "upsert" | "delete" | "runNow",
+    id: string,
+    asked: Readonly<Record<string, unknown>>,
+  ) => (() => void) | null;
 };
 
 export type T3Watch = { fromPage(frame: string): void; fromT3(frame: string): void };
@@ -63,16 +72,23 @@ export function createT3Watch(handlers: T3WatchHandlers, warn: (line: string) =>
 
   function intent(tag: string, payload: Record<string, any>): Promise<(() => void) | null> | null {
     const action = ROUTINES[tag];
-    if (action)
-      return Promise.resolve(
-        handlers.routine({
-          action,
-          id: string(payload.id),
-          projectId: string(payload.projectId),
-          enabled: typeof payload.enabled === "boolean" ? payload.enabled : null,
-          existing: payload.requireExisting === true,
-        }),
-      );
+    const id = string(payload.id);
+    const owned = action ?? (tag === "scheduledTasks.runNow" ? "runNow" : undefined);
+    const whose = id && owned && owned !== "setEnabled" ? (handlers.ownerRoutine?.(owned, id, payload) ?? null) : null;
+    if (action) {
+      const write = handlers.routine({
+        action,
+        id,
+        projectId: string(payload.projectId),
+        enabled: typeof payload.enabled === "boolean" ? payload.enabled : null,
+        existing: payload.requireExisting === true,
+      });
+      return Promise.resolve(() => {
+        whose?.();
+        write?.();
+      });
+    }
+    if (whose) return Promise.resolve(whose);
     if (tag !== "orchestration.dispatchCommand" || payload.type !== "runtime-request.respond") return null;
     const threadId = string(payload.threadId);
     const requestId = string(payload.requestId);

@@ -374,6 +374,28 @@ test("an entry is written once the thing is done: an export once its file is mad
   assert.deepEqual(lines().slice(1), [["Ana", "connection.disconnected", "github", { connection: "mcp" }]]);
 });
 
+test("(custom roles) what the owner's page does to a routine says so once T3 did it: a save, a delete, a start; not the switch", async () => {
+  const did: string[] = [];
+  const watch = createT3Watch({
+    routine: () => null,
+    approval: async () => null,
+    ownerRoutine: (action, id, asked) => () => void did.push(`${action} ${id} ${asked.prompt ?? ""}`.trim()),
+  });
+  const ask = async (tag: string, payload: object, worked = true) => {
+    const id = `${tag}-${did.length}-${worked}`;
+    watch.fromPage(JSON.stringify({ _tag: "Request", id, tag: `scheduledTasks.${tag}`, payload }));
+    watch.fromT3(JSON.stringify({ _tag: "Exit", requestId: id, exit: { _tag: worked ? "Success" : "Failure" } }));
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await ask("upsert", { id: "r1", prompt: "new" }, false);
+  await ask("upsert", { id: "r1", prompt: "new" });
+  await ask("setEnabled", { id: "r1", enabled: true });
+  await ask("runNow", { id: "r1" });
+  await ask("delete", { id: "r1" });
+  await ask("upsert", { prompt: "a new one is the owner's: no record" });
+  assert.deepEqual(did, ["upsert r1 new", "runNow r1", "delete r1"]);
+});
+
 test("past the bound of requests waiting on T3, a connection says once that the rest go unrecorded", () => {
   const warned: string[] = [];
   const watch = createT3Watch(

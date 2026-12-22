@@ -4,7 +4,7 @@
 import type { IncomingMessage } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { actorRef, logEvent, type ActorRef, type LogEvent } from "./action-log.mts";
-import { createT3Watch, type T3Watch } from "./action-log-t3.mts";
+import { createT3Watch, type T3Watch, type T3WatchHandlers } from "./action-log-t3.mts";
 import { isContact, itemName, type VaultNote } from "./routes/vault.mts";
 import type { Principal } from "./principal.mts";
 import type { LogKind, LogWhat } from "../shared/action-log.mts";
@@ -36,6 +36,8 @@ export type ActionLogWireDeps = {
   threadBot: (threadId: string) => Promise<string | null>;
   /** The kind of request a conversation waits on now (T3's `pendingRuntimeRequest`), or null. */
   waitingKind: (environmentId: string | null, threadId: string, requestId: string) => Promise<string | null>;
+  /** (custom roles) Whose a routine is after the owner's page changed it. */
+  ownerRoutine?: T3WatchHandlers["ownerRoutine"];
   /** A routine of this machine's T3, by its id. */
   routine: (taskId: string) => { projectId: string } | undefined;
 };
@@ -113,6 +115,7 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
   /** (the server owner's own page, on T3's socket) Its routines and the approvals it answers. */
   const t3Watch = (environmentId: string | null): T3Watch =>
     createT3Watch({
+      ...(deps.ownerRoutine && !environmentId ? { ownerRoutine: deps.ownerRoutine } : {}),
       routine({ action, id, projectId, enabled, existing }) {
         const task = id ? deps.routine(id) : undefined;
         const change =

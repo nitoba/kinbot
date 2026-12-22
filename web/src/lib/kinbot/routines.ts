@@ -3,6 +3,7 @@
 // built by pure functions from T3's tasks, the bots, the Work overview's rows and the gateway's observed runs. A
 // routine's `status` is a small state machine (`statusOf`). It reads the same sources the Work board and the Needs you
 // page read (`needsItems`), so the three agree. Nothing here touches the store or the clock; the page hands both in.
+import type { RoutineAuthorView } from "../../../../shared/routine-authors.mts";
 import {
   routineOwner,
   routinePlace,
@@ -345,6 +346,8 @@ export type RoutineView = {
   ask: "approval" | "question" | null;
   /** "Ran 42 times · last today 7:30 AM". */
   ran: string;
+  /** (custom roles) The person it runs for, and why it is paused for them; absent when it is the server owner's. */
+  author?: RoutineAuthorView;
 };
 
 export type RoutineInputs = {
@@ -362,6 +365,8 @@ export type RoutineInputs = {
   missed?: Readonly<Record<string, { at: string; count: number } | null | undefined>>;
   /** (#296) Task id → the run's time its check held: T3 has it off for that minute, and it is on. */
   held?: Readonly<Record<string, string>>;
+  /** (custom roles) Task id → whose it is, when it isn't the server owner's. */
+  authors?: Readonly<Record<string, RoutineAuthorView>>;
 };
 
 /**
@@ -537,6 +542,7 @@ export function routineViews({
   zone,
   missed = {},
   held = {},
+  authors = {},
 }: RoutineInputs) {
   const views: RoutineView[] = [];
   let unlinked = 0;
@@ -551,8 +557,18 @@ export function routineViews({
     const place = routinePlace(task, owner.bot);
     const threadId = runThreads[task.id] ?? null;
     const found = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
-    const standing =
-      task !== t3Task && found.status === "on-schedule" ? { ...found, next: t("routines.next.nothingNew") } : found;
+    const author = authors[task.id];
+    const standing: Standing = author?.paused
+      ? {
+          ...found,
+          status: "paused",
+          next: t("routines.next.pausedAccess", { name: author.name }),
+          reason: null,
+          ask: null,
+        }
+      : task !== t3Task && found.status === "on-schedule"
+        ? { ...found, next: t("routines.next.nothingNew") }
+        : found;
     views.push({
       id: task.id,
       task,
@@ -560,9 +576,10 @@ export function routineViews({
       title: task.title,
       group: groupOf(task.schedule),
       when: whenText(task.schedule, zone),
-      enabled: task.enabled,
+      enabled: task.enabled && !author?.paused,
       place,
       ran: ranText(task, now, zone),
+      ...(author ? { author } : {}),
       ...standing,
     });
   }

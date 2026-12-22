@@ -30,8 +30,10 @@ async function setup(
     guestBlockers,
     guestMayAdd,
     privateRunning,
+    workingFor,
     ...options
   }: {
+    workingFor?: (slug: string) => Promise<MessageAuthor[]>;
     hasPending?: () => Promise<boolean>;
     privateRunning?: (slug: string) => Promise<boolean>;
     projection?: (threadId: string) => Promise<unknown>;
@@ -87,6 +89,7 @@ async function setup(
     ...(guestBlockers ? { guestBlockers } : {}),
     ...(guestMayAdd ? { guestMayAdd } : {}),
     ...(privateRunning ? { privateRunning } : {}),
+    ...(workingFor ? { workingFor } : {}),
   });
   const call = async (name: string, args: Record<string, unknown>, auth: { botSlug: string } = BOT("alpha")) => {
     const result = (await tools.call(name, args, { botFor: async () => ({ slug: "x" }), auth })) as {
@@ -498,4 +501,30 @@ test("a person's turn brings into a discussion only the channel's bots and those
   assert.equal((await call("room_discussion_open", { title: "Ours", with: ["Beta"] })).error, false);
   may = true;
   assert.equal((await call("room_discussion_open", { title: "Work", with: ["Gamma"] })).error, false);
+});
+
+test("(custom roles) work for one person opens no discussion as another's message: a routine beside the owner's turn", async (t) => {
+  const rita: MessageAuthor = { personId: "rita", name: "Rita", serverOwner: false, role: "admin" };
+  let working: MessageAuthor[] | null = [rita];
+  const kit = await setup(t, {
+    guestBlockers: async () => [],
+    workingFor: async () => {
+      if (!working) throw new Error("T3 is away");
+      return working;
+    },
+  });
+  await kit.channelAnswering("infra"); // the owner's message
+  assert.match((await kit.call("room_discussion_open", { title: "Keys" })).text, /working for someone else/);
+  working = null;
+  assert.equal((await kit.call("room_discussion_open", { title: "Keys" })).error, true, "what can't be told");
+  assert.deepEqual(kit.sent, []);
+  working = [];
+  assert.equal((await kit.call("room_discussion_open", { title: "Keys" })).error, false);
+  await kit.channelAnswering("hers", "beta", "Look at this", rita);
+  working = [rita];
+  assert.equal(
+    (await kit.call("room_discussion_open", { title: "Mine" }, BOT("beta"))).error,
+    false,
+    "her own message",
+  );
 });

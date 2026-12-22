@@ -113,6 +113,7 @@ export function createRoomMcpTools({
   guestBlockers,
   guestMayAdd = () => true,
   privateRunning,
+  workingFor = async () => [],
   log = () => {},
 }: {
   rooms: RoomsStore;
@@ -136,6 +137,11 @@ export function createRoomMcpTools({
    * called, so while one is, no discussion opens: a person's private words would be carried into a room others read.
    */
   privateRunning?: (slug: string) => Promise<boolean>;
+  /**
+   * (custom roles) Everyone this bot may be working for now, a routine's author included. The call can't be told apart from what it does
+   * for them, so a discussion is opened only when each of them is who wrote the message.
+   */
+  workingFor?: (slug: string) => Promise<readonly MessageAuthor[]>;
   log?: (line: string) => void;
 }): ExtraTools {
   const answeringIn = async (candidates: Room[], slug: string) =>
@@ -172,6 +178,10 @@ export function createRoomMcpTools({
     const turn = answeringTurn(channel, slug)!;
 
     const author = turn.fromKey ? null : readAuthor(turn.author);
+    if ((await workingFor(slug)).some((other) => other.personId !== author?.personId))
+      return toolError(
+        "You are also working for someone else right now, so a discussion can't be opened for this message. Carry on without one.",
+      );
     const inChannel = new Set(channel.members.map((member) => member.slug));
     const bots = (await roster()).filter(
       (bot) => !isGuest(author) || inChannel.has(bot.slug) || guestMayAdd(author, bot.slug, channel),

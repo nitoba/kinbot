@@ -116,6 +116,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
+const ROUTINE_CALLS = new Set(["schedule_task", "delete_scheduled_task", "run_scheduled_task_now"]);
 /** Whether a tool call makes, changes or deletes a routine; null for anything else. Only the ids are read, never its words. */
 export function routineChange(
   name: string,
@@ -133,11 +134,21 @@ export function createT3ToolsProxy({
   files,
   guard,
   routineChanged,
+  routineCall,
   log = (line: string) => console.warn(line),
   now = Date.now,
 }: {
   /** (stage 4) A bot made, changed or deleted a routine of its own (T3 said it did), for the action log. */
   routineChanged?: (slug: string, change: "created" | "changed" | "deleted", enabled: boolean | null) => void;
+  /**
+   * (stage 4) A routine tool is about to be called: whose the routine will be is recorded (`routine-authors.mts`). Why it can't
+   * run, what to do with T3's answer, or null.
+   */
+  routineCall?: (
+    slug: string,
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ refused: string } | { answered: (result: unknown) => Promise<void> } | null>;
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
@@ -347,6 +358,15 @@ export function createT3ToolsProxy({
       refused = await guard(session.bot.slug, name).catch(
         () => "Kinbot couldn't check whose message you are answering.",
       );
+    let answered: ((result: unknown) => Promise<void>) | undefined;
+    if (refused === null && routineCall && ROUTINE_CALLS.has(name))
+      try {
+        const call = await routineCall(session.bot.slug, name, args);
+        if (call && "refused" in call) refused = call.refused;
+        else answered = call?.answered;
+      } catch {
+        refused = "Kinbot couldn't record whose routine this is. Try again in a few seconds.";
+      }
     if (refused !== null) {
       log(`[t3-tools] ${session.bot.slug}: ${/^\w{1,64}$/.test(name) ? name : "a tool"} refused`);
       return json(res, 200, { jsonrpc: "2.0", id: message.id ?? null, result: t3Refusal(refused) });
@@ -354,10 +374,11 @@ export function createT3ToolsProxy({
     message.params.arguments = args;
     if (name === "request_secret") return send(undefined, () => secretTap(session));
     const change = routineChange(name, args);
-    if (change && routineChanged)
+    if (answered || (change && routineChanged))
       // Written only when T3 says it did it: an error answer is nothing changed.
-      return send((result) => {
-        if ((result as { isError?: unknown } | null)?.isError !== true)
+      return send(async (result) => {
+        await answered?.(result).catch((error: Error) => log(`[t3-tools] whose routine: ${error.message}`));
+        if (change && routineChanged && (result as { isError?: unknown } | null)?.isError !== true)
           routineChanged(session.bot.slug, change.change, change.enabled);
         return result;
       });

@@ -32,6 +32,7 @@ import { RoutineSetup } from "./RoutineSetup";
 import { capDraft, spendProblem } from "./SpendParts";
 import { DeletedElsewhere, Failure, StateBanner } from "./RoutineStates";
 import { RoutineCheckBlock } from "./RoutineCheck";
+import { takeOverRoutine } from "../../lib/kinbot/routineAuthors";
 import { saveCheckOn, useRoutineChecks } from "../../lib/kinbot/routineChecks";
 
 const TABS = ["setup", "history"] as const;
@@ -253,6 +254,14 @@ export function RoutineEditor({
     );
   };
 
+  const takeOver = () => {
+    if (!task) return;
+    void act("pause", t("routines.access.failed", { title: task.title }), async () => {
+      await takeOverRoutine(task.id);
+      toast(t("routines.access.done", { title: task.title }));
+    });
+  };
+
   const place = live ? routineDestination(live, bot) : "chat";
   const where = {
     text:
@@ -334,13 +343,14 @@ export function RoutineEditor({
                 ? upperFirst(view.when)
                 : t("routines.sub", { when: upperFirst(view.when), where: placeWords })
               : t("routines.forBot", { bot: bot.name })}
+            {view?.author && ` · ${t("routines.access.runsFor", { name: view.author.name })}`}
           </p>
         </div>
         {task && !deleted && task.schedule.type !== "webhook" && (
           <button
             type="button"
             onClick={run}
-            disabled={locked || running || !!task.blockedByPolicy}
+            disabled={locked || running || !!task.blockedByPolicy || !!view?.author?.paused}
             className="routine-run"
           >
             <PlayIcon size={17} aria-hidden="true" />
@@ -412,6 +422,7 @@ export function RoutineEditor({
                   locked={locked}
                   onRun={run}
                   onResume={() => pause(false)}
+                  onTakeOver={takeOver}
                   bot={bot}
                   limit={limited}
                 />

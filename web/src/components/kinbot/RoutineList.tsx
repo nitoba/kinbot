@@ -68,7 +68,11 @@ function Row({
       {(status === "failed" || status === "on-schedule" || status === "running") && (
         <span className="sr-only">{STATUS_LABEL[status]}: </span>
       )}
-      {limited ? t("routines.next.pausedLimit") : status === "paused" ? t("routines.next.paused") : view.next}
+      {limited
+        ? t("routines.next.pausedLimit")
+        : status === "paused" && !view.author?.paused
+          ? t("routines.next.paused")
+          : view.next}
     </>
   );
   return (
@@ -145,7 +149,7 @@ function Row({
       <BotSwitch
         checked={view.enabled}
         busy={pending}
-        disabled={offline || pending}
+        disabled={offline || pending || !!view.author?.paused}
         label={t("routines.enabled", { title: view.title })}
         onChange={onToggle}
       />

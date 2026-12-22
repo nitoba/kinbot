@@ -906,6 +906,31 @@ test("a routine deleted elsewhere with nothing changed just closes", async () =>
   assert.ok(listRow("backups"));
 });
 
+test("(custom roles) a routine paused with its author's access says who and why, runs from nowhere here, and is taken over", async () => {
+  let authors: object = { brief: { name: "Ana", paused: "left" }, bills: { name: "Rui", paused: null } };
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith("/api/routine-authors")) return answer(url, init);
+    fetched.push({ url: String(url), method: init?.method ?? "GET", body: init?.body });
+    if (init?.method === "POST") authors = {};
+    return Response.json({ tasks: authors });
+  };
+  await render();
+  assert.match(listRow("brief").textContent, /Paused: Ana lost access/);
+  const toggle = () => listRow("brief").querySelector<HTMLButtonElement>('[role="switch"]');
+  assert.deepEqual([toggle().getAttribute("aria-checked"), toggle().disabled], ["false", true]);
+  await pick("bills");
+  assert.match(editor().textContent, /runs with Rui's permissions/);
+  assert.ok(!byText("Take over", editor()), "nothing to take over while Rui may run it");
+  await pick("brief");
+  assert.match(editor().textContent, /Ana asked for it and is no longer in the organization/);
+  assert.equal(byText("Run now", editor()).disabled, true);
+  await click(byText("Take over", editor()));
+  assert.ok(fetched.some((one) => one.method === "POST" && one.url === "/api/routine-authors/brief/take-over"));
+  assert.match(listRow("brief").textContent, /On schedule/);
+  assert.ok(!byText("Take over", editor()));
+});
+
 test("Run now asks T3 to run it, and is not offered while it runs or for a webhook", async () => {
   await render();
   await pick("brief");

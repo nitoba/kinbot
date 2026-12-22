@@ -189,7 +189,7 @@ test("what a private chat spends is its person's: in their own use and the admin
   for (const secret of [chat.id, "Acme", "8.430"]) assert.ok(!JSON.stringify(kept.attributed).includes(secret), secret);
 });
 
-test("a bot in a private chat can't delegate or message another thread past the person's limit", async (t) => {
+test("a bot in a private chat can't delegate past the person's limit, nor ever message another thread for them", async (t) => {
   const kit = await privateKit();
   t.after(kit.done);
   const chat = await kit.chatFor("ana", ORG_A, "alpha");
@@ -201,15 +201,13 @@ test("a bot in a private chat can't delegate or message another thread past the 
     check: (attribution) => kit.spend.gate.check(attribution),
     orgOf: () => null, // a private chat is never a room's: its organization is the chat's own
   });
-  for (const tool of ["delegate_task", "t3_thread_send", "t3_thread_launch"])
-    assert.equal(await guard("alpha", guestToolNeed(tool), tool), null, `${tool} under the limit`);
+  const ask = async (tool: string) => await guard("alpha", guestToolNeed(tool), tool);
+  assert.equal(await ask("delegate_task"), null, "under the limit");
+  // (custom roles) Another thread's run can't be told to be theirs: only an admin has a bot write there.
+  for (const tool of ["t3_thread_send", "t3_thread_launch"])
+    assert.match((await ask(tool)) ?? "", /only an admin/, tool);
   await kit.spend.setLimit(ORG_A, { scope: "person", id: "ana", limitUsd: 5 });
-  for (const tool of ["delegate_task", "t3_thread_send", "t3_thread_launch"])
-    assert.match(
-      (await guard("alpha", guestToolNeed(tool), tool)) ?? "",
-      /reached their limit/,
-      `${tool} past the limit`,
-    );
+  assert.match((await ask("delegate_task")) ?? "", /reached their limit/);
   // A delegated task's thread is the chat's person's from its first read.
   const source = privateChatAttributions(await kit.chats.list());
   await kit.chats.store.setTurnRun(chat.id, (await kit.chats.get(chat.id))!.turns[0]!.id, {

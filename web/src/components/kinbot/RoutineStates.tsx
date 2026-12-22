@@ -117,6 +117,7 @@ export function StateBanner({
   locked,
   onRun,
   onResume,
+  onTakeOver,
   bot,
   limit = null,
 }: {
@@ -125,6 +126,8 @@ export function StateBanner({
   locked: boolean;
   onRun: () => void;
   onResume: () => void;
+  /** (custom roles) Makes a routine paused with its author's access the server owner's. */
+  onTakeOver: () => void;
   bot: Bot;
   /** The spending limit (the routine's, or its bot's) that stopped it: the real reason it doesn't run. */
   limit?: PausedCap | null;
@@ -145,6 +148,21 @@ export function StateBanner({
       />
     </IconTile>
   );
+  if (view.author?.paused)
+    return (
+      <StateRow
+        tone="warn"
+        tile={face("sleeping")}
+        title={t("routines.access.title")}
+        detail={t(view.author.paused === "left" ? "routines.access.left" : "routines.access.noPermission", {
+          name: view.author.name,
+        })}
+      >
+        <StateButton onClick={onTakeOver} disabled={locked} look="primary">
+          {t("routines.access.takeOver")}
+        </StateButton>
+      </StateRow>
+    );
   // What goes on now speaks for itself; anything else is stopped, and the limit is why.
   if (limit && view.status !== "running" && view.status !== "needs-you") {
     const budget = limit.state.cause.kind === "budget";

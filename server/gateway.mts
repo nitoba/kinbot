@@ -144,7 +144,7 @@ import {
   settleKeys,
   type OldCopies,
 } from "./keys-move.mts";
-import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
+import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
@@ -311,6 +311,8 @@ import { createRoomDiscussions, followNotify, roomHasPending } from "./room-disc
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
+import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
@@ -1558,6 +1560,15 @@ const actionLogWire = createActionLogWire({
     return request?.id === requestId && typeof request.kind === "string" ? request.kind : null;
   },
   routine: (taskId) => routineTasks.find((task) => task.id === taskId) as { projectId: string } | undefined,
+  // (custom roles) The owner changing what a routine does makes it theirs; a new name or the switch alone doesn't.
+  ownerRoutine: (action, id, asked) => {
+    const now = routineTasks.find((task) => task.id === id) as Record<string, unknown> | undefined;
+    const changes = changesRoutine(asked, now);
+    return () =>
+      void routineAuthors
+        .ownerDid(action, id, changes)
+        .catch((error) => console.error("routine authors:", (error as Error).message));
+  },
 });
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
 if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
@@ -1589,6 +1600,7 @@ const rooms = createRooms({
   db,
   // (#306) every member is in the room's organization (with one organization, always)
   checkMembers: roomOutsiders,
+  homeOf: (room) => organizationsLink.roomHome(room),
 });
 /**
  * (stage 3) Every conversation of the bots that is a room's or a person's private chat: what decides which threads are a bot's own
@@ -1771,6 +1783,7 @@ const roomMcpTools = createRoomMcpTools({
     ((await privateChatsRef.current?.list()) ?? []).some(
       (chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"),
     ),
+  workingFor: (slug) => guestToolGuard.people(slug),
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
@@ -1895,10 +1908,48 @@ const routineGate = createRoutineGate({
   onChange: () => events.emit("routine-health"),
   log: (line) => console.log(line),
 });
+// (custom roles) Whose each routine is, and what a person started that is still going: a bot's tools ask before each call.
+const botProject = async (slug: string) => (await getBot(slug))?.projectId ?? null;
+const routineAuthors = createRoutineAuthors({
+  file: path.join(appDir, "routine-authors.json"),
+  rights: (personId, slug) => botRights(personId, slug),
+  orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  tasks: () => routineTasks,
+  freshTasks: async () => listScheduledTasks(await t3rpc()),
+  projectOf: botProject,
+  setEnabled: (id, enabled) => t3Adapter.call("scheduledTasks.setEnabled", { id, enabled }),
+  mayResume: async (id) => (await spendGuard.mayRun(id)).ok,
+  stopRuns: async (ids) => {
+    const projects = new Set(routineTasks.filter((task) => ids.has(task.id)).map((task) => String(task.projectId)));
+    const client = await t3rpc();
+    for (const run of await lateWork.runsOf(ids, projects))
+      await client.dispatch({ commandId: randomUUID(), type: "run.interrupt", ...run });
+  },
+  onChange: () => events.emit("routine-health"),
+});
+const lateWork = createLateWork({
+  rooms: () => threadRooms(),
+  routines: routineAuthors,
+  checking: () => routineGate.checking(),
+  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
+  projectOf: botProject,
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+});
+/** The person a bot's tool call is for, null for the server owner's. Throws when that can't be told, or is more than one person. */
+async function callingPerson(slug: string) {
+  const people = await guestToolGuard.people(slug);
+  if (people.length > 1) throw new Error("more than one person is being answered");
+  if (!people[0]) return null;
+  const author = routineAuthors.author(people[0].personId, people[0].name, slug);
+  if (!author) throw new Error("the bot is in no organization");
+  return author;
+}
 const routineCheckTools = {
   tools: ROUTINE_CHECK_TOOLS,
   call: createRoutineCheckTools({
     gate: routineGate,
+    wrote: async (taskId, slug) => routineAuthors.changed(taskId, await callingPerson(slug)),
     tasks: () => routineTasks,
     ownerOf: async (task) => (await routineOwnerOf(task))?.slug ?? null,
     log: (line) => console.log(line),
@@ -1917,6 +1968,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
     routineGate.noticeTasks(tasks, zone);
+    void routineAuthors.enforce();
     keepAwake.noticeTasks(tasks);
     void dashboard.noticeTasks(tasks).catch(() => {});
     return modelGuard.noticeTasks(tasks);
@@ -4396,6 +4448,7 @@ const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
+  routineCall: async (slug, name, args) => routineAuthors.calling(name, args, await callingPerson(slug)),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
@@ -4559,16 +4612,10 @@ const botTools = createBotTools({
   typeIntoTab,
   secretsDir: cfg.t3SecretsDir,
   tokenDir: path.join(keyPlacesNow.legacyDir, "bot-secrets"),
-  log: (line) => {
+  log: (line, botSlug) => {
     console.log(line);
-    const m = /^(\S+):\s+(\S+)\s*(.*)$/.exec(line);
     try {
-      db.recordAudit({
-        botSlug: m?.[1] ?? null,
-        action: m?.[2] ?? "mcp.tool",
-        target: m?.[3] || null,
-        status: "ok",
-      });
+      db.recordAudit(toolAudit(line, botSlug));
     } catch {
       /* best-effort audit */
     }
@@ -6246,10 +6293,12 @@ function forgetInRoles(gone: { room?: string; bot?: string }) {
   }
 }
 // (stage 4) What a person holds now, for a bot's tools that need more than talking while it answers them.
-guestToolGuard.readsRights((personId, slug) => {
+function botRights(personId: string, slug: string) {
   const org = organizationsLink.store()?.botOrganization(slug);
   return org ? (peopleWire?.people.store.rights(personId, org) ?? null) : null;
-});
+}
+guestToolGuard.readsRights(botRights);
+guestToolGuard.readsLateWork((slug) => lateWork.working(slug));
 const accountRoutes =
   account &&
   createAccountRoutes({
@@ -6701,8 +6750,13 @@ const webhookRoutes = () =>
   (cachedWebhookRoutes ??= createWebhookRoutes({
     webhookToken: process.env.KINBOT_WEBHOOK_TOKEN?.trim() || undefined,
     authed,
-    runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }),
-    mayRun: (id) => spendGuard.mayRun(id), // a routine a spend cap holds never runs from a webhook (any other reaches T3 as before)
+    runRoutine: async (id) => {
+      await routineAuthors.start(id, null); // (custom roles) the owner's webhook, not whoever ran it last
+      return t3Adapter.call("scheduledTasks.runNow", { id });
+    },
+    // A routine a spend cap holds, or (custom roles) one paused with its author's access, never runs from a webhook; any other reaches T3.
+    mayRun: async (id) =>
+      routineAuthors.mayRun(id) ? spendGuard.mayRun(id) : { ok: false as const, why: "paused" as const },
     recordAudit,
     send,
   }));
@@ -7273,7 +7327,10 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: "not found" });
     }
     // People, roles and invites of an organization: each route asks who the request is, and checks the role itself.
-    if (peopleWire && (await peopleWire.peopleRoutes.handle(req, res, url))) return;
+    if (peopleWire && (await peopleWire.peopleRoutes.handle(req, res, url))) {
+      if (req.method !== "GET") void routineAuthors.enforce(); // (custom roles) who left, or lost routines, has none running
+      return;
+    }
     // With an account, the app's old sign-in asks the new one: it has no field for an e-mail, so only a known device gets in by it.
     if (account?.status() !== "none" && /^\/api\/(login|logout|session)$/.test(p)) {
       if (p === "/api/session") {
@@ -7990,6 +8047,7 @@ const server = http.createServer(async (req, res) => {
     if (await linkPreviewRoutes.handle(req, res, url)) return; // (#302)
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
+    if (await handleRoutineAuthors(routineAuthors, req, res, url)) return;
     if (await routineGate.handle(req, res, url, readBody)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
@@ -8660,6 +8718,7 @@ if (!remoteOnly) {
   awakeJournal.start();
   keepAwake.start();
   routineGate.start();
+  setInterval(() => void routineAuthors.enforce(), 15_000).unref(); // a person's access may change with no request here
 } // The history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
 void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now

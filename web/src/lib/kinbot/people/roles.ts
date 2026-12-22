@@ -44,6 +44,19 @@ export const ORG_SWITCHES = [
 ] as const satisfies ReadonlyArray<keyof Permissions["org"]>;
 export type OrgSwitch = (typeof ORG_SWITCHES)[number];
 
+/**
+ * What the gateway already allows but a person's app has no screen for yet. The editor says "Coming soon" and turns none of them
+ * on; one a role already has stays, and can be turned off. A key leaves this list with the pull request that adds its screen.
+ */
+export const COMING_SOON = new Set<ScopedKey | OrgSwitch>([
+  "manage",
+  "delete",
+  "vault",
+  "connectors",
+  "routines",
+  "settings",
+]);
+
 /** Room and bot names by id, as the roles' page has them. */
 export type Names = { rooms: Readonly<Record<string, string>>; bots: Readonly<Record<string, string>> };
 
@@ -124,6 +137,8 @@ export function draftFrom(role: RoleView | null, mine: Permissions, name: string
   for (const { key } of SCOPED) next = withScope(next, key, clip(scopeAt(source, key), scopeAt(mine, key)));
   for (const key of ORG_PERMS) next.org[key] = source.org[key] && mine.org[key];
   next.org.deleteOrg = false;
+  for (const { key } of SCOPED) if (COMING_SOON.has(key)) next = withScope(next, key, null);
+  for (const key of ORG_SWITCHES) if (COMING_SOON.has(key)) next.org[key] = false;
   return { name, color: role && !role.builtIn ? role.color : ROLE_COLORS[0], permissions: next };
 }
 

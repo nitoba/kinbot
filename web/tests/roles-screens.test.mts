@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 import {
+  COMING_SOON,
   draftFrom,
   draftReady,
   mergeDraft,
@@ -119,6 +120,7 @@ const env = await moduleEnv<{
   setLocale: (locale: string) => void;
   PeopleSection: unknown;
   roomsState: (rooms: object[]) => object;
+  COMING_SOON: Set<string>;
   useApp: Store;
   useOrganizations: Store;
   usePerson: Store;
@@ -129,6 +131,7 @@ const env = await moduleEnv<{
              export { Skipped } from ${path("components/kinbot/people/PersonRoom.tsx")};
              export { setLocale } from ${path("lib/i18n.ts")};
              export { PeopleSection } from ${path("components/kinbot/people/PeopleSettings.tsx")};
+             export { COMING_SOON } from ${path("lib/kinbot/people/roles.ts")};
              export { roomsState } from ${path("store/context.ts")};
              export { useApp } from ${path("store.ts")};
              export { useOrganizations } from ${path("lib/kinbot/organizations.ts")};
@@ -216,6 +219,8 @@ const seed = () => {
   mod.useApp.setState(mod.roomsState([{ id: "fin", name: "Financeiro", description: "", members: [], mode: "panel" }]));
 };
 const text = () => document.body.textContent ?? "";
+const switchOf = (label: string) =>
+  document.querySelector<HTMLButtonElement>(`button[role=switch][aria-label="${label}"]`)!;
 const settle = async () => {
   await env.flush();
   await env.flush();
@@ -273,7 +278,42 @@ test("Roles: the organization's own and the ready-made ones in words, with how m
   assert.equal(sent.body.name, "Contador");
 });
 
-test("the editor's Bots group has Delete bots, which starts as the bots managed and is sent with the role", async () => {
+test("what has no screen yet says Coming soon, is not turned on nor copied, and can still be turned off", async () => {
+  const copy = draftFrom({ builtIn: "admin", permissions: builtInPermissions("admin") } as never, mine, "").permissions;
+  assert.deepEqual([copy.bots.manage, copy.bots.delete], [null, null]);
+  assert.deepEqual(
+    [copy.org.vault, copy.org.connectors, copy.org.routines, copy.org.settings],
+    [false, false, false, false],
+  );
+  assert.deepEqual([copy.org.people, copy.org.log, copy.org.usage], [true, true, true], "what has a screen is copied");
+  assert.equal(COMING_SOON.size, 6);
+
+  seed();
+  const had = structuredClone(junior);
+  had.org.vault = true;
+  routes((method, url) =>
+    method === "GET" && url.endsWith("/roles")
+      ? Response.json(rolesView([custom({ permissions: had }), builtIn("admin")]))
+      : undefined,
+  );
+  await env.mount(h(mod.RolesSection));
+  await settle();
+  await env.click(
+    [...document.querySelectorAll<HTMLButtonElement>("button.kf-row")].find((b) => b.textContent!.includes("júnior"))!,
+  );
+  assert.equal(text().match(/Coming soon/g)?.length, 6);
+  for (const label of ["Manage bots", "Delete bots", "Routines"]) assert.equal(switchOf(label).disabled, true, label);
+  assert.equal(switchOf("See the log").disabled, false);
+  assert.equal(switchOf("Vault").disabled, false, "a role that has it can lose it");
+  await env.click(switchOf("Vault"));
+  assert.equal(switchOf("Vault").disabled, true);
+});
+
+test("the editor's Bots group has Delete bots, which starts as the bots managed and is sent with the role", async (t) => {
+  // As it will be once managing bots has a screen in the person's app.
+  const soon = [...mod.COMING_SOON];
+  mod.COMING_SOON.clear();
+  t.after(() => soon.forEach((key) => mod.COMING_SOON.add(key)));
   seed();
   routes((method) => (method === "PATCH" ? Response.json({ role: custom() }) : undefined));
   await env.mount(h(mod.RolesSection));

@@ -6,7 +6,9 @@
 // checked. `execute` runs any program, in which nothing can be checked, so a limited bot doesn't get it, nor anything this list
 // doesn't name. `resume` continues only a program a checked `call` of the same bot left waiting.
 import { callHash, type CallApprovals, type CallPlace, type CallRequest } from "./call-approvals.mts";
-import { changes, destination, plain, toolSubject, type ToolSubject } from "./call-subject.mts";
+import { CallRefused, checkCaps } from "./call-caps.mts";
+import { createCallReader, type CallReader } from "./call-reader.mts";
+import { changes, destination, plain, type ToolSubject } from "./call-subject.mts";
 import type { ToolAccess } from "./tool-access.mts";
 import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
 
@@ -85,6 +87,8 @@ export type ToolGateDeps = {
   executorKey?: (slug: string) => string | null;
   /** Takes what must not be shown out of a value. */
   mask?: (text: string) => string;
+  /** Reads the calls a person is asked about, away from the gateway's own thread (call-reader.mts). */
+  reader?: CallReader;
   /** A limited "Always" that covers this call. */
   allowedByRule?: (slug: string, app: string, tool: string, input: unknown) => Promise<boolean>;
   holdMs?: number;
@@ -128,6 +132,7 @@ export function createToolGate({
   origin = async () => [],
   executorKey = () => null,
   mask = (text) => text,
+  reader = createCallReader({ mask }),
   allowedByRule = async () => false,
   holdMs = HOLD_MS,
   log = () => {},
@@ -167,6 +172,20 @@ export function createToolGate({
     signal?: AbortSignal,
     threadId?: string | null,
   ): Promise<GateVerdict> {
+    try {
+      return await decideOn(slug, calls, signal, threadId);
+    } catch (error) {
+      // One a person can't be asked about: the bot is told why, and nothing ran.
+      if (error instanceof CallRefused) return { ok: false, text: error.message };
+      throw error;
+    }
+  }
+  async function decideOn(
+    slug: string,
+    calls: readonly GateCall[],
+    signal?: AbortSignal,
+    threadId?: string | null,
+  ): Promise<GateVerdict> {
     let waiting: CallRequest[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       const asking = new Map<string, { call: GateCall; base: SubjectBase; input: string; times: number }>();
@@ -188,6 +207,8 @@ export function createToolGate({
             text: `No access: the owner hasn't let you use "${base.toolTitle}" in ${base.appName}. Nothing ran. Say so in the conversation and don't try another way to do it.`,
           };
         }
+        // Before anything reads it: a rule, its hash, its card.
+        if (found.level === "ask") checkCaps(call.input);
         if (found.level === "ask" && !(await allowedByRule(slug, call.app, call.tool, call.input))) {
           const input = callHash(call.input);
           const same = `${call.app}\n${call.tool}\n${input}`;
@@ -221,9 +242,13 @@ export function createToolGate({
       const from = await origin(slug, threadId).catch(() => []);
       /** The requests of this very call: two of them are two things asked, never one changed. */
       const batch = new Set<string>();
-      for (const { call, hash, base, times } of asks) {
+      const read = await reader(
+        slug,
+        asks.map(({ call, base }) => ({ input: call.input, base })),
+      );
+      for (const [index, { call, hash, times }] of asks.entries()) {
         const group = `tool:${call.app}.${call.tool}`;
-        const { subject, rule, prints } = await toolSubject(call.input, base, mask);
+        const { subject, rule, prints } = read[index]!;
         if (times > 1) subject.times = times;
         const before = await changedFrom(slug, group, subject, batch);
         if (before && before.hash !== hash) {

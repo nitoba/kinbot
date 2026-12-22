@@ -117,11 +117,22 @@ export function createCallApprovals({
     })());
   }
 
+  /** What an answered request no longer needs: its prints at once, what its receipt shows once that is gone. */
+  function light(request: CallRequest): CallRequest {
+    if (request.state === "pending" || request.state === "approved") return request;
+    const { prints: _prints, rule: _rule, ...rest } = request;
+    const over = request.decidedAt !== null && now() - Date.parse(request.decidedAt) > RECEIPT_MS;
+    const { subject } = rest;
+    return over && subject.kind === "tool" && (subject.details.length || subject.fields.length)
+      ? { ...rest, subject: { ...subject, details: [], fields: [], code: [], changed: [] } }
+      : rest;
+  }
+
   function save(): Promise<void> {
     const next = saving.then(async () => {
       beforeWrite();
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await replaceFile(file, JSON.stringify({ version: 1, requests }, null, 2) + "\n", 0o600);
+      await replaceFile(file, JSON.stringify({ version: 1, requests: requests?.map(light) }) + "\n", 0o600);
     });
     saving = next.catch((error: Error) => log(`[approvals] couldn't save: ${error.message}`));
     return next;
@@ -223,6 +234,7 @@ export function createCallApprovals({
         decidedBy: null,
       };
       list.push(request);
+      for (const [index, one] of list.entries()) list[index] = light(one);
       while (list.length > MAX_REQUESTS) {
         const index = list.findIndex((one) => one.state !== "pending" && one.state !== "approved");
         list.splice(Math.max(0, index), 1);

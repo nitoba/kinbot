@@ -1,11 +1,23 @@
 // A bot's Apps and tools page: the levels, read and written (server/tool-access.mts).
 import type { AppLevel, ToolAccessView, ToolLevel } from "../../../../shared/tool-access.mts";
 import { apiRequest } from "../api";
+import { withOrganization } from "./orgRequest";
 
 const at = (slug: string) => `/api/bots/${encodeURIComponent(slug)}/tool-access`;
 
 export const getToolAccess = (slug: string, signal?: AbortSignal) =>
   apiRequest<ToolAccessView>(at(slug), { cache: "no-store", signal });
+
+/** The bots that connecting this app (by any of these names) would limit: Executor's programs go off for them. */
+export const botsAnAppLimits = (app: readonly string[], signal?: AbortSignal) =>
+  apiRequest<{ bots: string[] }>(
+    `/api/executor/programs?${app.map((id) => `app=${encodeURIComponent(id)}`).join("&")}`,
+    {
+      cache: "no-store",
+      signal,
+      headers: withOrganization(),
+    },
+  ).then(({ bots }) => (Array.isArray(bots) ? bots.filter((name) => typeof name === "string") : []));
 
 export const setAppLevel = (slug: string, app: string, level: AppLevel | null) =>
   apiRequest<ToolAccessView>(at(slug), { method: "PUT", body: JSON.stringify({ app, level }) });

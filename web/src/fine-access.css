@@ -331,6 +331,13 @@
   .kin-call-btn:disabled {
     opacity: 0.5;
   }
+  .kin-call-times {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .appc-note {
+    margin: 0 16px 12px;
+  }
   .kin-call-lock {
     display: flex;
     align-items: center;

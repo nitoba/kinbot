@@ -25,12 +25,19 @@ const TOOLS: ToolFacts[] = [
 /** A little Executor: the MCP endpoint, recording what reaches it. */
 async function fakeExecutor(t: TestContext) {
   const calls: { url: string; name: string; args: any }[] = [];
+  /** What the bot answered to Executor's own questions. */
+  const answers: any[] = [];
   let paused = 0;
-  const state = { pause: false };
+  const state = { pause: false, ask: null as number | null };
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const message = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (message.result) {
+      answers.push(message);
+      res.writeHead(202);
+      return void res.end();
+    }
     if (message.method !== "tools/call") {
       res.writeHead(200, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, result: {} }));
@@ -43,6 +50,10 @@ async function fakeExecutor(t: TestContext) {
         }
       : { status: "completed" };
     res.writeHead(200, { "content-type": "text/event-stream" });
+    if (state.ask !== null)
+      res.write(
+        `data: ${JSON.stringify({ jsonrpc: "2.0", id: state.ask, method: "elicitation/create", params: { message: "Go on?" } })}\n\n`,
+      );
     res.end(
       `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "ran" }], structuredContent } })}\n\n`,
     );
@@ -52,7 +63,7 @@ async function fakeExecutor(t: TestContext) {
     server.closeAllConnections();
     server.close();
   });
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, state };
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, answers, state };
 }
 
 type Options = {
@@ -62,6 +73,7 @@ type Options = {
   ttlMs?: number;
   dir?: string;
   servers?: () => Promise<string[]>;
+  markFile?: string;
 };
 
 async function setup(t: TestContext, options: Options = {}) {
@@ -83,7 +95,11 @@ async function setup(t: TestContext, options: Options = {}) {
   });
   const accessFile = path.join(dir, "tool-access.json");
   const access = createToolAccess({
-    store: createToolAccessStore({ file: accessFile, existingBots: async () => options.old ?? [] }),
+    store: createToolAccessStore({
+      file: accessFile,
+      existingBots: async () => options.old ?? [],
+      ...(options.markFile ? { markFile: options.markFile } : {}),
+    }),
     catalog,
     executorOn: () => true,
     allServers: options.servers,
@@ -316,7 +332,7 @@ test("an expiry whose save fails is logged, and doesn't take the gateway down", 
     bot: { slug: "a", name: "A" },
     hash: "h",
     group: "g",
-    rooms: [],
+    from: [],
     subject: { kind: "vault", itemId: "1", title: "T", site: "s", use: "sign-in" },
   });
   broken = true;
@@ -371,6 +387,107 @@ test("levels: read only, none, one tool at a time; a refused call leaves a note 
     "no",
   );
   assert.equal(executor.calls.length, mixed);
+});
+
+test("an app that was failing or signed out when the apps were written down never limits a bot of before", async (t) => {
+  const { apps, catalog, executor, tool, access } = await setup(t, { old: ["notas"] });
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "unknown" });
+  apps.push({ id: "app_3", slug: "drive", name: "Drive", status: "needs-connection" });
+  await access.baseline(["notas"]);
+  apps[1]!.status = "connected";
+  apps[2]!.status = "ready";
+  catalog.invalidate();
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  assert.equal(executor.calls.length, 1);
+  // Limited by hand, it can go back to how it was.
+  await access.set("notas", "bank", { level: "none" });
+  await access.set("notas", "bank", { level: null });
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+});
+
+test("which bots a new app would limit is known before it is connected", async (t) => {
+  const { access, catalog, apps } = await setup(t, { old: ["notas", "diario"] });
+  await access.baseline(["notas"]);
+  const key = catalog.key("notas")!;
+  assert.deepEqual(await access.wouldLimit(key, ["gmail"]), [], "an app of before");
+  assert.deepEqual(await access.wouldLimit(key, ["bank"]), ["notas", "diario"]);
+  await access.set("notas", "gmail", { level: "read" });
+  assert.deepEqual(await access.wouldLimit(key, ["bank"]), ["diario"], "one with a limit has nothing left to lose");
+  assert.deepEqual(await access.wouldLimit("another", ["bank"]), []);
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  catalog.invalidate();
+  assert.equal(await access.limitedNow("diario"), false);
+  assert.equal(await access.limited("diario"), true);
+  assert.equal(await access.limitedNow("diario"), true, "written down, so said with no question to Executor");
+});
+
+test("each Executor is asked once for what it has, and never again once that is written down", async () => {
+  let reads = 0;
+  let release = () => {};
+  const silent = new Promise<void>((resolve) => (release = resolve));
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-once-"));
+  try {
+    const catalog = createToolCatalog({
+      source: () => ({
+        key: "one",
+        apps: async () => {
+          reads++;
+          await silent;
+          return [{ id: "a", slug: "gmail", name: "Gmail", status: "connected" }];
+        },
+        tools: async () => [],
+      }),
+    });
+    const bots = ["a", "b", "c"];
+    const access = createToolAccess({
+      store: createToolAccessStore({ file: path.join(dir, "tool-access.json"), existingBots: async () => bots }),
+      catalog,
+      executorOn: () => true,
+    });
+    const first = access.baseline(bots);
+    release();
+    await first;
+    catalog.invalidate();
+    await access.baseline(bots);
+    assert.equal(reads, 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an older list answers while it is read again; one too old, or with nothing to show for it, is waited for", async () => {
+  let at = 0;
+  let reads = 0;
+  const gateOf = () => {
+    let resolve = () => {};
+    return { promise: new Promise<void>((done) => (resolve = done)), open: () => resolve() };
+  };
+  let next = gateOf();
+  next.open();
+  const catalog = createToolCatalog({
+    now: () => at,
+    source: () => ({
+      key: "one",
+      apps: async () => {
+        const mine = ++reads;
+        await next.promise;
+        return [{ id: "a", slug: `app-${mine}`, name: "App", status: "connected" }];
+      },
+      tools: async () => [],
+    }),
+  });
+  const slugs = async () => (await catalog.apps("bot"))!.map((app) => app.id);
+  assert.deepEqual(await slugs(), ["app-1"]);
+  at = 40_000;
+  next = gateOf();
+  assert.deepEqual(await slugs(), ["app-1"], "the bot doesn't wait");
+  assert.deepEqual(await slugs(), ["app-1"]);
+  assert.equal(reads, 2, "read again once");
+  next.open();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await slugs(), ["app-2"]);
+  at = 40_000 + 91_000;
+  assert.deepEqual(await slugs(), ["app-3"], "too old to answer with");
 });
 
 test("a tool that appears later, or grows, starts at no", async (t) => {
@@ -489,6 +606,67 @@ test("settings that can't be read refuse every limited path, and starting over i
   assert.equal(executor.calls.length, 2);
 });
 
+test("a levels file that is gone refuses as an unreadable one does, and says so; a first run is as always", async (t) => {
+  const mark = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-mark-"));
+  t.after(() => fs.rm(mark, { recursive: true, force: true }));
+  const markFile = path.join(mark, ".botapp", "tool-access-made");
+  const { executor, call, tool, access, accessFile, dir } = await setup(t, { old: ["notas"], markFile });
+  // Nothing written yet (a new install, or one from before this existed): as it was.
+  assert.equal((await tool("notas", "execute", { code: "1" })).said, "ran");
+  assert.equal((await access.view("notas", false)).unreadable, false);
+  await access.set("notas", "gmail", { level: "none" });
+  await fs.rm(accessFile);
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /can't read/);
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  const view = await access.view("notas", false);
+  assert.deepEqual([view.unreadable, view.missing], [true, true]);
+  // The same after a restart, with only the data folder kept.
+  const again = await setup(t, { old: ["notas"], markFile, dir });
+  assert.match((await again.call("notas", "tools.gmail.messages.send", input)).said, /can't read/);
+  await again.access.reset();
+  assert.equal((await again.access.view("notas", false)).unreadable, false);
+  assert.match((await again.call("notas", "tools.gmail.messages.send", input)).said, /Waiting/);
+  assert.equal(executor.calls.length + again.executor.calls.length, 1);
+  await fs.writeFile(again.accessFile, "{ broken");
+  assert.equal((await again.access.view("notas", false)).missing, false, "one that is there but damaged isn't gone");
+});
+
+test("a bot's yes to a question of Executor's passes only while it may still make the call it is about", async (t) => {
+  const { executor, call, send, access } = await setup(t, { old: ["notas"] });
+  await access.set("notas", "gmail", { level: "write" });
+  const answer = (id: number, action: string) => send("notas", { jsonrpc: "2.0", id, result: { action, content: {} } });
+  assert.equal((await answer(7, "accept")).status, 403, "a question nobody asked");
+  executor.state.ask = 7;
+  await call("notas", "tools.gmail.drafts.create", {});
+  assert.equal((await answer(7, "accept")).status, 202);
+  await call("notas", "tools.gmail.drafts.create", {});
+  const { tightened } = await access.set("notas", "gmail", { level: "none" });
+  assert.equal(tightened, true);
+  assert.equal((await answer(7, "accept")).status, 403);
+  assert.equal((await answer(7, "decline")).status, 202, "saying no runs nothing");
+  assert.deepEqual(
+    executor.answers.map((one) => one.result.action),
+    ["accept", "decline"],
+  );
+});
+
+test("the same call written twice in one list is one request that says so, and runs once approved", async (t) => {
+  const { executor, tool, approvals, asksFor, waiting, call } = await setup(t, { holdMs: 20 });
+  const one = { path: "tools.gmail.messages.send", input };
+  const twice = () => tool("contas", "call", { calls: [one, one] });
+  assert.match((await twice()).said, /Waiting/);
+  const [request] = await asksFor();
+  assert.equal((await waiting()).length, 1);
+  assert.ok(request!.subject.kind === "tool");
+  assert.equal(request!.subject.times, 2);
+  await approvals.decide(request!.id, "approve", "Bruno");
+  // The approval is for the two together, not for one of them.
+  assert.match((await call("contas", one.path, input)).said, /Waiting/);
+  assert.equal((await twice()).said, "ran");
+  assert.equal(executor.calls.length, 1);
+  assert.match((await twice()).said, /Waiting/, "once");
+});
+
 test("the gateway's own calls (executor_send_file) are held by the same levels", async (t) => {
   const { executor, proxy, access } = await setup(t, { old: ["notas"] });
   await access.set("notas", "gmail", { level: "none" });
@@ -523,6 +701,27 @@ test("one of the owner's MCP servers, through the gateway: same levels", async (
     JSON.stringify(await gate.server("contas", "pay", { jsonrpc: "2.0", id: 2, method: "sampling/x" }, payTools)),
     /limited access/,
   );
+});
+
+test("a server's list in pages is one list: a part is never taken for the whole", async (t) => {
+  const { gate, access } = await setup(t);
+  const [first, second] = [[{ name: "balance", annotations: { readOnlyHint: true } }], [{ name: "notes_add" }]];
+  let whole = 0;
+  const send = (name: string) =>
+    gate.server("contas", "pay", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name } }, async () => {
+      whole++;
+      return [...first, ...second];
+    });
+  await access.sawServer("contas", "pay", first, { next: "p2" });
+  assert.equal(await send("notes_add"), null, "asked whole, as only the first page was seen");
+  assert.equal(whole, 1);
+  // Read again page by page: both are still there after the last one, and a page of another reading changes nothing.
+  await access.sawServer("contas", "pay", first, { next: "p2" });
+  await access.sawServer("contas", "pay", [{ name: "other" }], { cursor: "elsewhere" });
+  await access.sawServer("contas", "pay", second, { cursor: "p2" });
+  assert.equal(await send("balance"), null);
+  assert.equal(await send("notes_add"), null);
+  assert.equal(whole, 1);
 });
 
 test("the servers of before are written down once T3 can say, and whatever is limited shows on the page", async (t) => {
@@ -568,6 +767,53 @@ test("classification: the tool's own word first, else its name, and writing when
   assert.equal(sig("balance", { annotations: { readOnlyHint: true } }), "r");
   assert.equal(sig("balance"), "w", "nothing says it only reads");
   assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w");
+});
+
+test("classification: a reading word beside a writing one never makes a tool a read", () => {
+  const marked: Record<string, string> = {
+    post_status: "w:sends",
+    status_post: "w:sends",
+    invite_to_list: "w:sends",
+    publish_list: "w:sends",
+    read_and_forward_email: "w:sends",
+    email_customer: "w:sends",
+    trash_list: "w:deletes",
+    drop_view: "w:deletes",
+    "lists.members.subscribe": "w",
+    find_and_replace: "w",
+    query: "w",
+    run_query: "w",
+    get_or_create_user: "w",
+    check_out: "w",
+    mailing_list: "w",
+    list_and_delete: "w:deletes",
+  };
+  for (const [name, expected] of Object.entries(marked)) assert.equal(sig(name), expected, name);
+  for (const name of ["post_status", "trash_list", "read_and_forward_email"])
+    assert.notEqual(sig(name, { annotations: { readOnlyHint: true } }), "r", `${name}, though it says it reads`);
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false } }), "w", "the server says it writes");
+  assert.equal(sig("get_thing", { description: "Deletes the thing" }), "w:deletes");
+  // What starts by getting or listing reads, whatever the thing is called; so does what its server says only reads.
+  for (const name of ["get_payment", "list_transfers", "payments.list", "get_draft", "search_posts", "users.get_by_id"])
+    assert.equal(sig(name), "r", name);
+  assert.equal(sig("payment_status", { annotations: { readOnlyHint: true } }), "r");
+});
+
+test("a bot that only reads never gets to a tool that writes by its name", async (t) => {
+  const { executor, tools, catalog, access, call } = await setup(t, { old: ["notas"] });
+  tools.set("app_1", [{ name: "post_status" }, { name: "trash_list" }, { name: "query" }, { name: "profile.get" }]);
+  catalog.invalidate();
+  await access.set("notas", "gmail", { level: "read" });
+  for (const name of ["post_status", "trash_list", "query"])
+    assert.match((await call("notas", `tools.gmail.${name}`)).said, /No access/, name);
+  assert.equal((await call("notas", "tools.gmail.profile.get")).said, "ran");
+  assert.equal(executor.calls.length, 1);
+});
+
+test("a tool that reads can ask first too", async (t) => {
+  const { access, call } = await setup(t, { old: ["notas"], holdMs: 10 });
+  await access.set("notas", "gmail", { tool: "messages.list", level: "ask" });
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /Waiting for a person/);
 });
 
 test("someone invited only takes away", () => {
@@ -737,7 +983,7 @@ test("only the server's owner makes an Always; taking one away is anyone's who m
     bot: { slug: "contas", name: "Contas" },
     hash: "h",
     group: "g",
-    rooms: [],
+    from: [],
     rule: alwaysSpec(
       { to: "a@example.com" },
       { appId: "gmail", tool: "t", toolTitle: "T", marks: ["sends"] },

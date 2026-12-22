@@ -143,6 +143,11 @@ export function routineChange(
   return name === "delete_scheduled_task" ? { change: "deleted", enabled: null } : null;
 }
 
+/** The page after this one of a list, when there is one. */
+const nextOf = (result: unknown) => {
+  const next = (result as { nextCursor?: unknown } | null)?.nextCursor;
+  return typeof next === "string" ? next : undefined;
+};
 /** What an MCP server's `tools/list` result names. */
 const toolsOf = (result: unknown): ToolFacts[] =>
   (((result as { tools?: unknown } | null)?.tools ?? []) as ToolFacts[]).filter(
@@ -201,8 +206,9 @@ export function createT3ToolsProxy({
       sent: unknown,
       list: () => Promise<ToolFacts[]>,
       signal?: AbortSignal,
+      threadId?: string | null,
     ) => Promise<{ status: number; reply: unknown } | null>;
-    saw: (slug: string, name: string, tools: ToolFacts[]) => Promise<void>;
+    saw: (slug: string, name: string, tools: ToolFacts[], page?: { cursor?: string; next?: string }) => Promise<void>;
   };
   /** What the person it works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
   reader?: (slug: string, threadId: string | null, turns: readonly GuestTurn[]) => Promise<GuestReader | null>;
@@ -368,20 +374,33 @@ export function createT3ToolsProxy({
   async function listTools(req: IncomingMessage, session: Session, target: URL): Promise<ToolFacts[]> {
     const headers: Record<string, string> = { authorization: session.authorization };
     for (const name of FORWARDED_REQUEST) if (typeof req.headers[name] === "string") headers[name] = req.headers[name];
-    const response = await fetch(target, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ jsonrpc: "2.0", id: "kinbot-tools", method: "tools/list" }),
-      signal: AbortSignal.timeout(20_000),
-      redirect: "error",
-    });
-    if (!response.ok) throw new Error("The server didn't list its tools.");
-    let tools: ToolFacts[] = [];
-    await changeResults(await response.text(), response.headers.get("content-type") ?? "", (result) => {
-      tools = toolsOf(result);
-      return result;
-    });
-    return tools;
+    const tools: ToolFacts[] = [];
+    const signal = AbortSignal.timeout(20_000);
+    let cursor: string | undefined;
+    for (let page = 0; page < 100; page++) {
+      const response = await fetch(target, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "kinbot-tools",
+          method: "tools/list",
+          ...(cursor === undefined ? {} : { params: { cursor } }),
+        }),
+        signal,
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("The server didn't list its tools.");
+      let next: string | undefined;
+      await changeResults(await response.text(), response.headers.get("content-type") ?? "", (result) => {
+        tools.push(...toolsOf(result));
+        next = nextOf(result);
+        return result;
+      });
+      if (next === undefined) return tools;
+      cursor = next;
+    }
+    throw new Error("The server's list of tools doesn't end.");
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -429,7 +448,7 @@ export function createT3ToolsProxy({
         const cut = new AbortController();
         res.on("close", () => cut.abort());
         const held = await upGate
-          .server(slug, up, sent, () => listTools(req, session, target), cut.signal)
+          .server(slug, up, sent, () => listTools(req, session, target), cut.signal, session.threadId || null)
           .catch(() => ({
             status: 200,
             reply: {
@@ -443,16 +462,24 @@ export function createT3ToolsProxy({
           return json(res, held.status, held.reply);
         }
       }
-      const lists = upGate && [sent].flat().some((one) => one?.method === "tools/list");
+      const lists = [sent].flat().filter((one) => one?.method === "tools/list");
+      const asked = (lists[0] as { params?: { cursor?: unknown } } | undefined)?.params?.cursor;
       return forward(
         req,
         res,
         session,
         target,
         Buffer.from(JSON.stringify(sent)),
-        lists
+        // Of several lists at once, which page is which can't be told: they are read again when a call needs them.
+        upGate && lists.length === 1
           ? async (result) => {
-              await upGate!.saw(slug, up, toolsOf(result)).catch(() => {});
+              if (Array.isArray((result as { tools?: unknown } | null)?.tools))
+                await upGate
+                  .saw(slug, up, toolsOf(result), {
+                    ...(typeof asked === "string" ? { cursor: asked } : {}),
+                    ...(nextOf(result) === undefined ? {} : { next: nextOf(result)! }),
+                  })
+                  .catch(() => {});
               return result;
             }
           : undefined,

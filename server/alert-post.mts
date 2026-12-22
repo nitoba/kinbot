@@ -44,10 +44,11 @@ export function createAlertPost({
 }) {
   /**
    * Posts `text` to a bot's main thread under `messageId`: a retry of the same alert passes the same id. The command id
-   * is the message id, so a retry after a lost answer is the same command and T3 runs it once.
+   * is the message id, so a retry after a lost answer is the same command and T3 runs it once. `slug`: the bot whose thread it is,
+   * when it is another conversation of its own and not its main one.
    */
-  return async (mainThreadId: string, text: string, messageId: string = randomUUID()) => {
-    const owner = (await bots()).find((bot) => bot.mainThreadId === mainThreadId);
+  return async (mainThreadId: string, text: string, messageId: string = randomUUID(), slug?: string) => {
+    const owner = (await bots()).find((bot) => (slug ? bot.slug === slug : bot.mainThreadId === mainThreadId));
     const send = async () =>
       (await connect(mainThreadId)).dispatch(
         {

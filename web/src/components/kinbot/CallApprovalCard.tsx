@@ -129,6 +129,7 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
 function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean }) {
   return (
     <>
+      {(subject.times ?? 1) > 1 && <p className="kin-call-times">{t("call.times", { count: subject.times! })}</p>}
       {subject.changed.length > 0 && subject.before && (
         <div className="kin-call-changed">
           <strong>{t("call.changed.list")}</strong>
@@ -332,22 +333,39 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
   );
 }
 
+/** The conversation whose approvals are drawn: a chat of the bot's, or a room. */
+export type CallsPlace = { threadId: string | null } | { roomId: string };
 /**
- * The approvals of these bots in a conversation (all of them on Needs you, with `bots` left out), and, where a call was refused
+ * Whether a request belongs in this conversation: one it may have been asked from. One nobody can place is on Needs you and in the
+ * bot's own chats, never in a room.
+ */
+const belongs = (request: CallApprovalView, place: CallsPlace) => {
+  const from = request.from ?? [];
+  return "roomId" in place
+    ? from.some((one) => one.roomId === place.roomId)
+    : !from.length || from.some((one) => one.threadId === place.threadId);
+};
+
+/**
+ * The approvals of these bots asked from a conversation (all of them on Needs you, with both left out), and, where a call was refused
  * for lack of access, the way to open it.
  */
 export function CallRequests({
   bots,
+  place,
   onOpenAccess,
 }: {
   bots?: readonly string[];
+  place?: CallsPlace;
   onOpenAccess?: (slug: string) => void;
 }) {
   const requests = useCallApprovals((state) => state.requests);
   const blocked = useCallApprovals((state) => state.blocked);
   const dismissed = useCallApprovals((state) => state.dismissed);
   useEffect(() => void loadCallApprovals(), []);
-  const mine = requests.filter((request) => !bots || bots.includes(request.bot.slug));
+  const mine = requests.filter(
+    (request) => (!bots || bots.includes(request.bot.slug)) && (!place || belongs(request, place)),
+  );
   const refused = blocked.filter(
     (call) => (bots?.includes(call.bot.slug) ?? false) && !dismissed.includes(blockedKey(call)),
   );

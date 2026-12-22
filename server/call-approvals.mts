@@ -33,6 +33,15 @@ export function canonical(value: unknown): string {
 }
 export const callHash = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 
+/** A conversation a call may come from. */
+export type CallPlace = {
+  threadId: string;
+  /** The room it is, and the channel a discussion is under; empty for a bot's own chat. */
+  rooms: string[];
+  /** A person's private chat with the bot. */
+  privateChat: boolean;
+};
+
 export type CallRequest = {
   id: string;
   bot: { slug: string; name: string };
@@ -40,8 +49,8 @@ export type CallRequest = {
   /** What two requests must share to be "the same thing asked again, changed": the tool, or the login and its use. */
   group: string;
   subject: CallSubject;
-  /** The rooms of the people whose turn the call is for: who may approve there may approve this. */
-  rooms: string[];
+  /** The conversations the call may come from; none when that couldn't be told. */
+  from: CallPlace[];
   /** What "Always" would cover (call-subject.mts), kept as hashes; never sent to the page. */
   rule?: AlwaysSpec;
   state: CallState;
@@ -51,7 +60,7 @@ export type CallRequest = {
   decidedBy: string | null;
 };
 
-export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "rooms" | "rule">;
+export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "from" | "rule">;
 
 const failure = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -343,6 +352,7 @@ export const viewOf = (
   decidedAt: request.decidedAt,
   decidedBy: request.decidedBy,
   subject: request.subject,
+  from: (request.from ?? []).map(({ threadId, rooms }) => ({ threadId, roomId: rooms[0] ?? null })),
   mayAnswer,
   mayAlways,
 });

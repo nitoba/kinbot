@@ -16,7 +16,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.level.label": "Acesso a {app}",
   "tools.asBefore": "Como antes · sem limites",
   "tools.asBeforeNote":
-    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Apps novos começam em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar.",
+    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Apps novos começam em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar. O primeiro limite, ou um app novo, desliga os programas do Executor para este bot.",
   "tools.restore": "Voltar a como antes",
   "tools.summary.none": "Nenhum",
   "tools.summary.read": "Só ler",
@@ -68,6 +68,18 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.unreadable.reset": "Recomeçar com o padrão seguro",
   "tools.unreadable.confirm":
     "Todos os bots vão para o padrão: ferramentas que enviam, pagam ou apagam pedem aprovação. O arquivo antigo fica guardado.",
+  "tools.first.title": "Limitar o que {bot} pode fazer?",
+  "tools.first.text":
+    "Este é o primeiro limite deste bot. Com qualquer limite, ele chama os apps uma ferramenta por vez: os programas do Executor, que fazem vários passos de uma vez, ficam desligados para ele em todos os apps. Rotinas que usam esses programas podem parar. Dá para voltar a como antes em {app}.",
+  "tools.first.confirm": "Limitar o bot",
+  "tools.connect.programs":
+    "Conectar este app limita {count, plural, one {# bot} other {# bots}} que não {count, plural, one {tinha} other {tinham}} limites: {bots}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para {count, plural, one {ele} other {eles}}.",
+  "tools.connect.programsMany":
+    "Conectar este app limita os bots que não tinham limites: {bots} e mais {count}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para eles.",
+  "tools.missing.title": "Os níveis de acesso sumiram",
+  "tools.missing.text":
+    "O arquivo com o que cada bot pode fazer existia aqui e não está mais. Até você decidir, os bots não usam nenhuma ferramenta de app. Se você levou o Kinbot para outro computador, leve também a pasta de chaves.",
+  "tools.missing.confirm": "Todos os bots vão para o padrão: ferramentas que enviam, pagam ou apagam pedem aprovação.",
   "tools.saveFailed": "Não deu para salvar. Tente de novo.",
   "tools.saved": "Salvo",
 
@@ -78,6 +90,8 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.title.write": "{bot} quer fazer uma alteração",
   "call.sub": "{app} · {tool}. Você aprova estes valores, e só estes.",
   "call.details": "Detalhes",
+  "call.times":
+    "O bot pediu isto {count} vezes de uma só vez. Aprovar deixa rodar {count} vezes, com estes mesmos valores.",
   "call.approve": "Aprovar esta vez",
   "call.deny": "Recusar",
   "call.sending": "Enviando…",

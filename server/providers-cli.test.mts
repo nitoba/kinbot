@@ -401,7 +401,8 @@ test("what a CLI leaves running out of reach doesn't keep the gateway from endin
   const { root } = temp(t);
   const pidFile = path.join(root, "left");
   // It leaves its parent's group and keeps its output, as a helper does on Windows, where there are no groups.
-  const cli = `const left = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: "inherit" }); require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(left.pid)); left.unref();`;
+  // It works outside the test's folder: Windows doesn't delete the one a process that is still ending works in.
+  const cli = `const left = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { detached: true, stdio: "inherit", cwd: require("os").tmpdir() }); require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(left.pid)); left.unref();`;
   const module = JSON.stringify(new URL("./providers-cli.mts", import.meta.url).href);
   const gateway = `const { spawnProcess } = await import(${module}); await spawnProcess({ command: process.execPath, args: ["-e", ${JSON.stringify(cli)}], env: process.env, cwd: ${JSON.stringify(root)} }).exited;`;
   const child = startProcess(process.execPath, ["--input-type=module", "-e", gateway], { stdio: "ignore" });

@@ -36,6 +36,9 @@ export type GatewayEventHandlers = {
   onOrganizations?: () => void;
   /** The stream closed (the gateway ended it, or the connection broke): it is opened again, and the page may ask why. */
   onClosed?: () => void;
+  /** ("Acesso fino") A call waits for a person, was answered, or was refused; or a bot's levels changed. */
+  onCallApprovals?: () => void;
+  onToolAccess?: (data?: { slug?: string }) => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -71,6 +74,14 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
       }
     });
     es.addEventListener("approval-rules", () => handlers.onApprovalRules?.());
+    es.addEventListener("call-approvals", () => handlers.onCallApprovals?.());
+    es.addEventListener("tool-access", (event) => {
+      try {
+        handlers.onToolAccess?.(JSON.parse((event as MessageEvent).data));
+      } catch {
+        /* a bad frame says nothing */
+      }
+    });
     es.addEventListener("memory", (event) => {
       try {
         handlers.onMemory?.(JSON.parse((event as MessageEvent).data));

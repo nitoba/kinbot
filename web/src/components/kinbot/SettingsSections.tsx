@@ -2,6 +2,7 @@
 import type { SectionId } from "../../lib/kinbot/settingsModel";
 import type { Settings } from "../../lib/types";
 import { BotsSection } from "./SettingsBotsPage";
+import { BotAppsPage } from "./BotApps";
 import { ModelsSection, PermissionsSection } from "./SettingsBots";
 import { UsageSection } from "./UsageSection";
 import { RouterSection } from "./RouterSection";
@@ -23,7 +24,18 @@ import { OrgLogSection } from "./people/OrgLog";
 import { TeamUsageSection } from "./people/TeamUsage";
 import { RolesSection } from "./people/RolesSettings";
 
-export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
+export function SectionBody({
+  id,
+  settings,
+  narrow,
+  bot,
+}: {
+  id: SectionId;
+  settings: Settings;
+  narrow?: boolean;
+  /** ("Acesso fino") The bot whose Apps and tools page is open. */
+  bot?: string | null;
+}) {
   switch (id) {
     case "account":
       return <AccountSection settings={settings} narrow={narrow} />;
@@ -46,7 +58,7 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
     case "voice":
       return <VoiceSection />;
     case "bots":
-      return <BotsSection />;
+      return bot ? <BotAppsPage key={bot} slug={bot} /> : <BotsSection />;
     case "permissions":
       return <PermissionsSection settings={settings} narrow={narrow} />;
     case "models":

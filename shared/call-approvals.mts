@@ -1,0 +1,66 @@
+// An approval the gateway itself holds (DESIGN.md, 2026-12-21 "Acesso fino"): one exact call of a connected app, or one use of
+// a Vault login. What the page is told about it; the call's arguments stay in the gateway, only their hash is kept.
+import type { ToolMark } from "./tool-access.mts";
+
+export type CallState = "pending" | "approved" | "denied" | "expired" | "used" | "replaced";
+
+/** What a value of the call is, so the page can name and write it. Anything else is under "details". */
+export type FieldKind = "to" | "amount" | "when" | "from" | "code";
+export type CallField = { kind: FieldKind; path: string; value: string };
+export type CallChange = { kind: FieldKind | "other"; path: string; before: string; after: string };
+
+/** What "Always" would allow, or does: this tool, this recipient, up to this much. */
+export type CallLimit = { recipient: string; max: string | null };
+
+export type CallSubject =
+  | {
+      kind: "tool";
+      appId: string;
+      appName: string;
+      tool: string;
+      toolTitle: string;
+      marks: ToolMark[];
+      /** How many times the bot asked for this same call at once, when it is more than one. */
+      times?: number;
+      fields: CallField[];
+      /** Every argument, secrets masked, as text. */
+      details: { path: string; value: string }[];
+      changed: CallChange[];
+      /** Offered only when the call can be limited. */
+      limit: CallLimit | null;
+    }
+  | {
+      kind: "vault";
+      itemId: string;
+      title: string;
+      site: string;
+      use: "sign-in" | "secret-file";
+    };
+
+export type CallApprovalView = {
+  id: string;
+  bot: { slug: string; name: string };
+  state: CallState;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  subject: CallSubject;
+  /** The conversations it may have been asked from, for showing it only there; empty when that isn't known. */
+  from: { threadId: string; roomId: string | null }[];
+  /** Whether who is looking may answer it, and may make it "always". */
+  mayAnswer: boolean;
+  mayAlways: boolean;
+};
+
+/** A call that was refused because the bot has no access to that tool: who manages the bot gets a way to open it. */
+export type BlockedCall = {
+  bot: { slug: string; name: string };
+  appId: string;
+  appName: string;
+  tool: string;
+  toolTitle: string;
+  at: string;
+};
+
+export type CallApprovalsAnswer = { requests: CallApprovalView[]; blocked: BlockedCall[] };

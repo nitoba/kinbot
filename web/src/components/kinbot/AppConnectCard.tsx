@@ -17,6 +17,7 @@ import { openDialog, sendCardAnswer } from "../../store";
 import { AppIcon } from "../AppIcon";
 import { richButton } from "./richButton";
 import { IconTile, RichCard, RichFooter, RichHeader, Settle } from "./RichCard";
+import { ProgramsNote } from "./ProgramsNote";
 import { RowCard } from "./Receipt";
 import { ShimmerText } from "./Shimmer";
 
@@ -216,6 +217,9 @@ export function AppConnectCard({
           title={t("appc.title", { app: entry.app })}
           subtitle={entry.why || undefined}
         />
+        {phase.kind === "ask" && !readOnly && (
+          <ProgramsNote app={[entry.app, entry.app.toLowerCase().replace(/[^a-z0-9]+/g, "-")]} className="appc-note" />
+        )}
         {phase.kind === "window" ? (
           <div className="appc-wait" role="status">
             <span className="appc-wait-dot" aria-hidden="true" />

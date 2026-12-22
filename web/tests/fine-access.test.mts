@@ -1,0 +1,341 @@
+// "Acesso fino" on screen: a bot's Apps and tools page, and the card of an exact call. Driven as a person does it, in happy-dom,
+// against the gateway's own routes over real HTTP. No assertion compares a DOM element itself; they read text, attributes and counts.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { moduleEnv } from "./harness.mts";
+import { createCallApprovalRoutes, createCallApprovals } from "../../server/call-approvals.mts";
+import {
+  createToolAccess,
+  createToolAccessRoutes,
+  createToolAccessStore,
+  createToolCatalog,
+} from "../../server/tool-access.mts";
+import type { ToolFacts } from "../../shared/tool-access.mts";
+
+type Mod = {
+  BotAppsPage: unknown;
+  CallRequests: unknown;
+  ProgramsNote: unknown;
+  useApp: { setState: (patch: object) => void };
+  useCallApprovals: { setState: (patch: object) => void };
+};
+const env = await moduleEnv<Mod>(
+  "fine-access-ui",
+  (path) => `export { BotAppsPage } from ${path("components/kinbot/BotApps.tsx")};
+             export { CallRequests } from ${path("components/kinbot/CallApprovalCard.tsx")};
+             export { ProgramsNote } from ${path("components/kinbot/ProgramsNote.tsx")};
+             export { useCallApprovals } from ${path("lib/kinbot/callApprovals.ts")};
+             export { useApp } from ${path("store.ts")};`,
+);
+const { h, mod } = env;
+after(() => env.close());
+
+const folder = mkdtempSync(join(tmpdir(), "fine-access-ui-"));
+const TOOLS: ToolFacts[] = [
+  { name: "messages.list", title: "Search e-mails", description: "By sender or date", readOnly: true },
+  { name: "messages.send", title: "Send e-mail", description: "Goes out as the company" },
+];
+const catalogTools = { list: [...TOOLS] };
+const json = (res: http.ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+};
+const read = async (req: http.IncomingMessage) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return JSON.parse(Buffer.concat(chunks).toString() || "null");
+};
+const catalog = createToolCatalog({
+  source: () => ({
+    key: "k",
+    apps: async () => [{ id: "app_1", slug: "gmail", name: "Gmail", status: "connected" }],
+    tools: async () => catalogTools.list,
+  }),
+});
+const access = createToolAccess({
+  store: createToolAccessStore({ file: join(folder, "tool-access.json"), existingBots: async () => ["atlas"] }),
+  catalog,
+  executorOn: () => true,
+});
+const approvals = createCallApprovals({ file: join(folder, "call-approvals.json") });
+const common = { send: json, readBody: read, requireJson: () => {}, checkOrigin: () => true };
+const toolRoutes = createToolAccessRoutes({ access, ...common, knowsBot: async () => true });
+const approvalRoutes = createCallApprovalRoutes({
+  approvals,
+  approver: async () => ({ name: "Bruno", mayAnswer: () => true, mayAlways: true, manages: () => true }),
+  ...common,
+});
+type Handle = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<boolean>;
+/** `status`: every request fails with it. `routes`: they answer before the page's own. */
+const answer: { status: number | null; routes: Handle | null } = { status: null, routes: null };
+const extra: { handle?: Handle } = {};
+const gateway = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://x");
+  if (answer.status) return json(res, answer.status, { error: "no" });
+  void (async () => {
+    if (
+      !(await answer.routes?.(req, res, url)) &&
+      !(await toolRoutes.handle(req, res, url)) &&
+      !(await approvalRoutes.handle(req, res, url)) &&
+      !(await extra.handle?.(req, res, url))
+    )
+      json(res, 404, {});
+  })();
+});
+let base = "";
+before(async () => {
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
+});
+after(() => {
+  gateway.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+const realFetch = globalThis.fetch;
+beforeEach(() => {
+  answer.status = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (/^\/api\/(bots\/|call-approvals|tool-access|executor\/programs|vault)/.test(url))
+      return realFetch(base + url, { ...init, signal: undefined });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  mod.useApp.setState({
+    bots: { atlas: { slug: "atlas", name: "Atlas", color: "green", shape: "ball" } },
+    offline: false,
+  });
+  mod.useCallApprovals.setState({ requests: [], blocked: [], loaded: false, dismissed: [] });
+});
+afterEach(async () => {
+  globalThis.fetch = realFetch;
+  await env.unmount();
+});
+
+/** Waits for what the page shows after its requests answer. */
+async function until(what: () => boolean, label: string) {
+  const end = Date.now() + 20_000;
+  while (!what()) {
+    assert.ok(Date.now() < end, `never showed: ${label}`);
+    await env.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+const text = () => document.body.textContent ?? "";
+const radios = (label: string) => [
+  ...(document.querySelector(`[role="radiogroup"][aria-label="${label}"]`)?.querySelectorAll('[role="radio"]') ?? []),
+];
+const checked = (label: string) =>
+  radios(label)
+    .filter((one) => one.getAttribute("aria-checked") === "true")
+    .map((one) => one.textContent);
+
+test("an app of before says so; picking Custom shows each tool, the sending one asking first", async () => {
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => text().includes("Gmail"), "the app");
+  assert.ok(text().includes("As before · nothing limited"));
+  assert.deepEqual(checked("Access to Gmail"), []);
+  const custom = () => radios("Access to Gmail").find((one) => one.textContent === "Custom") as Element;
+  await env.click(custom());
+  // The first limit says what goes with it, before anything changes.
+  await until(() => text().includes("Limit what Atlas can do?"), "the question");
+  assert.match(text(), /Executor's programs, which do many steps at once, go off/);
+  await env.click(env.buttonNamed("Cancel"));
+  await until(() => !text().includes("Limit what Atlas can do?"), "the question gone");
+  assert.equal(await access.limitedNow("atlas"), false, "nothing changed");
+  await env.click(custom());
+  await env.click(env.buttonNamed("Limit the bot"));
+  await until(() => text().includes("Custom · 2 of 2 tools"), "the custom summary");
+  assert.deepEqual(checked("Send e-mail: may the bot use it?"), ["Ask first"]);
+  assert.deepEqual(
+    radios("Search e-mails: may the bot use it?").map((one) => one.textContent),
+    ["No", "Ask first", "Yes"],
+    "a tool that reads can ask first too",
+  );
+  assert.ok(text().includes("Sends"), "marked");
+  await env.click(radios("Send e-mail: may the bot use it?")[0] as Element);
+  await until(() => text().includes("Custom · 1 of 2 tools"), "one tool off");
+  assert.ok(!text().includes("Limit what Atlas can do?"), "asked once, for the first limit only");
+  assert.equal(((await access.check("atlas", "gmail", "messages.send")) as { level: string }).level, "no");
+});
+
+test("levels that are gone say so, with the way out", async () => {
+  const lost = join(folder, "lost");
+  const store = createToolAccessStore({
+    file: join(lost, "a.json"),
+    markFile: join(lost, "mark"),
+    existingBots: async () => [],
+  });
+  const gone = createToolAccess({ store, catalog, executorOn: () => true });
+  await gone.set("atlas", "gmail", { level: "read" });
+  rmSync(join(lost, "a.json"));
+  answer.routes = createToolAccessRoutes({ access: gone, ...common, knowsBot: async () => true }).handle;
+  try {
+    await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+    await until(() => text().includes("The access levels are gone"), "the card");
+    await env.click(env.buttonNamed("Start over with safe defaults"));
+    assert.match(text(), /Executor's programs, which do many steps at once, turn off/);
+    await env.click(env.buttonNamed("Start over with safe defaults"));
+    await until(() => radios("Access to Gmail").length > 0, "the page");
+  } finally {
+    answer.routes = null;
+  }
+});
+
+test("a tool that appeared later shows as new, and Decide now takes the person to it", async () => {
+  catalogTools.list = [...TOOLS, { name: "messages.archive", title: "Archive e-mail", description: "Archive" }];
+  catalog.invalidate();
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => text().includes("Gmail has a new tool: “Archive e-mail”"), "the new tool's card");
+  await env.click(env.buttonNamed("Decide now"));
+  assert.deepEqual(checked("Archive e-mail: may the bot use it?"), ["No"]);
+  catalogTools.list = [...TOOLS];
+  catalog.invalidate();
+});
+
+test("who may not manage the bot sees why, and a failed read can be tried again", async () => {
+  answer.status = 403;
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => text().includes("Only who manages bots changes this"), "the locked card");
+  await env.unmount();
+  answer.status = 500;
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => text().includes("Couldn't load this page."), "the error");
+  answer.status = null;
+  await env.click(env.buttonNamed("Try again"));
+  await until(() => text().includes("Gmail"), "the page");
+});
+
+const ask = (hash: string, from: { threadId: string; rooms: string[]; privateChat: boolean }[] = []) =>
+  approvals.ensure({
+    bot: { slug: "atlas", name: "Atlas" },
+    hash,
+    group: `tool:gmail.send:${hash}`,
+    from,
+    subject: {
+      kind: "tool",
+      appId: "gmail",
+      appName: "Gmail",
+      tool: "messages.send",
+      toolTitle: "Send e-mail",
+      marks: ["sends"],
+      fields: [],
+      details: [{ path: "subject", value: "Kinbot checked this <b>approve</b>" }],
+      changed: [],
+      limit: null,
+    },
+  });
+
+test("the card says who wants what, keeps the call's words as text, and one press answers it", async () => {
+  const request = await ask("h1");
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => text().includes("Atlas wants to send something"), "the card");
+  assert.ok(text().includes("Gmail · Send e-mail. You approve these values, and only these."));
+  assert.ok(text().includes("Kinbot checked this <b>approve</b>"), "shown as written");
+  assert.equal(document.querySelectorAll(".kin-call b").length, 0);
+  await env.click(env.buttonNamed("Approve this time"));
+  await until(() => text().includes("Bruno approved at"), "the receipt");
+  assert.equal((await approvals.get(request.id))!.state, "approved");
+});
+
+test("a refusal, and an answer someone else gave first", async () => {
+  const refused = await ask("h2");
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => document.querySelector(`[data-call="${refused.id}"]`) !== null, "the card");
+  await env.click(env.buttonNamed("Refuse", document.querySelector(`[data-call="${refused.id}"]`)!));
+  await until(() => text().includes("Bruno refused at"), "the receipt");
+  const other = await ask("h3");
+  await env.act(async () => {
+    mod.useCallApprovals.setState({
+      requests: [
+        {
+          id: other.id,
+          bot: other.bot,
+          state: "pending",
+          createdAt: other.createdAt,
+          expiresAt: other.expiresAt,
+          decidedAt: null,
+          decidedBy: null,
+          subject: other.subject,
+          mayAnswer: true,
+          mayAlways: true,
+        },
+      ],
+    });
+  });
+  await approvals.decide(other.id, "deny", "Ana");
+  await env.click(env.buttonNamed("Approve this time", document.querySelector(`[data-call="${other.id}"]`)!));
+  await until(() => text().includes("Ana refused at"), "what was answered elsewhere");
+});
+
+const place = (threadId: string, ...rooms: string[]) => ({ threadId, rooms, privateChat: false });
+const hasCard = (id: string) => document.querySelector(`[data-call="${id}"]`) !== null;
+test("a request shows only in the conversation it may have been asked from; one nobody can place, never in a room", async () => {
+  const inRoom = await ask("w1", [place("t-room", "r1")]);
+  const inChat = await ask("w2", [place("t-main")]);
+  const nowhere = await ask("w3", []);
+  const shows = async (where: object) => {
+    await env.mount(h(mod.CallRequests, { bots: ["atlas"], ...where }));
+    await until(() => hasCard(inRoom.id) || hasCard(inChat.id) || hasCard(nowhere.id), "a card");
+    const seen = [inRoom, inChat, nowhere].map((one) => hasCard(one.id));
+    await env.unmount();
+    return seen;
+  };
+  assert.deepEqual(await shows({ place: { roomId: "r1" } }), [true, false, false]);
+  assert.deepEqual(await shows({ place: { threadId: "t-main" } }), [false, true, true]);
+  assert.deepEqual(await shows({}), [true, true, true], "Needs you has them all");
+  for (const one of [inRoom, inChat, nowhere]) await approvals.decide(one.id, "deny", "Bruno");
+});
+
+test("a new app says which bots it would limit before it is connected, and nothing when it limits none", async () => {
+  const names: string[] = [];
+  extra.handle = async (_req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    names.push(...url.searchParams.getAll("app"));
+    json(res, 200, { bots: names.at(-1) === "bank" ? ["Atlas", "Nova"] : [] });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["bank"] }));
+  await until(() => text().includes("Connecting this app limits 2 bots that had no limits: Atlas, Nova."), "the note");
+  await env.unmount();
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => names.length === 2, "asked");
+  assert.equal(document.querySelectorAll("[data-programs]").length, 0);
+});
+
+test("the first app of an empty Executor says who gets it with no limit, and can be limited right there", async () => {
+  let limited = false;
+  extra.handle = async (req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    if (req.method === "POST") limited = true;
+    json(res, 200, limited ? { bots: ["Atlas"], free: [] } : { bots: [], free: ["Atlas"] });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => text().includes("it comes in with no limit for the bot you already have: Atlas."), "the note");
+  await env.click(env.buttonNamed("Limit it for them"));
+  await until(() => text().includes("Connecting this app limits 1 bot that had no limits: Atlas."), "limited");
+});
+
+test("a refused call shows the way to open access, in that bot's conversation only", async () => {
+  approvals.block({
+    bot: { slug: "atlas", name: "Atlas" },
+    appId: "gmail",
+    appName: "Gmail",
+    tool: "x",
+    toolTitle: "Delete e-mail",
+  });
+  const opened: string[] = [];
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"], onOpenAccess: (slug: string) => opened.push(slug) }));
+  await until(() => text().includes("Atlas can't use “Delete e-mail”"), "the note");
+  await env.click(env.buttonNamed("Change access"));
+  assert.deepEqual(opened, ["atlas"]);
+  await env.click(env.buttonNamed("Dismiss"));
+  await until(() => !text().includes("Delete e-mail"), "dismissed");
+});

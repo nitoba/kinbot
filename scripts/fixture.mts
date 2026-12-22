@@ -897,6 +897,7 @@ export async function createFixture({
   try {
     await seed(root, scenario);
     if (scenario === "executor") executor = await startFakeExecutor();
+    if (scenario === "fine-access") executor = await startFakeExecutor(0, { fineAccess: true }); // "Acesso fino"
     if (scenario === "skills") skills = await startSkillsFixture(root);
     // Connectors (Settings › Connectors): a fake Executor Cloud over https with its own certificate, and nothing set up,
     // so a person pastes the token (fixture-only) in the page. The gateway trusts only that certificate for it.
@@ -1164,7 +1165,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|people|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|people|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions|fine-access] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }

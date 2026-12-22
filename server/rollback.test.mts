@@ -3,7 +3,7 @@
 // user had just left. The CLI is run for real on an installed layout, as update-log.test.mts does.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 
 import path from "node:path";
 import { test } from "node:test";
@@ -88,4 +88,39 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
   assert.match(result.stdout, /Switched back to 0\.3\.0\./);
   assert.match(result.stderr, /Could not mark 0\.4\.0 as skipped/);
   assert.equal(readlinkSync(path.join(home, "runtime", "current")), before);
+});
+
+/** What a rollback says of the limits in use. */
+const saysLimits = (levels: string | null, target: "older" | "same", noted = false) => {
+  const home = testDir("kb-rollback-");
+  const before = installed(home, "0.11.0");
+  if (target === "older") rmSync(path.join(before, "server", "tool-gate.mts"));
+  const left = installed(home, "0.12.0");
+  symlinkSync(before, path.join(home, "runtime", "previous"));
+  symlinkSync(left, path.join(home, "runtime", "current"));
+  const keys = appKeysDir(home, home);
+  mkdirSync(keys, { recursive: true });
+  if (levels !== null) writeFileSync(path.join(keys, "tool-access.json"), levels);
+  const data = path.join(home, "bots", ".botapp");
+  mkdirSync(data, { recursive: true });
+  if (noted) writeFileSync(path.join(data, "tool-access-made"), "");
+  const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Switched back to 0\.11\.0\./);
+  return result.stdout.includes("ignores them");
+};
+
+test("`kinbot rollback` to a version from before the bots' levels says they stop holding, and only then", (t) => {
+  if (process.platform === "win32") return t.skip("symlinked versions");
+  const set = JSON.stringify({ settings: { notas: { apps: {} } }, later: {} });
+  assert.equal(saysLimits(set, "older"), true);
+  assert.equal(saysLimits("{ broken", "older"), true, "it is holding every call now");
+  assert.equal(saysLimits(set, "same"), false, "a version that knows them");
+  assert.equal(saysLimits(JSON.stringify({ settings: {}, later: {} }), "older"), false, "no limit set");
+  assert.equal(saysLimits(null, "older"), false);
+  const none = JSON.stringify({ settings: {}, later: {} });
+  assert.equal(saysLimits(none, "older", true), true, "a bot made since is limited with no level of its own yet");
 });

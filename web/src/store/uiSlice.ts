@@ -159,12 +159,19 @@ export function openSettings(section: string | null = null) {
   set({
     page: "settings",
     settingsSection: sectionForPane(section),
+    settingsBot: null,
     settingsPane: "overview",
     projectItemId: null,
     exchangeBotSlug: null,
     dialog: null,
     detailsOpen: false,
   });
+}
+
+/** ("Acesso fino") What a bot may do in each app. */
+export function openBotApps(slug: string) {
+  openSettings("bots");
+  set({ settingsBot: slug });
 }
 
 export function openDialog(dialog: Dialog) {

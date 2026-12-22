@@ -18,7 +18,7 @@ import { addSection, deleteSection, moveBot, moveSection } from "../../lib/kinbo
 import { botChats } from "../../lib/kinbot/chats";
 import { availableSections } from "../../lib/sections";
 import type { Bot } from "../../lib/types";
-import { archivedInT3, openDialog, toast, unarchiveBotProject, useApp } from "../../store";
+import { archivedInT3, openBotApps, openDialog, toast, unarchiveBotProject, useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { BotImportPreview } from "../BotArchive";
 import { SkillsDialog } from "../SkillsDialog";
@@ -107,6 +107,7 @@ function BotRow({
       checked: !bot.section,
       onSelect: () => void report(moveBot(bot.slug, null)).then(() => focusMenu(bot.slug)),
     },
+    { label: t("tools.open"), onSelect: () => openBotApps(bot.slug) },
     ...(bot.adopted
       ? [
           {

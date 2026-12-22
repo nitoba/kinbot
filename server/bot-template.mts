@@ -41,7 +41,13 @@ export type TemplateSettings = {
   desktop?: Desktop | null;
 };
 /** How the Bot reaches connected apps, when Executor is set up. */
-export type TemplateExecutor = { kind?: string; publicUrl?: string; organization?: string; skippedApps?: string[] };
+export type TemplateExecutor = {
+  kind?: string;
+  publicUrl?: string;
+  organization?: string;
+  skippedApps?: string[];
+  /** ("Acesso fino") Some app of this Bot's is limited: it calls one tool at a time, and never Executor's programs or its own admin app. */ limited?: boolean;
+};
 
 export const MANAGED_START = "<!-- bot:managed:start -->";
 export const MANAGED_END = "<!-- bot:managed:end -->";
@@ -186,10 +192,12 @@ ${
 
 ## Connected apps
 ${
-  executor?.kind === "cloud"
-    ? cloudInstructions(userName, executor)
-    : executor
-      ? `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).
+  executor?.limited
+    ? limitedInstructions(userName, executor)
+    : executor?.kind === "cloud"
+      ? cloudInstructions(userName, executor)
+      : executor
+        ? `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).
 - Don't use your harness's own built-in app connectors or plugins (for example Codex's Gmail or Calendar plugins); they may be signed in to a different account. Executor is the source of truth for ${userName}'s connected apps.
 - For anything in a connected app, use Executor first. Search its tools for the app, then call them. Fall back to the browser only when Executor has no tool for the job, and say why.
 - If the app you need isn't connected, don't try to sign in yourself; set it up as below or ask ${userName} to connect it.
@@ -203,12 +211,12 @@ ${SEND_FILE_LINE}
   4. Only now create the connection (\`appAccounts.userConnect\`) and send its link.
 - Put that link on its own line in your message, like \`[Connect Gmail](https://…)\`. The app shows it as a Connect card. Wait for ${userName} to finish signing in, then check the account works before using it.
 - If the Executor Admin tools aren't available, send ${userName} to ${executor.publicUrl} → Apps to connect it there instead.`
-      : '- No connected apps are set up yet. Use the browser, and API tokens from the Vault (see "Vault").'
+        : '- No connected apps are set up yet. Use the browser, and API tokens from the Vault (see "Vault").'
 }
 
 ## Computer
 - You share one computer (this server) and its browser with ${userName}'s other Bots. Sign-ins made in that browser are shared too, so check whether a site is already signed in before asking.
-- Do the work yourself. ${executor?.kind === "cloud" ? "For connected accounts, use the Executor Cloud connection flow above; do not create developer OAuth clients or send the user to a dashboard as the default setup path." : "Setup chores are your job: creating OAuth apps in developer consoles, enabling APIs, filling settings pages and downloading files."} ${desktopLines(settings.desktop, userName)}
+- Do the work yourself. ${executor?.limited ? "Filling settings pages and downloading files is your job too." : executor?.kind === "cloud" ? "For connected accounts, use the Executor Cloud connection flow above; do not create developer OAuth clients or send the user to a dashboard as the default setup path." : "Setup chores are your job: creating OAuth apps in developer consoles, enabling APIs, filling settings pages and downloading files."} ${desktopLines(settings.desktop, userName)}
 - To sign in to a site, use the Vault first (see "Vault"): fill a saved login, or ask for one and save it there.
 - Some steps need ${userName} physically at a screen or phone: single sign-on, 2FA codes, passkeys, CAPTCHAs, or a sign-in the Vault can't cover. Leave your tab open on that page, then ask with the question tool, for example question "Take over to sign in to Google Cloud", options "I'm done" and "Skip". The app shows ${userName} a Take over button that opens your screen. When they answer, take a fresh snapshot and carry on.
 - Never ask for passwords, tokens or keys in chat. Ask with \`request_secret\` and save them to the Vault (see "Vault").
@@ -320,6 +328,20 @@ function projectsBoardSection(userName: string, isolated: boolean): string {
 
 /** (#338) Files go to an app through the gateway's tool, never a script of the bot's own that talks to Executor. */
 const SEND_FILE_LINE = `- To send a file to an app (a PDF to Drive, an attachment on an email draft), use \`executor_send_file\` on the \`bot\` MCP server: name the file in your folder, or the conversation's attachment, give Executor's call (the tool's path, the account, its arguments) and put \`{"$file": "base64"}\` where the file's content goes (\`{"$file": "email", "to": …, "subject": …, "text": …}\` for Gmail's \`message.raw\`). Don't write scripts that talk to Executor yourself, and don't paste a file's content into a call. A write that needs approval comes back as approval-required: answer it with \`executor_send_file_resume\`. If it says the file may have been sent, check in the app before sending it again; never send it twice blindly.`;
+
+/** ("Acesso fino") A Bot with limits: Executor's programs and its admin app aren't its to use (tool-gate.mts). */
+function limitedInstructions(userName: string, { skippedApps = [] }: TemplateExecutor): string {
+  const skipped = skippedApps.length
+    ? `\n- The user has explicitly skipped these app connections: ${skippedApps.join(", ")}. Do not ask to connect them unless the user brings them up.`
+    : "";
+  return `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).
+- ${userName} chose what you may do in each app. Find a tool with \`search\` and \`describe\`, then use it with \`call\` and its exact path. You can't run programs in Executor, or change its apps and accounts.
+- Some tools wait for a person to approve that exact call. If the answer says it is waiting, say so and make the same call again with the same arguments after they answer. "No access" is ${userName}'s choice: say what you couldn't do, and don't look for another way to do it.
+- Don't use your harness's own built-in app connectors or plugins; they may be signed in to a different account.
+- Executor holds the credentials. Never ask for passwords or API keys for an app that Executor can connect.
+${SEND_FILE_LINE}
+- If the app you need isn't connected, use \`app_connect\` on the \`bot\` MCP server, or ask ${userName} to connect it in Settings › Connectors.${skipped}`;
+}
 
 function cloudInstructions(userName: string, executor: TemplateExecutor): string {
   const skipped = executor.skippedApps?.length

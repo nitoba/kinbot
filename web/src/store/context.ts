@@ -194,6 +194,8 @@ export type State = {
     | null; // Needs, health, chats, home, routines, settings, memory (#66)
   /** The Settings section that is open (a SectionId), or null: General on a wide screen, the list of sections on a phone. */
   settingsSection: string | null;
+  /** ("Acesso fino") The bot whose Apps and tools page is open under Settings › Bots. */
+  settingsBot: string | null;
   /** The routine the Routines page opens on, when another page sent the person to one. */
   routineFocus: string | null;
   /** The Needs you item the page opens on (Home's rows); consumed once by the page. */
@@ -275,6 +277,7 @@ export const useApp = create<State>(() => ({
   searchResultRevision: 0,
   settingsPane: "general",
   settingsSection: null,
+  settingsBot: null,
   toast: null,
   toastLink: null,
   page: null,

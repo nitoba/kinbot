@@ -134,6 +134,8 @@ export type MoveDeps = {
     remove: (id: string) => Promise<unknown>;
   };
   access: { set: (slug: string, grant: VaultGrant) => Promise<unknown> };
+  /** ("Acesso fino") What a bot might do in each app in the profile holds for the bot it becomes. */
+  carryToolLevels?: (profileId: string, from: string, to: string) => Promise<void>;
   rooms: {
     list: () => Promise<Room[]>;
     get: (id: string) => Promise<Room | null>;
@@ -657,6 +659,8 @@ export function createProfileMove(deps: MoveDeps) {
           mode: 0o600,
         });
         store.placeBot(entry.slug, orgId, { fresh: true });
+        // Before the bot is here: it never works with more than it had.
+        await deps.carryToolLevels?.(journal.profile.id, entry.old, entry.slug);
         await fs.rename(building, target);
       } catch (error) {
         await fs.rm(building, { recursive: true, force: true }).catch(() => {});

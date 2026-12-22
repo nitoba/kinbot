@@ -538,6 +538,14 @@ async function serve(t: TestContext, guard?: ProxyOptions["guard"], more: Partia
       return void res.end(`event: message\ndata: ${JSON.stringify(result({ structuredContent: { threads } }))}\n\n`);
     }
     res.writeHead(200, { "content-type": "application/json", "www-authenticate": "no" });
+    if (req.url!.endsWith("/up/paged") && message?.method === "tools/list")
+      return void res.end(
+        JSON.stringify(
+          result(
+            message.params?.cursor ? { tools: [{ name: "two" }] } : { tools: [{ name: "one" }], nextCursor: "p2" },
+          ),
+        ),
+      );
     const tools = [{ name: "t3_thread_read" }, { name: "t3_new_tool" }];
     res.end(JSON.stringify(result(message?.method === "tools/list" ? { tools } : { ok: true })));
   });
@@ -780,6 +788,31 @@ test("what a bot copied from its prompt goes out of T3's tools as it was written
   const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "send", arguments: { a: `${J}@b` } } };
   assert.equal((await s.post(`${s.base}/up/notes`, TOKEN, call)).status, 200);
   assert.deepEqual(was(), { a: "@b" }, "to the owner's servers too");
+});
+
+test("a server's list in pages is read whole for the bot's levels, and each page is told as the one it is", async (t) => {
+  const saw: { names: string[]; page: unknown }[] = [];
+  const whole: string[][] = [];
+  const s = await serve(t, undefined, {
+    upGate: {
+      server: async (_slug, _name, sent, list, _signal, threadId) => {
+        assert.equal(threadId, "a-main", "T3 says which conversation calls");
+        if ((sent as { method: string }).method === "tools/call") whole.push((await list()).map((tool) => tool.name));
+        return null;
+      },
+      saw: async (_slug, _name, tools, page) => void saw.push({ names: tools.map((tool) => tool.name), page }),
+    },
+  });
+  await s.open({ up: ["paged"] });
+  const send = (body: object) => s.post(`${s.base}/up/paged`, TOKEN, { jsonrpc: "2.0", id: 1, ...body });
+  await (await send({ method: "tools/list" })).text();
+  await (await send({ method: "tools/list", params: { cursor: "p2" } })).text();
+  assert.deepEqual(saw, [
+    { names: ["one"], page: { next: "p2" } },
+    { names: ["two"], page: { cursor: "p2" } },
+  ]);
+  await (await send({ method: "tools/call", params: { name: "two" } })).text();
+  assert.deepEqual(whole, [["one", "two"]]);
 });
 
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {

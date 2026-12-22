@@ -56,14 +56,59 @@ const escaped = (value: unknown) =>
       (({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }) as Record<string, string>)[character],
   );
 
+type FixtureTool = { name: string; title?: string; description: string; readOnly?: boolean };
+/** What each app has, as Executor's tool index says it. A test may change a list to make a tool appear. */
+export const fixtureTools = new Map<string, FixtureTool[]>([
+  [
+    "gmail",
+    [
+      {
+        name: "messages.search",
+        title: "Buscar e-mails",
+        description: "Procura por remetente, assunto ou data.",
+        readOnly: true,
+      },
+      { name: "messages.get", title: "Ler um e-mail", description: "Abre o texto e os anexos.", readOnly: true },
+      { name: "attachments.list", title: "Listar anexos", description: "Vê nomes e tamanhos.", readOnly: true },
+      { name: "drafts.create", title: "Criar rascunho", description: "Deixa pronto, sem enviar." },
+      { name: "messages.send", title: "Enviar e-mail", description: "Sai em nome da empresa." },
+      { name: "messages.delete", title: "Apagar e-mail", description: "Vai para a lixeira." },
+    ],
+  ],
+  [
+    "banco-inter",
+    [
+      { name: "statement.list", title: "Ver extrato", description: "Lista o extrato.", readOnly: true },
+      { name: "boletos.list", title: "Listar boletos", description: "Os boletos a pagar.", readOnly: true },
+      { name: "boletos.pay", title: "Pagar boleto", description: "Paga um boleto da conta." },
+      { name: "pix.send", title: "Enviar Pix", description: "Transfere por Pix." },
+    ],
+  ],
+  [
+    "google-drive",
+    [
+      { name: "files.list", title: "Listar arquivos", description: "Os arquivos da pasta.", readOnly: true },
+      { name: "files.create", title: "Criar arquivo", description: "Guarda um arquivo." },
+    ],
+  ],
+  [
+    "notion",
+    [
+      { name: "pages.search", title: "Buscar páginas", description: "Procura páginas.", readOnly: true },
+      { name: "pages.create", title: "Criar página", description: "Cria uma página." },
+    ],
+  ],
+]);
+
 /** Scripted account storage only. No OAuth provider, credentials or real Executor. */
 export async function startFakeExecutor(
   port = 0,
   {
     sample = false,
+    fineAccess = false,
     org = "fixture",
     tls,
-  }: { sample?: boolean; org?: string; tls?: { key: string; cert: string } } = {},
+  }: { sample?: boolean; fineAccess?: boolean; org?: string; tls?: { key: string; cert: string } } = {},
 ) {
   let origin: string, state: FixtureState;
   const seed = () => {
@@ -166,6 +211,23 @@ export async function startFakeExecutor(
       linkAccount(id, "user", "service", account.id);
       if (how === "reconnect") state.reconnect.add(`${id}/user/service/${account.id}`);
     }
+    for (const id of ["app_generic_service", "app_generic_single", "app_generic_ready"]) state.apps.delete(id);
+  };
+  // "Acesso fino": the apps of the approved drawings, connected, with tools (made up).
+  const fineApps = () => {
+    for (const [slug, name] of [
+      ["gmail", "Gmail da empresa"],
+      ["banco-inter", "Banco Inter"],
+      ["google-drive", "Google Drive"],
+      ["notion", "Notion"],
+    ] as const)
+      state.apps.set(`app_${slug}`, {
+        id: `app_${slug}`,
+        slug,
+        name,
+        requirements: { accounts: {} },
+        createdAt: stamp,
+      });
     for (const id of ["app_generic_service", "app_generic_single", "app_generic_ready"]) state.apps.delete(id);
   };
   seed();
@@ -276,6 +338,13 @@ export async function startFakeExecutor(
               : "status";
       if (state.failures.delete(operation)) return json(res, 503, { error: "Sample operation failed once" });
       if (route === "/apps" && req.method === "GET") return json(res, 200, [...state.apps.values()]);
+      const tools = route.match(/^\/apps\/([^/]+)\/tools\/index$/);
+      if (tools && req.method === "GET") {
+        const app = state.apps.get(decodeURIComponent(tools[1]!));
+        return app
+          ? json(res, 200, { items: fixtureTools.get(app.slug) ?? [] })
+          : json(res, 404, { error: "Unknown fixture app" });
+      }
       if (route === "/catalog" && req.method === "GET") {
         const entry = {
           id: EXECUTOR_FIXTURE_IDS.catalog,
@@ -411,6 +480,7 @@ export async function startFakeExecutor(
   const reset = () => {
     seed();
     if (sample) sampleApps();
+    if (fineAccess) fineApps();
     state.connections.set("con_fixture_seed", {
       id: "con_fixture_seed",
       owner: "fixture",

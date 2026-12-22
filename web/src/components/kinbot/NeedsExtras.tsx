@@ -2,13 +2,14 @@
 // the budget paused or warned about, a size or memory past its limit, the bots whose apps are approved without asking (once,
 // #197) or whose conversation Kinbot isn't sure of (#237), and a helper bot a bot asked for. Each is a row in
 // the list and its card on the right, like any request. They are derived, never stored; they count with the rest.
-import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, type IconComponent } from "../../icons";
+import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, ShieldCheckIcon, type IconComponent } from "../../icons";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 import { fmt, t } from "../../lib/i18n";
 import { useHealthNeeds } from "../../lib/kinbot/health";
 import { loadApprovalNotice, useAutomaticBots } from "../../lib/kinbot/approvalNotice";
 import { useLostBots } from "../../lib/kinbot/botHomes";
+import { loadCallApprovals, useCallApprovals } from "../../lib/kinbot/callApprovals";
 import { loadHelperRequests, useHelperRequests } from "../../lib/kinbot/helperBots";
 import { extraId, type NeedExtraKind } from "../../lib/kinbot/home";
 import { signInDetail } from "../../lib/kinbot/signInNeeds";
@@ -17,6 +18,7 @@ import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
 import { useApp } from "../../store";
 import { ApprovalNoticeCard } from "./ApprovalNotice";
 import { BotHomesCard } from "./BotHomes";
+import { CallApprovalCard } from "./CallApprovalCard";
 import { BudgetNeedCard, budgetName } from "./BudgetNeeds";
 import { HealthCard } from "./HealthNeeds";
 import { HelperBotCard } from "./HelperBotNeeds";
@@ -43,6 +45,7 @@ export const EXTRA_ICON: Record<NeedExtraKind, IconComponent> = {
   helper: BotIcon,
   approvals: PlugIcon,
   homes: BotIcon,
+  call: ShieldCheckIcon,
 };
 
 export const EXTRA_LABEL: Record<NeedExtraKind, () => string> = {
@@ -52,6 +55,7 @@ export const EXTRA_LABEL: Record<NeedExtraKind, () => string> = {
   helper: () => t("needs.kindLabel.helper"),
   approvals: () => t("needs.kindLabel.approvals"),
   homes: () => t("needs.kindLabel.homes"),
+  call: () => t("call.kind"),
 };
 
 export function useNeedsExtras(): NeedsExtra[] {
@@ -59,6 +63,8 @@ export function useNeedsExtras(): NeedsExtra[] {
   const budget = useBudgetNeeds();
   const health = useHealthNeeds();
   const helpers = useHelperRequests((state) => state.requests);
+  const calls = useCallApprovals((state) => state.requests);
+  useEffect(() => void loadCallApprovals(), []);
   const automatic = useAutomaticBots();
   const lost = useLostBots();
   useEffect(() => void loadHelperRequests(), []);
@@ -67,6 +73,19 @@ export function useNeedsExtras(): NeedsExtra[] {
   const tasks = useApp((state) => state.tasks);
   return useMemo(() => {
     const extras: NeedsExtra[] = [];
+    // ("Acesso fino") A call held for the person comes first: it runs out of time.
+    for (const request of calls) {
+      if (request.state !== "pending") continue;
+      const { subject } = request;
+      extras.push({
+        id: extraId("call", request.id),
+        kind: "call",
+        title: `${request.bot.name} · ${subject.kind === "tool" ? subject.toolTitle : subject.title}`,
+        subtitle: subject.kind === "tool" ? subject.appName : subject.site,
+        at: request.createdAt,
+        card: <CallApprovalCard request={request} />,
+      });
+    }
     if (signIns.length)
       extras.push({
         id: extraId("signin"),
@@ -139,5 +158,5 @@ export function useNeedsExtras(): NeedsExtra[] {
         ),
       });
     return extras;
-  }, [signIns, budget, health, helpers, automatic, lost, bots, tasks]);
+  }, [signIns, budget, health, helpers, automatic, lost, bots, tasks, calls]);
 }

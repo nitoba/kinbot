@@ -147,6 +147,9 @@ import {
 } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
+import { createFineAccess } from "./fine-access.mts";
+import { createCallOrigin } from "./call-origin.mts";
+import { profilePlaces } from "./profile-move-read.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
@@ -510,7 +513,7 @@ import {
 import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
 import { createDashboard, createDashboardRoutes, refreshPrompt } from "./dashboard.mts"; // (#307) the dashboard of cards
 import { createDashboardTools } from "./dashboard-mcp.mts";
-import { createActionLog, installActionLog, logEvent } from "./action-log.mts"; // (stage 4) the organizations' action log
+import { actorRef, createActionLog, installActionLog, logEvent } from "./action-log.mts"; // (stage 4) the organizations' action log
 import { createActionLogWire } from "./action-log-wire.mts";
 import { createSendFileTools } from "./executor-send-file.mts";
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
@@ -3611,6 +3614,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
           publicUrl: botExecutor.publicUrl,
           organization: botExecutor.organization,
           skippedApps: (botExecutor as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
+          limited: await fineAccess.access.limitedNow(bot.slug).catch(() => false), // ("Acesso fino") no programs, only its apps' tools
         }
       : null;
   const memory = snapshot ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
@@ -4555,7 +4559,96 @@ const executorElicitation = (approval: Bot["executorApproval"]) =>
 // (stage 2.11) What a bot's own tools may do while it answers a person in a room: their role's, read from the rooms file.
 // (stage 3) Rooms and private chats: a person's turn in either is checked, also against the team's spend limits.
 const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
+// ("Acesso fino") What each bot may do in each app, the calls that wait for a person, and who may answer them.
+const fineAccess = createFineAccess({
+  keysDir,
+  dataDir: appDir,
+  baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise
+  checkKeys,
+  // Every bot there is, one whose bot.json can't be read or whose disk isn't mounted included (as the Vault's lists do).
+  existingBots: async () => {
+    const homes = await mainBotHomes.all().catch(() => new Map<string, unknown>());
+    return [...new Set([...(await botFolders()).map(({ slug }) => slug), ...homes.keys()])];
+  },
+  executorProfile: (slug) => connectionsLink.executorFor(slug).profile,
+  executorOn: (slug) => connectorBots.executorFor(slug),
+  mcpServers: async (slug) => {
+    const list = await mcpServers().list();
+    const own =
+      (list.projects as Record<string, Record<string, { enabled?: boolean }>>)[(await botProject(slug)) ?? ""] ?? {};
+    const all = list.servers as Record<string, { enabled?: boolean }>;
+    return [...new Set([...Object.keys(all), ...Object.keys(own)])]
+      .filter((name) => (own[name] ?? all[name])?.enabled === true)
+      .toSorted()
+      .map((name) => ({ name }));
+  },
+  allServers: async () => {
+    const list = await mcpServers().list();
+    // A T3 that can't say has not said "none".
+    if (!list.supported) throw Object.assign(new Error("This T3 Code can't list MCP servers."), { unsupported: true });
+    return [
+      ...new Set([
+        ...Object.keys(list.servers),
+        ...Object.values(list.projects as Record<string, object>).flatMap((own) => Object.keys(own)),
+      ]),
+    ];
+  },
+  bot: async (slug) => getBot(slug),
+  origin: createCallOrigin({
+    rooms: () => threadRooms(),
+    // A bot on another machine talks there; what it had here before it moved may still be going on.
+    threads: async (slug) => {
+      const here = ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[];
+      const at = [...(await botsByEnvironment())].find(([, bots]) => bots.some((bot) => bot.slug === slug))?.[0];
+      return !at || at === "local" ? here : [...((await shellThreads(false, at)) as LateThread[]), ...here];
+    },
+    projectOf: botProject,
+    mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
+  }),
+  rights: (personId, slug) => botRights(personId, slug),
+  organizationPeople: (slug) => {
+    const org = organizationsLink.store()?.botOrganization(slug);
+    return org ? (peopleWire?.people.store.roster(org).map((one) => one.personId) ?? []) : [];
+  },
+  personName: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
+  ownerName: async () => (await settingsOrDefaults()).userName ?? "",
+  mask: (text) => masker.maskNotice(text),
+  push: (payload, audience) => {
+    // To the chat apps where the owner turned it on, as a T3 approval is: a note with a link, never a button.
+    void channelHub.needsYou(payload as Parameters<typeof channelHub.needsYou>[0]).catch(() => {});
+    return pushStore.send(payload as Parameters<typeof pushStore.send>[0], { audience });
+  },
+  tellBot: async (slug, text, threadId) => {
+    const at = threadId ?? (await getBot(slug))?.mainThreadId;
+    if (!at) return console.log(`[approvals] ${slug} has no conversation to tell`);
+    await (botPoster ??= makeAlertPost())(at, text, undefined, slug);
+  },
+  revoke: (slug) => void executorProxy.revoke(slug),
+  instructions: (slug) =>
+    void (async () => {
+      const bot = await getBot(slug);
+      if (bot) await writeAgentsMd(bot, await getSettings());
+    })().catch((error: Error) => console.warn(`[tool-access] ${slug}'s instructions weren't written:`, error.message)),
+  emit: (event, data) => events.emit(event, data),
+  record(req, slug, kind, details, subject) {
+    const principal = gatePrincipalOf(req);
+    const orgId = organizationsLink.store()?.botOrganization(slug) ?? organizationsLink.store()?.current()?.id;
+    if (!orgId) return;
+    logEvent({
+      orgId,
+      actor: principal && principal.kind !== "anonymous" ? actorRef(principal) : { personId: null, serverOwner: true },
+      kind,
+      details: { ...details, bot: botNames.get(slug) ?? slug },
+      ...(subject ? { subject } : {}),
+    });
+  },
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const executorProxy = createExecutorProxy({
+  gate: fineAccess.gate,
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
   profile: (slug) => connectionsLink.executorFor(slug).profile, // (#306) the bot's organization's
@@ -4599,6 +4692,7 @@ const t3Tools = createT3ToolsProxy({
   guard: (slug, name, turns) =>
     guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns),
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
+  upGate: fineAccess.upGate,
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
@@ -4859,6 +4953,11 @@ const profileContext = () => ({
   reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
 });
 const profileMove = createProfileMove({
+  // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
+  carryToolLevels: async (id, from, to) => {
+    const { keysDir: theirKeys, appDir: theirData } = profilePlaces(profileRoot, homedir(), id);
+    await fineAccess.adopt({ keysDir: theirKeys, appDir: theirData, slug: from }, to);
+  },
   home: profileRoot,
   osHome: homedir(),
   primaryPort: cfg.port,
@@ -6657,6 +6756,7 @@ async function removeBotWithLevel(slug: string) {
     accessPending,
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
+  void fineAccess.forget(slug).catch(() => {}); // nor its tool levels
   void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
@@ -6677,6 +6777,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   await containerAccess.forget(slug);
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {});
+  void fineAccess.forget(slug).catch(() => {});
   void vaultAccess.forget(slug).catch(() => {});
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
@@ -6835,6 +6936,13 @@ const mcpServers = () =>
     mcpTool: (tool, args) => t3Mcp.call(tool, args),
     directMachines: async () => (await machines.list()).machines,
   }));
+// ("Acesso fino") What is there now is what stays as it was: the bots, the apps connected and the MCP servers. In the
+// background: a T3 or an Executor that is down is asked again at the first use.
+setImmediate(() => {
+  void fineAccess
+    .seed()
+    .catch((error: Error) => console.warn("[tool-access] couldn't write down the bots:", error.message));
+});
 const mcpRoutes = () =>
   (cachedMcpRoutes ??= createMcpRoutes({
     mcp: mcpServers(),
@@ -7638,6 +7746,13 @@ const server = http.createServer(async (req, res) => {
 
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
+    // ("Acesso fino") Before a server is added or changed, what is connected now is written down.
+    // One that would be added while T3 can't say what there is waits: nobody could tell it from the ones of before.
+    if (url.pathname.startsWith("/api/mcp") && req.method !== "GET") {
+      const ready = await fineAccess.baseline("mcp");
+      if (!ready && req.method !== "DELETE" && url.pathname !== "/api/mcp/probe")
+        return send(res, 503, { error: tr("tools.notReady.servers"), code: "not-ready" });
+    }
     if (await mcpImportRoutes().handle(req, res, url)) return;
     if (await oauthRoutes().handle(req, res, url)) return;
     if (await mcpRoutes().handle(req, res, url)) {
@@ -7814,8 +7929,30 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, revoked: 1 }, { "cache-control": "no-store" });
     }
     // (#306) The Executor of the organization the page is in.
+    // ("Acesso fino") Before anything is connected or changed in Executor, what is connected now is written down.
+    if (p.startsWith("/api/executor") && req.method !== "GET") {
+      const adds =
+        p === "/api/executor/install" || /^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/.test(p);
+      const ready = await fineAccess.baseline(
+        adds ? connectionsLink.executorOfOrg(requestOrganization(req)).profile : null,
+      );
+      if (!ready) return send(res, 503, { error: tr("tools.notReady.apps"), code: "not-ready" });
+      res.once("finish", () => fineAccess.access.invalidate()); // and what there is after it is read again
+    }
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
     if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
+    // ("Acesso fino") The bots that connecting this app would limit, said before it is connected.
+    if (p === "/api/executor/programs" && req.method === "GET")
+      return send(
+        res,
+        200,
+        await fineAccess.connecting(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5)),
+      );
+    // The first app of an Executor with none is limited for the bots there are only when asked for here.
+    if (p === "/api/executor/programs" && req.method === "POST") {
+      await fineAccess.limitFirst(orgExecutor!.profile);
+      return send(res, 200, { ok: true });
+    }
     if (p === "/api/executor/catalog" && req.method === "GET")
       return send(
         res,
@@ -7864,6 +8001,7 @@ const server = http.createServer(async (req, res) => {
       }
       const client = executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!);
       const found = await client.connection(id);
+      if (found.status === "completed") fineAccess.access.invalidate(); // ("Acesso fino") a new app counts at once
       await actionLogWire.appConnection(req, found, async (app) => (await client.app(app)).name); // (stage 4)
       return send(res, 200, found);
     }
@@ -8328,6 +8466,7 @@ const server = http.createServer(async (req, res) => {
     if (await chatTitlesRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;
+    if (await fineAccess.handle(req, res, url)) return; // ("Acesso fino") tool levels and the calls waiting
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
     if (await isolationRoutes.handle(req, res, url)) return;
     if (await botSessionRoutes.handle(req, res, url)) return; // (#160) /api/isolation/sessions

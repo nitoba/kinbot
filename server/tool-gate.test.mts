@@ -1521,6 +1521,10 @@ test("a call too big to look into is said to be, at once, and gets no Always", a
   const nested = await timed({ raw: html });
   assert.ok(said(nested, "mail-too-big"));
   assert.deepEqual(people(nested), ["a@x.example"], "who it goes to is still read");
+  const wordy = await timed({
+    raw: mail("To: a@x.example", "Content-Type: text/html", "", "<p>oi</p>" + "x".repeat(250_000)),
+  });
+  assert.ok(said(wordy, "mail-too-big"), "too long, with few tags");
   const list = await timed({ to: "a@x.example,".repeat(600_000) });
   assert.ok(said(list, "recipients-hidden")!.count! > 500_000, "counted to the last");
   const heavy = Buffer.from(`To: a@x.example\r\n\r\n${"A".repeat(5_000_000)}`).toString("base64");

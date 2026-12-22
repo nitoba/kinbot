@@ -294,7 +294,7 @@ export function RoutineEditor({
   const answersIn = kept?.answer?.type === "room" ? kept.answer.id : null;
   const placeWords = answersIn
     ? t(
-        kept!.trigger.where.type === "room" && kept!.trigger.where.id === answersIn
+        kept!.trigger.kind === "quiet" && kept!.trigger.where.type === "room" && kept!.trigger.where.id === answersIn
           ? "routines.sub.room"
           : "routines.sub.otherRoom",
       )
@@ -468,6 +468,7 @@ export function RoutineEditor({
               now={now}
               zone={zone}
               onDelete={task && !deleted ? () => setConfirmDelete(true) : null}
+              onPause={task?.enabled && !deleted ? () => pause(true) : null}
               onJoin={join}
               zoneNote={zoneNote}
               where={where}

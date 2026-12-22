@@ -804,6 +804,10 @@ export async function createFixture({
     get t3Port() {
       return fake?.port;
     },
+    /** The fake Executor itself, for what a scenario's test makes happen in an app. */
+    get fakeExecutor() {
+      return executor ?? null;
+    },
     get executorUrl() {
       return executor?.origin ?? null;
     },
@@ -899,6 +903,7 @@ export async function createFixture({
     await seed(root, scenario);
     if (scenario === "executor") executor = await startFakeExecutor();
     if (scenario === "fine-access") executor = await startFakeExecutor(0, { fineAccess: true }); // "Acesso fino"
+    if (scenario === "routine-triggers") executor = await startFakeExecutor(0, { watch: true }); // a Gmail and a calendar to look at
     if (scenario === "skills") skills = await startSkillsFixture(root);
     // Connectors (Settings › Connectors): a fake Executor Cloud over https with its own certificate, and nothing set up,
     // so a person pastes the token (fixture-only) in the page. The gateway trusts only that certificate for it.

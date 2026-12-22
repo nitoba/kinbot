@@ -103,6 +103,7 @@ export function mailQuery(trigger: Pick<AppTrigger, "conditions">, after: number
     .join(" ");
 }
 
+const iso = (at: number) => new Date(at).toISOString();
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 const holds = (words: string, text: string) => {
   const wanted = wordsOf(words);
@@ -155,6 +156,15 @@ function eventItem(event: Json, trigger: AppTrigger, at: number): AppItem | null
     text: word(event.location, 200),
   };
 }
+
+/** When each event starts, with those known before. */
+const startsOf = (found: readonly Json[], at: number, before: Record<string, string> = {}) =>
+  Object.fromEntries(
+    Object.entries({ ...before, ...Object.fromEntries(found.map((event) => [String(event.id), startOf(event)])) })
+      // What is over is forgotten.
+      .filter(([, starts]) => !(Date.parse(starts) < at - DAY))
+      .slice(-2_000),
+  );
 
 export type AppWatchDeps = {
   /** The bot's Executor, or null when it has none. */
@@ -302,8 +312,6 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
     }
     return out;
   }
-  const iso = (at: number) => new Date(at).toISOString();
-
   /** How it stands when the routine is turned on: nothing before now counts. */
   async function begin(slug: string, trigger: AppTrigger): Promise<AppState> {
     const at = now();
@@ -313,13 +321,6 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
     );
     return { cursor: at, seen: [], starts: startsOf(ahead, at) };
   }
-  const startsOf = (found: readonly Json[], at: number, before: Record<string, string> = {}) =>
-    Object.fromEntries(
-      Object.entries({ ...before, ...Object.fromEntries(found.map((event) => [String(event.id), startOf(event)])) })
-        // What is over is forgotten.
-        .filter(([, starts]) => !(Date.parse(starts) < at - DAY))
-        .slice(-2_000),
-    );
 
   /** What came since the last look, and how it stands after it. `next`: when to look again, when that is before the usual. */
   async function look(
@@ -460,7 +461,7 @@ export function itemsText(source: AppSource, items: readonly AppItem[], account:
         : [`Title: ${item.title}`, `Starts: ${item.starts ?? ""}`, `Organizer: ${item.from}`, `Where: ${item.text}`];
     return [
       `${index + 1}.`,
-      ...lines.filter((line) => !/: $/.test(line)).map((line) => `   ${line}`),
+      ...lines.filter((line) => !line.endsWith(": ")).map((line) => `   ${line}`),
       `   Id: ${item.id}`,
     ].join("\n");
   });

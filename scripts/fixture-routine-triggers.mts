@@ -39,7 +39,7 @@ export function triggerRoutines({
   /** A moment on this machine's clock, days from today. */
   at: (days: number, time: string) => Date;
 }): Task[] {
-  const { atlas, dev, pesquisa, saude } = bots;
+  const { atlas, dev, financas, pesquisa, saude } = bots;
   const weekdays = [1, 2, 3, 4, 5];
   const now = Date.now();
   /** One routine with a conversation of its own and the runs that have passed, two weeks back. */
@@ -101,6 +101,21 @@ export function triggerRoutines({
       [
         { day: -6, time: "17:40", says: "Ficou decidido: pagar a AWS hoje. Ana cuida disso." },
         { day: -1, time: "19:20", says: "Decidido: fechar o mês na sexta. Bruno revisa a planilha." },
+      ],
+    ),
+    own(
+      "routine-bills",
+      "Guardar os boletos que chegam",
+      financas,
+      TRIGGER_SCHEDULE,
+      withTriggerTail(
+        "Salve o boleto na pasta Contas, anote valor e vencimento na planilha e me diga se já passou do prazo.",
+        "app",
+      ),
+      [
+        { day: -7, time: "11:05", says: "Guardei o boleto da internet: R$ 129,90, vence dia 20." },
+        { day: -1, time: "09:10", says: "Guardei o boleto da AWS: R$ 412,00, vence dia 28." },
+        { day: 0, time: "10:42", says: "Guardei a fatura do contador: R$ 900,00, vence dia 30." },
       ],
     ),
     own(
@@ -205,6 +220,23 @@ export async function seedRoutineTriggers(fixture: SeedFixture, log: (line: stri
       answer: { type: "room", id: financeiro },
     }),
   );
-  log("Seeded routine triggers: Atlas watches Financeiro.");
+  await ok(
+    "the e-mail trigger",
+    fixture.request("/api/routine-triggers/routine-bills", "PUT", {
+      bot: "financas",
+      trigger: {
+        kind: "app",
+        source: "mail",
+        app: "gmail",
+        account: "acct_gmail",
+        conditions: [
+          { field: "subject", words: "boleto, fatura ou vencimento" },
+          { field: "attachment", words: "" },
+        ],
+      },
+      answer: { type: "chat" },
+    }),
+  );
+  log("Seeded routine triggers: Atlas watches Financeiro, Finanças watches an e-mail.");
   return { financeiro };
 }

@@ -14,6 +14,12 @@ export function lengthText(minutes: number): string {
 }
 /** "when Financeiro goes quiet for 30 min": the routine's second line. */
 export function triggerWhen({ trigger, place }: Pick<TriggerView, "trigger" | "place">, bot: string): string {
+  if (trigger.kind === "app") {
+    const words = trigger.conditions.find(({ field }) => field === "subject" || field === "title")?.words ?? "";
+    if (trigger.source === "mail") return words ? t("routines.when.mailWith", { words }) : t("routines.when.mail");
+    if (trigger.when === "starting") return t("routines.when.starting", { time: lengthText(trigger.lead ?? 15) });
+    return words ? t("routines.when.eventWith", { words }) : t("routines.when.event");
+  }
   const time = lengthText(trigger.minutes);
   return trigger.where.type === "chat"
     ? t("routines.when.quietChat", { bot, time })

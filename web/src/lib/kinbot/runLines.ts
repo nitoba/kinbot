@@ -171,8 +171,14 @@ export function parseRunMeta(value: unknown): RunMeta | undefined {
   const waited = parseWhy(late?.why);
   if (late && typeof late.slot === "string" && waited) meta.late = { slot: late.slot, why: waited };
   const cause = v.cause as Record<string, unknown> | undefined;
-  if (cause?.kind === "quiet") meta.cause = { kind: "quiet", ...(cause.byHand === true ? { byHand: true } : {}) };
+  if (cause?.kind === "quiet" || cause?.kind === "mail" || cause?.kind === "calendar")
+    meta.cause = {
+      kind: cause.kind,
+      ...(typeof cause.count === "number" ? { count: cause.count } : {}),
+      ...(cause.byHand === true ? { byHand: true } : {}),
+    };
   return Object.keys(meta).length ? meta : undefined;
 }
 /** What started a run Kinbot started: "The conversation went quiet", "You pressed Run now". */
-export const causeText = ({ kind, byHand }: RunCause) => t(byHand ? "routines.cause.byHand" : `routines.cause.${kind}`);
+export const causeText = ({ kind, byHand, count = 1 }: RunCause) =>
+  t(byHand ? "routines.cause.byHand" : `routines.cause.${kind}`, { count });

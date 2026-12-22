@@ -11,6 +11,7 @@ import {
   LogOutIcon,
   MessageSquareIcon,
   MoonIcon,
+  PlugIcon,
   TriangleAlertIcon,
   WebhookIcon,
   type IconComponent,
@@ -34,6 +35,7 @@ import { Select } from "./Select";
 
 const EVENTS: { id: EventKind; icon: IconComponent }[] = [
   { id: "quiet", icon: MoonIcon },
+  { id: "app", icon: PlugIcon },
   { id: "webhook", icon: WebhookIcon },
 ];
 const MIN = 60_000;
@@ -133,7 +135,9 @@ export function useTriggerLook(
   now: number,
 ): Pick<TriggerView, "quiet" | "problem" | "place"> | null {
   const saved = useRoutineTriggers((s) => (draft.taskId ? s.views[draft.taskId] : undefined));
-  const trigger = triggerOf(draft);
+  const found = triggerOf(draft);
+  // An app is looked at by its own part of the form (RoutineApp.tsx).
+  const trigger = found?.kind === "quiet" ? found : null;
   const key = trigger ? JSON.stringify([draft.botSlug, trigger]) : "";
   const same = !!saved && JSON.stringify([draft.botSlug, saved.trigger]) === key;
   const [seen, setSeen] = useState<{ key: string; view: TriggerView } | null>(null);

@@ -1,6 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
+import { fakeApps, WATCH_TOOLS } from "./fixture-app-watch.mts";
 
 type Requirement = { scope: string; cardinality: string; provider: string; definition: { name: string } };
 type FixtureApp = {
@@ -106,9 +107,16 @@ export async function startFakeExecutor(
   {
     sample = false,
     fineAccess = false,
+    watch = false,
     org = "fixture",
     tls,
-  }: { sample?: boolean; fineAccess?: boolean; org?: string; tls?: { key: string; cert: string } } = {},
+  }: {
+    sample?: boolean;
+    fineAccess?: boolean;
+    watch?: boolean;
+    org?: string;
+    tls?: { key: string; cert: string };
+  } = {},
 ) {
   let origin: string, state: FixtureState;
   const seed = () => {
@@ -242,6 +250,22 @@ export async function startFakeExecutor(
     });
     for (const id of ["app_generic_service", "app_generic_single", "app_generic_ready"]) state.apps.delete(id);
   };
+  // Routines that start with an app: a Gmail and a Google Calendar that can be read, connected.
+  const watched = fakeApps();
+  const watchApps = () => {
+    for (const [slug, name, label] of [
+      ["gmail", "Gmail", "contas@empresa.test"],
+      ["google-calendar", "Google Agenda", "Trabalho"],
+    ] as const) {
+      const id = `app_${slug}`;
+      const service = { scope: "user", cardinality: "many", provider: `provider_${slug}`, definition: { name } };
+      state.apps.set(id, { id, slug, name, requirements: { accounts: { service } }, createdAt: stamp });
+      const account = { provider: `provider_${slug}`, label, method: "fixture", owner: "fixture", createdAt: stamp };
+      state.accounts.set(`acct_${slug}`, { id: `acct_${slug}`, ...account });
+      linkAccount(id, "user", "service", `acct_${slug}`);
+    }
+    for (const id of ["app_generic_service", "app_generic_single", "app_generic_ready"]) state.apps.delete(id);
+  };
   seed();
   const linkKey = (app: string, scope: string, requirement: string) => `${app}/${scope}/${requirement}`;
   const linkAccount = (app: string, scope: string, requirement: string, id: string) => {
@@ -335,6 +359,11 @@ export async function startFakeExecutor(
         state.failures.add(body.operation);
         return json(res, 200, { fixtureOnly: true, armed: true });
       }
+      if (watch && pathname === `/org/${org}/mcp`) {
+        const answer = req.method === "POST" ? watched.mcp(await readBody(req)) : null;
+        res.setHeader("mcp-session-id", "fixture-session");
+        return answer ? json(res, 200, answer) : (res.writeHead(202), res.end());
+      }
       // What Executor says about the token: the organization it is for.
       if (pathname === "/api/context" && req.method === "GET")
         return json(res, 200, { organization: { slug: org, id: "org_fixture" } });
@@ -354,7 +383,7 @@ export async function startFakeExecutor(
       if (tools && req.method === "GET") {
         const app = state.apps.get(decodeURIComponent(tools[1]!));
         return app
-          ? json(res, 200, { items: fixtureTools.get(app.slug) ?? [] })
+          ? json(res, 200, { items: (watch && WATCH_TOOLS[app.slug as "gmail"]) || (fixtureTools.get(app.slug) ?? []) })
           : json(res, 404, { error: "Unknown fixture app" });
       }
       if (route === "/catalog" && req.method === "GET") {
@@ -493,6 +522,7 @@ export async function startFakeExecutor(
     seed();
     if (sample) sampleApps();
     if (fineAccess) fineApps();
+    if (watch) watchApps();
     state.connections.set("con_fixture_seed", {
       id: "con_fixture_seed",
       owner: "fixture",
@@ -514,6 +544,11 @@ export async function startFakeExecutor(
       return (server.address() as AddressInfo | null)?.port;
     },
     reset,
+    /** The made-up e-mail and calendar of `watch`. */
+    watched,
+    /** An account's sign-in runs out, or is back. */
+    signOut: (app: string, out: boolean) =>
+      void state.reconnect[out ? "add" : "delete"](`app_${app}/user/service/acct_${app}`),
     links: {
       app: `${origin}/org/fixture/apps/${EXECUTOR_FIXTURE_IDS.service}`,
       connection: `${origin}/org/fixture/connections/con_fixture_seed`,

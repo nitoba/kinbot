@@ -210,6 +210,18 @@ const triggerIn = (value: unknown): RoutineTrigger => {
 };
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
+/** What stands in the way of a look at an app, as the page says it. */
+const problemOf = (error: AppWatchError, looking: Looking): TriggerProblem =>
+  error.why === "failed"
+    ? {
+        why: "look-failed",
+        at: new Date(looking.failed!.at).toISOString(),
+        nextAt: new Date(looking.nextAt).toISOString(),
+      }
+    : error.why === "signed-out"
+      ? { why: "signed-out", since: looking.lastLook ? new Date(looking.lastLook).toISOString() : null }
+      : { why: error.why };
+
 export function createRoutineTriggers({
   file,
   room,
@@ -453,18 +465,6 @@ export function createRoutineTriggers({
     await save();
     await attempt(id, one, one.pending);
   }
-
-  /** What stands in the way of a look at an app, as the page says it. */
-  const problemOf = (error: AppWatchError, looking: Looking): TriggerProblem =>
-    error.why === "failed"
-      ? {
-          why: "look-failed",
-          at: new Date(looking.failed!.at).toISOString(),
-          nextAt: new Date(looking.nextAt).toISOString(),
-        }
-      : error.why === "signed-out"
-        ? { why: "signed-out", since: looking.lastLook ? new Date(looking.lastLook).toISOString() : null }
-        : { why: error.why };
 
   /** An app is looked at when its time comes, and what came is one run. */
   async function stepApp(id: string, one: Stored, trigger: AppTrigger, task: TriggerTask) {

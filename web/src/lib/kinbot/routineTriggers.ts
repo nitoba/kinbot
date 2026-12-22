@@ -2,7 +2,14 @@
 // one watches, where that stands now and what is in its way.
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { RoutineTrigger, TriggerAnswer, TriggerRoom, TriggerView } from "../../../../shared/routine-triggers.mts";
+import type {
+  AppPreview,
+  RoutineTrigger,
+  TriggerAnswer,
+  TriggerRoom,
+  TriggerView,
+  WatchableAccount,
+} from "../../../../shared/routine-triggers.mts";
 import { apiRequest } from "../api.ts";
 import { record } from "./routineCheckShapes.ts";
 
@@ -49,9 +56,23 @@ export async function clearTrigger(id: string) {
   });
 }
 export const runTriggered = (id: string) => apiRequest(`${of(id)}/run`, { method: "POST", body: "{}" });
-/** How a trigger that isn't saved yet stands now. */
-export const lookTrigger = (bot: string, trigger: RoutineTrigger, signal?: AbortSignal) =>
-  apiRequest<TriggerView>(`${BASE}/look`, { method: "POST", body: JSON.stringify({ bot, trigger }), signal });
+/** How a trigger that isn't saved yet stands now; of an app, what it had in the last seven days (`all`: whatever the conditions). */
+export const lookTrigger = (bot: string, trigger: RoutineTrigger, signal?: AbortSignal, all = false) =>
+  apiRequest<TriggerView & { preview?: AppPreview }>(`${BASE}/look`, {
+    method: "POST",
+    body: JSON.stringify({ bot, trigger, ...(all ? { all } : {}) }),
+    signal,
+  });
+/** Looks at the app now, instead of at the next time. */
+export async function checkTrigger(id: string) {
+  const view = await apiRequest<TriggerView>(`${of(id)}/check`, { method: "POST", body: "{}" });
+  useRoutineTriggers.setState((s) => ({ views: { ...s.views, [id]: view } }));
+}
+/** The e-mails and calendars a bot can watch. */
+export const accountsOf = (bot: string, signal?: AbortSignal) =>
+  apiRequest<{ accounts: WatchableAccount[] }>(`${BASE}/accounts?bot=${encodeURIComponent(bot)}`, { signal }).then(
+    ({ accounts }) => accounts,
+  );
 /** The rooms a bot is in. */
 export const roomsOf = (bot: string, signal?: AbortSignal) =>
   apiRequest<{ rooms: TriggerRoom[] }>(`${BASE}/rooms?bot=${encodeURIComponent(bot)}`, { signal }).then(

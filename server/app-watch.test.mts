@@ -173,16 +173,20 @@ test("many at once are read whole, and what doesn't fit is found by the next loo
   const found = new Set<string>();
   for (let n = 0; n < 3; n++) {
     const looked = await watch.look("atlas", mail, state, armed);
-    for (const { id } of looked.items) (assert.ok(!found.has(id)), found.add(id));
+    for (const { id } of looked.items) {
+      assert.ok(!found.has(id));
+      found.add(id);
+    }
     state = looked.state;
     it.now += MIN;
   }
   assert.equal(found.size, 130);
 });
 
+const conditions = (list: AppTrigger["conditions"]) =>
+  mailQuery({ conditions: list }, NOW).replace(/^.*-from:me ?/, "");
+
 test("Gmail's search says the conditions, and a word can't add one", () => {
-  const conditions = (list: AppTrigger["conditions"]) =>
-    mailQuery({ conditions: list }, NOW).replace(/^.*-from:me ?/, "");
   assert.equal(
     conditions([
       { field: "subject", words: "boleto, fatura ou vencimento" },

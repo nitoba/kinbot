@@ -5,8 +5,8 @@
 // Executor's own tools: `skills`, `search` and `describe` only read what there is. `call` names each app tool it calls, so each is
 // checked. `execute` runs any program, in which nothing can be checked, so a limited bot doesn't get it, nor anything this list
 // doesn't name. `resume` continues only a program a checked `call` of the same bot left waiting.
-import { callHash, type CallApprovals, type CallRequest, type NewRequest } from "./call-approvals.mts";
-import { details, plain } from "./call-subject.mts";
+import { callHash, type CallApprovals, type CallRequest } from "./call-approvals.mts";
+import { changes, destination, plain, toolSubject, type ToolSubject } from "./call-subject.mts";
 import type { ToolAccess } from "./tool-access.mts";
 import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
 
@@ -75,19 +75,16 @@ export type GateVerdict = { ok: true; approved: boolean } | { ok: false; text: s
 
 export type ToolGateDeps = {
   access: Pick<ToolAccess, "limited" | "check" | "server" | "sawServer">;
-  approvals: Pick<CallApprovals, "ensure" | "previous" | "take" | "wait" | "get" | "block">;
+  approvals: Pick<CallApprovals, "ensure" | "related" | "held" | "take" | "wait" | "get" | "block">;
   botName: (slug: string) => Promise<string>;
   /** The rooms of the people whose turn the bot is answering: who may approve there may approve this call. */
   rooms?: (slug: string) => Promise<string[]>;
   /** Which Executor this bot's calls go to: part of what is approved. */
   executorKey?: (slug: string) => string | null;
-  /** What the card shows of a call (call-subject.mts); PR by PR it grows. */
+  /** Takes what must not be shown out of a value. */
   mask?: (text: string) => string;
-  subject?: (input: unknown, base: SubjectBase, before: CallRequest | null) => NewRequest["subject"];
   /** A limited "Always" that covers this call. */
   allowedByRule?: (slug: string, app: string, tool: string, input: unknown) => Promise<boolean>;
-  /** Whether a new request of this tool asks the same thing again with other values. */
-  sameThing?: (before: CallRequest, subject: NewRequest["subject"]) => boolean;
   holdMs?: number;
   log?: (line: string) => void;
 };
@@ -129,26 +126,28 @@ export function createToolGate({
   rooms = async () => [],
   executorKey = () => null,
   mask = (text) => text,
-  subject,
   allowedByRule = async () => false,
-  // Two requests of one tool are two things: one never takes the other's place.
-  sameThing = () => false,
   holdMs = HOLD_MS,
   log = () => {},
 }: ToolGateDeps) {
   /** A program Executor paused, by its request id: the checked calls that left it waiting. */
   const paused = new Map<string, { slug: string; calls: { app: string; tool: string }[]; approved: boolean }>();
 
-  const build: NonNullable<ToolGateDeps["subject"]> =
-    subject ??
-    ((input, base) => ({
-      kind: "tool",
-      ...base,
-      fields: [],
-      details: details(input, mask),
-      changed: [],
-      limit: null,
-    }));
+  /**
+   * The request this call is another version of, for "the value changed": one still waiting for the same destination, or one
+   * approved and not used (the bot had a yes in hand and asks something else).
+   */
+  async function changedFrom(slug: string, group: string, about: ToolSubject, batch: ReadonlySet<string>) {
+    const others = (await approvals.related(slug, group)).flatMap((one) =>
+      one.subject.kind === "tool" && !batch.has(one.id) ? [{ ...one, subject: one.subject }] : [],
+    );
+    const to = destination(about);
+    return (
+      others.find((one) => to && destination(one.subject) === to) ??
+      others.find((one) => one.state === "approved") ??
+      null
+    );
+  }
 
   /**
    * Whether these calls may run now: all or none. A call that asks is held for the person's answer; an approval is used once, by
@@ -195,13 +194,29 @@ export function createToolGate({
       waiting = [];
       const bot = { slug, name: await botName(slug) };
       const people = await rooms(slug).catch(() => []);
+      /** The requests of this very call: two of them are two things asked, never one changed. */
+      const batch = new Set<string>();
       for (const { call, hash, base } of asks) {
         const group = `tool:${call.app}.${call.tool}`;
-        const before = await approvals.previous(slug, group);
-        const about = build(call.input, base, before && before.hash !== hash ? before : null);
-        waiting.push(
-          await approvals.ensure({ bot, hash, group, subject: about, rooms: people }, (old) => sameThing(old, about)),
+        const { subject, rule } = toolSubject(call.input, base, mask);
+        const before = await changedFrom(slug, group, subject, batch);
+        if (before && before.hash !== hash) {
+          subject.changed = changes(before.subject, subject);
+          subject.before = before.state === "approved" ? "approved" : "asked";
+        }
+        const request = await approvals.ensure(
+          { bot, hash, group, subject, rooms: people, ...(rule ? { rule } : {}) },
+          // A request nobody is waiting on any more, for the same destination with other values, is the old one.
+          (old) =>
+            !batch.has(old.id) &&
+            old.state === "pending" &&
+            !approvals.held(old.id) &&
+            old.subject.kind === "tool" &&
+            destination(subject) !== "" &&
+            destination(old.subject) === destination(subject),
         );
+        batch.add(request.id);
+        waiting.push(request);
       }
       if (waiting.some((one) => one.state === "denied"))
         return { ok: false, text: "The person refused this call. Nothing ran. Don't try another way; tell them." };

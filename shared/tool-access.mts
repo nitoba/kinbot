@@ -285,7 +285,8 @@ export type AlwaysView = {
   tool: string;
   toolTitle: string;
   recipient: string;
-  max: string | null;
+  others: number;
+  max: { amount: number; currency?: string } | null;
   at: string;
 };
 

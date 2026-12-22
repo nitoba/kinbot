@@ -6,11 +6,14 @@ export type CallState = "pending" | "approved" | "denied" | "expired" | "used" |
 
 /** What a value of the call is, so the page can name and write it. Anything else is under "details". */
 export type FieldKind = "to" | "amount" | "when" | "from" | "code";
-export type CallField = { kind: FieldKind; path: string; value: string };
-export type CallChange = { kind: FieldKind | "other"; path: string; before: string; after: string };
+/** `value` is the text as it is in the call; `amount`/`currency` or `date` (YYYY-MM-DD) when it could be read as one. */
+export type CallValue = { value: string; amount?: number; currency?: string; date?: string };
+export type CallField = CallValue & { kind: FieldKind; path: string };
+/** A value that is not what was asked before. A side that wasn't there is null. */
+export type CallChange = { kind: FieldKind | "other"; path: string; before: CallValue | null; after: CallValue | null };
 
 /** What "Always" would allow, or does: this tool, this recipient, up to this much. */
-export type CallLimit = { recipient: string; max: string | null };
+export type CallLimit = { recipient: string; others: number; max: { amount: number; currency?: string } | null };
 
 export type CallSubject =
   | {
@@ -24,6 +27,8 @@ export type CallSubject =
       /** Every argument, secrets masked, as text. */
       details: { path: string; value: string }[];
       changed: CallChange[];
+      /** Whether what is different from was already approved (and not used), or only asked. */
+      before: "approved" | "asked" | null;
       /** Offered only when the call can be limited. */
       limit: CallLimit | null;
     }

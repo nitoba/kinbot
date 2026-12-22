@@ -2,8 +2,17 @@
 // and every label are Kinbot's; every value comes from the gateway's copy of the call and is drawn as plain text, never as
 // markup, so nothing the bot or an app wrote can pass for the card's own words.
 import { useEffect, useState } from "react";
-import type { CallApprovalView, CallSubject } from "../../../../shared/call-approvals.mts";
-import { BanIcon, CircleAlertIcon, ClockIcon, HourglassIcon, LockIcon, ShieldAlertIcon, XIcon } from "../../icons";
+import type { CallApprovalView, CallSubject, CallValue, FieldKind } from "../../../../shared/call-approvals.mts";
+import {
+  BanIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  HourglassIcon,
+  LockIcon,
+  ShieldAlertIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "../../icons";
 import { fmt, t } from "../../lib/i18n";
 import {
   answerCall,
@@ -22,13 +31,81 @@ import { StatusFace } from "./StatusFace";
 
 type ToolSubject = Extract<CallSubject, { kind: "tool" }>;
 
-const titleOf = (request: CallApprovalView, subject: ToolSubject) => {
+/** An amount as a person writes money; with no currency said, the number alone. */
+export function amountText(amount: number, currency?: string, whole = false) {
+  const digits = whole && Number.isInteger(amount) ? { minimumFractionDigits: 0 } : {};
+  try {
+    if (currency) return fmt.money(amount, currency, { ...digits, maximumFractionDigits: 8 });
+  } catch {
+    // A currency code Intl doesn't know is written beside the number.
+    return `${currency} ${fmt.number(amount, { maximumFractionDigits: 8 })}`;
+  }
+  return fmt.number(amount, { minimumFractionDigits: 2, ...digits, maximumFractionDigits: 8 });
+}
+
+const valueText = (value: CallValue | null) =>
+  value === null
+    ? t("call.changed.none")
+    : value.amount !== undefined
+      ? amountText(value.amount, value.currency)
+      : value.date
+        ? fmt.date(new Date(`${value.date}T00:00:00Z`), "date", "UTC")
+        : value.value;
+
+function labelOf(kind: FieldKind | "other", path: string, subject: ToolSubject) {
+  const leaf = path
+    .split(".")
+    .at(-1)!
+    .replace(/\[\d+\]$/, "")
+    .toLowerCase();
+  switch (kind) {
+    case "to":
+      return t(leaf === "cc" ? "call.field.cc" : leaf === "bcc" ? "call.field.bcc" : "call.field.to");
+    case "amount":
+      return t("call.field.amount");
+    case "when":
+      return t(/due|vencimento/.test(leaf) ? "call.field.due" : "call.field.when");
+    case "from":
+      return t(subject.marks.includes("pays") ? "call.field.payWith" : "call.field.from");
+    case "code":
+      return t("call.field.code");
+    default:
+      return path;
+  }
+}
+
+const recipientText = (recipient: string, others: number) =>
+  others ? t("call.andMore", { recipient, count: others }) : recipient;
+
+/** The amount that changed since the request before, when that is what did. */
+const changedAmount = (subject: ToolSubject) =>
+  subject.changed.find(
+    (change) => change.kind === "amount" && change.before?.amount !== undefined && change.after?.amount !== undefined,
+  );
+
+function headOf(request: CallApprovalView, subject: ToolSubject) {
   const bot = request.bot.name;
-  if (subject.marks.includes("pays")) return t("call.title.pays", { bot });
-  if (subject.marks.includes("sends")) return t("call.title.sends", { bot });
-  if (subject.marks.includes("deletes")) return t("call.title.deletes", { bot });
-  return t("call.title.write", { bot });
-};
+  const plainTitle = subject.marks.includes("pays")
+    ? t("call.title.pays", { bot })
+    : subject.marks.includes("sends")
+      ? t("call.title.sends", { bot })
+      : subject.marks.includes("deletes")
+        ? t("call.title.deletes", { bot })
+        : t("call.title.write", { bot });
+  const sub = t("call.sub", { app: subject.appName, tool: subject.toolTitle });
+  if (!subject.changed.length || !subject.before) return { title: plainTitle, sub, changed: false };
+  const amount = changedAmount(subject);
+  const title = amount
+    ? t("call.changed.amount", { before: valueText(amount.before), after: valueText(amount.after) })
+    : t("call.changed.values");
+  const why =
+    subject.before !== "approved"
+      ? t("call.changed.asked")
+      : amount
+        ? t("call.changed.approved", { before: valueText(amount.before) })
+        : t("call.changed.approvedOther");
+  return { title, sub: `${plainTitle} · ${subject.appName} · ${subject.toolTitle}. ${why}`, changed: true };
+}
 
 /** Every argument of the call, as the gateway wrote it. */
 function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
@@ -46,6 +123,46 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
       </dl>
     </details>
   );
+}
+
+/** The values of a call in plain words, what changed, then every argument. All of it is the gateway's copy of the call. */
+function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean }) {
+  return (
+    <>
+      {subject.changed.length > 0 && subject.before && (
+        <div className="kin-call-changed">
+          <strong>{t("call.changed.list")}</strong>
+          <ul>
+            {subject.changed.map((change) => (
+              <li key={change.path}>
+                <span>{labelOf(change.kind, change.path, subject)}: </span>
+                <del>{valueText(change.before)}</del> → <ins>{valueText(change.after)}</ins>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {subject.fields.length > 0 && (
+        <dl className="kin-call-fields">
+          {subject.fields.map((field) => (
+            <div key={`${field.kind}:${field.path}`} data-field={field.kind}>
+              <dt>{labelOf(field.kind, field.path, subject)}</dt>
+              <dd>{valueText(field)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <Details subject={subject} open={open ?? !subject.fields.length} />
+    </>
+  );
+}
+
+/** "R$ 1.240,00 to AWS", or who did what in which app when the call says neither. */
+function receiptOf(request: CallApprovalView, subject: ToolSubject) {
+  const amount = subject.fields.find((field) => field.kind === "amount");
+  const to = subject.fields.find((field) => field.kind === "to");
+  const what = amount ? valueText(amount) : `${request.bot.name} · ${subject.appName} · ${subject.toolTitle}`;
+  return to ? t("call.receipt.to", { what, to: to.value }) : what;
 }
 
 /** What the answered card leaves behind: who, when, and the values that were approved. */
@@ -68,7 +185,7 @@ function Settled({ request }: { request: CallApprovalView }) {
     request.state === "expired"
       ? t("call.expired.text")
       : subject.kind === "tool"
-        ? `${request.bot.name} · ${subject.appName} · ${subject.toolTitle}`
+        ? receiptOf(request, subject)
         : `${request.bot.name} · ${subject.title}`;
   return (
     <Receipt
@@ -89,15 +206,6 @@ function Settled({ request }: { request: CallApprovalView }) {
       subtitle={summary}
       details={subject.kind === "tool" ? <CallValues subject={subject} open /> : undefined}
     />
-  );
-}
-
-/** The values of a call in plain words, then every argument. */
-export function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean }) {
-  return (
-    <>
-      <Details subject={subject} open={open ?? !subject.fields.length} />
-    </>
   );
 }
 
@@ -125,10 +233,13 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
       .finally(() => setSending(null));
   };
   const busy = sending !== null || offline || !request.mayAnswer;
-  const title = titleOf(request, subject);
+  const head = headOf(request, subject);
+  const amount = head.changed ? changedAmount(subject)?.after : undefined;
+  const limit = request.mayAlways ? subject.limit : null;
+  const recipient = limit ? recipientText(limit.recipient, limit.others) : "";
   return (
     <RichCard
-      aria-label={title}
+      aria-label={head.title}
       data-kin-trusted=""
       data-state="pending"
       data-call={request.id}
@@ -139,12 +250,18 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
     >
       <RichHeader
         tile={
-          <IconTile bare={!!bot}>
-            {bot ? <StatusFace bot={bot} status="waiting" size={38} badge={false} /> : <ShieldAlertIcon size={20} />}
+          <IconTile bare={!!bot && !head.changed}>
+            {head.changed ? (
+              <TriangleAlertIcon size={20} aria-hidden="true" />
+            ) : bot ? (
+              <StatusFace bot={bot} status="waiting" size={38} badge={false} />
+            ) : (
+              <ShieldAlertIcon size={20} aria-hidden="true" />
+            )}
           </IconTile>
         }
-        title={title}
-        subtitle={t("call.sub", { app: subject.appName, tool: subject.toolTitle })}
+        title={head.title}
+        subtitle={head.sub}
       />
       <RichBody>
         <CallValues subject={subject} />
@@ -170,8 +287,29 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
           aria-busy={sending === "approve" || undefined}
           onClick={() => answer("approve")}
         >
-          {sending === "approve" ? t("call.sending") : t("call.approve")}
+          {sending === "approve"
+            ? t("call.sending")
+            : amount
+              ? t("call.approveAmount", { amount: valueText(amount) })
+              : t("call.approve")}
         </button>
+        {limit && (
+          <button
+            type="button"
+            className="kin-approval-btn rich-outline kin-call-btn"
+            disabled={busy}
+            title={t("call.alwaysHint", { tool: subject.toolTitle })}
+            aria-describedby={`always-${request.id}`}
+            onClick={() => answer("approve", true)}
+          >
+            {limit.max
+              ? t("call.alwaysUpTo", { recipient, amount: amountText(limit.max.amount, limit.max.currency, true) })
+              : t("call.always", { recipient })}
+            <span id={`always-${request.id}`} className="sr-only">
+              {t("call.alwaysHint", { tool: subject.toolTitle })}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className="kin-approval-btn rich-outline kin-call-btn"

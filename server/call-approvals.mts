@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { BlockedCall, CallApprovalView, CallState, CallSubject } from "../shared/call-approvals.mts";
+import type { AlwaysSpec } from "./call-subject.mts";
 import { replaceFile } from "./safe-write.mts";
 
 export const APPROVAL_TTL_MS = 30 * 60_000;
@@ -41,6 +42,8 @@ export type CallRequest = {
   subject: CallSubject;
   /** The rooms of the people whose turn the call is for: who may approve there may approve this. */
   rooms: string[];
+  /** What "Always" would cover (call-subject.mts), kept as hashes; never sent to the page. */
+  rule?: AlwaysSpec;
   state: CallState;
   createdAt: string;
   expiresAt: string;
@@ -48,7 +51,7 @@ export type CallRequest = {
   decidedBy: string | null;
 };
 
-export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "rooms">;
+export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "rooms" | "rule">;
 
 const failure = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -220,16 +223,17 @@ export function createCallApprovals({
       return request;
     },
 
-    /** The request of the same group a new one would replace, for saying what changed. */
-    async previous(slug: string, group: string): Promise<CallRequest | null> {
-      const list = await current();
-      return (
-        list.findLast(
+    /** What of the same group still waits or was approved and not used, newest first: what a new request may differ from. */
+    async related(slug: string, group: string): Promise<CallRequest[]> {
+      return (await current())
+        .filter(
           (one) =>
             one.bot.slug === slug && one.group === group && (one.state === "pending" || one.state === "approved"),
-        ) ?? null
-      );
+        )
+        .toReversed();
     },
+    /** Whether a bot's call is being held for this request right now. */
+    held: (id: string) => Boolean(waiters.get(id)?.size),
 
     /**
      * Uses the approvals of these calls, all or none, once each. Decided and marked in one go, so two calls at the same moment

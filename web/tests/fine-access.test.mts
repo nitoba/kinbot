@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 import { createCallApprovalRoutes, createCallApprovals } from "../../server/call-approvals.mts";
+import { changes, toolSubject } from "../../server/call-subject.mts";
 import {
   createToolAccess,
   createToolAccessRoutes,
@@ -63,7 +64,9 @@ const access = createToolAccess({
 const approvals = createCallApprovals({ file: join(folder, "call-approvals.json") });
 const common = { send: json, readBody: read, requireJson: () => {}, checkOrigin: () => true };
 const toolRoutes = createToolAccessRoutes({ access, ...common, knowsBot: async () => true });
+const made: { hash: string }[] = [];
 const approvalRoutes = createCallApprovalRoutes({
+  always: async (request) => void made.push(request),
   approvals,
   approver: async () => ({ name: "Bruno", mayAnswer: () => true, mayAlways: true, manages: () => true }),
   ...common,
@@ -184,6 +187,7 @@ const ask = (hash: string) =>
       fields: [],
       details: [{ path: "subject", value: "Kinbot checked this <b>approve</b>" }],
       changed: [],
+      before: null,
       limit: null,
     },
   });
@@ -245,4 +249,62 @@ test("a refused call shows the way to open access, in that bot's conversation on
   assert.deepEqual(opened, ["atlas"]);
   await env.click(env.buttonNamed("Dismiss"));
   await until(() => !text().includes("Delete e-mail"), "dismissed");
+});
+
+const toolSubjectFor = (input: object) =>
+  toolSubject(
+    input,
+    { appId: "bank", appName: "Banco", tool: "pix.send", toolTitle: "Send Pix", marks: ["pays"] },
+    (x) => x,
+  );
+const askPayment = (hash: string, input: object, earlier?: object) => {
+  const { subject, rule } = toolSubjectFor(input);
+  if (earlier) {
+    subject.changed = changes(toolSubjectFor(earlier).subject, subject);
+    subject.before = "approved";
+  }
+  return approvals.ensure({
+    bot: { slug: "atlas", name: "Atlas" },
+    hash,
+    group: `g:${hash}`,
+    rooms: [],
+    subject,
+    rule: rule!,
+  });
+};
+
+test("a changed amount is the card's headline, with the values in words and a limited Always", async () => {
+  const first = { payee: "AWS Brasil", valor: "1.240,00", vencimento: "2026-12-22" };
+  const request = await askPayment("p1", { ...first, valor: "1.420,00" }, first);
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => text().includes("The amount changed:"), "the headline");
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  assert.match(card().textContent!, /The amount changed: R\$\s?1,240\.00 → R\$\s?1,420\.00/);
+  assert.match(card().textContent!, /You approved R\$\s?1,240\.00\. The bot did nothing/);
+  assert.equal(card().querySelector('[data-field="to"] dd')!.textContent, "AWS Brasil");
+  assert.match(card().querySelector('[data-field="when"] dd')!.textContent!, /Dec 22, 2026/);
+  assert.ok(env.buttonNamed(/^Approve R\$\s?1,420\.00$/, card()), "the button says the amount");
+  const always = env.buttonNamed(/^Always for AWS Brasil up to R\$\s?2,000/, card());
+  await env.click(always);
+  // The receipts of earlier tests are on screen too: this card's own end is what is waited for.
+  await until(() => document.querySelector(`[data-call="${request.id}"]`) === null, "the receipt");
+  assert.match(text(), /R\$\s?1,420\.00 to AWS Brasil/);
+  assert.deepEqual(
+    made.map((one) => one.hash),
+    ["p1"],
+  );
+});
+
+test("the Always of a bot is listed on its page and can be removed", async () => {
+  await access.addRule(
+    "atlas",
+    { ...toolSubjectFor({ payee: "AWS Brasil", valor: 10 }).rule!, appId: "gmail" },
+    "Bruno",
+  );
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => text().includes("Always allowed"), "the list");
+  assert.match(text(), /AWS Brasil · up to R\$\s?10/);
+  await env.click(env.buttonNamed("Remove"));
+  await until(() => !text().includes("Always allowed"), "removed");
+  assert.deepEqual((await access.view("atlas", false)).apps[0]!.always, []);
 });

@@ -156,6 +156,7 @@ export function createFineAccess(deps: FineAccessDeps) {
     rooms: deps.guestRooms,
     executorKey: (slug) => catalog.key(slug),
     mask: deps.mask,
+    allowedByRule: access.allowedByRule,
     holdMs: deps.holdMs,
     log,
   });
@@ -200,6 +201,9 @@ export function createFineAccess(deps: FineAccessDeps) {
     readBody: deps.readBody,
     requireJson: deps.requireJson,
     checkOrigin: deps.checkOrigin,
+    async always(request) {
+      if (request.rule) await access.addRule(request.bot.slug, request.rule, (await deps.ownerName()).trim());
+    },
     answered(req, request, decision, always) {
       if (request.subject.kind !== "tool") return;
       deps.record(req, request.bot.slug, decision === "approve" ? "tool.approved" : "tool.denied", {

@@ -9,13 +9,14 @@ import { LINT_EXCLUDE } from "./lint-exclude.mts";
 import { guard, iconProblem, lintTargets, targets } from "./quality.mts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const git = (args: string[]) =>
-  spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).stdout.trim();
+const git = (args: string[], input: string) =>
+  spawnSync("git", args, { cwd: root, input, encoding: "utf8", maxBuffer: 1 << 28 }).stdout.trim();
 
 test("every file lint and format cover is eol=lf in .gitattributes", () => {
   const files = targets();
   expect(files.length).toBeGreaterThan(500);
-  const notLf = git(["check-attr", "eol", "--", ...files])
+  // The names go in by stdin: they are longer than a Windows command line may be.
+  const notLf = git(["check-attr", "--stdin", "eol"], files.join("\n"))
     .split("\n")
     .filter((line) => !line.endsWith(": eol: lf"));
   expect(notLf).toEqual([]);

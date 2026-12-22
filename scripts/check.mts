@@ -17,8 +17,11 @@ const TEST_TIMEOUT_MS = 120000;
 // A file that never gets to its tests, or that leaves something running after them (a server a failed hook never stopped), is
 // ended, named, after a few minutes (test-file-limit.mts). Not `--test-force-exit`: it drops, in silence, the tests that come after
 // an `await` at the top of a file.
+// Node 22 takes `--test-timeout` as a whole file's limit too, and ends a file of slow tests that all pass: there it sits past the
+// file's own limit (5 minutes), which names the file. Node 24 and Bun still time each test.
+const NODE_TEST_TIMEOUT_MS = Number(process.versions.node.split(".")[0]) < 24 ? 6 * 60_000 : TEST_TIMEOUT_MS;
 const TEST_TIMEOUT = [
-  `--test-timeout=${TEST_TIMEOUT_MS}`,
+  `--test-timeout=${NODE_TEST_TIMEOUT_MS}`,
   `--import=${pathToFileURL(path.join(root, "scripts", "test-file-limit.mts")).href}`,
 ];
 // What those can't catch (a runner that hangs): a step past this is killed, with
@@ -65,15 +68,26 @@ const run = async (command: string, args: string[], cwd = root) => {
   if (status !== 0) process.exit(status ?? 1);
 };
 // CI runs the gate in parts on parallel jobs; with no part given, everything runs here in order.
-//   node scripts/check.mts [web-tests[:<index>/<total>] | fixture | rest | bun]
-// Bun is the runtime Kinbot runs on (docs/design/BUN.md, slice 7), and the gate is still Node's: `web-tests`, `rest` and
-// `fixture` run on Node until Bun is stable, so `--runtime node` keeps working. `bun` is the server and fixture tests again
+//   node scripts/check.mts [web-tests | server | fixture | rest | bun][:<index>/<total>]
+// An index and a total take every total-th test file, so a part too long for one job runs in several (not `fixture` or `rest`).
+// Bun is the runtime Kinbot runs on (docs/design/BUN.md, slice 7), and the gate is still Node's: `web-tests`, `server`,
+// `rest` and `fixture` run on Node until Bun is stable, so `--runtime node` keeps working. `bun` is the server and fixture tests again
 // under `bun test` (slice 3), part of `all`: merges are gated on the local check, so either breaking shows there.
 const [part = "all", shard] = (process.argv[2] ?? "all").split(":");
-if (!["all", "web-tests", "fixture", "rest", "bun"].includes(part) || (shard && !/^\d+\/\d+$/.test(shard))) {
-  console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], fixture, rest or bun.`);
+const SHARDED = ["web-tests", "server", "bun"];
+if (
+  !["all", "fixture", "rest", ...SHARDED].includes(part) ||
+  (shard && !(SHARDED.includes(part) && /^\d+\/\d+$/.test(shard)))
+) {
+  console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], server[:i/n], bun[:i/n], fixture or rest.`);
   process.exit(2);
 }
+/** This job's share of `files`. */
+const mine = (files: string[]) => {
+  if (!shard) return files;
+  const [index, total] = shard.split("/").map(Number);
+  return files.filter((_, at) => (at % total!) + 1 === index);
+};
 const runs = (name: string) => part === "all" || part === name;
 // Every test in scripts/ (the fixture's, the sandbox's, the local PWA's) but the two `rest` runs: a list kept by hand left new ones out,
 // and they broke unseen.
@@ -85,22 +99,15 @@ if (runs("web-tests")) {
   const files = readdirSync(path.join(root, "web", "tests"))
     .filter((name) => name.endsWith(".test.mts"))
     .map((name) => `tests/${name}`);
-  await run(
-    "node",
-    ["--test", "--test-concurrency=1", ...TEST_TIMEOUT, ...(shard ? [`--test-shard=${shard}`] : []), ...files],
-    path.join(root, "web"),
-  );
+  await run("node", ["--test", "--test-concurrency=1", ...TEST_TIMEOUT, ...mine(files)], path.join(root, "web"));
 }
 if (runs("rest")) {
   await run("bun", ["run", "build"], path.join(root, "web"));
   await run("bun", ["run", "typecheck:tests"], path.join(root, "web"));
   await run("bun", ["run", "typecheck"], path.join(root, "server"));
-  await run(
-    "node",
-    ["--test", ...TEST_TIMEOUT, ...readdirSync(path.join(root, "server")).filter((name) => name.endsWith(".test.mts"))],
-    path.join(root, "server"),
-  );
 }
+const serverTests = readdirSync(path.join(root, "server")).filter((name) => name.endsWith(".test.mts"));
+if (runs("server")) await run("node", ["--test", ...TEST_TIMEOUT, ...mine(serverTests)], path.join(root, "server"));
 if (runs("fixture")) await run("node", ["--test", ...TEST_TIMEOUT, ...scriptTests]);
 if (runs("rest")) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
@@ -113,17 +120,8 @@ if (runs("rest")) {
 // there in an OS sandbox (slice 4): bubblewrap on Linux, sandbox-exec on macOS.
 if (runs("bun")) {
   const bunTest = ["test", `--timeout=${TEST_TIMEOUT_MS}`];
-  await run(
-    "bun",
-    [
-      ...bunTest,
-      ...readdirSync(path.join(root, "server"))
-        .filter((name) => name.endsWith(".test.mts"))
-        .map((name) => `./${name}`),
-    ],
-    path.join(root, "server"),
-  );
-  await run("bun", [...bunTest, ...scriptTests.map((file) => `./${file}`)]);
+  await run("bun", [...bunTest, ...mine(serverTests).map((name) => `./${name}`)], path.join(root, "server"));
+  await run("bun", [...bunTest, ...mine(scriptTests).map((file) => `./${file}`)]);
 }
 // Kinbot's own code is linted and formatted; Kinbot's files keep their style.
 if (runs("rest")) {

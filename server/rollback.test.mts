@@ -90,6 +90,7 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
   assert.equal(readlinkSync(path.join(home, "runtime", "current")), before);
 });
 
+const asking = (ask: boolean) => JSON.stringify({ version: 1, items: { bank: { ask } } });
 /** What a rollback says of the limits in use. */
 const saysLimits = (levels: string | null, target: "older" | "same", asks: string | null = null) => {
   const home = testDir("kb-rollback-");
@@ -120,7 +121,6 @@ test("`kinbot rollback` to a version from before the bots' levels says they stop
   assert.equal(saysLimits(set, "same"), false, "a version that knows them");
   assert.equal(saysLimits(JSON.stringify({ settings: {}, later: {} }), "older"), false, "no limit set");
   assert.equal(saysLimits(null, "older"), false);
-  const asking = (ask: boolean) => JSON.stringify({ version: 1, items: { bank: { ask } } });
   assert.equal(saysLimits(null, "older", asking(true)), true, "a login that asks");
   assert.equal(saysLimits(null, "older", asking(false)), false);
 });

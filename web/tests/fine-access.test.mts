@@ -413,6 +413,15 @@ test("a Vault login's switch: turned on it says it asks and who approves; unread
   await env.click(env.buttonNamed("Start over with every login asking"));
   await until(() => !text().includes("Kinbot can't read which logins ask"), "fixed");
   assert.equal(toggle().getAttribute("aria-checked"), "true");
+  await env.unmount();
+  // Gone instead of damaged: said as what it is.
+  const lost = join(folder, "lost-asks.json");
+  const gone = createVaultAskStore({ file: lost, markFile: join(folder, "lost-asks-mark") });
+  await gone.set("bank", true);
+  rmSync(lost);
+  extra.handle = createVaultAskRoutes({ store: gone, ...common, loginIds: async () => ["bank"] }).handle;
+  await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
+  await until(() => text().includes("The list of logins that ask is gone"), "that it is gone");
 });
 
 test("what isn't plain to see is said above the values, with the details open and no Always", async () => {

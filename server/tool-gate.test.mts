@@ -901,7 +901,7 @@ test("classification: a reading word beside a writing one never makes a tool a r
     email_customer: "w:sends",
     trash_list: "w:deletes",
     drop_view: "w:deletes",
-    "lists.members.subscribe": "w",
+    "lists.members.subscribe": "w:unclear",
     find_and_replace: "w",
     query: "w:unclear",
     run_query: "w:unclear",

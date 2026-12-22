@@ -73,7 +73,8 @@ export interface BotToolsDeps {
   }) => Promise<unknown>;
   secretsDir?: string | null;
   tokenDir?: string | null;
-  log?: (line: string) => void;
+  /** `botSlug`: the bot it is about, for the audit; the line is words, never where a slug is read from. */
+  log?: (line: string, botSlug: string) => void;
   secretFileTtlMs?: number;
   extra?: ExtraTools | null | (() => ExtraTools | null | Promise<ExtraTools | null>);
   /**
@@ -317,7 +318,10 @@ export function createBotTools({
       await vault
         .remove(id)
         .catch((removeError: unknown) =>
-          log(`vault: couldn't take item ${id} out again: ${(removeError as Error)?.message ?? removeError}`),
+          log(
+            `vault: couldn't take item ${id} out again for bot ${slug}: ${(removeError as Error)?.message ?? removeError}`,
+            slug,
+          ),
         );
       throw error;
     }
@@ -367,6 +371,7 @@ export function createBotTools({
     if (!websites.some((site) => matchesSite(tab.url, site))) {
       log(
         `vault: refused ${field} fill for login ${login.id} on ${hostOf(tab.url)} (saved for ${domain}), bot ${bot.slug}`,
+        bot.slug,
       );
       return toolError(
         `Refused: your tab is on ${hostOf(tab.url) || "an unknown page"}, but this login is saved for ${domain} (and its subdomains). ` +
@@ -374,7 +379,7 @@ export function createBotTools({
       );
     }
     await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value, environmentId });
-    log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`);
+    log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`, bot.slug);
     return toolJson({
       filled: true,
       field,
@@ -462,12 +467,13 @@ export function createBotTools({
               if (!saved.updated) await keepFor(auth.botSlug, saved.item.id);
               noteSaved(auth.botSlug, saved.item, saved.updated);
             } catch (error) {
-              log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`);
+              log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`, bot.slug);
               return toolError(SAVE_FAILED);
             }
             const { item, updated } = saved;
             log(
               `vault: ${updated ? "updated" : "saved"} login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`,
+              bot.slug,
             );
             return toolJson({
               saved: true,
@@ -495,7 +501,7 @@ export function createBotTools({
           const file = path.join(tokenDir, randomBytes(16).toString("hex"));
           await fs.writeFile(file, login.password, { mode: 0o600, flag: "wx" });
           setTimeout(() => fs.rm(file, { force: true }).catch(() => {}), secretFileTtlMs).unref?.();
-          log(`vault: wrote token file for login ${login.id}, bot ${bot.slug}`);
+          log(`vault: wrote token file for login ${login.id}, bot ${bot.slug}`, bot.slug);
           return toolJson({
             file,
             site: siteDomain(login.website),
@@ -523,7 +529,7 @@ export function createBotTools({
           const item = await vault.create({ ...fields, type: "contact" }, { place: placeFor(auth.botSlug) });
           await keepFor(auth.botSlug, item.id);
           noteSaved(auth.botSlug, item, false);
-          log(`vault: saved contact ${item.id}, bot ${bot.slug}`);
+          log(`vault: saved contact ${item.id}, bot ${bot.slug}`, bot.slug);
           return toolJson({ saved: true, contactId: item.id, title: item.title });
         }
         default:
@@ -565,7 +571,7 @@ export function createBotTools({
         const known = extra?.tools.some((t) => t.name === name) || TOOLS.some((t) => t.name === name);
         const refused = known && guard ? await guard(String(name), auth) : null;
         if (refused) {
-          log(`${auth.botSlug}: ${String(name)} refused in a person's turn`);
+          log(`${auth.botSlug}: ${String(name)} refused in a person's turn`, auth.botSlug);
           return reply(toolError(refused));
         }
         if (extra?.tools.some((t) => t.name === name)) {
@@ -589,6 +595,12 @@ export function createBotTools({
   return { callTool, handleRpc, ready };
 }
 export type BotTools = ReturnType<typeof createBotTools>;
+
+/** The audit row of a line `log` was given. Whose it is comes with the line, never from its words. */
+export function toolAudit(line: string, botSlug: string) {
+  const [, action, target] = /^\S+:\s+(\S+)\s*(.*)$/.exec(line) ?? [];
+  return { botSlug, action: action ?? "mcp.tool", target: target || null, status: "ok" as const };
+}
 
 function hostOf(url: string) {
   try {

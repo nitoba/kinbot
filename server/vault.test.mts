@@ -15,6 +15,7 @@ import {
   type BrowserTab,
   type McpAuth,
   type ToolResult,
+  toolAudit,
 } from "./vault-mcp.mts";
 
 type TempVault = Awaited<ReturnType<typeof tempVault>>;
@@ -850,6 +851,48 @@ test("(#306) save_login: T3's file goes on every path, and a login the bot can't
     const contact = await tools.callTool("vault_save_contact", { name: "Sam", threadId: "thread-1" });
     assert.equal(contact.isError, true);
     assert.equal((await t.vault.list()).length, 1);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a bot's Vault lines are that bot's in the audit, never those of a bot called vault", async () => {
+  const t = await tempVault();
+  try {
+    const rows: ReturnType<typeof toolAudit>[] = [];
+    let refuse = false;
+    const tools = createBotTools({
+      vault: t.vault,
+      access: EVERY_ITEM,
+      findBotByThread: async () => ({ slug: "scout", name: "Scout", mainThreadId: "thread-1" }),
+      listTabs: async () => [{ tabId: "tab", url: "https://github.com/login" }] as BrowserTab[],
+      typeIntoTab: async () => {},
+      tokenDir: path.join(t.dir, "bot-secrets"),
+      log: (line, slug) => void rows.push(toolAudit(line, slug)),
+      guard: async () => (refuse ? "no" : null),
+    });
+    t.pending.push(tools.ready);
+    const login = await t.vault.create({
+      type: "login",
+      website: "github.com",
+      username: "octo",
+      password: PASSWORD,
+      botCanRead: true,
+    });
+    await tools.callTool("vault_fill_password", { threadId: "thread-1", loginId: login.id }, SCOUT);
+    await tools.callTool("vault_secret_file", { threadId: "thread-1", loginId: login.id }, SCOUT);
+    await tools.callTool("vault_save_contact", { threadId: "thread-1", name: "Ana" }, SCOUT);
+    refuse = true;
+    await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "vault_list" } }, SCOUT);
+    assert.deepEqual(
+      rows.map(({ botSlug, action }) => [botSlug, action]),
+      [
+        ["scout", "filled"],
+        ["scout", "wrote"],
+        ["scout", "saved"],
+        ["scout", "vault_list"],
+      ],
+    );
   } finally {
     await t.cleanup();
   }

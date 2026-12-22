@@ -116,16 +116,20 @@ const fileMark = (file: string) => {
 };
 /** Which files a bot's instructions are now, as the wrapper writes the ones it holds in the session's mark (`holdInstructions`). */
 export const filesMark = (dir: string) => FILES.map((name) => fileMark(path.join(dir, name))).join("_");
-/** Whether the files held are the ones there now. Where the disk or `stat` doesn't tell when a file was made, by the number alone. */
+/**
+ * Whether the files held are the ones there now. Where the disk or `stat` doesn't tell when a file was made, by the number alone; where it
+ * tells only the second (Ubuntu's own `stat` takes no `.9`), by that.
+ */
 export function sameFiles(held: string, now: string): boolean {
   const [was, is] = [held.split("_"), now.split("_")];
   return (
     was.length === is.length &&
     was.every((mark, at) => {
       const [number, made = ""] = mark.split("-");
-      return (
-        number !== "" && (mark === is[at] || (!/^[1-9]\d*\.\d{9}$/.test(made) && number === is[at]!.split("-")[0]))
-      );
+      if (number === "") return false;
+      if (/^[1-9]\d*\.\d{9}$/.test(made)) return mark === is[at];
+      const [numberNow, madeNow = ""] = is[at]!.split("-");
+      return number === numberNow && (!/^[1-9]\d*$/.test(made) || made === madeNow.split(".")[0]);
     })
   );
 }

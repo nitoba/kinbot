@@ -184,7 +184,7 @@ test("a session says which files it holds, and one replaced by another is no lon
   ownersConversations(l.plan, []);
   const held = async () => (await l.start('echo "$KINBOT_SETUP"')).out.trim().split("/held.")[1]!;
   let mark = await held();
-  assert.equal(mark, filesMark(l.bot));
+  assert.ok(sameFiles(mark, filesMark(l.bot)), mark);
   for (const name of ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"]) {
     const file = path.join(l.bot, name);
     writeFileSync(file, "written over\n");
@@ -200,6 +200,10 @@ test("a session says which files it holds, and one replaced by another is no lon
   assert.ok(!sameFiles("7-1.000000001_8-1.000000001", "7-1.000000002_8-1.000000001"));
   assert.ok(sameFiles("7-0.000000000_8-?", "7-3.000000001_8-3.000000001"));
   assert.ok(!sameFiles("7-0.000000000", "8-0.000000000"));
+  // Ubuntu's own `stat` says only the second.
+  assert.ok(sameFiles("7-3", "7-3.000000001"));
+  assert.ok(!sameFiles("7-3", "7-4.000000001"));
+  assert.ok(!sameFiles("7-3", "8-3.000000001"));
 });
 
 test("a session in a worktree of the bot's repository holds the bot's own files too", needsBwrap, async (t) => {

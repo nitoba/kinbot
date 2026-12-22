@@ -390,7 +390,7 @@ export function createGuestToolGuard(
     const decision = await spend
       .check({ orgId, roomId: turn.roomId, personId: turn.author.personId, privateChat: turn.privateChat })
       .catch(() => SPEND_NOT_CHECKED);
-    return decision.ok ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
+    return decision.ok !== false ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
   };
   return Object.assign(guard, {
     working,

@@ -13,6 +13,9 @@ import {
   type PeopleErrorCode,
   type PersonView,
   type Role,
+  type RoleInput,
+  type RoleView,
+  type RolesView,
 } from "../../../../../shared/people.mts";
 import { t } from "../../i18n.ts";
 
@@ -22,12 +25,21 @@ export class PeopleApiError extends Error {
   readonly code: PeopleFailure;
   readonly status: number;
   readonly retryAfterMs: number;
-  constructor(code: PeopleFailure, status: number, retryAfterMs = 0, message?: string) {
+  /** What else the refusal said (who saved a role first, how many have the one being deleted). */
+  readonly detail: Readonly<Record<string, unknown>>;
+  constructor(
+    code: PeopleFailure,
+    status: number,
+    retryAfterMs = 0,
+    message?: string,
+    detail: Readonly<Record<string, unknown>> = {},
+  ) {
     super(message ?? code);
     this.name = "PeopleApiError";
     this.code = code;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.detail = detail;
   }
 }
 
@@ -63,6 +75,17 @@ const KNOWN: ReadonlySet<string> = new Set<PeopleFailure>([
   "insecure",
   "unlisted-address",
   "bad-limit",
+  "role-name",
+  "role-taken",
+  "role-color",
+  "bad-permissions",
+  "never-grantable",
+  "above-role",
+  "built-in",
+  "role-changed",
+  "role-in-use",
+  "bad-replacement",
+  "too-many-roles",
   "server-owner-only",
 ]);
 
@@ -98,15 +121,18 @@ async function call<T>(
     response.status,
     typeof record?.retryAfterMs === "number" ? record.retryAfterMs : 0,
     typeof record?.error === "string" ? record.error : undefined,
+    record ?? {},
   );
 }
 
 const org = (id: string) => `/api/organizations/${encodeURIComponent(id)}`;
 
-export type InviteInput = { role: InviteRole; rooms: string[]; validityMs: number; uses: number };
+/** A built-in role goes by `role`, a custom one by `roleId`. */
+export type InviteInput = { role?: InviteRole; roleId?: string; rooms: string[]; validityMs: number; uses: number };
 export type MadeInvite = { invite: InviteView; link: string };
 /** What accepting an invite answers once the browser is signed in. */
 export type Accepted = { signedIn: boolean; organization: string; role: Role; rooms: string[]; created: boolean };
+export type DeletedRole = { moved: number; invites: number };
 export type NewAccountInput = { secret: string; name: string; email: string; password: string; password2: string };
 
 export const peopleApi = {
@@ -129,7 +155,21 @@ export const peopleApi = {
     call<{ people: PersonView[] }>(`${org(orgId)}/people`, "GET", undefined, {}, signal).then((body) =>
       Array.isArray(body.people) ? body.people : [],
     ),
-  changePerson: (orgId: string, personId: string, patch: { role?: Role; rooms?: string[] }) =>
+  /** The organization's roles (stage 4), with the rooms and bots a scope may name. */
+  roles: (orgId: string, signal?: AbortSignal) => call<RolesView>(`${org(orgId)}/roles`, "GET", undefined, {}, signal),
+  createRole: (orgId: string, input: RoleInput) =>
+    call<{ role: RoleView }>(`${org(orgId)}/roles`, "POST", input).then((body) => body.role),
+  updateRole: (orgId: string, roleId: string, input: Partial<RoleInput> & { version: number }) =>
+    call<{ role: RoleView }>(`${org(orgId)}/roles/${encodeURIComponent(roleId)}`, "PATCH", input).then(
+      (body) => body.role,
+    ),
+  deleteRole: (orgId: string, roleId: string, replacement?: string) =>
+    call<DeletedRole>(
+      `${org(orgId)}/roles/${encodeURIComponent(roleId)}`,
+      "DELETE",
+      replacement === undefined ? {} : { replacement },
+    ),
+  changePerson: (orgId: string, personId: string, patch: { role?: Role; roleId?: string; rooms?: string[] }) =>
     call<{ person: PersonView }>(`${org(orgId)}/people/${encodeURIComponent(personId)}`, "PATCH", patch).then(
       (body) => body.person,
     ),

@@ -1,5 +1,6 @@
 // People, roles and invites (organizations stage 2): what the routes under /api/organizations/<id>/people and /api/invites
-// answer, for the server and the app. The rules are in docs/internals.md, "People, roles and invites".
+// answer, for the server and the app. The rules are in docs/internals.md, "People, roles and invites" and "Custom roles".
+import type { Permissions, RoleDef } from "./permissions.mts";
 
 export const ROLES = ["visitor", "member", "admin", "owner"] as const;
 export type Role = (typeof ROLES)[number];
@@ -48,6 +49,17 @@ export type PeopleErrorCode =
   | "needs-account" // the owner makes their own account before inviting anyone
   | "insecure" // this address has no HTTPS: a link made here would travel in the open
   | "unlisted-address" // the page was opened on an address this Kinbot was not set up on: a link made from it could point anywhere
+  | "role-name" // a role's name that is empty or too long
+  | "role-taken" // another role of the organization has that name
+  | "role-color"
+  | "bad-permissions"
+  | "never-grantable" // something no role can have: full access, T3, machines, updates, the server owner's
+  | "above-role" // more than the one asking can do themselves
+  | "built-in" // the four built-in roles are never changed or deleted
+  | "role-changed" // someone else saved this role since it was loaded
+  | "role-in-use" // people or invites have it: say which role they get instead
+  | "bad-replacement"
+  | "too-many-roles"
   | "bad-limit"; // a usage limit that is not a number of dollars above 0, or that names a room or person the organization does not have
 
 /** One person of an organization, as an admin sees them. */
@@ -56,21 +68,32 @@ export type PersonView = {
   name: string;
   email: string;
   color: string | null;
+  /** The built-in role; `visitor` for a custom one (`roleId` says which). */
   role: Role;
-  /** Room ids a visitor or member may open; empty for an admin or owner, who may open every room. */
+  /** A built-in role's name, or a custom role's id. Absent from a gateway before custom roles. */
+  roleId?: string;
+  /** Room ids the person may open; empty for an admin or owner, or a custom role that reads every room. */
   rooms: string[];
+  /** The role opens every room of the organization, also ones made later. */
+  everyRoom?: boolean;
   /** The install's owner: owner of every organization, with no row of their own. Nobody changes them here. */
   serverOwner: boolean;
   /** This is the person asking. */
   you: boolean;
+  /** Whether the one asking may change their role or rooms, remove them or give them a password link (the ceiling). */
+  manageable?: boolean;
   twoSteps: boolean;
   joinedAt: string | null;
 };
 
 export type InviteView = {
   id: string;
+  /** The built-in role; `visitor` for a custom one (`roleId` says which). */
   role: InviteRole;
+  roleId?: string;
   rooms: string[];
+  /** The link opens every room of the organization. */
+  everyRoom?: boolean;
   createdBy: string;
   createdAt: string;
   expiresAt: string;
@@ -79,6 +102,8 @@ export type InviteView = {
   usesLeft: number;
   /** `pending` works; the others say why not. */
   state: "pending" | "expired" | "used-up" | "cancelled";
+  /** Whether the one asking may renew or cancel it (the ceiling). */
+  manageable?: boolean;
 };
 
 /** What reaches a person through one bot of a room: how many connected apps and Vault items it may use. */
@@ -110,6 +135,9 @@ export type InviteInfo = {
    */
   invitedBy: { name: string; email: string; serverOwner: boolean } | null;
   role: InviteRole;
+  /** A custom role's name, and whether it lets them write in at least one room; absent for a built-in one. */
+  roleName?: string;
+  writes?: boolean;
   reach: InviteReach;
   expiresAt: string;
   usesLeft: number;
@@ -124,6 +152,12 @@ export type SessionMembership = {
   color: string;
   logo: string | null;
   role: Role;
+  /** A built-in role's name, or a custom role's id, name and colour. The gateway before custom roles says none of these. */
+  roleId?: string;
+  roleName?: string;
+  roleColor?: string;
+  /** What the role allows here, with the rooms and bots that exist now. */
+  permissions?: Permissions;
   /** The rooms of this organization the person may open, by id: an admin's or owner's are all of them. */
   roomIds: string[];
   /** The install's owner, the one who is told of what only the admins can answer: their name only. */
@@ -136,3 +170,30 @@ export const MIN_PASSWORD = 8;
 
 /** The header an invite's secret travels in, for the page that shows it: never a path or a query, which logs keep. */
 export const INVITE_HEADER = "x-kinbot-invite";
+
+/** A role as the roles' page lists it (stage 4). */
+export type RoleView = RoleDef & {
+  /** How many people have it, the server's owner counted as an owner. */
+  people: number;
+  /** Invites that still work and give it. */
+  invites: number;
+  /** A custom role the one asking may change and delete. */
+  editable: boolean;
+  /** One the one asking may give to someone else. */
+  assignable: boolean;
+  /** A custom role that names rooms or bots the one asking doesn't reach: those are left out of `permissions`. */
+  partial?: true;
+  /** Goes up with each save: a save from an older one is refused (`role-changed`). 0 for a built-in role. */
+  version: number;
+};
+
+export type RolesView = {
+  roles: RoleView[];
+  /** The rooms and bots a scope may name: those the one asking may give. */
+  rooms: { id: string; name: string }[];
+  bots: { slug: string; name: string }[];
+  /** What the one asking can do, so the editor locks what they can't give. */
+  mine: Permissions;
+};
+
+export type RoleInput = { name: string; color: string; permissions: Permissions };

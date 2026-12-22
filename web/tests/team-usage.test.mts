@@ -283,6 +283,26 @@ test("the month of the organization: the whole of it, each room and each person,
   assert.doesNotMatch(text(), /thread-|run-/i);
 });
 
+test("a role that reads some rooms: the rest as one line with no name or limit, and limits only where it reaches", async () => {
+  seedOwner();
+  answer = usageRoute(() =>
+    view({
+      rooms: [{ roomId: "fin", name: "Financeiro", ...limited(20, 25) }],
+      otherRooms: { usd: 8, tokens: 8000, unpricedTokens: 0, estimate: false },
+      limitable: { org: false, rooms: ["fin"], people: ["p-ana"] },
+    }),
+  );
+  await env.mount(h(mod.TeamUsageSection));
+  await env.flush();
+  assert.match(row("room-other").textContent!, /Other rooms.*\$8\.00/);
+  assert.equal(text().includes("Operações"), false);
+  const buttons = (id: string) => row(id).querySelectorAll("button").length;
+  assert.deepEqual(
+    ["org-card", "room-fin", "room-other", "person-p-ana", "person-p-bia"].map((id) => buttons(id) > 0),
+    [false, true, false, true, false],
+  );
+});
+
 test("near the limit and at it, the whole organization says so, with the day it turns and who was told", async () => {
   seedOwner();
   answer = usageRoute(() => view({ org: limited(85, 100) }));

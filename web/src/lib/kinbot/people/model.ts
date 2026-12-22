@@ -10,6 +10,8 @@ import type {
   SessionMembership,
 } from "../../../../../shared/people.mts";
 import { HOUR_MS, DAY_MS } from "../../../../../shared/people.mts";
+import { allows, builtInPermissions, parsePermissions, type Permissions } from "../../../../../shared/permissions.mts";
+import { fmt, t } from "../../i18n.ts";
 import { fold } from "../chatSearch.ts";
 
 export type { InviteRole, PersonView, ReachBot, ReachRoom, Role, SessionMembership };
@@ -44,6 +46,12 @@ export function personOfSession(value: unknown): PersonSession | undefined {
         if (!entry || typeof entry !== "object") return [];
         const each = entry as Record<string, unknown>;
         if (typeof each.orgId !== "string" || typeof each.name !== "string" || !isRole(each.role)) return [];
+        const roomIds = Array.isArray(each.roomIds)
+          ? each.roomIds.filter((id): id is string => typeof id === "string")
+          : [];
+        // A gateway from before custom roles says only the role; what it allows is the built-in role's.
+        const said = each.permissions === undefined ? null : parsePermissions(each.permissions);
+        const custom = typeof each.roleName === "string";
         return [
           {
             orgId: each.orgId,
@@ -51,9 +59,15 @@ export function personOfSession(value: unknown): PersonSession | undefined {
             color: typeof each.color === "string" ? each.color : "teal",
             logo: typeof each.logo === "string" ? each.logo : null,
             role: each.role,
-            roomIds: Array.isArray(each.roomIds)
-              ? each.roomIds.filter((id): id is string => typeof id === "string")
-              : [],
+            roleId: typeof each.roleId === "string" ? each.roleId : each.role,
+            ...(custom ? { roleName: each.roleName as string } : {}),
+            ...(typeof each.roleColor === "string" ? { roleColor: each.roleColor } : {}),
+            permissions: said?.ok
+              ? said.permissions
+              : custom
+                ? builtInPermissions("visitor")
+                : builtInPermissions(each.role, roomIds),
+            roomIds,
             owner: nameOnly(each.owner),
             invitedBy: nameOnly(each.invitedBy),
           },
@@ -87,11 +101,29 @@ export const mayApprove = (role: Role | null | undefined) => atLeast(role, "admi
 /** Settings › People, and the invite sheet: admins and owners. Anyone else sees "Not found" at its address. */
 export const mayManagePeople = (role: Role | null | undefined) => atLeast(role, "admin");
 
-/** The Settings sections a person has: their account and how the app looks, and the people, use and log of an organization they run. */
-export function personSettingsSections(
-  role: Role | null | undefined,
-): readonly ("account" | "appearance" | "people" | "team-usage" | "log")[] {
-  return mayManagePeople(role) ? ["account", "appearance", "people", "team-usage", "log"] : ["account", "appearance"];
+/** What a membership allows: the permissions the session said, or the built-in role's. */
+export const permissionsOf = (membership: SessionMembership): Permissions =>
+  membership.permissions ?? builtInPermissions(membership.role, membership.roomIds);
+
+/** Whether they may write in this room (or in the channel a discussion came from). */
+export function mayWriteRoom(membership: SessionMembership | null, roomId: string, parentId?: string | null) {
+  if (!membership) return false;
+  const permissions = permissionsOf(membership);
+  return allows(permissions, "rooms.post", roomId) || (!!parentId && allows(permissions, "rooms.post", parentId));
+}
+
+export type PersonSection = "account" | "appearance" | "people" | "roles" | "team-usage" | "log";
+
+/** The Settings sections a person has: their account and how the app looks, and what their role runs in the organization. */
+export function personSettingsSections(of: Role | Permissions | null | undefined): readonly PersonSection[] {
+  const permissions = typeof of === "string" ? builtInPermissions(of) : of;
+  return [
+    "account",
+    "appearance",
+    ...(permissions?.org.people ? (["people", "roles"] as const) : []),
+    ...(permissions?.org.usage ? (["team-usage"] as const) : []),
+    ...(permissions?.org.log ? (["log"] as const) : []),
+  ];
 }
 
 /** The pages a person's app has. Anything else, said at its address, is "Not found". */
@@ -132,9 +164,15 @@ export function whatChanged(before: readonly SessionMembership[], now: readonly 
     const was = had.get(membership.orgId);
     return membership.roomIds.filter((id) => !was?.roomIds.includes(id));
   });
-  const roleChanged = now.some(
-    (membership) => had.get(membership.orgId) && had.get(membership.orgId)!.role !== membership.role,
-  );
+  const roleChanged = now.some((membership) => {
+    const was = had.get(membership.orgId);
+    return (
+      !!was &&
+      (was.role !== membership.role ||
+        was.roleId !== membership.roleId ||
+        JSON.stringify(was.permissions) !== JSON.stringify(membership.permissions))
+    );
+  });
   return { goneOrgs, goneRooms, newRooms, roleChanged };
 }
 
@@ -234,4 +272,13 @@ export const lastOwner = (people: readonly PersonView[], target: PersonView) =>
 export function roomsSummary(ids: readonly string[], names: Readonly<Record<string, string>>, shown = 2) {
   const named = ids.map((id) => names[id]).filter((name): name is string => !!name);
   return { names: named.slice(0, shown), more: Math.max(0, named.length - shown), total: named.length };
+}
+
+/**
+ * (stage 4) A message no bot got because whoever wrote it lost the right to write in the room while it waited, in words; null
+ * when that isn't why these bots didn't get it.
+ */
+export function lostWriter(bots: readonly { name: string; reasons: readonly string[] }[]): string | null {
+  const names = bots.filter((bot) => bot.reasons.includes("no-access")).map((bot) => bot.name);
+  return names.length ? t("people.skipped.noAccess", { bot: fmt.list(names) }) : null;
 }

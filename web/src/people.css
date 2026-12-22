@@ -1558,6 +1558,282 @@
   }
 }
 
+/* ---------- custom roles (stage 4, section 47) ---------- */
+.role-new {
+  display: flex;
+  justify-content: flex-end;
+}
+.role-tile {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  color: #fff;
+}
+.role-tile[data-built-in] {
+  background: var(--fill-2, var(--fill-1));
+  color: var(--text-subtle);
+}
+.role-ready {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.role-count {
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+/* The editor has its own title: the page's head steps aside while it is open. */
+.kin-set-page:has([data-role-editor]) .kf-page-head {
+  display: none;
+}
+.role-editor-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.role-editor-title {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+.role-crumb {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  justify-self: start;
+  gap: 2px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+}
+.role-title {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 32px;
+}
+.role-name-input {
+  padding: 0 8px;
+  margin-left: -9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+}
+.role-name-input:hover,
+.role-name-input:focus-visible {
+  border-color: var(--edge);
+}
+.role-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.role-color {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  outline-offset: 2px;
+}
+.role-color[aria-checked="true"] {
+  outline: 2px solid var(--fg);
+}
+.role-diff {
+  display: grid;
+  gap: 2px;
+}
+.role-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 14px;
+}
+.role-row + .role-row {
+  border-top: 1px solid var(--edge);
+}
+.role-row-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.role-row-copy > b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.role-row-copy > span {
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+.role-row-end {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.role-row-warn {
+  grid-column: 1 / -1;
+}
+.role-row[data-never] {
+  opacity: 0.75;
+}
+.role-scope {
+  display: inline-flex;
+  max-width: 260px;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+.role-scope > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-scope[data-missing] {
+  border-color: var(--warn-text);
+  color: var(--warn-text);
+}
+.role-scope:disabled {
+  color: var(--text-subtle);
+}
+.role-scope-pop {
+  width: min(300px, calc(100vw - 16px));
+}
+.role-scope-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.role-scope-same {
+  min-height: 34px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.role-scope-same[aria-pressed="true"] {
+  background: var(--fill-1);
+  font-weight: 600;
+}
+.role-scope-list {
+  display: grid;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.role-scope-list label {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.role-preview {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--fill-1);
+  font-size: 13px;
+}
+.role-preview > span {
+  color: var(--text-subtle);
+}
+.role-option {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.role-option > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.role-option b,
+.role-option > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-option > span > span {
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.role-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--text-subtle);
+}
+.role-pick {
+  width: min(340px, calc(100vw - 16px));
+}
+.kin-select-group {
+  padding: 8px 10px 4px;
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.role-changed {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: grid;
+  max-width: min(360px, calc(100vw - 32px));
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--bg-elevated, var(--fill-1));
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
+.role-changed > span:last-child {
+  justify-self: end;
+}
+@media (max-width: 640px) {
+  .role-row-end .role-scope {
+    max-width: 44vw;
+    min-height: 44px;
+  }
+  .role-color {
+    width: 30px;
+    height: 30px;
+  }
+  .role-scope-same,
+  .role-scope-list label {
+    min-height: 44px;
+  }
+  .role-changed {
+    right: 8px;
+    bottom: 8px;
+  }
+}
+
 /* ---- The action log (organizations stage 4; Pencil section 47): filters, then each day's lines in a card ---- */
 .org-log,
 .org-log-body,

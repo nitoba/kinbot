@@ -8,8 +8,8 @@ import { LockIcon, SearchIcon } from "../../../icons";
 import { Avatar } from "../../Avatar";
 import { t } from "../../../lib/i18n";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
-import { mayWrite } from "../../../lib/kinbot/people/model";
-import { useMyRole } from "../../../lib/kinbot/people/personStore";
+import { permissionsOf } from "../../../lib/kinbot/people/model";
+import { useMembership } from "../../../lib/kinbot/people/personStore";
 import {
   SIDEBAR_BOTS,
   openingFor,
@@ -22,7 +22,7 @@ import {
 import { selectRoom, useApp } from "../../../store";
 
 export function PrivateSection({ large = false }: { large?: boolean }) {
-  const role = useMyRole();
+  const membership = useMembership();
   const orgId = useOrganizations((state) => state.current);
   const home = usePrivate((state) => state.home);
   const page = useApp((state) => state.page);
@@ -31,7 +31,7 @@ export function PrivateSection({ large = false }: { large?: boolean }) {
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState("");
   const org = organizationOf(home, orgId);
-  if (!mayWrite(role) || !org || org.bots.length === 0) return null;
+  if (!membership || !permissionsOf(membership).bots.private || !org || org.bots.length === 0) return null;
   const bots = orderBots(org.bots, org.chats);
   const long = bots.length > SIDEBAR_BOTS;
   const shown = long && !all ? bots.slice(0, SIDEBAR_BOTS) : searchBots(bots, all ? query : "");

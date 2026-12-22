@@ -120,7 +120,7 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
             <b>{person.name}</b>
             {membership && (
               <span>
-                {roleName(membership.role)} · {membership.name}
+                {membership.roleName ?? roleName(membership.role)} · {membership.name}
               </span>
             )}
           </span>

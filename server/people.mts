@@ -18,35 +18,55 @@ export function createPeople({
   now = Date.now,
   implicitOwner = true,
   forgotten = () => {},
+  membersApprove,
 }: {
   account: Account;
   /** The organizations, or null while they can't be read. */
   organizations: () => OrganizationsStore | null;
-  /** Every room there is (ids and names), read when a route needs to know which rooms an organization has. */
-  rooms: () => Promise<ReadonlyArray<{ id: string; name?: string; parentId?: string | null }>>;
+  /** Every room there is (with its name and bots), read when a route needs to know which rooms an organization has. */
+  rooms: () => Promise<
+    ReadonlyArray<{ id: string; name?: string; parentId?: string | null; members?: ReadonlyArray<{ slug: string }> }>
+  >;
   now?: () => number;
   /** Whether the install's owner owns every organization with no row. Always, today; a test turns it off to see the last owner. */
   implicitOwner?: boolean;
   /** A person has nothing left here (they lost their last organization): what is theirs outside the account goes (their push devices). */
   forgotten?: (personId: string) => void;
+  /** Whether a channel lets its Members approve (private-chat-rules.mts): part of what a Member of it may do. */
+  membersApprove?: (roomId: string) => boolean;
 }) {
   // The store works inside transactions, which can't wait for the rooms: a route reads them first (`refreshRooms`).
   let roomOrgs = new Map<string, string>();
+  let roomBots = new Map<string, string[]>();
   let roomNames = new Map<string, string>();
+  let channels = new Map<string, string>();
   async function refreshRooms() {
     const store = organizations();
     const next = new Map<string, string>();
+    const bots = new Map<string, string[]>();
     const names = new Map<string, string>();
+    const parents = new Map<string, string>();
     if (store)
       for (const room of await rooms()) {
         const org = store.roomOrganization(room.id);
-        if (org) next.set(room.id, org);
+        if (!org) continue;
+        next.set(room.id, org);
         // A discussion's name is a conversation's title: the action log, which these names are for, never holds one.
         if (room.name && !room.parentId) names.set(room.id, room.name);
+        // A discussion opens with its channel, so its bots are within the channel's reach.
+        const channel = room.parentId ?? room.id;
+        parents.set(room.id, channel);
+        const here = (room.members ?? [])
+          .map((member) => member.slug)
+          .filter((slug) => store.botOrganization(slug) === org);
+        bots.set(channel, [...(bots.get(channel) ?? []), ...here]);
       }
     roomOrgs = next;
+    roomBots = bots;
     roomNames = names;
+    channels = parents;
   }
+  const roomIds = (orgId: string) => [...roomOrgs].filter(([, org]) => org === orgId).map(([id]) => id);
 
   const store: PeopleStore = createPeopleStore(
     account.store,
@@ -55,6 +75,10 @@ export function createPeople({
       roomOrg: (roomId) => roomOrgs.get(roomId) ?? null,
       // Every organization today was made by the install's owner, who owns it with no row (docs/internals.md).
       implicitOwner: () => implicitOwner,
+      botOrg: (slug) => organizations()?.botOrganization(slug) ?? null,
+      botsInRooms: (ids) => [...new Set(ids.flatMap((id) => roomBots.get(id) ?? []))].toSorted(),
+      membersApproveIn: (ids) => ids.filter((id) => membersApprove?.(channels.get(id) ?? id) === true),
+      orgRooms: roomIds,
     },
     { now },
   );
@@ -73,7 +97,7 @@ export function createPeople({
     /** Channels by name, as of the last `refreshRooms` (a discussion is left out). */
     roomNames: (ids: readonly string[]) => ids.flatMap((id) => roomNames.get(id) ?? []),
     /** The rooms an organization has, as of the last `refreshRooms`. */
-    roomIds: (orgId: string) => [...roomOrgs].filter(([, org]) => org === orgId).map(([id]) => id),
+    roomIds,
     /** A person leaves, or an admin or owner removes them. Their access ends now, in every browser that has it open. */
     remove(actor: Actor, orgId: string, personId: string) {
       const result = store.remove(actor, orgId, personId);
@@ -87,6 +111,8 @@ export function createPeople({
     },
     /** A person's role changed or their rooms did: what they have open starts over, and the next request is checked anew. */
     changed: (personId: string) => account.closeUser(personId),
+    /** A room or a bot was deleted: the custom roles stop naming it. */
+    forgetScoped: (gone: { room?: string; bot?: string }) => store.forgetScoped(gone),
   };
 }
 

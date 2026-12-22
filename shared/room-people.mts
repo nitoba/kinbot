@@ -8,6 +8,8 @@ export type RoomAuthorView = {
   serverOwner: boolean;
   /** Their role in the room's organization when they wrote it: `visitor`, `member`, `admin` or `owner`; null for the server owner. */
   role: "visitor" | "member" | "admin" | "owner" | null;
+  /** (stage 4) A custom role's name then; `role` is `visitor`. */
+  roleName?: string;
 };
 
 /** A bot that did not answer a person's message, and why: `shareBlockers` words (`codex`, `windows`, `macos`, `not-isolated`, `adopted`, `remote`, `not-checked`…). */

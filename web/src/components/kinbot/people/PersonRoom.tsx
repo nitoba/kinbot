@@ -41,7 +41,7 @@ import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
-import { mayWrite } from "../../../lib/kinbot/people/model";
+import { lostWriter, mayWriteRoom } from "../../../lib/kinbot/people/model";
 import {
   AttachError,
   attachWords,
@@ -57,7 +57,7 @@ import {
   resetDay,
   type LimitHit,
 } from "../../../lib/kinbot/people/teamUsage";
-import { useMembership, useMyRole } from "../../../lib/kinbot/people/personStore";
+import { useMembership } from "../../../lib/kinbot/people/personStore";
 import {
   replyShows,
   requestCards,
@@ -156,8 +156,9 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
   const gone = useApp((state) => state.selectedRoom === roomId && state.roomGone);
   const failed = useApp((state) => (state.selectedRoom === roomId ? state.roomError : null));
   const removed = usePerson((state) => state.access?.kind === "room");
-  const role = useMyRole();
   const membership = useMembership();
+  // A custom role's cards are what the gateway says it may do; only a visitor's open requests are hidden by the role.
+  const role = membership && membership.roleName === undefined ? membership.role : null;
   const since = useRoomVisit(roomId);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -207,7 +208,7 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
       </section>
     );
 
-  const writer = mayWrite(role);
+  const writer = mayWriteRoom(membership, roomId, room.parentId);
   const owner = membership?.owner?.name ?? null;
   const people = new Set(room.turns.flatMap((turn) => (turn.author ? [turn.author.personId] : []))).size;
   return (
@@ -415,16 +416,17 @@ export function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] 
     <ul className="people-skipped" data-testid="skipped">
       {bots.map((bot) => (
         <li key={bot.name}>
-          {bot.reasons.every(isLimitReason)
-            ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
-              t("teamUsage.skipped.line", {
-                bot: bot.name,
-                reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-              })
-            : t("people.skipped.line", {
-                bot: bot.name,
-                reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-              })}
+          {lostWriter([bot]) ??
+            (bot.reasons.every(isLimitReason)
+              ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
+                t("teamUsage.skipped.line", {
+                  bot: bot.name,
+                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                })
+              : t("people.skipped.line", {
+                  bot: bot.name,
+                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                }))}
         </li>
       ))}
     </ul>

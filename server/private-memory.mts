@@ -53,6 +53,7 @@ export function createPrivateMemory({
   chats,
   othersRunning,
   remember,
+  mayShare = () => true,
   now = () => Date.now(),
   onChange = () => {},
 }: {
@@ -70,6 +71,11 @@ export function createPrivateMemory({
     args: Record<string, unknown>,
     by: { personId: string; name: string },
   ) => Promise<{ result: string; message: string }>;
+  /**
+   * (stage 4) Whether the chat's person may put a fact in the memory every bot reads: a custom role only when it manages them
+   * all. When they may not, what they confirm is this bot's alone.
+   */
+  mayShare?: (chat: Room) => boolean;
   now?: () => number;
   /** A card appeared, or was decided: the person's channel looks now. */
   onChange?: (chatId: string) => void;
@@ -154,7 +160,7 @@ export function createPrivateMemory({
         ...(label ? { label } : {}),
         ...(label && value ? { value } : {}),
         ...(group ? { group } : {}),
-        everyBot: args.everyBot === true,
+        everyBot: args.everyBot === true && mayShare(chat),
         at: new Date(now()).toISOString(),
       };
       await write((draft) => {
@@ -193,7 +199,8 @@ export function createPrivateMemory({
       if (!taken) return null;
       onChange(chat.id);
       if (!yes) return { result: "declined", message: "Not kept." };
-      const { text, label, value, group, everyBot } = proposal;
+      const { text, label, value, group } = proposal;
+      const everyBot = proposal.everyBot && mayShare(chat); // asked again: the role may have changed since
       return remember(
         chat.privateChat!.slug,
         { text, ...(label ? { label } : {}), ...(value ? { value } : {}), ...(group ? { group } : {}), everyBot },

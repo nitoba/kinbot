@@ -21,8 +21,8 @@ import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
-import { mayWrite } from "../../../lib/kinbot/people/model";
-import { useMembership, useMyRole } from "../../../lib/kinbot/people/personStore";
+import { permissionsOf } from "../../../lib/kinbot/people/model";
+import { useMembership } from "../../../lib/kinbot/people/personStore";
 import {
   PrivateApiError,
   chatsWith,
@@ -199,8 +199,9 @@ function Conversation({
   offlineSince: string | null;
   onBack?: () => void;
 }) {
-  const role = useMyRole();
   const membership = useMembership();
+  // A custom role's cards are what the gateway says it may do; only a visitor's open requests are hidden by the role.
+  const role = membership && membership.roleName === undefined ? membership.role : null;
   const orgId = useOrganizations((state) => state.current);
   const home = usePrivate((state) => state.home);
   const org = membership?.name ?? "";
@@ -223,7 +224,7 @@ function Conversation({
   const reload = () => void fetchPrivateRequests(chat.id).then((list) => usePrivate.setState({ requests: list }));
   const running = chat.turns.some((turn) => turn.status === "running" || turn.status === "queued");
   const title = chat.name.trim() || t("private.title.untitled");
-  const writer = mayWrite(role);
+  const writer = !!membership && !!permissionsOf(membership).bots.private;
 
   return (
     <section

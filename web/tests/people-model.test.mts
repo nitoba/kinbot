@@ -98,7 +98,7 @@ test("what each role may do: visitors read, members write, admins and owners app
   );
   assert.equal(atLeast("admin", "member"), true);
   assert.deepEqual(personSettingsSections("member"), ["account", "appearance"]);
-  assert.deepEqual(personSettingsSections("admin"), ["account", "appearance", "people", "team-usage", "log"]);
+  assert.deepEqual(personSettingsSections("admin"), ["account", "appearance", "people", "roles", "team-usage", "log"]);
   assert.deepEqual(invitableRoles("admin"), ["visitor", "member"]);
   assert.deepEqual(invitableRoles("owner"), ["visitor", "member", "admin"]);
 });

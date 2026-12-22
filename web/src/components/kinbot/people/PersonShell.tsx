@@ -10,8 +10,14 @@ import { LANGUAGE_NAMES, type Locale } from "../../../../../shared/i18n/index.mt
 import { setLocale, useLocale } from "../../../lib/i18n";
 import { SECTIONS, sectionOf, type SectionId } from "../../../lib/kinbot/settingsModel";
 import { PERSON_THEMES, setPersonTheme, usePersonTheme, type PersonTheme } from "../../../lib/kinbot/people/look";
-import { markWelcomed, personRouteOf, personSettingsSections, isPersonPage } from "../../../lib/kinbot/people/model";
-import { useMembership, useMyRole, usePerson } from "../../../lib/kinbot/people/personStore";
+import {
+  markWelcomed,
+  permissionsOf,
+  personRouteOf,
+  personSettingsSections,
+  isPersonPage,
+} from "../../../lib/kinbot/people/model";
+import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
 import { openHome, openSettings, selectRoom, useApp } from "../../../store";
 import type { Settings } from "../../../lib/types";
 import { ColumnDivider } from "../../ColumnDivider";
@@ -26,6 +32,8 @@ import { AccessNotices } from "./AccessNotices";
 import { PeopleSection } from "./PeopleSettings";
 import { OrgLogSection } from "./OrgLog";
 import { TeamUsageSection } from "./TeamUsage";
+import { RolesSection } from "./RolesSettings";
+import { RoleChanged } from "./RoleChanged";
 import { NotFoundPage, PersonHome, PersonNeeds } from "./PersonPages";
 import { PersonRoom } from "./PersonRoom";
 import { PrivateChat } from "./PrivateChat";
@@ -131,6 +139,7 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
           {toastMsg}
         </div>
       )}
+      <RoleChanged />
       <AccessNotices />
     </div>
   );
@@ -140,12 +149,15 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
 
 const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection });
 
-const PERSON_SECTIONS = (role: ReturnType<typeof useMyRole>) =>
-  personSettingsSections(role).flatMap((id) => SECTIONS.find((section) => section.id === id) ?? []);
+const PERSON_SECTIONS = (membership: ReturnType<typeof useMembership>) =>
+  personSettingsSections(membership && permissionsOf(membership)).flatMap(
+    (id) => SECTIONS.find((section) => section.id === id) ?? [],
+  );
 
 function SectionView({ id, narrow }: { id: SectionId; narrow: boolean }) {
   if (id === "account") return <AccountSection narrow={narrow} />;
   if (id === "people") return <PeopleSection />;
+  if (id === "roles") return <RolesSection />;
   if (id === "team-usage") return <TeamUsageSection />;
   if (id === "log") return <OrgLogSection />;
   return <PersonAppearance />;
@@ -197,9 +209,9 @@ function PersonAppearance() {
 }
 
 export function PersonSettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
-  const role = useMyRole();
+  const membership = useMembership();
   const picked = useApp((state) => state.settingsSection);
-  const sections = PERSON_SECTIONS(role);
+  const sections = PERSON_SECTIONS(membership);
   // An address for a section that isn't theirs (the organization's, the vault, a bot's) is as good as none.
   if (picked && !sections.some((section) => section.id === picked))
     return <NotFoundPage narrow={narrow} onBack={onBack} />;

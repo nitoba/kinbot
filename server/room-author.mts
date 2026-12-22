@@ -8,7 +8,11 @@ type OrgRole = "visitor" | "member" | "admin" | "owner";
 /** The part of `Principal` (principal.mts) an author is worked out from; the real one is assignable to it. */
 type Principal =
   | { kind: "server-owner"; personId: string }
-  | { kind: "person"; personId: string; memberships: { orgId: string; role: OrgRole; rooms: string[] }[] }
+  | {
+      kind: "person";
+      personId: string;
+      memberships: { orgId: string; role: OrgRole; rooms: string[]; roleName?: string }[];
+    }
   | { kind: "bot"; slug: string }
   | { kind: "anonymous" };
 
@@ -21,6 +25,8 @@ export type MessageAuthor = {
   serverOwner: boolean;
   /** Their role in the room's organization at that moment; null for the server owner or when it can't be told. */
   role: OrgRole | null;
+  /** (stage 4) A custom role's name at that moment; `role` is then `visitor`. */
+  roleName?: string;
 };
 
 export const MAX_NAME = 60;
@@ -71,13 +77,27 @@ export function authorOf(
   {
     name,
     roleIn,
-  }: { name: string; roleIn: (orgMemberships: Extract<Principal, { kind: "person" }>) => OrgRole | null },
+    roleNameIn,
+  }: {
+    name: string;
+    roleIn: (orgMemberships: Extract<Principal, { kind: "person" }>) => OrgRole | null;
+    /** A custom role's name in that organization, when the person has one. */
+    roleNameIn?: (orgMemberships: Extract<Principal, { kind: "person" }>) => string | undefined;
+  },
 ): MessageAuthor | null {
   if (!principal) return null;
   if (principal.kind === "server-owner")
     return { personId: principal.personId, name: cleanName(name), serverOwner: true, role: null };
-  if (principal.kind === "person")
-    return { personId: principal.personId, name: cleanName(name), serverOwner: false, role: roleIn(principal) };
+  if (principal.kind === "person") {
+    const custom = cleanName(roleNameIn?.(principal));
+    return {
+      personId: principal.personId,
+      name: cleanName(name),
+      serverOwner: false,
+      role: roleIn(principal),
+      ...(custom ? { roleName: custom } : {}),
+    };
+  }
   return null;
 }
 
@@ -87,11 +107,13 @@ export function readAuthor(value: unknown): MessageAuthor | null {
   const found = value as Partial<MessageAuthor>;
   if (typeof found.personId !== "string" || !found.personId || found.personId.length > 100) return null;
   const role = found.role;
+  const custom = cleanName(found.roleName);
   return {
     personId: found.personId,
     name: cleanName(found.name),
     serverOwner: found.serverOwner === true,
     role: role === "visitor" || role === "member" || role === "admin" || role === "owner" ? role : null,
+    ...(custom ? { roleName: custom } : {}),
   };
 }
 
@@ -100,8 +122,8 @@ export const isGuest = (author: MessageAuthor | null | undefined): author is Mes
   Boolean(author && !author.serverOwner);
 
 /** `Ana Beatriz (Member)`, as a bot reads a person in the prompt and the history. */
-export const whoLabel = (author: Pick<MessageAuthor, "name" | "role">) =>
-  `${labelOf(author.name)} (${roleWord(author.role)})`;
+export const whoLabel = (author: Pick<MessageAuthor, "name" | "role" | "roleName">) =>
+  `${labelOf(author.name)} (${author.roleName ? `${labelOf(author.roleName)} · custom role` : roleWord(author.role)})`;
 
 /**
  * The person's lines in the room's history, every line marked: a message with a line break must not be able to write a line

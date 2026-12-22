@@ -24,6 +24,7 @@ export const PT_TEAM_USAGE: Record<keyof typeof EN_TEAM_USAGE, string> = {
   "teamUsage.people.count": "{count} pessoas",
   "teamUsage.rooms.count": "{count} salas",
   "teamUsage.other": "Sem pessoa por trás",
+  "teamUsage.otherRooms": "Outras salas",
   "teamUsage.other.text": "{amount} das mensagens do próprio dono do servidor e das rotinas.",
   "teamUsage.footnote":
     "O total de cada pessoa inclui as conversas a sós dela. Aqui aparece só o valor: nunca uma mensagem, um título ou uma conversa.",

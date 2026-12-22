@@ -49,6 +49,16 @@ export const PEOPLE_ROUTES: readonly PeopleRoute[] = [
     actions: { GET: "invite.reach" },
   },
   {
+    pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/roles$/,
+    class: "org",
+    actions: { GET: "roles.read", POST: "roles.change" },
+  },
+  {
+    pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/roles\/([0-9a-f-]{36})$/,
+    class: "org",
+    actions: { PATCH: "roles.change", DELETE: "roles.change" },
+  },
+  {
     pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage$/,
     class: "org",
     actions: { GET: "usage.read" },

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ORG_A, ORG_B, isGate, privateKit, type PrivateKit } from "./fake-private-chats.mts";
 import { waitFor } from "./fake-room-runtime.mts";
+import { noPermissions } from "../shared/permissions.mts";
 
 const KEY = "0123456789abcdef0123456789abcdef";
 type Answer = Awaited<ReturnType<PrivateKit["call"]>>;
@@ -245,4 +246,112 @@ test("the live channel tells a person a new message and a reply of theirs, and n
   assert.match(said, /resposta para Ana/);
   assert.doesNotMatch(said, /Bia|segredo/);
   channel.close();
+});
+
+test("a custom role whose bots shrink keeps no way into the old chat with the bot that left; a built-in member as before", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const both = noPermissions();
+  both.bots.private = { only: ["alpha", "alpha2"] };
+  kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: both } };
+  const kept = await kit.chatFor("ana", ORG_A, "alpha");
+  const left = await kit.chatFor("ana", ORG_A, "alpha2");
+  assert.equal(code(await kit.call("ana", "GET", `/api/dm/${left.id}`)), OK);
+  const one = noPermissions();
+  one.bots.private = { only: ["alpha"] };
+  kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: one } };
+  for (const [method, address, body] of routesOf(left.id))
+    assert.equal(code(await kit.call("ana", method, address, body)), 404, `${method} ${address}`);
+  assert.equal(code(await kit.call("ana", "GET", `/api/dm/${kept.id}`)), OK);
+  const listed = await kit.call("ana", "GET", "/api/dm");
+  assert.ok(!isGate(listed));
+  assert.deepEqual(
+    (listed.body.organizations as { chats: { id: string }[] }[]).flatMap((org) => org.chats.map((chat) => chat.id)),
+    [kept.id],
+  );
+  // A built-in member's old chat stays theirs to read (closed, as before), whatever bots their rooms have now.
+  const bias = await kit.chatFor("bia", ORG_A, "alpha2");
+  kit.held.bia = { [ORG_A]: { role: "member", rooms: ["roomA1"] } };
+  assert.equal(code(await kit.call("bia", "GET", `/api/dm/${bias.id}`)), OK);
+});
+
+test("the live channel leaves out a custom role's chat with a bot that left its scope", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const both = noPermissions();
+  both.bots.private = { only: ["alpha", "alpha2"] };
+  kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: both } };
+  const kept = await kit.chatFor("ana", ORG_A, "alpha");
+  const left = await kit.chatFor("ana", ORG_A, "alpha2");
+  const one = noPermissions();
+  one.bots.private = { only: ["alpha"] };
+  kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: one } };
+  const channel = await kit.openLive("ana");
+  assert.ok(!("gate" in channel));
+  await waitFor(() => channel.events().some((event) => event.type === "hello"), "the channel opens");
+  const hello = channel.events().find((event) => event.type === "hello")!;
+  assert.deepEqual(hello.data.rooms, [kept.id], `not ${left.id}`);
+  channel.close();
+});
+
+test("a chat with a bot that left the person's role sends no more pushes, and its requests are nobody's to hear there", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const scope = (...bots: string[]) => {
+    const permissions = noPermissions();
+    permissions.bots.private = { only: bots };
+    kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: permissions } };
+  };
+  scope("alpha", "alpha2");
+  const chat = await kit.chatFor("ana", ORG_A, "alpha2");
+  const author = { personId: "ana", name: "Ana", serverOwner: false, role: "visitor" as const };
+  const answered = () =>
+    kit.notifier({ room: chat.id, kind: "finished", speaker: "alpha2", author } as Parameters<typeof kit.notifier>[0]);
+  const asks = async () => {
+    const before = kit.pushes.length;
+    await kit.notifier({ room: chat.id, kind: "waiting", ask: "question", speaker: "alpha2", author } as Parameters<
+      typeof kit.notifier
+    >[0]);
+    return kit.pushes
+      .splice(before)
+      .flatMap(({ to }) => [...to.audience.people, ...(to.audience.owner ? ["owner"] : [])]);
+  };
+  await answered();
+  assert.deepEqual(kit.pushes.length, 1);
+  assert.deepEqual(await asks(), ["ana"]);
+  scope("alpha");
+  for (const kind of ["finished", "failed"] as const)
+    await kit.notifier({ room: chat.id, kind, speaker: "alpha2", author } as Parameters<typeof kit.notifier>[0]);
+  assert.equal(kit.pushes.length, 1, "nothing more of a chat that isn't theirs to open");
+  assert.deepEqual(await asks(), [], "nor is a question of it told to anybody else");
+});
+
+test("a private chat puts a fact in the memory every bot reads only for a person who may", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  await kit.chats.store.appendTurn(chat.id, {
+    id: "t1",
+    at: new Date().toISOString(),
+    text: "x",
+    mentions: [],
+    replyTo: null,
+    status: "running",
+    runs: [],
+  });
+  const keep = async (text: string) => {
+    await kit.memory.hold("alpha", { text, everyBot: true });
+    const [card] = await kit.memory.list(chat.id);
+    return { card: card!, decide: () => kit.memory.decide(chat, card!.id, true, { personId: "ana", name: "Ana" }) };
+  };
+  const first = await keep("The office is in Recife.");
+  assert.equal(first.card.everyBot, true);
+  kit.mayShare.value = false; // the role changed while the card waited
+  await first.decide();
+  assert.equal(kit.remembered.at(-1).args.everyBot, false);
+  const second = await keep("The office moves in May.");
+  assert.equal(second.card.everyBot, false, "the card says it is this bot's alone");
+  kit.mayShare.value = true;
+  await second.decide();
+  assert.equal(kit.remembered.at(-1).args.everyBot, false);
 });

@@ -20,11 +20,14 @@ export type PrivatePush = {
 
 export function createPrivateNotifier({
   chatOf,
+  mayOpen,
   audienceOf,
   botName,
   send,
 }: {
   chatOf: (id: string) => Room | null;
+  /** Whether the person may still open this chat of theirs: a role that lost the bot hears nothing more of it. */
+  mayOpen: (personId: string, chat: Room) => boolean;
   /** Who a request in this chat falls to (room-requests.mts `pushAudience`, for the private chats' instance). */
   audienceOf: (event: {
     roomId: string;
@@ -42,6 +45,7 @@ export function createPrivateNotifier({
     const title = await botName(payload.speaker);
     const tag = payload.tag ?? payload.room;
     if (payload.kind === "finished" || payload.kind === "failed") {
+      if (!mayOpen(mark.personId, chat)) return;
       await send(
         {
           title,
@@ -76,8 +80,8 @@ export function createPrivateNotifier({
         },
         { audience: { people: new Set([mark.personId]), owner: false } },
       );
-    const admins = new Set([...audience.people].filter((id) => id !== mark.personId));
-    // A question is the asker's alone; the server's owner hears approvals, as they hear every one.
+    // A question is the asker's alone, also once they can't open the chat; the server's owner hears approvals, as they hear every one.
+    const admins = new Set(payload.ask === "question" ? [] : [...audience.people].filter((id) => id !== mark.personId));
     await send(
       {
         title,

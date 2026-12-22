@@ -95,8 +95,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   discussionFlow,
   mask = (value) => value,
   spend,
+  removed = () => {},
 }: {
   rooms: RoomsStore;
+  /** A room is gone: what named it (a custom role's scope) stops doing so. */
+  removed?: (roomId: string) => void;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
   rpc: RoomRpc & { dispatch(command: object): Promise<unknown> };
@@ -273,9 +276,12 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     await new Promise((resolve) => setTimeout(resolve, 300));
     // Read again: a member thread may have been launched while the stop settled.
     const threads = await deleteThreads((await rooms.get(id)) ?? room);
+    const children = (await rooms.list()).filter((one) => one.parentId === id).map((one) => one.id);
     await rooms.remove(id);
+    removed(id);
     await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
     await discussions?.forget(id);
+    for (const child of children) if (!(await rooms.get(child))) removed(child); // what named a discussion stops too
     return threads;
   }
 
@@ -295,6 +301,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         only,
         author: signedAuthor = null,
         person = null,
+        mayAdd,
       }: {
         key?: RoomKey;
         /** (#306) A person's list holds only the rooms they may open (gate.mts); the server's owner has no such filter. */
@@ -306,6 +313,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         author?: MessageAuthor | null;
         /** (stage 2.5) Set when a person asks (not the server's owner): what they are shown is theirs, not the owner's view. */
         person?: PersonPresenter | null;
+        /**
+         * (stage 4) Whether the one who asks may put this bot in the room (null: a new one). A bot they may not add is answered
+         * as one that isn't there, so a room's settings never tell which bots exist. Without it, any bot.
+         */
+        mayAdd?: ((slug: string, room: Room | null) => boolean) | null;
       } = {},
     ): Promise<boolean> {
       const path = url.pathname;
@@ -317,6 +329,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       /** A room as the one who asks is shown it. */
       const shown = async (room: Room, roster?: Map<string, RoomBotView>) =>
         person ? person.room(room, roster ?? (await bySlug())) : view(room, roster);
+      /** The bots a request may name as a room's members: those in it already, and those the one who asks may add. */
+      const choices = (roster: Map<string, RoomBotView>, room: Room | null) =>
+        [...roster.values()].filter(
+          (bot) => !mayAdd || room?.members.some((member) => member.slug === bot.slug) || mayAdd(bot.slug, room),
+        );
 
       try {
         if (write) {
@@ -360,7 +377,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           if (method === "POST") {
             const body = (await readBody(req)) ?? {};
             const roster = await bySlug();
-            const members = validateMembers(body.members, [...roster.values()]);
+            const members = validateMembers(body.members, choices(roster, null));
             const created = await seedRouting(rooms, await rooms.create({ ...body, members }), [...roster.values()]); // (#125) a room made on the router has its lines from the start
             const launched = await launchMembers(
               created,
@@ -383,7 +400,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
             const members = Array.isArray(body.members)
-              ? (room.parentId ? discussionMembers : validateMembers)(body.members, [...roster.values()])
+              ? (room.parentId ? discussionMembers : validateMembers)(body.members, choices(roster, room))
               : null; // a discussion may hold one member
             // (#125) a room on the router describes each member in a line of its own, copied from the bot's role the first time and the person's to edit after.
             const updated = await seedRouting(

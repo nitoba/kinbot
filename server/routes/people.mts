@@ -3,31 +3,37 @@
 // code of PeopleErrorCode. Who asks comes from the gatekeeper's `PrincipalResolver`, and each handler checks the role again
 // before it changes anything (the gatekeeper checks it once more before the route: people-route-classes.mts).
 //   GET    /api/organizations/<org>/people                          { people }                    admin, owner
-//   PATCH  /api/organizations/<org>/people/<person>                 { role?, rooms? } -> { person }
+//   PATCH  /api/organizations/<org>/people/<person>                 { role? | roleId?, rooms? } -> { person }
 //   DELETE /api/organizations/<org>/people/<person>                 -> { ok, left }: their access ends now
 //   POST   /api/organizations/<org>/people/<person>/password-link   -> { link, expiresAt }, shown once, one use, a day
 //   POST   /api/organizations/<org>/leave                           -> { ok, left }: any role, for oneself
 //   GET    /api/organizations/<org>/invites                         { invites }: those that still work
-//   POST   /api/organizations/<org>/invites                         { role, rooms, validityMs, uses } -> { invite, link }: shown once
+//   POST   /api/organizations/<org>/invites                         { role | roleId, rooms, validityMs, uses } -> { invite, link }: shown once
 //   DELETE /api/organizations/<org>/invites/<invite>                -> { invite }
 //   POST   /api/organizations/<org>/invites/<invite>/renew          -> { invite, link }: a new secret, the same settings
 //   GET    /api/organizations/<org>/invite-reach?rooms=a,b          -> InviteReach: what the bots of those rooms reach
 //   GET    /api/organizations/<org>/usage?month=YYYY-MM             -> OrgUsageView: the month's use by room and person (stage 3)
 //   PUT    /api/organizations/<org>/usage/limits                    { scope, id?, limitUsd } -> OrgUsageView: a limit set or removed
 //   GET    /api/account/usage                                       -> OwnUsageView: the signed-in person's own use and limits
+//   GET    /api/organizations/<org>/roles                           -> RolesView (stage 4): the roles, and what a scope may name
+//   POST   /api/organizations/<org>/roles                           { name, color, permissions } -> 201 { role }
+//   PATCH  /api/organizations/<org>/roles/<role>                    { name?, color?, permissions?, version } -> { role }
+//   DELETE /api/organizations/<org>/roles/<role>                    { replacement? } -> { ok, moved, invites }
 //   GET    /api/organizations/<org>/log?person=&kind=&from=&to=&cursor= -> LogPage: the action log (stage 4), whoever holds `org.log`
+// "admin, owner" above is who has the `org.people` permission; the usage routes ask `org.usage` and `org.usageLimits`.
 // Every change these routes make is written to that log (action-log.mts).
 import type { IncomingMessage } from "node:http";
-import type { InviteReach, InviteView, PersonView, PeopleErrorCode } from "../../shared/people.mts";
-import type { LimitInput, LimitScope } from "../../shared/org-spend.mts";
-import type { OrgSpend } from "../org-spend.mts";
-import { isLogCategory } from "../../shared/action-log.mts";
-import { actorRef, logEvent, type ActionLog, type LogEvent } from "../action-log.mts";
+import type { InviteReach, InviteView, PersonView, PeopleErrorCode, RolesView } from "../../shared/people.mts";
+import { effectivePermissions, isAll, scopeHas } from "../../shared/permissions.mts";
 import { can } from "../permission-check.mts";
+import type { LimitInput, LimitScope } from "../../shared/org-spend.mts";
+import { usageSeenBy, type OrgSpend } from "../org-spend.mts";
+import { isLogCategory, type LogRole } from "../../shared/action-log.mts";
+import { actorRef, logEvent, withoutRooms, type ActionLog, type LogEvent } from "../action-log.mts";
 import type { People } from "../people.mts";
 import { PeopleError, type Actor } from "../people-store.mts";
 import type { InviteRow } from "../people-store.mts";
-import type { Principal, PrincipalResolver } from "../principal.mts";
+import type { Membership, Principal, PrincipalResolver } from "../principal.mts";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -66,6 +72,17 @@ export const PEOPLE_MESSAGES: Record<PeopleErrorCode, string> = {
   "unlisted-address":
     "Open Kinbot by an address it is set up on (Tailscale, Cloudflare or this computer) to make a link.",
   "bad-limit": "A limit is an amount above zero, for a room or a person of this organization.",
+  "role-name": "Give the role a name of up to 40 characters.",
+  "role-taken": "There is a role with that name already. Capitals don't make it different.",
+  "role-color": "Pick a colour.",
+  "bad-permissions": "Those permissions don't make sense together, or name something this organization doesn't have.",
+  "never-grantable": "Only the server's owner has that. No role can.",
+  "above-role": "You can only give what you can do yourself.",
+  "built-in": "The four ready-made roles can't be changed or deleted. Copy one into a role of your own.",
+  "role-changed": "Someone else saved this role. Look at their changes before saving yours.",
+  "role-in-use": "People or invites have this role. Pick the role they get instead.",
+  "bad-replacement": "Pick another role for them.",
+  "too-many-roles": "That is as many roles as an organization keeps. Delete one first.",
 };
 export const peopleRefusal = (code: PeopleErrorCode) => ({ error: PEOPLE_MESSAGES[code], code });
 
@@ -79,6 +96,9 @@ export function actorOf(principal: Principal): Actor {
 const asId = (value: string | undefined) => value!;
 /** What the server owner's plans cost is theirs: an admin or an organization's owner sees money as in their own use. */
 const ownerOf = (actor: Actor) => ({ serverOwner: actor.kind === "server-owner" });
+
+/** A membership's role as the log keeps it: a ready-made one by its id, a custom one by its name. */
+const logRole = (held: Membership): LogRole => (held.custom ? { name: held.roleName ?? "" } : { builtIn: held.role });
 
 /** (stage 4) One entry of the action log, for what `actor` did in `orgId`. */
 const note = (actor: Actor, orgId: string, event: Omit<LogEvent, "orgId" | "actor">) =>
@@ -96,6 +116,7 @@ export function createPeopleRoutes({
   send,
   origin = defaultOrigin,
   usage,
+  named,
   actionLog,
 }: {
   people: People;
@@ -115,6 +136,8 @@ export function createPeopleRoutes({
    * request's own `Host` or `X-Forwarded-Proto` unchecked: a link carries a secret, and a forged host would send it elsewhere.
    */
   origin?: (req: IncomingMessage) => string | null | Promise<string | null>;
+  /** The organization's rooms and bots by name, for what a role's scope may name (stage 4). */
+  named?: (orgId: string) => Promise<{ rooms: RolesView["rooms"]; bots: RolesView["bots"] }>;
   /** Team usage and limits (stage 3). Without it the usage routes answer as if there were none. */
   usage?: {
     spend: OrgSpend;
@@ -132,8 +155,14 @@ export function createPeopleRoutes({
     if (insecure(req)) throw new PeopleError("insecure");
   }
   /** What an invite's entry says of it: its role and rooms, never its link. */
-  const invited = (invite: InviteRow) => ({ role: invite.role, rooms: people.roomNames(invite.rooms) });
-  const viewOf = (invite: InviteRow): InviteView => people.store.inviteView(invite, creatorName(invite.createdBy));
+  const invited = (invite: InviteRow) => {
+    const gives = people.store.inviteGives(invite);
+    return gives.roleName === undefined
+      ? { role: invite.role, rooms: people.roomNames(invite.rooms) }
+      : { role: { name: gives.roleName }, rooms: people.roomNames(gives.rooms) };
+  };
+  const viewOf = (invite: InviteRow, actor: Actor): InviteView =>
+    people.store.inviteView(invite, creatorName(invite.createdBy), actor);
   const linkTo = async (req: IncomingMessage, name: "invite" | "password", secret: string) => {
     const base = await origin(req);
     if (!base) throw new PeopleError("unlisted-address");
@@ -152,10 +181,12 @@ export function createPeopleRoutes({
         const read: unknown = await readBody(ctx.req, 8192);
         if (read && typeof read === "object" && !Array.isArray(read)) body = read as Record<string, unknown>;
       }
+      // Every rule reads where the rooms and their bots are now.
+      await people.refreshRooms();
       return await handler({ ...ctx, actor, org: ctx.match![1]!, body });
     } catch (error) {
       if (!(error instanceof PeopleError)) throw error;
-      return send(ctx.res, error.status, peopleRefusal(error.code), NO_STORE);
+      return send(ctx.res, error.status, { ...peopleRefusal(error.code), ...error.detail }, NO_STORE);
     }
   };
 
@@ -168,15 +199,18 @@ export function createPeopleRoutes({
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/people\/([0-9a-f-]{36})$/,
     route(async ({ res, actor, org, match, body }) => {
       const target = asId(match![2]);
-      await people.refreshRooms();
       const before = people.store.membership(target, org);
-      const after = people.store.changeMember(actor, org, target, { role: body.role, rooms: body.rooms });
+      const after = people.store.changeMember(actor, org, target, {
+        role: body.role,
+        roleId: body.roleId,
+        rooms: body.rooms,
+      });
       people.changed(target); // what they have open starts over, and is checked again with the new role
-      if (before && before.role !== after.role)
+      if (before && (before.roleId ?? before.role) !== (after.roleId ?? after.role))
         note(actor, org, {
           kind: "role.assigned",
           subject: { id: target },
-          details: { from: before.role, to: after.role },
+          details: { from: logRole(before), to: logRole(after) },
         });
       else if (before && before.rooms.toSorted().join() !== after.rooms.toSorted().join())
         note(actor, org, {
@@ -228,7 +262,7 @@ export function createPeopleRoutes({
   router.get(
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites$/,
     route(async ({ res, actor, org }) =>
-      send(res, 200, { invites: people.store.invites(actor, org).map(viewOf) }, NO_STORE),
+      send(res, 200, { invites: people.store.invites(actor, org).map((invite) => viewOf(invite, actor)) }, NO_STORE),
     ),
   );
 
@@ -236,15 +270,20 @@ export function createPeopleRoutes({
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites$/,
     route(async ({ req, res, actor, org, body }) => {
       linkAllowed(req);
-      await people.refreshRooms();
       const made = people.store.createInvite(actor, org, {
         role: body.role,
+        roleId: body.roleId,
         rooms: body.rooms,
         validityMs: body.validityMs,
         uses: body.uses,
       });
       note(actor, org, { kind: "invite.created", details: { ...invited(made.invite), uses: made.invite.uses } });
-      return send(res, 201, { invite: viewOf(made.invite), link: await linkTo(req, "invite", made.secret) }, NO_STORE);
+      return send(
+        res,
+        201,
+        { invite: viewOf(made.invite, actor), link: await linkTo(req, "invite", made.secret) },
+        NO_STORE,
+      );
     }),
   );
 
@@ -252,11 +291,10 @@ export function createPeopleRoutes({
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites\/([0-9a-f-]{36})$/,
     route(async ({ res, actor, org, match }) => {
       const id = asId(match![2]);
-      await people.refreshRooms();
       const pending = people.store.invites(actor, org).some((one) => one.id === id);
       const invite = people.store.cancelInvite(actor, org, id);
       if (pending) note(actor, org, { kind: "invite.cancelled", details: invited(invite) });
-      return send(res, 200, { invite: viewOf(invite) }, NO_STORE);
+      return send(res, 200, { invite: viewOf(invite, actor) }, NO_STORE);
     }),
   );
 
@@ -264,22 +302,87 @@ export function createPeopleRoutes({
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites\/([0-9a-f-]{36})\/renew$/,
     route(async ({ req, res, actor, org, match }) => {
       linkAllowed(req);
-      await people.refreshRooms();
       const made = people.store.renewInvite(actor, org, asId(match![2]));
       note(actor, org, { kind: "invite.renewed", details: invited(made.invite) });
-      return send(res, 200, { invite: viewOf(made.invite), link: await linkTo(req, "invite", made.secret) }, NO_STORE);
+      return send(
+        res,
+        200,
+        { invite: viewOf(made.invite, actor), link: await linkTo(req, "invite", made.secret) },
+        NO_STORE,
+      );
     }),
   );
 
   router.get(
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/invite-reach$/,
     route(async ({ res, actor, org, url }) => {
-      people.store.managing(actor, org);
-      await people.refreshRooms();
-      const inOrg = new Set(people.roomIds(org));
+      const mine = people.store.managing(actor, org);
+      // Only rooms they could give: what a bot there reaches is not told to someone who doesn't read the room.
+      const inOrg = new Set(people.roomIds(org).filter((room) => can(mine, "rooms.read", room)));
       const asked = (url.searchParams.get("rooms") ?? "").split(",").filter(Boolean);
       if (asked.length > 200 || !asked.every((room) => inOrg.has(room))) throw new PeopleError("bad-rooms");
       return send(res, 200, await reach(org, [...new Set(asked)]), NO_STORE);
+    }),
+  );
+
+  // ---------- roles (stage 4) ----------
+
+  /** The rooms and bots a role of the one asking may name: those they read, talk alone with or manage. */
+  async function scopeChoices(org: string, mine: RolesView["mine"]) {
+    const all = named ? await named(org) : { rooms: [], bots: [] };
+    return {
+      rooms: all.rooms.filter((room) => scopeHas(mine.rooms.read, room.id)),
+      bots: all.bots.filter((bot) => scopeHas(mine.bots.private, bot.slug) || scopeHas(mine.bots.manage, bot.slug)),
+    };
+  }
+
+  router.get(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/roles$/,
+    route(async ({ res, actor, org }) => {
+      const { roles, mine } = people.store.roles(actor, org);
+      return send(res, 200, { roles, mine, ...(await scopeChoices(org, mine)) } satisfies RolesView, NO_STORE);
+    }),
+  );
+
+  router.post(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/roles$/,
+    route(async ({ res, actor, org, body }) => {
+      const made = people.store.createRole(actor, org, body);
+      note(actor, org, { kind: "role.created", subject: { id: made.id, name: made.name } });
+      return send(res, 201, { role: people.store.roleView(actor, org, made.id) }, NO_STORE);
+    }),
+  );
+
+  router.patch(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/roles\/([0-9a-f-]{36})$/,
+    route(async ({ res, actor, org, match, body }) => {
+      const id = asId(match![2]);
+      try {
+        const { role, holders } = people.store.updateRole(actor, org, id, body);
+        for (const holder of holders) people.changed(holder);
+        note(actor, org, { kind: "role.changed", subject: { id, name: role.name } });
+      } catch (error) {
+        // Someone else saved it first: the answer says who, and what it is now.
+        if (error instanceof PeopleError && error.code === "role-changed")
+          error.detail = { ...error.detail, role: people.store.roleView(actor, org, id) };
+        throw error;
+      }
+      return send(res, 200, { role: people.store.roleView(actor, org, id) }, NO_STORE);
+    }),
+  );
+
+  router.delete(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/roles\/([0-9a-f-]{36})$/,
+    route(async ({ res, actor, org, match, body }) => {
+      const id = asId(match![2]);
+      const gone = people.store.deleteRole(actor, org, id, body.replacement);
+      for (const holder of gone.moved) people.changed(holder);
+      note(actor, org, {
+        kind: "role.deleted",
+        subject: { id, name: gone.name },
+        details: gone.to ? { replacement: gone.to } : {},
+      });
+      return send(res, 200, { ok: true, moved: gone.moved.length, invites: gone.invites }, NO_STORE);
     }),
   );
 
@@ -289,20 +392,39 @@ export function createPeopleRoutes({
     const { spend, orgName } = usage;
     const LIMIT_SCOPES: readonly LimitScope[] = ["org", "room", "person"];
 
+    /**
+     * (stage 4) What a custom role may limit: rooms it reads, people it could give their role to, the organization only when it
+     * reads every room. A built-in role (an admin, the owner) as before: everything.
+     */
+    const limitsOf = (actor: Actor, org: string, mine: Membership, rooms: readonly { roomId: string }[]) => {
+      const sets = can(mine, "org.usageLimits");
+      const reads = (id: string) => can(mine, "rooms.read", id);
+      return {
+        room: (id: string) => sets && reads(id),
+        org: sets && (isAll(mine.custom?.rooms.read ?? null) || rooms.every((room) => reads(room.roomId))),
+        person: (id: string) => sets && people.store.mayGiveTo(actor, org, id),
+      };
+    };
+    /** The month as the one asking may see it: a custom role, only the rooms it reads by name (org-spend.mts `usageSeenBy`). */
+    const monthFor = async (actor: Actor, org: string, mine: Membership, month: string | null) => {
+      const view = await spend.view(org, month, ownerOf(actor));
+      if (!mine.custom) return view;
+      const may = limitsOf(actor, org, mine, view.rooms);
+      return usageSeenBy(view, { room: (id) => can(mine, "rooms.read", id), limits: may });
+    };
+
     router.get(
       /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage$/,
       route(async ({ res, actor, org, url }) => {
-        people.store.managing(actor, org);
-        await people.refreshRooms();
-        return send(res, 200, await spend.view(org, url.searchParams.get("month"), ownerOf(actor)), NO_STORE);
+        const mine = people.store.managing(actor, org, "org.usage");
+        return send(res, 200, await monthFor(actor, org, mine, url.searchParams.get("month")), NO_STORE);
       }),
     );
 
     router.put(
       /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage\/limits$/,
       route(async ({ res, actor, org, body }) => {
-        people.store.managing(actor, org);
-        await people.refreshRooms();
+        const mine = people.store.managing(actor, org, "org.usageLimits");
         const scope = body.scope as LimitScope;
         const limitUsd = body.limitUsd;
         const id = typeof body.id === "string" ? body.id : undefined;
@@ -314,6 +436,13 @@ export function createPeopleRoutes({
         if (scope === "person" && !(id && people.store.roster(org).some((one) => one.personId === id)))
           throw new PeopleError("bad-limit");
         if (scope === "org" && id !== undefined) throw new PeopleError("bad-limit");
+        if (mine.custom) {
+          // A room it doesn't read is not there for it; a person or the whole organization beyond it is refused.
+          const may = limitsOf(actor, org, mine, (await spend.view(org, null, ownerOf(actor))).rooms);
+          if (scope === "room" && !may.room(id!)) throw new PeopleError("bad-limit");
+          if (scope === "person" && !may.person(id!)) throw new PeopleError("above-role");
+          if (scope === "org" && !may.org) throw new PeopleError("forbidden");
+        }
         const input: LimitInput = { scope, ...(id ? { id } : {}), limitUsd };
         let before: number | null;
         try {
@@ -328,7 +457,7 @@ export function createPeopleRoutes({
             subject: id ? { id, ...(scope === "room" ? { name: people.roomNames([id])[0] } : {}) } : null,
             details: { scope, from: before, to: limitUsd },
           });
-        return send(res, 200, await spend.view(org, null, ownerOf(actor)), NO_STORE);
+        return send(res, 200, await monthFor(actor, org, mine, null), NO_STORE);
       }),
     );
 
@@ -362,16 +491,19 @@ export function createPeopleRoutes({
       route(async ({ res, actor, org, url }) => {
         // Someone with no role here (or an organization that isn't there) is told nothing exists; a role without `org.log` is
         // told no. The gatekeeper has refused both with a 404 before this.
-        if (!people.store.roleOf(actor, org)) throw new PeopleError("not-found");
-        if (actor.kind === "person") {
-          const membership = people.store.membership(actor.personId, org);
-          if (membership && !can(membership, "org.log")) throw new PeopleError("forbidden");
-        }
+        const mine = people.store.managing(actor, org, "org.log");
         const filters = logFilters(url.searchParams);
         if (!filters)
           return send(res, 400, { error: "That filter isn't one the log has.", code: "bad-filter" }, NO_STORE);
         const display = (await usage?.spend.display(actor.kind === "server-owner")) ?? null;
-        return send(res, 200, { ...actionLog.page(org, filters), display }, NO_STORE);
+        const page = actionLog.page(org, filters);
+        // A role that doesn't read every room is told of the others only that there was one.
+        if (!isAll(effectivePermissions(mine).rooms.read)) {
+          const reads = (room: string) => can(mine, "rooms.read", room);
+          const names = new Set(people.roomNames(people.roomIds(org).filter(reads)));
+          page.entries = page.entries.map((entry) => withoutRooms(entry, { reads, names }));
+        }
+        return send(res, 200, { ...page, display }, NO_STORE);
       }),
     );
 

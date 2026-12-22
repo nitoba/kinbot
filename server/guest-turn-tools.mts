@@ -3,11 +3,15 @@
 // connectors, its settings, its routines, its memory. So in a turn a person wrote, a tool that changes the bot, makes a bot, or
 // reaches what only an admin (or only the server's owner) may manage through the API runs only when that person's role may do
 // it there. The bot is the one its bearer names, and which turn it answers is the rooms file's to say, never the bot's.
+// (stage 4) A custom role is read as it stands when the tool is called: each admin's tool asks its own permission (the Vault,
+// routines, connectors, managing this bot).
 //
 // A bot that answers a person in a room and, at the same moment, its owner elsewhere is held to the person's role for both:
 // the tool server can't tell which conversation a call comes from, and the stricter answer is the safe one.
 import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
+import { effectivePermissions, isAll, type Held, type Perm } from "../shared/permissions.mts";
+import { can } from "./permission-check.mts";
 
 type OrgRole = NonNullable<MessageAuthor["role"]>;
 /** `admin`: an organization's admin or owner may; `server-owner`: no person may (the API's route is the server owner's). */
@@ -61,6 +65,18 @@ export const guestToolNeed = (name: string): GuestToolNeed | undefined =>
 /** Every tool of Executor's: each one acts with a connector's account. */
 export const EXECUTOR_NEED: GuestToolNeed = "admin";
 
+/**
+ * (stage 4) The permission an admin's tool takes from a role: the one the API asks for the same thing. A tool not listed is
+ * one of Executor's. A permission over bots is asked of the bot that is calling.
+ */
+export function guestToolPerm(tool: string | undefined): Perm {
+  if (tool?.startsWith("vault_")) return "org.vault";
+  if (tool?.startsWith("self_change_") || tool === "memory_remember") return "bots.manage";
+  if (tool?.startsWith("routine_") || tool?.includes("scheduled_task") || tool === "schedule_task")
+    return "org.routines";
+  return "org.connectors";
+}
+
 const RANK: Record<OrgRole, number> = { visitor: 0, member: 1, admin: 2, owner: 3 };
 /** A role that can't be told is the lowest. */
 const rankOf = (author: MessageAuthor) => (author.role ? RANK[author.role] : -1);
@@ -101,33 +117,71 @@ export function guestAnswering(
  * `guestAnswering`, with what the least trusted person's running turn counts for (stage 3's spend): a room's (a discussion's
  * channel), or a private chat's organization with no room. `ignorePrivate` leaves private chats out (`PRIVATE_CHAT_OK`).
  */
-export function guestTurn(
+export function guestTurn(rooms: RoomsView, slug: string, options: { ignorePrivate?: boolean } = {}): GuestTurn | null {
+  let least: GuestTurn | null = null;
+  for (const turn of guestTurns(rooms, slug, options))
+    if (!least || rankOf(turn.author) < rankOf(least.author)) least = turn;
+  return least;
+}
+
+/** Every running turn of the bot's rooms that a person wrote. */
+export function guestTurns(
   rooms: RoomsView,
   slug: string,
   { ignorePrivate = false }: { ignorePrivate?: boolean } = {},
-): GuestTurn | null {
-  let least: GuestTurn | null = null;
+): GuestTurn[] {
+  const found: GuestTurn[] = [];
   for (const room of rooms) {
     if (!room.members.some((member) => member.slug === slug)) continue;
     if (ignorePrivate && room.privateChat) continue;
     for (const turn of room.turns) {
       if (turn.status !== "running" || turn.fromKey) continue;
       const author = readAuthor(turn.author);
-      if (!isGuest(author) || (least && rankOf(author) >= rankOf(least.author))) continue;
+      if (!isGuest(author)) continue;
       const chatOrg = privateChatOrg(room.privateChat);
       // A private chat counts for its organization and its person, never a room (an unreadable mark counts for no one: refused below).
-      least = room.privateChat
-        ? { author, roomId: null, privateChat: true, orgId: chatOrg }
-        : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null };
+      found.push(
+        room.privateChat
+          ? { author, roomId: null, privateChat: true, orgId: chatOrg }
+          : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null },
+      );
     }
   }
-  return least;
+  return found;
+}
+
+/**
+ * What a person holds now in the bot's organization, for a tool that needs more than talking; null when they hold nothing
+ * there any more.
+ */
+export type GuestRights = (personId: string, slug: string) => Held | null;
+
+/** Whether a role manages every bot of the organization: what changing the memory they all read takes from a custom one. */
+export const managesEveryBot = (held: Held) => isAll(effectivePermissions(held).bots.manage);
+
+/**
+ * Whether this author's turn may have an admin's tool run: the role the message was written with, and what they hold now
+ * (`rights`). A custom role is judged by what it says now, for this tool and this bot; for what reaches every bot of the
+ * organization (`everyBot`, its shared memory), it must manage them all.
+ */
+function mayRunTool(author: MessageAuthor, slug: string, perm: Perm, rights?: GuestRights, everyBot = false): boolean {
+  const written = rankOf(author) >= RANK.admin;
+  if (!rights) return written;
+  const now = rights(author.personId, slug);
+  if (!now) return false;
+  const allowed = can(now, perm, perm === "bots.manage" ? slug : undefined);
+  if (!now.custom) return written && allowed;
+  return allowed && (!everyBot || managesEveryBot(now));
 }
 
 /** Why the tool can't run in this person's turn, as the bot reads it; null when it can (or the turn is nobody's but the owner's). */
-export function guestToolRefusal(need: GuestToolNeed | undefined, author: MessageAuthor | null): string | null {
+export function guestToolRefusal(
+  need: GuestToolNeed | undefined,
+  author: MessageAuthor | null,
+  may: (author: MessageAuthor) => boolean = (one) => rankOf(one) >= RANK.admin,
+): string | null {
   if (!need || !author) return null;
-  if (need === "admin" && rankOf(author) >= RANK.admin) return null;
+  if (need === "admin" && may(author)) return null;
   const who = need === "admin" ? "an admin of the organization" : "the server's owner";
   return `You are answering a person in a room right now, and only ${who} may have you do this. Tell them it needs someone who may, and carry on without it.`;
 }
@@ -151,17 +205,31 @@ export function createGuestToolGuard(
    */
   spend?: { check: (attribution: TurnAttribution) => Promise<SpendDecision>; orgOf: (roomId: string) => string | null },
 ) {
-  return async (slug: string, need: GuestToolNeed | undefined, tool?: string): Promise<string | null> => {
+  let rights: GuestRights | undefined;
+  /** `perm`: what an admin's tool takes, when it isn't told by the tool's own name (`guestToolPerm`). */
+  const guard = async (
+    slug: string,
+    need: GuestToolNeed | undefined,
+    tool?: string,
+    perm: Perm = guestToolPerm(tool),
+    everyBot = false,
+  ): Promise<string | null> => {
     const starts = tool !== undefined && STARTS_WORK.has(tool) && spend !== undefined;
     if (!need && !starts) return null;
-    let turn: ReturnType<typeof guestTurn>;
+    let turns: GuestTurn[];
     try {
-      turn = guestTurn(await rooms(), slug, { ignorePrivate: tool !== undefined && PRIVATE_CHAT_OK.has(tool) });
+      turns = guestTurns(await rooms(), slug, { ignorePrivate: tool !== undefined && PRIVATE_CHAT_OK.has(tool) });
     } catch {
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
-    const refused = guestToolRefusal(need, turn?.author ?? null);
-    if (refused || !starts || !turn) return refused;
+    // Every person the bot is answering must be allowed: the tool server can't tell which of them it is calling for.
+    for (const each of turns) {
+      const refused = guestToolRefusal(need, each.author, (author) => mayRunTool(author, slug, perm, rights, everyBot));
+      if (refused) return refused;
+    }
+    let turn: GuestTurn | null = null;
+    for (const each of turns) if (!turn || rankOf(each.author) < rankOf(turn.author)) turn = each;
+    if (!starts || !turn) return null;
     const orgId = turn.privateChat ? turn.orgId : turn.roomId ? spend.orgOf(turn.roomId) : null;
     // A private chat whose organization can't be read is not checked: nothing starts. A room in no organization has no limits.
     if (!orgId && turn.privateChat) return `${LIMIT_WORDS["not-checked"]} Tell them, and carry on without starting it.`;
@@ -171,6 +239,12 @@ export function createGuestToolGuard(
       .catch(() => SPEND_NOT_CHECKED);
     return decision.ok ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
   };
+  return Object.assign(guard, {
+    /** (stage 4) Where what a person holds now is read from. */
+    readsRights(read: GuestRights) {
+      rights = read;
+    },
+  });
 }
 
 /**

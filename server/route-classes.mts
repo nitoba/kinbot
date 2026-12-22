@@ -10,6 +10,7 @@ import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
 import { PRIVATE_CHAT_ROUTES } from "./private-chat-route-classes.mts";
 import { PEOPLE_ACTIONS, type PeopleAction } from "./people-rules.mts";
 import type { OrgRole } from "./principal.mts";
+import type { Perm } from "../shared/permissions.mts";
 import { NAME, PROJECT } from "./routes/mcp.mts";
 
 /**
@@ -41,10 +42,12 @@ export type OrgAction =
   | "room.list" // the rooms the person may open (the handler filters the list with the gate's scope)
   | "room.read"
   | "room.post" // talk in a room
+  | "room.answer" // answer what a room's bots wait on: a question by who may talk there, an approval by who may approve there
   | "room.manage" // make, change and delete rooms
   | "events.listen"
   | "bot.avatar"
-  | "bot.manage" // a bot's settings, access, export, token; making and deleting bots
+  | "bot.manage" // a bot's settings, access, export, token; making bots
+  | "bot.delete" // (stage 4) deleting a bot: its own permission, inside managing it
   | "chat.manage" // a bot's own chats and conversations
   | "memory.manage"
   | "skills.manage"
@@ -79,10 +82,12 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "room.list": "visitor",
   "room.read": "visitor",
   "room.post": "member",
+  "room.answer": "member",
   "room.manage": "admin",
   "events.listen": "visitor",
   "bot.avatar": "visitor",
   "bot.manage": "admin",
+  "bot.delete": "admin",
   "chat.manage": "admin",
   "memory.manage": "admin",
   "skills.manage": "admin",
@@ -100,6 +105,54 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "dm.approve": "admin",
   "dm.manage": "admin",
   ...PEOPLE_ACTIONS,
+};
+
+/**
+ * The permission each action takes from a person's role (stage 4, custom roles): any one of those listed, or null for what
+ * every role of the organization may. The gate then holds a room's or bot's action to the role's scope. For the four built-in
+ * roles this says the same as `ACTION_ROLE` (gate-roles.test.mts compares them).
+ */
+export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
+  "room.list": null,
+  "room.read": ["rooms.read"],
+  "room.post": ["rooms.post"],
+  "room.answer": ["rooms.post", "rooms.approve"],
+  "room.manage": ["org.settings"],
+  "events.listen": null,
+  "bot.avatar": null,
+  "bot.manage": ["bots.manage"],
+  "bot.delete": ["bots.delete"],
+  "chat.manage": ["bots.manage"],
+  "memory.manage": ["bots.manage"],
+  "skills.manage": ["bots.manage"],
+  "approvals.manage": ["bots.manage"],
+  "audit.read": ["bots.manage"],
+  "routines.manage": ["org.routines"],
+  "vault.manage": ["org.vault"],
+  "connectors.manage": ["org.connectors"],
+  "executor.manage": ["org.connectors"],
+  "oauth.manage": ["org.connectors"],
+  "dashboard.manage": ["org.settings"],
+  "personal.use": null,
+  "app.manage": ["org.settings"],
+  "dm.use": ["bots.private"],
+  "dm.approve": ["rooms.approve"],
+  "dm.manage": ["org.settings"],
+  "people.read": ["org.people"],
+  "people.change": ["org.people"],
+  "people.remove": ["org.people"],
+  "people.reset": ["org.people"],
+  "invite.read": ["org.people"],
+  "invite.create": ["org.people"],
+  "invite.cancel": ["org.people"],
+  "invite.renew": ["org.people"],
+  "invite.reach": ["org.people"],
+  "roles.read": ["org.people"],
+  "roles.change": ["org.people"],
+  "usage.read": ["org.usage"],
+  "usage.limits": ["org.usageLimits"],
+  "log.read": ["org.log"],
+  "organization.leave": null,
 };
 
 /**
@@ -171,7 +224,7 @@ const mine: OrgRule = { action: "personal.use", about: { of: "list" } };
  * An approval asks an admin's, which the handler says in words (403) to the member who sees it, so the gate only keeps visitors out.
  */
 const roomRequests: OrgRoute = ({ write }) => ({
-  action: write ? "room.post" : "room.read",
+  action: write ? "room.answer" : "room.read",
   about: { of: "room", from: "path" },
 });
 /**
@@ -288,7 +341,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/watchdog", unscoped("app.manage")],
   ["/api/whats-new", unscoped("personal.use")],
   [/^\/api\/access\/threads\/([^/]+)\/ensure$/, ofThread("chat.manage")],
-  [/^\/api\/bots\/([^/]+)$/, ofBot("bot.manage")],
+  // A bot by its slug: deleting it asks its own permission (stage 4), the rest managing it.
+  [/^\/api\/bots\/([^/]+)$/, ({ method }) => ofBot(method === "DELETE" ? "bot.delete" : "bot.manage")],
   [/^\/api\/bots\/([^/]+)\/access$/, ofBot("bot.manage")],
   [/^\/api\/bots\/([^/]+)\/approval-rules(?:\/([^/]+))?$/, ofBot("approvals.manage")],
   [/^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/, ofBot("chat.manage")],

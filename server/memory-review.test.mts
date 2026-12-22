@@ -37,6 +37,7 @@ async function setup(
   initial = "# Atlas memory\n\n",
   privateHold?: Parameters<typeof createMemoryReview>[0]["privateHold"],
   guestCheck?: Parameters<typeof createMemoryReview>[0]["guestCheck"],
+  limitsOf?: Parameters<typeof createMemoryReview>[0]["limitsOf"],
 ) {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-review-"));
   const botDir = path.join(root, "bots", "atlas");
@@ -48,6 +49,8 @@ async function setup(
   let originOk = true;
   const review = createMemoryReview({
     keysDir: keys,
+    sharedFile: path.join(root, "shared-memory.md"),
+    ...(limitsOf ? { limitsOf } : {}),
     botOf: async (slug) => (slug === "atlas" ? { slug, botDir } : null),
     evidence: async () => evidence,
     ...(privateHold ? { privateHold } : {}),
@@ -372,6 +375,97 @@ test("security: a call that can't be tied to one chat is refused and kept nowher
     const answer = JSON.parse((await t.tool({ text: "Whose fact?" })).content[0]!.text);
     assert.equal(answer.result, "refused");
     assert.ok(!t.file().includes("Whose fact"));
+  } finally {
+    await t.done();
+  }
+});
+
+test("a custom role is told where a memory came from only for a conversation it reads, in every answer", async () => {
+  let limits: { reads: (thread: string) => boolean; shared: boolean } | null = {
+    reads: () => false,
+    shared: true,
+  };
+  const t = await setup(undefined, undefined, undefined, async () => limits);
+  try {
+    await t.tool({ text: "Prefers Postgres.", label: "Databases" });
+    t.useEvidence(page);
+    await t.tool({ text: "Hetzner is cheap." });
+    const secret = /Choose a database|thread-db|I prefer Postgres|hetzner\.com|run-7|"m1"/u;
+    const review = async () => (await t.call("GET", "/api/bots/atlas/memory/review")).body;
+    const hidden = await review();
+    assert.equal(hidden.entries.length, 2);
+    assert.doesNotMatch(JSON.stringify(hidden), secret);
+    assert.deepEqual(
+      hidden.entries.map((entry: Json) => entry.source.kind).toSorted(),
+      ["chat", "outside"],
+      "only the kind is left",
+    );
+    const saved = hidden.entries.find((entry: Json) => entry.text === "Prefers Postgres.");
+    const waiting = hidden.entries.find((entry: Json) => entry.status === "pending");
+    const turn = await t.call("GET", "/api/bots/atlas/memory/turn?thread=thread-db");
+    assert.deepEqual([turn.body.saved, turn.body.pending], [[], []]);
+    // What a change answers, a refusal's entry and the source an edit keeps say no more.
+    for (const [method, route, body] of [
+      ["POST", `entries/${waiting.id}/keep`, {}],
+      ["PATCH", `entries/${saved.id}`, { text: "Prefers Postgres 18." }],
+      ["PATCH", `entries/${saved.id}`, { text: "x", expectedUpdatedAt: "2020-01-01" }],
+      ["POST", "entries", { text: "Hetzner is cheap." }],
+    ] as const) {
+      const answer = await t.call(method, `/api/bots/atlas/memory/${route}`, body);
+      assert.ok(answer.body.entry, `${method} ${route}: ${JSON.stringify(answer.body)}`);
+      assert.doesNotMatch(JSON.stringify(answer.body), secret, `${method} ${route}`);
+    }
+    assert.doesNotMatch(JSON.stringify(await review()), secret);
+    // One who reads the conversation, and whoever has no such limits, as before.
+    limits = { reads: (thread) => thread === "thread-db", shared: true };
+    assert.match(JSON.stringify(await review()), /Choose a database/u);
+    limits = null;
+    assert.match(JSON.stringify(await review()), /thread-db/u);
+    assert.equal((await t.call("GET", "/api/bots/atlas/memory/turn?thread=thread-db")).body.saved.length, 1);
+  } finally {
+    await t.done();
+  }
+});
+
+test("the memory every bot reads is changed only by a role that manages them all; anyone who manages the bot reads it", async () => {
+  let shared = false;
+  const asked: unknown[] = [];
+  const t = await setup(
+    undefined,
+    undefined,
+    async (slug, everyBot) => (asked.push([slug, everyBot]), everyBot ? "Only who manages every bot." : null),
+    async () => ({ reads: () => true, shared }),
+  );
+  try {
+    assert.equal((await t.tool({ text: "The office is in Recife.", everyBot: true })).isError, true);
+    assert.deepEqual(asked, [["atlas", true]]);
+    // The owner's own turn: two for every bot (one waits), one the bot's alone.
+    const botDir = { slug: "atlas", botDir: t.botDir };
+    const settings = { mode: "auto", showInChat: true } as const;
+    const remember = async (text: string, everyBot: boolean, evidence: Evidence) =>
+      (await t.review.ledger.remember(botDir, { text, everyBot }, { settings, evidence: async () => evidence })).entry!
+        .id;
+    const saved = await remember("The office is in Recife.", true, chat);
+    const waiting = await remember("The office moves in May.", true, page);
+    const own = await remember("Answers in Portuguese.", false, chat);
+    const file = () => readFileSync(path.join(t.root, "shared-memory.md"), "utf8");
+    const before = file();
+    const change = (method: string, route: string, body: object = {}) =>
+      t.call(method, `/api/bots/atlas/memory/entries/${route}`, body);
+    for (const refused of [
+      await change("POST", `${saved}/forget`),
+      await change("PATCH", saved, { text: "The office is in Natal." }),
+      await change("POST", `${waiting}/keep`),
+      await change("POST", `${waiting}/decline`),
+    ])
+      assert.deepEqual([refused.status, refused.body.code], [403, "shared-memory"]);
+    assert.equal(file(), before);
+    const read = (await t.call("GET", "/api/bots/atlas/memory/review")).body.entries as Json[];
+    assert.ok(read.some((entry) => entry.id === saved));
+    assert.equal((await change("POST", `${own}/forget`)).status, 200, "the bot's own memory is theirs to change");
+    shared = true;
+    assert.equal((await change("PATCH", saved, { text: "The office is in Natal." })).status, 200);
+    assert.match(file(), /Natal/u);
   } finally {
     await t.done();
   }

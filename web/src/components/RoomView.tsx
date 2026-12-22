@@ -68,6 +68,7 @@ import {
 } from "../lib/kinbot/roomDiscussions";
 import "../mobile-chat.css";
 import { t } from "../lib/i18n";
+import { lostWriter } from "../lib/kinbot/people/model";
 
 type Reply = RoomLine;
 type EventRow = { kind: "event"; id: string; at: string; text: string; tone?: "danger" };
@@ -213,7 +214,9 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           kind: "event",
           id: `event:${turn.id}:failed`,
           at: turn.at,
-          text: t("roomView.failed"),
+          text:
+            lostWriter((turn.skipped ?? []).map((one) => ({ name: nameOf(one.slug), reasons: one.reasons }))) ??
+            t("roomView.failed"),
           tone: "danger",
         });
       }

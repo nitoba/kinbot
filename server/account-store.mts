@@ -7,7 +7,7 @@ import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AccountDevice } from "../shared/account.mts";
-import { PEOPLE_TABLES } from "./people-schema.mts";
+import { PEOPLE_COLUMNS, PEOPLE_TABLES } from "./people-schema.mts";
 
 export const ACCOUNT_DB = "account.db";
 /** The `kinbot_meta` key that holds the server owner's account id. */
@@ -120,6 +120,12 @@ function createEmpty(file: string) {
   if (process.platform !== "win32") chmodSync(file, 0o600);
 }
 
+const missingColumns = (db: DatabaseSync) =>
+  PEOPLE_COLUMNS.filter(
+    ({ table, column }) =>
+      !(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((row) => row.name === column),
+  );
+
 export type AccountStore = ReturnType<typeof openAccountStore>;
 
 /** Opens (and makes) the accounts of an install. Throws when they can't be read: the caller then opens nothing. */
@@ -139,6 +145,7 @@ export function openAccountStore(
     db.exec(PAGE_KEYS);
     db.exec(ACCESS_KEYS);
     db.exec(PEOPLE_TABLES);
+    addColumns();
   } catch (error) {
     db.close();
     throw error;
@@ -149,6 +156,15 @@ export function openAccountStore(
       // Read again inside: the CLI and the gateway can both be the first.
       if (version() < 1) db.exec(V1);
       db.exec(`PRAGMA user_version = ${ACCOUNT_SCHEMA}`);
+    });
+  }
+
+  function addColumns() {
+    if (!missingColumns(db).length) return;
+    transaction(() => {
+      // Read again inside: the CLI and the gateway can both be the first.
+      for (const { table, column, type } of missingColumns(db))
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     });
   }
 

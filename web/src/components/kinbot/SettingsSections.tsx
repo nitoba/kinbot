@@ -21,6 +21,7 @@ import { OrganizationSection } from "./OrganizationSettings";
 import { PeopleSection } from "./people/PeopleSettings";
 import { OrgLogSection } from "./people/OrgLog";
 import { TeamUsageSection } from "./people/TeamUsage";
+import { RolesSection } from "./people/RolesSettings";
 
 export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
   switch (id) {
@@ -30,6 +31,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <OrganizationSection />;
     case "people":
       return <PeopleSection />;
+    case "roles":
+      return <RolesSection />;
     case "team-usage":
       return <TeamUsageSection />;
     case "log":

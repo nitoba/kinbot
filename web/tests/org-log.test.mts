@@ -75,6 +75,29 @@ function seed() {
 
 // ---------- sentences ----------
 
+test("a room the reader's role doesn't read is just a room, in both languages", () => {
+  const lines = [
+    entry("approval.approved", { details: { what: "command", bot: "Fin", room: "" } }),
+    entry("person.rooms", { subject: { name: "Ana" }, details: { rooms: ["Geral", ""] } }),
+    entry("limit.set", { details: { scope: "room" } }),
+    entry("privacy.members-approve", { details: { on: true } }),
+  ];
+  const say = () => lines.map((line) => mod.orgLog.sentenceText(line));
+  assert.deepEqual(say(), [
+    "Maria Fernanda approved a command from Fin in a room",
+    "Maria Fernanda changed the rooms of Ana: now #Geral and a room",
+    "Maria Fernanda changed the limit of a room",
+    "Maria Fernanda let members approve in a room",
+  ]);
+  mod.setLocale("pt-BR");
+  assert.deepEqual(say(), [
+    "Maria Fernanda aprovou um comando de Fin em uma sala",
+    "Maria Fernanda mudou as salas de Ana: agora #Geral e uma sala",
+    "Maria Fernanda mudou o limite de uma sala",
+    "Maria Fernanda deixou os membros aprovarem em uma sala",
+  ]);
+});
+
 test("each change reads as a whole sentence, in Portuguese and in English", () => {
   const sentence = mod.orgLog.sentenceText;
   const role = entry("role.assigned", {

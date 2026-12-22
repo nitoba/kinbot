@@ -8,9 +8,9 @@ import { PencilIcon } from "../../../icons";
 import { fmt, t } from "../../../lib/i18n";
 import type { OrgUsageView, OwnUsageView, UsageLine } from "../../../../../shared/org-spend.mts";
 import { limitInput } from "../../../lib/kinbot/spend";
-import { mayManagePeople, type Role } from "../../../lib/kinbot/people/model";
+import { mayManagePeople, permissionsOf, type Role } from "../../../lib/kinbot/people/model";
 import { peopleApi, peopleErrorText } from "../../../lib/kinbot/people/peopleApi";
-import { useMyRole, usePerson } from "../../../lib/kinbot/people/personStore";
+import { useMembership, useMyRole, usePerson } from "../../../lib/kinbot/people/personStore";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
 import {
   barPercent,
@@ -41,18 +41,20 @@ export function TeamUsageSection() {
   const list = useOrganizations((state) => state.list);
   const asPerson = usePerson((state) => state.person !== null);
   const personRole = useMyRole();
+  const membership = useMembership();
   const role: Role | null = asPerson ? personRole : "owner";
-  if (!orgId || !mayManagePeople(role))
-    return <Empty title={t("teamUsage.notFound.title")}>{t("people.notFound.text")}</Empty>;
+  const permissions = asPerson && membership ? permissionsOf(membership).org : null;
+  const may = asPerson ? !!permissions?.usage : mayManagePeople(role);
+  if (!orgId || !may) return <Empty title={t("teamUsage.notFound.title")}>{t("people.notFound.text")}</Empty>;
   const name = list?.find((org) => org.id === orgId)?.name ?? "";
-  return <TeamUsage key={orgId} orgId={orgId} orgName={name} />;
+  return <TeamUsage key={orgId} orgId={orgId} orgName={name} mayLimit={!permissions || permissions.usageLimits} />;
 }
 
 type Target = { scope: "org" } | { scope: "room"; id: string } | { scope: "person"; id: string };
 const same = (a: Target | null, b: Target) =>
   !!a && a.scope === b.scope && (a.scope === "org" || a.id === (b as { id: string }).id);
 
-function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
+function TeamUsage({ orgId, orgName, mayLimit }: { orgId: string; orgName: string; mayLimit: boolean }) {
   const [view, setView] = useState<OrgUsageView | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -133,7 +135,18 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
   const people = view.people;
   // Nothing spent by anyone: the organization, whatever the people are, has no use to show yet.
   const empty = view.org.tokens === 0;
-  const roomsPeak = peakOf(view.rooms);
+  // (stage 4) The rooms a custom role doesn't read are one line, with no name and no limit of its own.
+  const otherRooms: UsageLine | null = view.otherRooms
+    ? { ...view.otherRooms, limitUsd: null, ratio: null, state: view.otherRooms.usd > 0 ? "ok" : "none" }
+    : null;
+  const roomsPeak = peakOf(otherRooms ? [...view.rooms, otherRooms] : view.rooms);
+  /** Whether the one looking may set this limit: their role says so, and (a custom role) it reaches that room or person. */
+  const limitable = (target: Target) =>
+    mayLimit &&
+    (!view.limitable ||
+      (target.scope === "org"
+        ? view.limitable.org
+        : (target.scope === "room" ? view.limitable.rooms : view.limitable.people).includes(target.id)));
   const peoplePeak = peakOf(people);
 
   const bar = (
@@ -203,6 +216,7 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
             name={orgName}
             line={view.org}
             live={live}
+            locked={!limitable({ scope: "org" })}
             open={same(editing, { scope: "org" })}
             onOpen={(on) => setEditing(on ? { scope: "org" } : null)}
             onSave={(limit) => save({ scope: "org" }, orgName, limit)}
@@ -227,11 +241,25 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
                   line={room}
                   peak={roomsPeak}
                   live={live}
+                  locked={!limitable({ scope: "room", id: room.roomId })}
                   open={same(editing, { scope: "room", id: room.roomId })}
                   onOpen={(on) => setEditing(on ? { scope: "room", id: room.roomId } : null)}
                   onSave={(limit) => save({ scope: "room", id: room.roomId }, room.name, limit)}
                 />
               ))}
+              {otherRooms && (
+                <UsageRow
+                  id="room-other"
+                  name={t("teamUsage.otherRooms")}
+                  line={otherRooms}
+                  peak={roomsPeak}
+                  live={live}
+                  locked
+                  open={false}
+                  onOpen={() => {}}
+                  onSave={async () => {}}
+                />
+              )}
             </div>
           </Section>
           <Section title={t("teamUsage.people")} hint={t("teamUsage.people.count", { count: people.length })}>
@@ -242,10 +270,15 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
                   id={`person-${person.personId}`}
                   name={person.name || "—"}
                   lead={<PersonBadge name={person.name || "?"} color={null} size={32} />}
-                  detail={person.removed ? t("teamUsage.removed") : person.role ? roleName(person.role) : undefined}
+                  detail={
+                    person.removed
+                      ? t("teamUsage.removed")
+                      : (person.roleName ?? (person.role ? roleName(person.role) : undefined))
+                  }
                   line={person}
                   peak={peoplePeak}
                   live={live && !person.removed}
+                  locked={!limitable({ scope: "person", id: person.personId })}
                   open={same(editing, { scope: "person", id: person.personId })}
                   onOpen={(on) => setEditing(on ? { scope: "person", id: person.personId } : null)}
                   onSave={(limit) => save({ scope: "person", id: person.personId }, person.name, limit)}
@@ -337,6 +370,7 @@ function UsageRow({
   line,
   peak,
   live,
+  locked,
   open,
   onOpen,
   onSave,
@@ -348,6 +382,8 @@ function UsageRow({
   line: UsageLine;
   peak: number;
   live: boolean;
+  /** Their role sees the use but sets no limits. */
+  locked: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
   onSave: (limitUsd: number | null) => Promise<void>;
@@ -370,7 +406,16 @@ function UsageRow({
             </abbr>
           )}
         </span>
-        <LimitControl name={name} line={line} live={live} open={open} onOpen={onOpen} onSave={onSave} compact />
+        <LimitControl
+          name={name}
+          line={line}
+          live={live}
+          locked={locked}
+          open={open}
+          onOpen={onOpen}
+          onSave={onSave}
+          compact
+        />
       </div>
       {open && <LimitEditor name={name} line={line} onClose={() => onOpen(false)} onSave={onSave} />}
     </div>
@@ -382,6 +427,7 @@ function LimitControl({
   name,
   line,
   live,
+  locked,
   open,
   onOpen,
   onSave,
@@ -390,12 +436,23 @@ function LimitControl({
   name: string;
   line: UsageLine;
   live: boolean;
+  locked: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
   onSave: (limitUsd: number | null) => Promise<void>;
   compact?: boolean;
 }) {
   if (!live) return compact ? <span className="team-chip-slot" /> : null;
+  if (locked)
+    return line.limitUsd === null ? (
+      compact ? (
+        <span className="team-chip-slot" />
+      ) : null
+    ) : (
+      <span className="team-limit">
+        <span className="kf-chip team-chip">{t("teamUsage.limit", { amount: limitText(line.limitUsd) })}</span>
+      </span>
+    );
   const raise = needsAttention(line) && line.limitUsd !== null;
   return (
     <span className="team-limit">

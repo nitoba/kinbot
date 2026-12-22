@@ -9,6 +9,7 @@ export type SectionId =
   | "account"
   | "organization"
   | "people"
+  | "roles"
   | "team-usage"
   | "log"
   | "general"
@@ -162,6 +163,14 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("people.list", "people.settings.title", "people.settings.sub"),
       row("people.invite", "people.invite", "people.invite.sheet.lead"),
     ],
+  }),
+  // (organizations stage 4) What each role of the organization in view may do, the ready-made ones and its own.
+  build({
+    id: "roles",
+    group: "you",
+    label: "people.roles.title",
+    subtitle: "people.roles.sub",
+    rows: [row("roles.list", "people.roles.title", "people.roles.sub")],
   }),
   // (organizations stage 3) What the organization used this month, by room and person, and its limits: admins and the owner.
   build({

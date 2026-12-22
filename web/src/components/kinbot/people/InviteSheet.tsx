@@ -29,7 +29,9 @@ import { CommandBox } from "../account/AccountFields";
 import { Note } from "../finish";
 import { Skeleton } from "../Shimmer";
 import { reachWords } from "./InvitePage";
-import { roleName } from "./PeopleParts";
+import { RoleOption, roleName } from "./PeopleParts";
+import { phrases, roleLabel, type Names } from "../../../lib/kinbot/people/roles";
+import type { RoleView } from "../../../../../shared/people.mts";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 
 const validityLabel = (ms: number) =>
@@ -38,10 +40,14 @@ const validityLabel = (ms: number) =>
     : t("people.validity.days", { count: Math.round(ms / DAY_MS) });
 
 /** "Member · Financeiro, Fechamento mensal · valid until 25 Dec · 3 uses" */
-export function inviteSummary(invite: Pick<InviteView, "role" | "expiresAt" | "uses">, rooms: readonly string[]) {
+export function inviteSummary(
+  invite: Pick<InviteView, "role" | "expiresAt" | "uses" | "everyRoom">,
+  rooms: readonly string[],
+  label?: string,
+) {
   return [
-    roleName(invite.role),
-    invite.role === "admin" ? t("people.allRooms") : rooms.join(", "),
+    label ?? roleName(invite.role),
+    (invite.everyRoom ?? invite.role === "admin") ? t("people.allRooms") : rooms.join(", "),
     t("people.invite.sheet.validUntil", { date: fmt.date(new Date(invite.expiresAt), "monthDay") }),
     t("people.invite.sheet.uses", { count: invite.uses }),
   ].join(" · ");
@@ -51,6 +57,8 @@ export function InviteSheet({
   orgId,
   orgName,
   actor,
+  roles,
+  ruleNames,
   onClose,
   onChanged,
   made: shown,
@@ -58,6 +66,9 @@ export function InviteSheet({
   orgId: string;
   orgName: string;
   actor: Role | null;
+  /** The organization's roles; null when the gateway has none to say. */
+  roles: readonly RoleView[] | null;
+  ruleNames: Names;
   onClose: () => void;
   /** The list behind the sheet is read again: a link was made or cancelled. */
   onChanged: () => void;
@@ -74,8 +85,18 @@ export function InviteSheet({
         .toSorted((a, b) => a.name.localeCompare(b.name)),
     [allRooms, orgId, placement],
   );
-  const offered = invitableRoles(actor);
-  const [role, setRole] = useState<InviteRole>("member");
+  // A link never makes an owner, nor anyone who may change admins.
+  const custom = (roles ?? []).filter(
+    (one) => !one.builtIn && one.assignable && !one.permissions.org.manageAdmins && !one.permissions.org.deleteOrg,
+  );
+  const offered = roles
+    ? invitableRoles("owner").filter((id) => roles.some((one) => one.id === id && one.assignable))
+    : invitableRoles(actor);
+  const [roleId, setRole] = useState<string>(
+    offered.includes("member") ? "member" : (offered[0] ?? custom[0]?.id ?? "member"),
+  );
+  const customRole = custom.find((one) => one.id === roleId) ?? null;
+  const role: InviteRole = customRole ? "visitor" : (roleId as InviteRole);
   const [picked, setPicked] = useState<string[]>([]);
   const [validity, setValidity] = useState<number>(DEFAULT_VALIDITY);
   const [uses, setUses] = useState<number>(DEFAULT_USES);
@@ -111,9 +132,16 @@ export function InviteSheet({
     () => new Map<string, ReachRoom>((reach?.rooms ?? []).map((room) => [room.id, room])),
     [reach],
   );
-  const admin = role === "admin";
-  const chosen = admin ? rooms.map((room) => room.id) : picked;
-  const canMake = rooms.length > 0 && (admin || picked.length > 0) && !busy;
+  const admin = !customRole && role === "admin";
+  // A custom role names its own rooms.
+  const reads = customRole?.permissions.rooms.read ?? null;
+  const chosen = customRole
+    ? rooms.filter((room) => reads !== null && ("all" in reads || reads.only.includes(room.id))).map((room) => room.id)
+    : admin
+      ? rooms.map((room) => room.id)
+      : picked;
+  const canMake = !busy && (customRole !== null || (rooms.length > 0 && (admin || picked.length > 0)));
+  const label = customRole ? roleLabel(customRole) : undefined;
 
   // What the person who opens the link may ask the bots, for the rooms chosen.
   const asks = chosen.flatMap((id) => (byRoom.get(id) ? splitReach(byRoom.get(id)!).shareable : []));
@@ -125,12 +153,15 @@ export function InviteSheet({
     setError(null);
     try {
       const made = await peopleApi.createInvite(orgId, {
-        role,
-        rooms: admin ? [] : picked,
+        ...(customRole ? { roleId: customRole.id } : { role }),
+        rooms: customRole || admin ? [] : picked,
         validityMs: validity,
         uses,
       });
-      setResult({ ...made, names: admin ? [] : picked.map((id) => allRooms[id]?.name ?? id) });
+      setResult({
+        ...made,
+        names: admin ? [] : (customRole ? chosen : picked).map((id) => allRooms[id]?.name ?? id),
+      });
       onChanged();
     } catch (cause) {
       setError(cause as PeopleApiError);
@@ -186,7 +217,11 @@ export function InviteSheet({
         <div className="people-sheet-body" data-testid="invite-ready">
           <CommandBox command={result.link} label={t("people.invite.ready.link")} />
           <p className="people-quiet" data-testid="invite-summary">
-            {inviteSummary(result.invite, result.names)}
+            {inviteSummary(
+              result.invite,
+              result.names,
+              roles?.find((one) => one.id === result.invite.roleId && !one.builtIn)?.name,
+            )}
           </p>
           <p className="people-quiet">{t("people.invite.ready.once")}</p>
           {error && <Note tone="danger" title={peopleErrorText(error)} />}
@@ -212,13 +247,35 @@ export function InviteSheet({
 
         <section className="people-field" aria-label={t("people.invite.sheet.role")}>
           <h3 className="people-label">{t("people.invite.sheet.role")}</h3>
-          <Segmented
-            label={t("people.invite.sheet.role")}
-            items={offered.map((id) => ({ id, label: roleName(id) }))}
-            value={role}
-            onChange={setRole}
-          />
-          <p className="people-quiet">{t(`people.invite.sheet.role.${role}` as "people.invite.sheet.role.member")}</p>
+          {custom.length > 0 ? (
+            <Select
+              value={roleId}
+              onChange={setRole}
+              aria-label={t("people.invite.sheet.role")}
+              popupClassName="role-pick"
+              options={[...custom, ...offered.flatMap((id) => roles!.filter((one) => one.id === id))].map((one) => ({
+                value: one.id,
+                label: <RoleOption role={one} names={ruleNames} />,
+                text: roleLabel(one),
+                group: t(one.builtIn ? "roles.builtIn.title" : "roles.custom.title"),
+              }))}
+            />
+          ) : (
+            <Segmented
+              label={t("people.invite.sheet.role")}
+              items={offered.map((id) => ({ id: id as string, label: roleName(id) }))}
+              value={roleId}
+              onChange={setRole}
+            />
+          )}
+          <p className="people-quiet">
+            {customRole
+              ? t("roles.invite.custom", {
+                  role: label!,
+                  what: phrases(customRole.permissions, ruleNames).join(" · ") || t("roles.preview.nothing"),
+                })
+              : t(`people.invite.sheet.role.${role}` as "people.invite.sheet.role.member")}
+          </p>
           {admin && (
             <Note tone="warn" title={t("people.invite.sheet.admin.title")}>
               {t("people.invite.sheet.admin.text", { org: orgName })}
@@ -226,7 +283,7 @@ export function InviteSheet({
           )}
         </section>
 
-        {rooms.length === 0 ? (
+        {customRole ? null : rooms.length === 0 ? (
           <section className="people-empty" role="status">
             <b>{t("people.invite.sheet.noRooms.title")}</b>
             <span>{t("people.invite.sheet.noRooms.text")}</span>
@@ -300,7 +357,7 @@ export function InviteSheet({
           </section>
         )}
 
-        {rooms.length > 0 && (
+        {rooms.length > 0 && (!customRole || chosen.length > 0) && (
           <section className="people-field" aria-label={t("people.invite.sheet.asks")}>
             <h3 className="people-label">{t("people.invite.sheet.asks")}</h3>
             {!reach && !reachFailed ? (

@@ -29,6 +29,7 @@ import {
   MessageCircleIcon,
   MicIcon,
   XIcon,
+  CrownIcon,
   type IconComponent,
 } from "../../icons";
 import { useEffect, useRef, useState, type Ref } from "react";
@@ -45,6 +46,7 @@ export const SECTION_ICON: Record<SectionId, IconComponent> = {
   account: CircleUserIcon,
   organization: BriefcaseBusinessIcon,
   people: UsersIcon,
+  roles: CrownIcon,
   "team-usage": ChartColumnIcon,
   log: ScrollIcon,
   general: UserRoundIcon,

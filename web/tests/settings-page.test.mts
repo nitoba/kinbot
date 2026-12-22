@@ -458,7 +458,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups and Advanced, twenty-three sections, the open one marked", async () => {
+test("the side navigation: four groups and Advanced, twenty-four sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -473,6 +473,7 @@ test("the side navigation: four groups and Advanced, twenty-three sections, the 
           "Your account",
           "Organization",
           "People",
+          "Roles",
           "Team usage",
           "Log",
           "General",
@@ -620,11 +621,11 @@ test("a search keeps its words while another section is picked, and Escape or ×
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 23);
+  assert.equal($$("[data-section]", nav).length, 24);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 23);
+  assert.equal($$("[data-section]", nav).length, 24);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -1097,7 +1098,7 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 23);
+  assert.equal($$("[data-section]").length, 24);
   assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("account.name"), "the list shows no settings");

@@ -29,10 +29,10 @@ export type LogRole = { builtIn: (typeof BUILT_IN_ROLES)[number] } | { name: str
 /** What a detail of an entry may be: a name or a word (`text`), a list of names, a number, a yes or no. */
 export type LogDetails = {
   role?: LogRole;
-  /** Before and after: roles, or limits in dollars (`null`: no limit). */
+  /** Before and after: roles, or limits in dollars (`null`: no limit; absent: a room's the asker doesn't read). */
   from?: LogRole | number | null;
   to?: LogRole | number | null;
-  /** Rooms, by name. */
+  /** Rooms, by name. `""`: one (or more) the asker doesn't read. */
   rooms?: string[];
   room?: string;
   /** A bot, by name. */

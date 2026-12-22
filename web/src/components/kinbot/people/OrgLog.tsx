@@ -25,7 +25,7 @@ import {
   type LogPage,
 } from "../../../../../shared/action-log.mts";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
-import { mayManagePeople, type Role } from "../../../lib/kinbot/people/model";
+import { permissionsOf } from "../../../lib/kinbot/people/model";
 import {
   appendPage,
   byDay,
@@ -42,7 +42,7 @@ import {
   type Period,
 } from "../../../lib/kinbot/people/orgLog";
 import { peopleApi } from "../../../lib/kinbot/people/peopleApi";
-import { useMyRole, usePerson } from "../../../lib/kinbot/people/personStore";
+import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
 import { setSpendDisplay } from "../../../lib/kinbot/spend";
 import { toast } from "../../../store";
 import { Pill } from "../../ui";
@@ -73,10 +73,10 @@ function iconOf(entry: LogEntryView): IconComponent {
 export function OrgLogSection() {
   const orgId = useOrganizations((state) => state.current);
   const asPerson = usePerson((state) => state.person !== null);
-  const personRole = useMyRole();
-  const role: Role | null = asPerson ? personRole : "owner";
-  if (!orgId || !mayManagePeople(role))
-    return <Empty title={t("orgLog.notFound.title")}>{t("people.notFound.text")}</Empty>;
+  const membership = useMembership();
+  // The log takes its own permission (an admin's, an owner's, or a custom role with "See the log").
+  const may = asPerson ? !!membership && permissionsOf(membership).org.log : true;
+  if (!orgId || !may) return <Empty title={t("orgLog.notFound.title")}>{t("people.notFound.text")}</Empty>;
   return <OrgLog key={orgId} orgId={orgId} />;
 }
 

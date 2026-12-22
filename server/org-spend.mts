@@ -40,6 +40,8 @@ import { dayIn, type UsageEntry } from "./bot-usage.mts";
 import type { AttributionSource } from "./room-author.mts";
 import type { LiveTurn } from "./spend-live.mts";
 import { replaceFile } from "./safe-write.mts";
+import { can } from "./permission-check.mts";
+import type { Held } from "../shared/permissions.mts";
 
 /** The default share of a limit at which it warns: Settings › Usage and limits' "Warn at". */
 export const DEFAULT_WARN_AT = 0.8;
@@ -97,7 +99,7 @@ export type OrgSpendDeps = {
   /** The rooms of an organization (those the person may open are decided by the caller). */
   rooms: (orgId: string) => Promise<ReadonlyArray<{ id: string; name: string }>>;
   /** The people of an organization. The server owner is not listed: their turns are nobody's. */
-  people: (orgId: string) => ReadonlyArray<{ personId: string; name: string; role: Role }>;
+  people: (orgId: string) => ReadonlyArray<{ personId: string; name: string; role: Role; roleName?: string }>;
   /** A name, or "" when the account is gone. */
   personName?: (personId: string) => string;
   notify?: (notice: OrgSpendNotice) => Promise<void>;
@@ -645,6 +647,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       personId: one.personId,
       name: one.name,
       role: one.role,
+      ...(one.roleName ? { roleName: one.roleName } : {}),
       removed: false,
       ...line(totals.person.get(pairKey(orgId, one.personId)), live ? limits.people[one.personId] : undefined, warnAt),
     }));
@@ -756,5 +759,53 @@ export function createOrgSpend(deps: OrgSpendDeps) {
 }
 
 export type OrgSpend = ReturnType<typeof createOrgSpend>;
+
+/**
+ * (stage 4) An organization's month as a role that reads only some rooms sees it: its rooms by name, the others summed in one
+ * line with no name, id, limit or count (`otherRooms`), so the organization's total stays right; and what it may set a limit
+ * on (`limitable`). The people's lines carry no room.
+ */
+export function usageSeenBy(
+  view: OrgUsageView,
+  reach: { room: (roomId: string) => boolean; limits: { org: boolean; person: (personId: string) => boolean } },
+): OrgUsageView {
+  const rooms = view.rooms.filter((room) => reach.room(room.roomId));
+  const hidden = view.rooms.filter((room) => !reach.room(room.roomId));
+  const sum = hidden.reduce(
+    (acc, room) => ({
+      usd: acc.usd + room.usd,
+      tokens: acc.tokens + room.tokens,
+      unpricedTokens: acc.unpricedTokens + room.unpricedTokens,
+      estimate: acc.estimate || room.estimate,
+    }),
+    { usd: 0, tokens: 0, unpricedTokens: 0, estimate: false },
+  );
+  return {
+    ...view,
+    rooms,
+    ...(sum.usd > 0 || sum.tokens > 0 ? { otherRooms: sum } : {}),
+    limitable: {
+      org: reach.limits.org,
+      rooms: rooms.map((room) => room.roomId),
+      people: view.people
+        .filter((one) => !one.removed && reach.limits.person(one.personId))
+        .map((one) => one.personId)
+        .toSorted(),
+    },
+  };
+}
+
+/**
+ * Who of an organization hears a limit's warning: who sees its usage, and, for a room's limit, reads that room (its name is
+ * in the warning).
+ */
+export function limitAudience(
+  roster: ReadonlyArray<Held & { personId: string }>,
+  notice: Pick<OrgSpendNotice, "scope" | "id">,
+): string[] {
+  return roster
+    .filter((one) => can(one, "org.usage") && (notice.scope !== "room" || can(one, "rooms.read", notice.id ?? "")))
+    .map((one) => one.personId);
+}
 /** What the rooms, the private chats and the bots' tools ask before they run a turn a person started. */
 export type SpendGate = OrgSpend["gate"];

@@ -121,9 +121,10 @@ export type EngineDeps = {
   mayRun?: (room: Room) => string | null;
   /**
    * (stage 3, security) Asked again when a queued message's turn comes: what may have changed while it waited (a switch an admin
-   * turned off, a room the person left). A reason: the message doesn't run. One that can't be checked doesn't run either.
+   * turned off, a room the person left, a role that lost the room). `why`: the message doesn't run; `skipped`, when given, is
+   * the reason the room shows for each bot it was for. One that can't be checked doesn't run either.
    */
-  mayStart?: (room: Room) => Promise<string | null>;
+  mayStart?: (room: Room, turn: RoomTurn) => Promise<{ why: string; skipped?: string } | null>;
   /**
    * (stage 2.11) Why a bot can't run for a person (`shareBlockers`: Codex, Windows, macOS, not isolated, an adopted project,
    * another machine). Empty: it can. Asked for every member a person's message reaches, also those a bot brings in. Without
@@ -1040,10 +1041,16 @@ export function createRoomEngine({
       void drain(roomId);
       return;
     }
-    const refused = mayStart ? await mayStart(room!).catch(() => "couldn't be checked") : null;
+    const refused = mayStart
+      ? await mayStart(room!, turn).catch(() => ({ why: "couldn't be checked", skipped: "not-checked" }))
+      : null;
     if (refused) {
-      log(`[rooms] a queued message didn't run: ${refused}`);
-      await rooms.patchTurn(roomId, turn.id, { status: "failed" }).catch(() => {});
+      log(`[rooms] a queued message didn't run: ${refused.why}`);
+      const { skipped } = refused;
+      const said = skipped
+        ? { skipped: speakersFor(room!, next.message, nameOf).map(({ slug }) => ({ slug, reasons: [skipped] })) }
+        : {};
+      await rooms.patchTurn(roomId, turn.id, { status: "failed", ...said }).catch(() => {});
       if (active.get(roomId)?.turnId === turn.id) active.delete(roomId);
       void drain(roomId);
       return;

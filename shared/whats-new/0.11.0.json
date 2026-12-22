@@ -52,6 +52,10 @@
     {
       "en": "On Windows, signing in to Claude and Codex, Git in the bots' folders and the rules that block files work again.",
       "pt-BR": "No Windows, voltaram a funcionar a entrada no Claude e no Codex, o Git nas pastas dos bots e as regras que bloqueiam arquivos."
+    },
+    {
+      "en": "Closing Kinbot during its very first start can no longer leave an unusable Vault key.",
+      "pt-BR": "Fechar o Kinbot logo na primeira abertura não estraga mais a chave do Cofre."
     }
   ]
 }

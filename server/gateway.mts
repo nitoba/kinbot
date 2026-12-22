@@ -147,6 +147,8 @@ import {
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createFineAccess } from "./fine-access.mts";
+import { carryAsks, createVaultAskStore } from "./vault-asks.mts";
+import { profilePlaces } from "./profile-move-read.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
@@ -4568,6 +4570,11 @@ const fineAccess = createFineAccess({
       ...(subject ? { subject } : {}),
     });
   },
+  loginIds: async () => (await vault.list()).flatMap((item) => (item.type === "login" ? [item.id] : [])),
+  vaultVisible: (req) =>
+    vaultOrganizations.inScope(
+      vaultOrganizations.ownerScope(new URL(req.url ?? "/", "http://gateway").searchParams.get("org")),
+    ),
   send,
   readBody,
   requireJson,
@@ -4787,6 +4794,7 @@ const botTools = createBotTools({
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
+  askUse: fineAccess.askUse, // ("Acesso fino") a login that asks before each use
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
@@ -4878,6 +4886,13 @@ const profileContext = () => ({
   reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
 });
 const profileMove = createProfileMove({
+  // ("Acesso fino") The profile's logins that asked before each use ask here too.
+  carryVaultAsks: (id, ids) =>
+    carryAsks(
+      createVaultAskStore({ file: path.join(profilePlaces(profileRoot, homedir(), id).keysDir, "vault-ask.json") }),
+      fineAccess.vaultAsks,
+      ids,
+    ),
   home: profileRoot,
   osHome: homedir(),
   primaryPort: cfg.port,
@@ -8132,7 +8147,9 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, next);
       });
     }
-    if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
+    // ("Acesso fino") A login's "ask before each use" is fine-access's route, not the Vault's.
+    if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
+      return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;

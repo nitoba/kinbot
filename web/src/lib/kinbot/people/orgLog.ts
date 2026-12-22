@@ -162,6 +162,13 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
         room: room ? roomNamed(details.room) : "",
       });
     }
+    case "vault.use-approved":
+    case "vault.use-denied":
+      return say(kind === "vault.use-approved" ? "orgLog.vault.useApproved" : "orgLog.vault.useDenied", {
+        item,
+        bot,
+        site: details.site ?? "",
+      });
     case "tool.approved":
     case "tool.denied":
     case "tool.level": {

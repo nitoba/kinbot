@@ -414,3 +414,77 @@
     grid-template-columns: minmax(72px, 110px) minmax(0, 1fr);
   }
 }
+
+/* A Vault login that asks before each use: the chip on its row and the panel under it. */
+@layer components {
+  .kin-vault-ask-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .kin-vault-ask-shield {
+    display: none;
+  }
+  .kin-vault-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 16px 14px 66px;
+  }
+  .kin-vault-ask-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--surface-inset);
+    text-align: left;
+  }
+  .kin-vault-ask-row > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .kin-vault-ask-row strong {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .kin-vault-ask-row span,
+  .kin-vault-ask-last {
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  button.kin-vault-ask-row:hover {
+    border-color: var(--edge-hover);
+  }
+  .kin-vault-ask-row .kin-vault-ask-who {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--fg);
+  }
+}
+
+@media (max-width: 640px) {
+  .kin-vault-ask {
+    padding-left: 16px;
+  }
+  /* The row has no room for a chip: the button that opens the panel says it with the shield, in the waiting colour. */
+  .kin-vault-ask-chip,
+  .kin-vault-ask-toggle[data-asks] .kin-vault-ask-open {
+    display: none;
+  }
+  .kin-vault-ask-toggle[data-asks] {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .kin-vault-ask-toggle[data-asks] .kin-vault-ask-shield {
+    display: inline;
+  }
+}

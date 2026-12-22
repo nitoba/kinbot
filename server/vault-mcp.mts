@@ -89,6 +89,16 @@ export interface BotToolsDeps {
    * call to one (`isolation-guard.mts`), from that conversation.
    */
   outside?: (slug: string, server: string, threadId: string) => Promise<string | null>;
+  /**
+   * ("Acesso fino") Before a login is used: a login that asks each time waits here for a person's answer for that one use on
+   * that one site (vault-asks.mts).
+   */
+  askUse?: (
+    slug: string,
+    item: { id: string; title?: string },
+    use: "password" | "username" | "secret-file",
+    site: string,
+  ) => Promise<{ asked: false } | { asked: true; refused: string | null }>;
   /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
   saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
 }
@@ -262,6 +272,7 @@ export function createBotTools({
   extra: extraTools = null,
   guard,
   outside,
+  askUse = async () => ({ asked: false }),
 }: BotToolsDeps) {
   // Files from an earlier run have no timer left to delete them.
   const ready = tokenDir
@@ -386,6 +397,18 @@ export function createBotTools({
           `A lookalike site could take the password. If this really is the same service, ask the user (question tool) to confirm and add this site to the login in Settings › Vault, or to sign in themselves with Take over.`,
       );
     }
+    const asked = await askUse(auth.botSlug, { id: login.id, title: login.title }, field, hostOf(tab.url));
+    if (asked.asked) {
+      if (asked.refused) return toolError(asked.refused);
+      // The person took their time: the page, the login and the bot's right to it are read again, and it must be the same site.
+      const still = await loginFor(args, auth);
+      const now = (await listTabs(args.threadId, environmentId)).find((t) => t.tabId === tab.tabId);
+      const sites = still ? repeatedValues(still, "website") : [];
+      if (!now || hostOf(now.url) !== hostOf(tab.url) || !sites.some((site) => matchesSite(now.url, site)))
+        return toolError(
+          "The page changed while you waited for the approval, so nothing was typed. Open the sign-in page again and ask once more.",
+        );
+    }
     await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value, environmentId });
     log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`, bot.slug);
     return toolJson({
@@ -505,6 +528,18 @@ export function createBotTools({
             );
           if (!login.password) return toolError("That login has no saved token.");
           if (!tokenDir) return toolError("Reading tokens isn't set up on this server.");
+          const asked = await askUse(
+            auth.botSlug,
+            { id: login.id, title: login.title },
+            "secret-file",
+            siteDomain(login.website) || "",
+          );
+          if (asked.asked) {
+            if (asked.refused) return toolError(asked.refused);
+            // Access taken away while the person decided counts.
+            const still = await loginFor(args, auth);
+            if (still?.botCanRead !== true) return toolError("That login can't be read any more.");
+          }
           await ready;
           const file = path.join(tokenDir, randomBytes(16).toString("hex"));
           await fs.writeFile(file, login.password, { mode: 0o600, flag: "wx" });

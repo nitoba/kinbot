@@ -9,6 +9,7 @@ import { gatePrincipalOf } from "./gate.mts";
 import { can } from "./permission-check.mts";
 import { createToolAccess, createToolAccessRoutes, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate } from "./tool-gate.mts";
+import { createVaultAskRoutes, createVaultAskStore, createVaultUseGate } from "./vault-asks.mts";
 import { tr } from "./owner-language.mts";
 import type { Held } from "../shared/permissions.mts";
 import type { LogKind } from "../shared/action-log.mts";
@@ -47,6 +48,9 @@ export type FineAccessDeps = {
     details: Record<string, unknown>,
     subject?: { id?: string; name?: string },
   ) => void;
+  /** Every login in the Vault, and the items the organization of a request holds. */
+  loginIds: () => Promise<readonly string[]>;
+  vaultVisible: (req: IncomingMessage) => (id: string) => boolean;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -178,6 +182,28 @@ export function createFineAccess(deps: FineAccessDeps) {
     },
   });
 
+  const vaultAsks = createVaultAskStore({
+    file: path.join(deps.keysDir, "vault-ask.json"),
+    beforeWrite: deps.checkKeys,
+    log,
+  });
+  const vaultUse = createVaultUseGate({
+    store: vaultAsks,
+    approvals,
+    botName: async (slug) => (await deps.bot(slug).catch(() => null))?.name ?? slug,
+    rooms: deps.guestRooms,
+    holdMs: deps.holdMs,
+  });
+  const vaultRoutes = createVaultAskRoutes({
+    store: vaultAsks,
+    send: deps.send,
+    readBody: deps.readBody,
+    requireJson: deps.requireJson,
+    checkOrigin: deps.checkOrigin,
+    loginIds: deps.loginIds,
+    visible: deps.vaultVisible,
+  });
+
   const approvalRoutes = createCallApprovalRoutes({
     approvals,
     async approver(req) {
@@ -205,7 +231,14 @@ export function createFineAccess(deps: FineAccessDeps) {
       if (request.rule) await access.addRule(request.bot.slug, request.rule, (await deps.ownerName()).trim());
     },
     answered(req, request, decision, always) {
-      if (request.subject.kind !== "tool") return;
+      if (request.subject.kind === "vault")
+        return deps.record(
+          req,
+          request.bot.slug,
+          decision === "approve" ? "vault.use-approved" : "vault.use-denied",
+          { site: request.subject.site },
+          { id: request.subject.itemId, name: request.subject.title },
+        );
       deps.record(req, request.bot.slug, decision === "approve" ? "tool.approved" : "tool.denied", {
         app: request.subject.appName,
         tool: request.subject.toolTitle,
@@ -220,8 +253,13 @@ export function createFineAccess(deps: FineAccessDeps) {
     gate,
     /** The `/up/` side of the gate (t3-tools-proxy.mts). */
     upGate: { server: gate.server, saw: access.sawServer },
+    /** Asked by the Vault's tools before a login is used (vault-mcp.mts). */
+    askUse: vaultUse.use,
+    vaultAsks,
     handle: async (req: IncomingMessage, res: ServerResponse, url: URL) =>
-      (await toolRoutes.handle(req, res, url)) || (await approvalRoutes.handle(req, res, url)),
+      (await toolRoutes.handle(req, res, url)) ||
+      (await approvalRoutes.handle(req, res, url)) ||
+      (await vaultRoutes.handle(req, res, url)),
     seed: () => access.seed(),
     /** Before Kinbot changes what is connected (Executor, MCP servers): what is connected now is written down. */
     baseline: async () => access.baseline(await deps.existingBots()).catch(() => {}),

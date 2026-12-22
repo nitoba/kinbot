@@ -134,6 +134,8 @@ export type MoveDeps = {
     remove: (id: string) => Promise<unknown>;
   };
   access: { set: (slug: string, grant: VaultGrant) => Promise<unknown> };
+  /** ("Acesso fino") The moved logins that asked before each use in the profile ask here too. */
+  carryVaultAsks?: (profileId: string, ids: readonly string[]) => Promise<void>;
   rooms: {
     list: () => Promise<Room[]>;
     get: (id: string) => Promise<Room | null>;
@@ -676,6 +678,11 @@ export function createProfileMove(deps: MoveDeps) {
         for (const item of items)
           if (present.has(item.id) && store.vaultItemOrganization(item.id) !== orgId)
             throw new MoveError("A Vault item of the profile has the same id as one here. Nothing was changed.");
+        // Before the items are here: none of them is ever usable without the switch it had.
+        await deps.carryVaultAsks?.(
+          journal.profile.id,
+          items.map((item) => item.id),
+        );
         await deps.vault.adopt(items, (ids) => {
           for (const id of ids) store.placeVaultItem(id, orgId);
         });

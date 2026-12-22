@@ -102,6 +102,9 @@ export const LOG_KINDS = {
   "vault.imported": { category: "vault", details: ["count"] },
   "vault.exported": { category: "vault", details: [] },
   "vault.granted": { category: "vault", details: ["count", "all"] },
+  // ("Acesso fino") One use of a login by a bot, answered. Never a value.
+  "vault.use-approved": { category: "vault", details: ["bot", "site"] },
+  "vault.use-denied": { category: "vault", details: ["bot", "site"] },
   "connection.connected": { category: "connections", details: ["connection"] },
   "connection.disconnected": { category: "connections", details: ["connection"] },
   "routine.created": { category: "routines", details: ["bot"] },

@@ -334,6 +334,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/to-read", unscoped("personal.use")],
   ["/api/usage/bots", unscoped("app.manage")],
   ["/api/vault", inQuery("vault.manage")],
+  ["/api/vault-asks", inQuery("vault.manage")],
+  ["/api/vault-asks/reset", unscoped("vault.manage")],
   ["/api/vault/", unscoped("vault.manage")],
   ["/api/vault/export.csv", inQuery("vault.manage")],
   ["/api/vault/import", inQuery("vault.manage")],
@@ -385,6 +387,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
   [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
   [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
+  [/^\/api\/vault\/([\w-]{1,64})\/ask$/u, ofVaultItem("vault.manage")], // ("Acesso fino") a login that asks before each use
   // Private chats (private-chat-route-classes.mts).
   ...PRIVATE_CHAT_ROUTES,
   // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.

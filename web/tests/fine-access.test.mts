@@ -1,7 +1,7 @@
 // "Acesso fino" on screen: a bot's Apps and tools page, and the card of an exact call. Driven as a person does it, in happy-dom,
 // against the gateway's own routes over real HTTP. No assertion compares a DOM element itself; they read text, attributes and counts.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { after, afterEach, before, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 import { createCallApprovalRoutes, createCallApprovals } from "../../server/call-approvals.mts";
 import { changes, toolSubject } from "../../server/call-subject.mts";
+import { createVaultAskRoutes, createVaultAskStore } from "../../server/vault-asks.mts";
 import {
   createToolAccess,
   createToolAccessRoutes,
@@ -21,6 +22,7 @@ import type { ToolFacts } from "../../shared/tool-access.mts";
 type Mod = {
   BotAppsPage: unknown;
   CallRequests: unknown;
+  VaultAskHarness: unknown;
   useApp: { setState: (patch: object) => void };
   useCallApprovals: { setState: (patch: object) => void };
 };
@@ -28,6 +30,7 @@ const env = await moduleEnv<Mod>(
   "fine-access-ui",
   (path) => `export { BotAppsPage } from ${path("components/kinbot/BotApps.tsx")};
              export { CallRequests } from ${path("components/kinbot/CallApprovalCard.tsx")};
+             export { VaultAskHarness } from ${path("components/kinbot/VaultAsk.tsx")};
              export { useCallApprovals } from ${path("lib/kinbot/callApprovals.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
@@ -72,11 +75,17 @@ const approvalRoutes = createCallApprovalRoutes({
   ...common,
 });
 const answer: { status: number | null } = { status: null };
+const extra: { handle?: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<boolean> } = {};
 const gateway = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   if (answer.status) return json(res, answer.status, { error: "no" });
   void (async () => {
-    if (!(await toolRoutes.handle(req, res, url)) && !(await approvalRoutes.handle(req, res, url))) json(res, 404, {});
+    if (
+      !(await toolRoutes.handle(req, res, url)) &&
+      !(await approvalRoutes.handle(req, res, url)) &&
+      !(await extra.handle?.(req, res, url))
+    )
+      json(res, 404, {});
   })();
 });
 let base = "";
@@ -94,7 +103,12 @@ beforeEach(() => {
   answer.status = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith("/api/bots/") || url.startsWith("/api/call-approvals") || url.startsWith("/api/tool-access"))
+    if (
+      url.startsWith("/api/bots/") ||
+      url.startsWith("/api/call-approvals") ||
+      url.startsWith("/api/tool-access") ||
+      url.startsWith("/api/vault")
+    )
       return realFetch(base + url, { ...init, signal: undefined });
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
@@ -307,4 +321,26 @@ test("the Always of a bot is listed on its page and can be removed", async () =>
   await env.click(env.buttonNamed("Remove"));
   await until(() => !text().includes("Always allowed"), "removed");
   assert.deepEqual((await access.view("atlas", false)).apps[0]!.always, []);
+});
+
+test("a Vault login's switch: turned on it says it asks and who approves; unreadable, only starting over helps", async () => {
+  const store = createVaultAskStore({ file: join(folder, "vault-ask.json") });
+  const vaultRoutes = createVaultAskRoutes({ store, ...common, loginIds: async () => ["bank"] });
+  extra.handle = vaultRoutes.handle;
+  await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
+  const toggle = () => document.querySelector('[role="switch"]')!;
+  await until(() => toggle().getAttribute("aria-checked") === "false" && !toggle().hasAttribute("disabled"), "off");
+  await env.click(toggle());
+  await until(() => toggle().getAttribute("aria-checked") === "true", "on");
+  assert.ok(text().includes("Asks approval"));
+  assert.ok(text().includes("Admins and you"));
+  assert.equal(await store.asks("bank"), true);
+  await env.unmount();
+  writeFileSync(join(folder, "vault-ask.json"), "{ broken");
+  await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
+  await until(() => text().includes("Kinbot can't read which logins ask"), "the problem");
+  assert.ok(toggle().hasAttribute("disabled"));
+  await env.click(env.buttonNamed("Start over with every login asking"));
+  await until(() => !text().includes("Kinbot can't read which logins ask"), "fixed");
+  assert.equal(toggle().getAttribute("aria-checked"), "true");
 });

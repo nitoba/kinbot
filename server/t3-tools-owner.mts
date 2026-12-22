@@ -6,7 +6,7 @@ import type { T3ToolContext } from "./t3-tools-rules.mts";
 type Thread = {
   id: string;
   projectId?: string | null;
-  lineage?: { parentThreadId?: string | null } | null;
+  lineage?: { parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean } | null;
   modelSelection?: unknown;
 };
 type Project = {
@@ -77,6 +77,18 @@ export function createT3Ownership({
     );
   };
 
+  /** A thread and those it was started from, up to the first; empty when one of them isn't there. */
+  async function chain(id: string): Promise<Thread[]> {
+    const found: Thread[] = [];
+    for (let next: string | null | undefined = id; next;) {
+      const at: Thread | undefined = await thread(next);
+      if (!at || found.includes(at)) return [];
+      found.push(at);
+      next = at.lineage?.parentThreadId;
+    }
+    return found;
+  }
+
   async function ownsThread(projectId: string | null, id: string): Promise<boolean> {
     const seen = new Set<string>();
     if (!projectId) return false;
@@ -113,6 +125,7 @@ export function createT3Ownership({
   }
 
   return {
+    chain,
     /** The bot a session is: the one whose folder it starts in, else (a worktree) the one whose project its thread is in. */
     async botOf(cwd: string, threadId: string): Promise<ToolsBot | null> {
       const own = (await bots()).filter((bot) => !bot.adopted); // A project's sessions are the owner's too: left as they are

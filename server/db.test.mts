@@ -160,3 +160,29 @@ test("SQLite-backed stores handle concurrent writes cleanly", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Vault lines once kept as a bot called vault's are nobody's after an update; that bot's own stay", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-db-audit-"));
+  try {
+    const file = path.join(dir, "kinbot.db");
+    const db = createDatabase(file);
+    const add = (botSlug: string, action: string, target: string) =>
+      db.recordAudit({ botSlug, action, target, status: "ok" });
+    add("vault", "filled", "password for login 1 on github.com, bot scout");
+    add("vault", "didn't", "save a login for bot scout: no");
+    add("vault", "filled", "password for login 2 on github.com, bot vault");
+    add("vault", "vault_list", "refused in a person's turn");
+    add("scout", "saved", "contact 3, bot scout");
+    db.close();
+    const again = createDatabase(file);
+    assert.deepEqual(
+      again.listAudit({ botSlug: "vault" }).map((row) => row.target),
+      ["refused in a person's turn", "password for login 2 on github.com, bot vault"],
+    );
+    assert.equal(again.listAudit({ botSlug: "scout" }).length, 1);
+    assert.equal(again.listAudit({}).length, 5, "none is lost");
+    again.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

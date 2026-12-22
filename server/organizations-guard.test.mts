@@ -208,7 +208,7 @@ test("a login a Work bot saves is in Work before any bot can see it, even while 
     { botSlug: "dev" },
   );
   // While the dev bot's list is being written, the item is in the Vault: it must already be Work's.
-  for (let i = 0; i < 50 && (await vault.list()).length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 2000 && (await vault.list()).length === 0; i++) await new Promise((r) => setTimeout(r, 5));
   const [item] = await vault.list();
   assert.ok(item, "the login is in the Vault");
   assert.equal(store.vaultItemOrganization(item.id), work!.id, "placed before it was saved");

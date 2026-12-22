@@ -42,8 +42,10 @@ import {
   PERSON_MESSAGE,
   personAttached,
   personFilesOnly,
+  PRIVATE_FILES,
   privateIntro,
   privateWrote,
+  quietPiece,
 } from "./room-preamble.mts";
 import {
   RoomsError,
@@ -64,6 +66,7 @@ import {
   type SpendRefusalReason,
   type TurnAttribution,
 } from "../shared/room-people.mts";
+import { onCodex, quiet, unquiet } from "../shared/prompt-words.mts";
 import { turnsFromProjection, type UsageProjection } from "./bot-usage.mts";
 import { liveRunFromProjection, type LiveProjection, type LiveTurn } from "./spend-live.mts";
 
@@ -117,6 +120,11 @@ export type EngineDeps = {
   userName?: () => string | undefined | Promise<string | undefined>;
   /** (#125) Picks who answers a message that names nobody, when the room is set to "The router picks". */
   router?: Pick<RoomRouter, "route">;
+  /**
+   * Whether nobody but the server owner reads this room: only there does what they write reach Claude as typed (`promptFor`). Without
+   * it, or when it can't be told, other people do.
+   */
+  ownerOnly?: (room: Room) => Promise<boolean>;
   /** (#306) Why the room can't run now (a member outside its organization), or null. Asked before each message is taken. */
   mayRun?: (room: Room) => string | null;
   /**
@@ -269,19 +277,26 @@ export function rotateSpeakers(members: RoomMember[], by: number): RoomMember[] 
   return [...members.slice(offset), ...members.slice(0, offset)];
 }
 
-/** The framed prompt: who the Bot is in this room, and what just happened. */
+/**
+ * The framed prompt: who the Bot is in this room, and what just happened. Everything in it is only words (`quiet`): a person's message,
+ * the history, the bots' answers that may repeat them, every name. So are the owner's own in a room other people read, where a file they
+ * name with `@` would be put whole in a conversation everybody there talks to; the bot can still open it when asked. Only what the owner
+ * writes now, in a room that is theirs alone (`ownerOnly`), goes as typed.
+ */
 export function promptFor({
   room,
   member,
   message,
   lines,
   nameOf = nameOfSlug,
+  ownerOnly = false,
 }: {
   room: Room;
   member: RoomMember;
   message: RoomMessage;
   lines: string[];
   nameOf?: (slug: string) => string;
+  ownerOnly?: boolean;
 }): string {
   const others = room.members
     .filter((candidate) => candidate.slug !== member.slug)
@@ -323,12 +338,20 @@ export function promptFor({
           ? personFilesOnly(who)
           : FILES_ONLY
       : "";
+  const typed = ownerOnly && !fromKey && !guest && !mine ? asked : null;
+  const runs = onCodex(member.model);
+  const prompt = (parts: string[]) =>
+    parts
+      .filter((part) => part !== "")
+      .map((part) => (part === typed ? part : quietPiece(part, runs)))
+      .join("\n\n");
   if (mine) {
     // (stage 3) A private chat: the frame's header, then the private rules instead of the room's. The person is always a guest.
     const label = who || `${mine.personName || "someone"} (Member)`;
-    return [
+    return prompt([
       roomHeader("Private chat", label),
       privateIntro(nameOf(member.slug), label),
+      PRIVATE_FILES,
       guest ? personTurn(who) : "",
       body,
       quote,
@@ -336,27 +359,23 @@ export function promptFor({
       guest ? privateWrote(who) : "",
       asked,
       turnLine(nameOf(member.slug)),
-    ]
-      .filter((part) => part !== "")
-      .join("\n\n");
+    ]);
   }
-  return [
+  return prompt([
     header,
     intro,
     guest ? personTurn(who) : "",
     guest ? PERSON_ADDRESS : USER_ADDRESS,
     about,
     mode,
-    discussionHint(room),
+    discussionHint(room), // One line on discussions
     body,
     quote,
     attached,
     wrote,
     asked,
     turnLine(nameOf(member.slug)),
-  ] // One line on discussions
-    .filter((part) => part !== "")
-    .join("\n\n");
+  ]);
 }
 
 /**
@@ -388,7 +407,7 @@ export function crossMentions(
 /** The files T3 reports on the user message it stored, after claiming a copy for that thread. */
 function claimedAttachments(value: unknown): RoomAttachment[] {
   try {
-    return validateAttachments(value);
+    return validateAttachments(value).map((file) => ({ ...file, name: unquiet(file.name) }));
   } catch {
     return [];
   }
@@ -406,6 +425,7 @@ export function createRoomEngine({
   withAccess,
   userName,
   router,
+  ownerOnly,
   mayRun,
   mayStart,
   guestBlockers,
@@ -617,6 +637,7 @@ export function createRoomEngine({
       if (!names.has(former.slug) && former.name) names.set(former.slug, former.name);
     const launchDefaults = await defaults();
     const history = await readHistory(room);
+    const alone = (await ownerOnly?.(room).catch(() => false)) ?? false;
     const started = nowMs();
     // Two clocks: one message may not hold the room forever, and each member gets its own wait.
     const turnDeadline = started + room.settings.turnDeadlineMin * 60_000;
@@ -708,8 +729,15 @@ export function createRoomEngine({
             type: "message.dispatch",
             threadId: member.threadId,
             messageId,
-            text: promptFor({ room, member, message, lines: [...linesFor(room, member, before), ...floor], nameOf }),
-            attachments: files,
+            text: promptFor({
+              room,
+              member,
+              message,
+              lines: [...linesFor(room, member, before), ...floor],
+              nameOf,
+              ownerOnly: alone,
+            }),
+            attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
             // Start over: the member's next message opens a new provider session. T3 refuses this
             // while the last session still runs background work; the failed part says so below.
             ...(member.fresh === true ? { freshContext: true } : {}),

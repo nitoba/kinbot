@@ -275,6 +275,8 @@ export function createRoutineGate({
       if (timer) clearInterval(timer);
       timer = null;
     },
+    /** The routines whose check is running now. */
+    checking: () => [...running],
     /** The task ids held now, with the time each was held for. */
     held: () => Object.fromEntries(Object.entries(state.holds).map(([id, hold]) => [id, hold.slot])),
     /** The bot's side: write, read or remove a routine's check (`routine_check_*`). */

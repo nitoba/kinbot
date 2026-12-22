@@ -6,6 +6,7 @@ import path from "node:path";
 import type { Bot, BotPatch } from "./main-bot.mts";
 import type { Machine } from "./machines.mts";
 import type { T3ThreadProjection } from "./t3-adapter.mts";
+import { onCodex, quiet } from "../shared/prompt-words.mts";
 
 export type BotPlacementRole = "active" | "standby" | "moved_away" | "superseded";
 export type BotPlacement = {
@@ -259,7 +260,13 @@ export function buildFailoverPrompt(
     `Your workspace files, AGENTS.md, standing instructions, and memory/MEMORY.md are synced locally.`,
   ];
   if (snapshot) {
-    parts.push("", "Recent conversation context from before the host went offline:", "---", snapshot.trim(), "---");
+    parts.push(
+      "",
+      "Recent conversation context from before the host went offline:",
+      "---",
+      quiet(snapshot.trim(), onCodex(bot.model)),
+      "---",
+    );
   }
   if (userMessage?.trim()) {
     parts.push("", "New message from the user:", userMessage.trim());

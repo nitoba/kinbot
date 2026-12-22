@@ -16,6 +16,7 @@ import type {
 } from "../shared/room-people.mts";
 import { chainReply, isPass, recordedRoomReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import type { Room, RoomRun, RoomTurn } from "./rooms.mts";
+import { unquiet } from "../shared/prompt-words.mts";
 
 /** A bot's face, as the room's members show it. */
 export type Face = { name: string; label?: string; color?: string; shape?: string; avatarImage?: string | null };
@@ -46,7 +47,7 @@ const fileUrl = (roomId: string, key: string) =>
 
 /** A file name that is only a name: no folders, no control characters. */
 export function plainName(value: unknown): string {
-  const text = typeof value === "string" ? value : "";
+  const text = typeof value === "string" ? unquiet(value) : "";
   const base = text.split(/[\\/]/).pop() ?? "";
   const clean = base
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")

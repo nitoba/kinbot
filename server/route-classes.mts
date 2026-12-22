@@ -314,6 +314,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/router/test", unscoped("app.manage")],
   ["/api/routine-alerts", unscoped("routines.manage")],
   ["/api/routine-alerts/", unscoped("routines.manage")],
+  ["/api/routine-authors", unscoped("routines.manage")],
+  ["/api/routine-authors/", unscoped("routines.manage")],
   ["/api/routine-checks", unscoped("routines.manage")],
   ["/api/routine-checks/", unscoped("routines.manage")],
   ["/api/routine-history", unscoped("routines.manage")],

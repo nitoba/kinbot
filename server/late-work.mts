@@ -1,0 +1,365 @@
+// The work a person started that is still going when no message of theirs is being answered (organizations stage 4): a routine's run
+// (`routine-authors.mts`), a helper that outlived the turn, a member's run the room stopped waiting for, and a conversation that woke by
+// itself (a background command, a watch). Read from T3 when a tool that needs a role is called, and only for a bot that has such work.
+//
+// - T3's tools say which conversation calls (`caller`): only what that one is doing counts.
+// - The bot's own server and Executor can't tell, so what the bot is doing anywhere counts, but for a conversation that only waits for
+//   an answer: it does nothing until then, and an unanswered question would hold the bot for everybody. Answered, it counts again.
+// - A run says whose it is when a room, a routine or its writer is on record. One that isn't may be anybody's who ever used that
+//   conversation, however long ago; in a room nobody is on record for, anybody's who may read it. That is `UNKNOWN` when it can't be
+//   told, which refuses, and never the owner's.
+import type { GuestTurn } from "./guest-turn-tools.mts";
+import { isGuest, readAuthor, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
+import type { LeftThreads } from "./left-threads.mts";
+import { CLOCKS_MS, type RoutineAuthors } from "./routine-authors.mts";
+import { didNothing } from "../shared/turn.mts";
+
+type Run = {
+  slug: string;
+  runId?: string | null;
+  messageId?: string;
+  replyRunId?: string;
+  chainRunIds?: string[];
+  childThreadIds?: string[];
+};
+export type LateRoom = {
+  id: string;
+  parentId?: string | null;
+  members: ReadonlyArray<{ slug: string; threadId?: string | null }>;
+  formerMembers?: ReadonlyArray<{ slug: string; threadId?: string | null }>;
+  privateChat?: unknown;
+  /** Who wrote the messages the room no longer has (a start over, the oldest ones). Missing: a room from before this was kept. */
+  spokeBefore?: readonly unknown[];
+  turns: ReadonlyArray<{ at?: string; status: string; author?: unknown; fromKey?: string; runs?: ReadonlyArray<Run> }>;
+};
+type Lineage = { parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean };
+export type LateThread = {
+  id: string;
+  projectId?: string | null;
+  status?: string;
+  activityRunStatus?: string | null;
+  activeRunId?: string | null;
+  lineage?: Lineage | null;
+  /** What it waits on the person for. `blocking: false`: it goes on meanwhile. */
+  pendingRuntimeRequest?: { kind?: unknown; blocking?: boolean } | null;
+};
+type Message = {
+  id?: unknown;
+  runId?: unknown;
+  scheduledTaskId?: unknown;
+  createdBy?: unknown;
+  creationSource?: unknown;
+};
+type LateRun = { id?: unknown; status?: unknown; userMessageId?: unknown; requestedAt?: unknown };
+export type LateProjection = {
+  runs?: LateRun[] | null;
+  messages?: Message[] | null;
+  turnItems?:
+    { type?: unknown; runId?: unknown; childThreadId?: unknown; status?: unknown; toolName?: unknown }[] | null;
+} | null;
+
+/** Whose a piece of work is: these people's, the server owner's, or nobody can say. */
+type Whose = GuestTurn[] | "owner" | typeof UNKNOWN;
+const UNKNOWN = "unknown";
+
+const LIVE = new Set(["running", "waiting", "starting", "preparing"]);
+const isLive = (thread: LateThread) => LIVE.has(thread.activityRunStatus ?? thread.status ?? "");
+
+/** Throws when nobody can say. */
+const peopleIn = (whose: Whose): GuestTurn[] => {
+  if (whose === UNKNOWN) throw new Error("Kinbot can't tell whose this work is.");
+  return whose === "owner" ? [] : whose;
+};
+const orOwner = (found: GuestTurn[]): Whose => (found.length ? found : "owner");
+/** The runs going on in a thread; with none T3 names, the newest. */
+function going(thread: LateThread, runs: readonly LateRun[]) {
+  const live = runs.filter((run) => run.id === thread.activeRunId || LIVE.has(String(run.status)));
+  return live.length ? live : runs.slice(-1);
+}
+const scheduledIn = (messages: readonly Message[], run: LateRun) =>
+  messages.filter(
+    (message) =>
+      typeof message?.scheduledTaskId === "string" &&
+      message.scheduledTaskId &&
+      (message.id === run.userMessageId || (run.id !== undefined && message.runId === run.id)),
+  );
+
+/**
+ * Whether a thread only waits for the person's answer. A tool, a command or a script still running beside the question may call the
+ * bot's server, so with one it doesn't. The one an approval is about is on T3's list as running too.
+ */
+function parked(thread: LateThread, seen: LateProjection): boolean {
+  const asks = thread.pendingRuntimeRequest;
+  if (!asks || asks.blocking === false || !seen) return false;
+  const live = new Set(going(thread, seen.runs ?? []).map((run) => run.id));
+  const working = (seen.turnItems ?? []).filter(
+    (item) =>
+      live.has(item.runId) &&
+      (item.status === "running" || item.status === "pending") &&
+      item.type !== "subagent" && // Its own thread counts by itself
+      !/^AskUserQuestion$|request_secret$/.test(String(item.toolName ?? "")) &&
+      !didNothing(item.type),
+  );
+  return working.length <= (asks.kind === "user_input" ? 0 : 1);
+}
+
+export function createLateWork({
+  rooms,
+  routines,
+  checking = () => [],
+  threads,
+  projectOf,
+  projection,
+  readers = async () => null,
+  roleOf = () => null,
+  onlyOwner = () => false,
+  left,
+  mainOf = async () => null,
+}: {
+  rooms: () => Promise<readonly LateRoom[]>;
+  routines: Pick<RoutineAuthors, "concerns" | "whoseRun" | "asAuthor" | "whoseCheck">;
+  /** The routines whose check is running now. */
+  checking?: () => readonly string[];
+  /** Every thread T3 has, helpers too, as they are now. */
+  threads: () => Promise<readonly LateThread[]>;
+  projectOf: (slug: string) => Promise<string | null>;
+  projection: (threadId: string) => Promise<LateProjection>;
+  /** The people who may read a room now, the server owner not among them; null when that can't be told. */
+  readers?: (room: LateRoom) => Promise<readonly MessageAuthor[] | null>;
+  /** The role a person has now where this bot is. */
+  roleOf?: (personId: string, slug: string) => MessageAuthor["role"];
+  /** Whether nobody but the server owner ever had an account here: then a room with nobody on record had nobody else. */
+  onlyOwner?: () => boolean;
+  /** The conversations T3 kept of rooms that are gone: nobody knows any more who they were for. */
+  left?: Pick<LeftThreads, "has" | "of" | "lost">;
+  /** The bot's main conversation: the owner's, whatever is on record of the others. */
+  mainOf?: (slug: string) => Promise<string | null>;
+}) {
+  const ofRoutine = (author: Parameters<RoutineAuthors["asAuthor"]>[0], threadId: string | null): GuestTurn => ({
+    author: routines.asAuthor(author),
+    roomId: null,
+    privateChat: false,
+    orgId: author.orgId,
+    threadId,
+  });
+
+  /** What the rooms and T3 say of this bot's conversations now; null when it never worked for a person. */
+  async function lookUp(slug: string) {
+    /** What a run, a message or a helper's thread the rooms recorded was for; null, the owner's. */
+    const recorded = new Map<string, GuestTurn | null>();
+    const roomOf = new Map<string, LateRoom>();
+    let concerned = routines.concerns(slug);
+    const alone = onlyOwner();
+    const inRoom = (room: LateRoom, author: MessageAuthor, threadId: string | null): GuestTurn => {
+      const orgId = (room.privateChat as { orgId?: unknown } | undefined)?.orgId;
+      return room.privateChat
+        ? {
+            author,
+            roomId: null,
+            privateChat: true,
+            orgId: typeof orgId === "string" && orgId ? orgId : null,
+            threadId,
+          }
+        : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null, threadId };
+    };
+    for (const room of await rooms()) {
+      const own = [...room.members, ...(room.formerMembers ?? [])].filter((member) => member.slug === slug);
+      if (!own.length) continue;
+      for (const { threadId } of own) if (threadId) roomOf.set(threadId, room);
+      if (room.privateChat || room.spokeBefore?.length || (!room.spokeBefore && !alone)) concerned = true;
+      for (const turn of room.turns) {
+        const author = turnAuthor(room, turn);
+        const guest = isGuest(author) ? inRoom(room, author, own[0]!.threadId ?? null) : null;
+        if (guest) concerned = true;
+        for (const run of (turn.runs ?? []).filter((one) => one.slug === slug))
+          for (const id of [
+            run.runId,
+            run.messageId,
+            run.replyRunId,
+            ...(run.chainRunIds ?? []),
+            ...(run.childThreadIds ?? []),
+          ])
+            if (id) recorded.set(id, guest);
+      }
+    }
+    const orphan = (id: string) => !alone && left?.has(id) === true && !roomOf.has(id);
+    if (!alone && left?.of(slug)) concerned = true;
+    if (!concerned) return null;
+
+    const [all, projectId] = await Promise.all([threads(), projectOf(slug)]);
+    /**
+     * With the list of the rooms' left conversations lost: whether this one, of no room there is, is known not to be one. The bot's main
+     * one; or one the owner or a routine began, and Kinbot, who writes a room's messages, never wrote in.
+     */
+    const accounted = async (threadId: string, seen: LateProjection) => {
+      if (roomOf.has(threadId) || (await mainOf(slug)) === threadId) return true;
+      const began = (seen?.runs ?? [])
+        .toSorted((a, b) => Date.parse(String(a.requestedAt ?? "")) - Date.parse(String(b.requestedAt ?? "")) || 0)
+        .map((run) => (seen?.messages ?? []).find((one) => one?.id === run.userMessageId));
+      const first = began[0];
+      return (
+        (first?.createdBy === "user" || Boolean(first?.scheduledTaskId)) &&
+        !began.some((one) => one?.creationSource === "server" && !one.scheduledTaskId)
+      );
+    };
+    const byId = new Map(all.map((thread) => [thread.id, thread]));
+    const read = new Map<string, Promise<LateProjection>>();
+    const seenOf = (threadId: string) => {
+      if (!read.has(threadId)) read.set(threadId, projection(threadId));
+      return read.get(threadId)!;
+    };
+    /** A helper and those above it, up to the conversation it was started in. A side chat or a copy is a conversation of its own. */
+    const chainOf = (thread: LateThread) => {
+      const chain = [thread.id];
+      for (let at: LateThread | undefined = thread; at;) {
+        const { parentThreadId: parent, relationshipToParent: how = "subagent", sideChat } = at.lineage ?? {};
+        if (!parent || sideChat || how !== "subagent" || chain.includes(parent)) break;
+        chain.push(parent);
+        at = byId.get(parent);
+      }
+      return chain;
+    };
+    const scheduled = (messages: readonly Message[], runs: readonly LateRun[], threadId: string): GuestTurn[] =>
+      messages.flatMap((message) => {
+        const run = runs.find((one) => one.id === message.runId || one.userMessageId === message.id);
+        return routines
+          .whoseRun(
+            message.scheduledTaskId as string,
+            { messageId: typeof message.id === "string" ? message.id : null, requestedAt: run?.requestedAt },
+            slug,
+          )
+          .map((author) => ofRoutine(author, threadId));
+      });
+
+    /** Everyone a conversation ever worked for: what it does on its own now may be any of theirs. */
+    async function everyone(threadId: string, seen: LateProjection): Promise<Whose> {
+      const sent = (seen?.messages ?? []).filter(
+        (one) => typeof one?.scheduledTaskId === "string" && one.scheduledTaskId,
+      );
+      const people = scheduled(sent, seen?.runs ?? [], threadId);
+      const room = roomOf.get(threadId);
+      if (!room) return orOwner(people);
+      const mark = room.privateChat as { personId?: unknown; personName?: unknown } | undefined;
+      if (mark) {
+        if (typeof mark.personId !== "string" || !mark.personId) return UNKNOWN;
+        const name = typeof mark.personName === "string" ? mark.personName : "";
+        const role = roleOf(mark.personId, slug);
+        return [...people, inRoom(room, { personId: mark.personId, name, serverOwner: false, role }, threadId)];
+      }
+      const spoke = [
+        ...room.turns
+          // A run on its way isn't on record yet: it is one of the turns going on.
+          .filter((turn) => turn.status === "running" || turn.runs?.some((run) => run.slug === slug))
+          .map((turn) => turnAuthor(room, turn)),
+        ...(room.spokeBefore ?? []).map(readAuthor),
+      ];
+      people.push(...spoke.filter(isGuest).map((author) => inRoom(room, author, threadId)));
+      // A room from before `spokeBefore` was kept: a run older than its messages says it had others, by nobody knows whom.
+      const first = Math.min(...room.turns.map(({ at }) => Date.parse(at ?? "")).filter(Number.isFinite));
+      const older = (seen?.runs ?? []).some((run) => Date.parse(String(run.requestedAt ?? "")) < first - CLOCKS_MS);
+      if (room.spokeBefore || (spoke.length && !older)) return orOwner(people);
+      const may = await readers(room);
+      return may?.length ? [...people, ...may.map((author) => inRoom(room, author, threadId))] : UNKNOWN;
+    }
+
+    async function ofRun(threadId: string, run: LateRun, seen: LateProjection): Promise<Whose> {
+      const messages = seen?.messages ?? [];
+      const sent = scheduledIn(messages, run);
+      if (sent.length) {
+        const people = scheduled(sent, seen?.runs ?? [], threadId);
+        return people.length ? people : "owner";
+      }
+      const known = [run.id, run.userMessageId].find((id) => typeof id === "string" && recorded.has(id)) as string;
+      if (known) {
+        const who = recorded.get(known);
+        return who ? [{ ...who, threadId }] : "owner";
+      }
+      // Typed by the owner, the only one with T3's page. In a room's thread Kinbot writes too, and what it wrote may be forgotten.
+      if (!roomOf.has(threadId) && messages.find((one) => one?.id === run.userMessageId)?.createdBy === "user")
+        return "owner";
+      return everyone(threadId, seen);
+    }
+
+    /** Whose what a thread does now is. */
+    async function ofThread(thread: LateThread): Promise<Whose> {
+      const chain = chainOf(thread);
+      const helper = chain.find((id) => recorded.has(id));
+      if (helper) {
+        const who = recorded.get(helper);
+        return who ? [{ ...who, threadId: thread.id }] : "owner";
+      }
+      if (chain.some(orphan)) return UNKNOWN;
+      const root = chain.at(-1)!;
+      const seen = await seenOf(root);
+      if (!seen) return UNKNOWN;
+      if (!alone && left?.lost && !(await accounted(root, seen))) return UNKNOWN;
+      let runs: readonly LateRun[] = going(thread, seen?.runs ?? []);
+      if (chain.length > 1) {
+        // A helper no room recorded, a routine's or the owner's: T3 says which run started it.
+        const from = seen?.turnItems?.find((item) => item?.type === "subagent" && item.childThreadId === chain.at(-2));
+        runs = (seen?.runs ?? []).filter((run) => from && run.id === from.runId);
+      }
+      if (!runs.length) return everyone(root, seen);
+      const found: GuestTurn[] = [];
+      for (const run of runs) {
+        const whose = await ofRun(root, run, seen);
+        if (whose === UNKNOWN) return UNKNOWN;
+        if (whose !== "owner") found.push(...whose);
+      }
+      return found.length ? found : "owner";
+    }
+    const isBots = (thread: LateThread) =>
+      chainOf(thread).some(
+        (id) => roomOf.has(id) || recorded.has(id) || (projectId && byId.get(id)?.projectId === projectId),
+      );
+    return { all, byId, seenOf, ofThread, isBots };
+  }
+
+  /**
+   * Every person whose work this bot may be doing now, besides the rooms' running turns, and the conversations that only wait for an
+   * answer. Throws when it can't be told.
+   */
+  async function working(slug: string): Promise<{ turns: GuestTurn[]; parked: ReadonlySet<string> }> {
+    const turns = checking().flatMap((id) =>
+      routines
+        .whoseCheck(id)
+        .filter((author) => author.bot === slug)
+        .map((author) => ofRoutine(author, null)),
+    );
+    const waiting = new Set<string>();
+    const now = await lookUp(slug);
+    await Promise.all(
+      (now?.all ?? [])
+        .filter((thread) => isLive(thread) && now!.isBots(thread))
+        .map(async (thread) => {
+          if (thread.pendingRuntimeRequest && parked(thread, await now!.seenOf(thread.id))) waiting.add(thread.id);
+          else turns.push(...peopleIn(await now!.ofThread(thread)));
+        }),
+    );
+    return { turns, parked: waiting };
+  }
+
+  /** Every person the conversation `caller` is working for now. Throws when it can't be told. */
+  async function calling(slug: string, caller: string): Promise<GuestTurn[]> {
+    const now = await lookUp(slug);
+    if (!now) return [];
+    const thread = now.byId.get(caller);
+    return peopleIn(thread ? await now.ofThread(thread) : UNKNOWN);
+  }
+
+  /** The runs these routines have going now. A thread that can't be read is left for the next time. */
+  async function runsOf(ids: ReadonlySet<string>, projects: ReadonlySet<string>) {
+    const found: { threadId: string; runId: string }[] = [];
+    for (const thread of (await threads()).filter((one) => isLive(one) && projects.has(one.projectId ?? ""))) {
+      const seen = await projection(thread.id).catch(() => null);
+      for (const run of going(thread, seen?.runs ?? []))
+        if (
+          typeof run.id === "string" &&
+          scheduledIn(seen?.messages ?? [], run).some((message) => ids.has(message.scheduledTaskId as string))
+        )
+          found.push({ threadId: thread.id, runId: run.id });
+    }
+    return found;
+  }
+  return { working, calling, runsOf };
+}

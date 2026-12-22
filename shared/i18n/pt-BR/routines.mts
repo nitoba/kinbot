@@ -147,6 +147,15 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.paused.body": "Ela não executa até você retomar.",
   "routines.paused.webhook": "As chamadas ao endereço são ignoradas enquanto ela está pausada.",
   "routines.paused.resume": "Voltar a executar",
+  "routines.access.title": "Pausada: quem a pediu perdeu o acesso",
+  "routines.access.left":
+    "{name} pediu esta rotina e não está mais na organização. Assuma e ela executa com as suas permissões.",
+  "routines.access.noPermission":
+    "{name} pediu esta rotina e não pode mais gerenciar rotinas. Assuma e ela executa com as suas permissões.",
+  "routines.access.takeOver": "Assumir",
+  "routines.access.done": "{title} agora é sua",
+  "routines.access.failed": "Não deu para assumir {title}",
+  "routines.access.runsFor": "executa com as permissões de {name}",
   "routines.blocked.title": "Esta rotina não pode executar",
   "routines.where.chat": "Na conversa de {bot}",
   "routines.where.newThread": "Uma conversa nova a cada execução",
@@ -293,6 +302,7 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.everyShort.minute": "a cada {count} min",
   "routines.next.missed": "perdida",
   "routines.next.paused": "pausada",
+  "routines.next.pausedAccess": "pausada: {name} perdeu o acesso",
   "routines.next.pausedLimit": "pausada pelo limite",
   "routines.week.ran": "Executou",
   "routines.week.waiting": "Espera você",

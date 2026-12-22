@@ -17,6 +17,7 @@ import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
+import { handleRoutineAuthors } from "./routine-authors.mts";
 import { createT3Watch } from "./action-log-t3.mts";
 import { upgradeT3 } from "./t3-proxy.mts";
 import { routineChange } from "./t3-tools-proxy.mts";
@@ -208,6 +209,28 @@ test("a bot's routines, card refreshes and Vault saves are its own doing", async
   assert.ok(!bytes().includes(CANARY));
 });
 
+test("(custom roles) a routine taken over is one entry of the owner's, and none when it was nobody's", async (t) => {
+  const { lines, log } = installed(t);
+  const wire = createActionLogWire(wireDeps({ principal: () => ({ kind: "server-owner", personId: "ana" }) }));
+  const authors = { r1: { bot: "fin" } } as Record<string, { bot: string }>;
+  const press = async (id: string) => {
+    const { req, url } = request("POST", `/api/routine-authors/${id}/take-over`);
+    const res = { writeHead() {}, end() {} } as unknown as ServerResponse;
+    const store = {
+      view: () => ({}),
+      authorOf: (one: string) => (authors[one] as never) ?? null,
+      takeOver: async (one: string) => delete authors[one] && one === "r1",
+    };
+    assert.equal(await handleRoutineAuthors(store, req, res, url, (bot) => wire.tookRoutine(req, bot)), true);
+  };
+  await press("r1");
+  await press("r1");
+  await press("other");
+  await tick();
+  assert.deepEqual(lines(), [["Ana", "routine.taken-over", null, { bot: "Fin" }]]);
+  assert.ok(!log.page(ORG).entries[0]!.count, "once");
+});
+
 const appName = async () => "Gmail";
 const appConnectionOf = (id: string, status: string) => ({ id, appId: "gmail", status });
 test("a request's entry names the person the gatekeeper saw; one it can't tell is never put on the owner", async (t) => {
@@ -373,6 +396,28 @@ test("an entry is written once the thing is done: an export once its file is mad
   await through(mcp, "DELETE", "/api/mcp/servers/github");
   await through(mcp, "DELETE", "/api/mcp/servers/github"); // gone already
   assert.deepEqual(lines().slice(1), [["Ana", "connection.disconnected", "github", { connection: "mcp" }]]);
+});
+
+test("(custom roles) what the owner's page does to a routine says so once T3 did it: a save, a delete, a start; not the switch", async () => {
+  const did: string[] = [];
+  const watch = createT3Watch({
+    routine: () => null,
+    approval: async () => null,
+    ownerRoutine: (action, id, asked) => () => void did.push(`${action} ${id} ${asked.prompt ?? ""}`.trim()),
+  });
+  const ask = async (tag: string, payload: object, worked = true) => {
+    const id = `${tag}-${did.length}-${worked}`;
+    watch.fromPage(JSON.stringify({ _tag: "Request", id, tag: `scheduledTasks.${tag}`, payload }));
+    watch.fromT3(JSON.stringify({ _tag: "Exit", requestId: id, exit: { _tag: worked ? "Success" : "Failure" } }));
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await ask("upsert", { id: "r1", prompt: "new" }, false);
+  await ask("upsert", { id: "r1", prompt: "new" });
+  await ask("setEnabled", { id: "r1", enabled: true });
+  await ask("runNow", { id: "r1" });
+  await ask("delete", { id: "r1" });
+  await ask("upsert", { prompt: "a new one is the owner's: no record" });
+  assert.deepEqual(did, ["upsert r1 new", "runNow r1", "delete r1"]);
 });
 
 test("past the bound of requests waiting on T3, a connection says once that the rest go unrecorded", () => {

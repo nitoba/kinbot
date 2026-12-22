@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { WithThreadAccess } from "./access-levels.mts";
 import { withTimeout } from "./timeout.mts";
+import { onCodex, quiet } from "../shared/prompt-words.mts";
 
 type Dispatcher = { dispatch: (command: object, options: { timeoutMs: number }) => Promise<unknown> };
 
@@ -37,7 +38,7 @@ export function createAlertPost({
 }: {
   /** The T3 that holds this thread (a Bot may live on another machine), bounded by the caller. */
   connect: (mainThreadId: string) => Promise<Dispatcher>;
-  bots: () => Promise<Array<{ slug: string; mainThreadId?: string | null }>>;
+  bots: () => Promise<Array<{ slug: string; mainThreadId?: string | null; model?: unknown }>>;
   withThreadAccess: WithThreadAccess;
   timeoutMs?: number;
 }) {
@@ -46,6 +47,7 @@ export function createAlertPost({
    * is the message id, so a retry after a lost answer is the same command and T3 runs it once.
    */
   return async (mainThreadId: string, text: string, messageId: string = randomUUID()) => {
+    const owner = (await bots()).find((bot) => bot.mainThreadId === mainThreadId);
     const send = async () =>
       (await connect(mainThreadId)).dispatch(
         {
@@ -53,7 +55,7 @@ export function createAlertPost({
           type: "message.dispatch",
           threadId: mainThreadId,
           messageId,
-          text,
+          text: quiet(text, onCodex(owner?.model)), // It may hold a conversation's title, or a machine's name
           attachments: [],
           createdBy: "agent",
           creationSource: "server",
@@ -61,7 +63,6 @@ export function createAlertPost({
         },
         { timeoutMs },
       );
-    const owner = (await bots()).find((bot) => bot.mainThreadId === mainThreadId);
     return owner ? withThreadAccess(owner.slug, mainThreadId, send) : send();
   };
 }

@@ -1,5 +1,7 @@
 // (stage 2.11) A bot's own tools in a turn a person of the organization wrote: only what that person's role may do.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import {
   createGuestToolGuard,
@@ -8,7 +10,9 @@ import {
   guestToolNeed,
   guestToolRefusal,
 } from "./guest-turn-tools.mts";
+import { DIRECT_T3_TOOLS, RELAYED_T3_TOOLS } from "./isolation-guard.mts";
 import type { MessageAuthor } from "./room-author.mts";
+import { T3_TOOL_RULES } from "./t3-tools-rules.mts";
 import { createBotTools } from "./vault-mcp.mts";
 
 const person = (personId: string, role: MessageAuthor["role"]): MessageAuthor => ({
@@ -63,16 +67,12 @@ test("what each role may have a bot do in their turn", () => {
   }
   for (const tool of ["bot_create", "dashboard_pin", "dashboard_card_read", "projects_save", "projects_get"])
     assert.match(guestToolRefusal(guestToolNeed(tool), person("o", "owner")) ?? "", /server's owner/, tool);
-  for (const tool of [
-    "room_discussion_resolve",
-    "memory_search",
-    "ui_show",
-    "chat_name_set",
-    "toString",
-    "__proto__",
-    "constructor",
-  ])
+  for (const tool of ["room_discussion_resolve", "memory_search", "ui_show", "chat_name_set"])
     assert.equal(guestToolRefusal(guestToolNeed(tool), person("v", "visitor")), null, tool);
+  for (const tool of ["t3_new_tool", "toString", "__proto__", "constructor"]) {
+    assert.match(guestToolRefusal(guestToolNeed(tool), person("o", "owner")) ?? "", /doesn't know/, tool);
+    assert.equal(guestToolRefusal(guestToolNeed(tool), null), null, `${tool} in the server owner's turn`);
+  }
   assert.equal(EXECUTOR_NEED, "admin");
 });
 
@@ -88,6 +88,7 @@ test("the bots' tool server refuses a member's turn its Vault and self-changes, 
   let rooms = [room(["ops"], { status: "running", author: person("mia", "member") })];
   const guard = createGuestToolGuard(async () => rooms);
   const changed: string[] = [];
+  const named: unknown[] = [];
   const tools = createBotTools({
     vault: { list: async () => [{ id: "c1", type: "contact", name: "Sam" }] } as never,
     access: { itemsFor: async () => "all" as const, add: async () => {} },
@@ -98,7 +99,7 @@ test("the bots' tool server refuses a member's turn its Vault and self-changes, 
       tools: [{ name: "self_change_setting" }, { name: "ui_show" }],
       call: (name: string) => (changed.push(name), { content: [{ type: "text", text: "ok" }] }),
     },
-    guard: (name, auth) => guard(auth.botSlug, guestToolNeed(name)),
+    guard: (name, auth, args) => (named.push(args.setting), guard(auth.botSlug, guestToolNeed(name))),
   });
   const call = async (name: string) =>
     (await tools.handleRpc(
@@ -112,6 +113,7 @@ test("the bots' tool server refuses a member's turn its Vault and self-changes, 
   assert.equal((await call("self_change_setting")).isError, true);
   assert.equal((await call("ui_show")).isError, undefined, "talking back is any member's");
   assert.deepEqual(changed, ["ui_show"], "the change never ran");
+  assert.deepEqual(named, ["name", "name", "name"], "what a call names is checked too (guest-reads.mts)");
 
   rooms = [room(["ops"], { status: "running", author: person("ada", "admin") })];
   assert.equal((await call("self_change_setting")).isError, undefined);
@@ -156,4 +158,19 @@ test("(stage 3) a routine a bot starts for a person stops at a limit: their turn
   const ownerGuard = createGuestToolGuard(async () => [room(["ops"], { status: "running", author: OWNER })], spend);
   assert.equal(await ownerGuard("ops", guestToolNeed("run_scheduled_task_now"), "run_scheduled_task_now"), null);
   assert.deepEqual(asked, []);
+});
+
+test("every tool the bots' server or T3's gives a bot has a need someone chose", () => {
+  // The bots' own, read where each is declared, so a new module's are found too.
+  const own = readdirSync(import.meta.dirname)
+    .filter((file) => file.endsWith(".mts") && !file.endsWith(".test.mts"))
+    .flatMap((file) => [
+      ...readFileSync(path.join(import.meta.dirname, file), "utf8").matchAll(/^ +name: "([a-z0-9_]+)",\n +title:/gm),
+    ])
+    .map(([, name]) => name!);
+  for (const name of ["vault_list", "memory_remember", "app_connect", "room_discussion_open", "projects_find"])
+    assert.ok(own.includes(name), `${name} is found`);
+  const all = new Set([...own, ...Object.keys(T3_TOOL_RULES), ...RELAYED_T3_TOOLS, ...DIRECT_T3_TOOLS]);
+  const missing = [...all].filter((name) => guestToolNeed(name) === "unclassified");
+  assert.deepEqual(missing, [], "give each a need in GUEST_TOOL_NEEDS (guest-turn-tools.mts)");
 });

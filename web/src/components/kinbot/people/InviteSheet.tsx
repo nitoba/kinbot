@@ -397,6 +397,8 @@ export function InviteSheet({
           </label>
         </div>
 
+        <p className="people-quiet">{t("memory.shown.any")}</p>
+
         {reach?.subscriptionWarning && (
           <Note
             tone="warn"

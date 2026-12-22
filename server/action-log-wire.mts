@@ -4,7 +4,7 @@
 import type { IncomingMessage } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { actorRef, logEvent, type ActorRef, type LogEvent } from "./action-log.mts";
-import { createT3Watch, type T3Watch } from "./action-log-t3.mts";
+import { createT3Watch, type T3Watch, type T3WatchHandlers } from "./action-log-t3.mts";
 import { isContact, itemName, type VaultNote } from "./routes/vault.mts";
 import type { Principal } from "./principal.mts";
 import type { LogKind, LogWhat } from "../shared/action-log.mts";
@@ -36,6 +36,8 @@ export type ActionLogWireDeps = {
   threadBot: (threadId: string) => Promise<string | null>;
   /** The kind of request a conversation waits on now (T3's `pendingRuntimeRequest`), or null. */
   waitingKind: (environmentId: string | null, threadId: string, requestId: string) => Promise<string | null>;
+  /** (custom roles) Whose a routine is after the owner's page changed it. */
+  ownerRoutine?: T3WatchHandlers["ownerRoutine"];
   /** A routine of this machine's T3, by its id. */
   routine: (taskId: string) => { projectId: string } | undefined;
 };
@@ -48,7 +50,7 @@ function routineEntry(
   actor: ActorRef,
   bot: Bot,
   orgId: string,
-  change: "created" | "changed" | "deleted",
+  change: "created" | "changed" | "deleted" | "taken-over",
   enabled: boolean | null,
 ) {
   logEvent({
@@ -113,6 +115,7 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
   /** (the server owner's own page, on T3's socket) Its routines and the approvals it answers. */
   const t3Watch = (environmentId: string | null): T3Watch =>
     createT3Watch({
+      ...(deps.ownerRoutine && !environmentId ? { ownerRoutine: deps.ownerRoutine } : {}),
       routine({ action, id, projectId, enabled, existing }) {
         const task = id ? deps.routine(id) : undefined;
         const change =
@@ -175,6 +178,17 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
     });
   }
 
+  /** The server owner took over a routine of this bot's that was somebody's. */
+  function tookRoutine(req: IncomingMessage, slug: string) {
+    const actor = actorOf(req);
+    const org = deps.botOrg(slug);
+    if (!actor || !org) return;
+    void deps.bots().then((bots) => {
+      const bot = bots.find((one) => one.slug === slug);
+      if (bot) routineEntry(actor, bot, org, "taken-over", null);
+    });
+  }
+
   /** Who is pinning a dashboard card now: a bot's tool call runs inside `asBot`; anything else is the owner's page. */
   const acting = new AsyncLocalStorage<ActorRef>();
   const asBot = <T,>(slug: string, run: () => T): T =>
@@ -221,5 +235,5 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
       details: { ...(count === undefined ? {} : { count }), ...(contact ? { item: "contact" as const } : {}) },
     });
 
-  return { note, t3Watch, botRoutine, cardRoutine, asBot, botSaved, vaultNote, appConnection };
+  return { note, t3Watch, botRoutine, tookRoutine, cardRoutine, asBot, botSaved, vaultNote, appConnection };
 }

@@ -123,12 +123,37 @@ export async function loadOrCreateKey(keyFile: string, { create = true }: { crea
   await fs.mkdir(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   const key = randomBytes(32);
   try {
-    await fs.writeFile(keyFile, key, { mode: 0o600, flag: "wx" });
+    await createKeyFile(keyFile, key);
     return key;
   } catch (e) {
     // Another process created it first.
     if ((e as NodeJS.ErrnoException).code === "EEXIST") return loadOrCreateKey(keyFile, { create: false });
     throw e;
+  }
+}
+
+/**
+ * Makes the key's file with the whole key in it, or not at all (EEXIST when there is one). Written in place, a Kinbot ended in between
+ * left an empty key that nothing opens any more, and another process starting read half of one.
+ */
+async function createKeyFile(keyFile: string, key: Buffer) {
+  const temp = `${keyFile}.${randomBytes(8).toString("hex")}.tmp`;
+  try {
+    const handle = await fs.open(temp, "wx", 0o600);
+    try {
+      await handle.writeFile(key);
+      await handle.sync().catch(() => {}); // Not allowed under Node's permission model (the fixture)
+    } finally {
+      await handle.close();
+    }
+    try {
+      await fs.link(temp, keyFile); // Never over one that is there, unlike a rename
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
+      await fs.writeFile(keyFile, key, { mode: 0o600, flag: "wx" }); // A disk without hard links
+    }
+  } finally {
+    await fs.rm(temp, { force: true }).catch(() => {});
   }
 }
 

@@ -27,7 +27,7 @@ import { MAX_WAITING, MAX_WORKERS, createSkillsRunner, gitOnlyBin, workerEnv } f
 import { fixtureEnv, repoIdOrNull } from "./skills-source.mts";
 import { createSkillsStore } from "./skills-store.mts";
 import { parseFrontmatter } from "./skills-tree.mts";
-import { later } from "./test-cleanup.mts";
+import { later, removeFolder } from "./test-cleanup.mts";
 
 const SHA = "a".repeat(40);
 const isBun = "bun" in process.versions;
@@ -35,7 +35,7 @@ const isBun = "bun" in process.versions;
 function lab(t: TestContext, { fixture = true, env: more = {} as Record<string, string> } = {}) {
   // A worker says it is done a moment before it exits, and Windows keeps the folder it runs in until then.
   const root = mkdtempSync(path.join(tmpdir(), "skills-sec-"));
-  later(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
+  later(t, () => removeFolder(root));
   const base = path.join(root, "github");
   const dataRoot = path.join(root, "data");
   const env = {

@@ -11,6 +11,7 @@ const env = await moduleEnv<{
   InvitePage: unknown;
   PeopleSection: unknown;
   InviteSheet: unknown;
+  RoomDialog: unknown;
   AlwaysPopover: unknown;
   roomsState: (rooms: object[]) => object;
   useApp: Store;
@@ -22,6 +23,7 @@ const env = await moduleEnv<{
   (path) => `export { InvitePage } from ${path("components/kinbot/people/InvitePage.tsx")};
              export { PeopleSection } from ${path("components/kinbot/people/PeopleSettings.tsx")};
              export { InviteSheet } from ${path("components/kinbot/people/InviteSheet.tsx")};
+             export { RoomDialog } from ${path("components/RoomDialog.tsx")};
              export { AlwaysPopover } from ${path("components/kinbot/AlwaysPopover.tsx")};
              export { roomsState } from ${path("store/context.ts")};
              export { useApp } from ${path("store.ts")};
@@ -471,6 +473,7 @@ test("the invite sheet: a room whose only bot can't be shared is off, with the r
   await env.flush();
   const rooms = [...document.querySelectorAll(".people-rooms li")];
   assert.equal(rooms.length, 2);
+  assert.match(text(), /What a bot remembers can show up for whoever talks to it\./);
   const [fin, pesq] = rooms as HTMLElement[];
   assert.match(pesq!.textContent!, /Pesquisador runs on Codex, without isolation: it can't be shared yet/);
   assert.ok(pesq!.querySelector<HTMLInputElement>("input")!.disabled);
@@ -482,6 +485,13 @@ test("the invite sheet: a room whose only bot can't be shared is off, with the r
   await env.click(fin!.querySelector("input"));
   assert.match(text(), /Contas a pagar: 3 connected apps and 4 vault logins/);
   assert.equal(document.querySelector<HTMLButtonElement>(".kin-modal-foot button:last-child")!.disabled, false);
+});
+
+test("the room dialog, where a bot is put with the people of a room, says what it remembers can show up", async () => {
+  seedRooms();
+  await env.mount(h(mod.RoomDialog, {}));
+  await env.flush();
+  assert.match(text(), /What a bot remembers can show up for whoever talks to it\./);
 });
 
 test("the invite sheet: an admin is told what Admin sees, takes every room, and only an owner can offer it", async () => {

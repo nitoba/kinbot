@@ -114,3 +114,26 @@ test("progress tools refuse another Bot's thread, an unknown routine and a secre
   assert.equal(unknown.isError, true);
   assert.match(textOf(unknown), /Unknown tool/u);
 });
+
+test("a routine's note is written only for its author or the server's owner, by who the call is for", async (t) => {
+  const botDir = await directory(t);
+  const authors: Record<string, string> = { hers: "rita" };
+  let person: string | null = "rita";
+  const call = createRoutineProgressTools({
+    mayWrite: async (routineId, auth) =>
+      auth?.botSlug === "alpha" && (person === null || authors[routineId] === person),
+  });
+  const context = {
+    botFor: async () => ({ slug: "alpha", workspaceRoot: botDir }),
+    auth: { botSlug: "alpha" },
+  };
+  const save = async (routineId: string) =>
+    !(await call("routine_progress_save", { routineId, threadId: "main", content: `by ${person}` }, context)).isError;
+  assert.equal(await save("hers"), true);
+  assert.equal(await save("owners"), false);
+  const note = await call("routine_progress_read", { routineId: "owners", threadId: "main" }, context);
+  assert.equal(JSON.parse(textOf(note)).progress, null, "nothing for the owner's next run to read");
+  person = null;
+  assert.equal(await save("owners"), true);
+  assert.equal(await save("hers"), true);
+});

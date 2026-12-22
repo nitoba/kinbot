@@ -1,6 +1,8 @@
 // Pure module for @ mention boundaries, query extraction, and mention parsing.
 // Shared between the web UI composer and the server room engine.
 
+import { unquiet } from "../shared/prompt-words.mts";
+
 const MENTION_BOUNDARY_PREV = /[\s([{<'"“`*~.]/;
 
 /** True if character at `at` is '@' and satisfies word-boundary rules for mentions. */
@@ -60,7 +62,8 @@ export type MentionSegment = { text: string; bot?: string };
  * message renderer and the room parser: same boundary rule, longest name first, no match inside
  * fenced/inline code, and the returned `text` is the original slice (not the code-masked text).
  */
-export function mentionSegments(text: string, names: readonly string[]): MentionSegment[] {
+export function mentionSegments(said: string, names: readonly string[]): MentionSegment[] {
+  const text = unquiet(said); // A bot may copy a name as its prompt had it
   const masked = stripCode(text);
   const candidates = Array.from(new Set(names.filter((name) => name.trim() !== ""))).sort(
     (a, b) => b.length - a.length,
@@ -108,7 +111,7 @@ export function mentionSegments(text: string, names: readonly string[]): Mention
  * Ignores fenced and inline code, matches longest names first, and respects the policy.
  */
 export function mentionsInText(text: string, names: readonly string[], policy: "anywhere" | "leading"): string[] {
-  const stripped = stripCode(text);
+  const stripped = stripCode(unquiet(text));
   const candidateNames = Array.from(new Set([...names, "all"])).sort((a, b) => b.length - a.length);
 
   const resolveCanonical = (matched: string): string => {

@@ -1,7 +1,7 @@
 // The organization's action log (stage 4): the store (append-only, kept a year, bounded, only the listed fields), and through the
 // people's routes what each change writes, with whom as its actor, who may read it, and its filters and pages.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -484,4 +484,49 @@ test("every kind has a category and only known detail keys", () => {
     assert.match(kind, /^[a-z]+\.[a-z-]+$/);
     assert.ok(spec.category);
   }
+});
+
+const garbage = (file: string) => writeFileSync(file, "not a database, ".repeat(600));
+const scrambled = (file: string) => {
+  const bytes = readFileSync(file);
+  bytes.fill(0x5a, 4096); // Its first page is whole: it opens, and breaks when it is read
+  writeFileSync(file, bytes);
+};
+
+test("a damaged file is set aside, whatever finds it first, and the log goes on with a new one and says since when", (t) => {
+  for (const [name, harm] of Object.entries({ garbage, scrambled }))
+    for (const first of ["page", "record"] as const) {
+      const keysDir = testDir("action-log-");
+      const file = path.join(keysDir, ACTION_LOG_DB);
+      const said: string[] = [];
+      const now = Date.parse("2026-12-20T12:00:00Z");
+      const make = (at = now) => createActionLog({ keysDir, now: () => at, log: (line) => said.push(line) });
+      const old = make();
+      for (let index = 0; index < 50; index++)
+        old.record({ orgId: ORG, actor: owner, kind: "vault.added", subject: { name: `item ${index}` } });
+      assert.equal(old.page(ORG).brokenAt, null);
+      old.close();
+      harm(file);
+
+      const log = make();
+      t.after(() => log.close());
+      if (first === "page") assert.deepEqual(log.page(ORG).entries, [], name);
+      assert.equal(log.record({ orgId: ORG, actor: owner, kind: "org.created" }), true, name);
+      assert.deepEqual(
+        log.page(ORG).entries.map((entry) => entry.kind),
+        ["org.created"],
+        `${name}, ${first}`,
+      );
+      assert.equal(log.page(ORG).brokenAt, "2026-12-20T12:00:00.000Z");
+      assert.equal(readdirSync(keysDir).filter((one) => /^org-log\.db\.broken-\d+$/.test(one)).length, 1, "kept");
+      assert.equal(said.length, 1);
+      log.close();
+      const later = make(now + 86_400_000);
+      assert.equal(later.page(ORG).entries.length, 1, "over a restart");
+      assert.ok(later.page(ORG).brokenAt);
+      later.close();
+      const nextYear = make(now + 400 * 86_400_000);
+      assert.equal(nextYear.page(ORG).brokenAt, null, "past what the log keeps, nothing is missing");
+      nextYear.close();
+    }
 });

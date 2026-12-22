@@ -48,7 +48,7 @@ import { toast } from "../../../store";
 import { Pill } from "../../ui";
 import { Select } from "../Select";
 import { Target } from "../SettingRows";
-import { BoneRows, Empty, ErrorNote } from "../finish";
+import { BoneRows, Empty, ErrorNote, Note } from "../finish";
 import { PersonBadge } from "./PeopleParts";
 
 const KIND_ICON: Record<LogCategory, IconComponent> = {
@@ -166,6 +166,15 @@ function OrgLog({ orgId }: { orgId: string }) {
           />
         </div>
 
+        {shown?.page.brokenAt && (
+          <Note
+            tone="warn"
+            role="status"
+            title={t("orgLog.broken.title", { date: fmt.date(new Date(shown.page.brokenAt), "dateLong") })}
+          >
+            {t("orgLog.broken.text")}
+          </Note>
+        )}
         {failed === filter ? (
           <ErrorNote title={t("orgLog.error.title")} retry={t("orgLog.retry")} onRetry={() => change({})}>
             {t("orgLog.error.text")}

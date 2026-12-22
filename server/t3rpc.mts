@@ -3,10 +3,12 @@
 // Uses Node's built-in WebSocket (Node >= 22) and fetch; no dependencies.
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { cleanFrom } from "../shared/prompt-words.mts";
 
 // RPC results and stream items are T3 Code's own JSON payloads; T3Adapter models the consumed shapes.
 type RpcValue = any;
 type Pending = {
+  tag: string;
   resolve: (value: RpcValue) => void;
   reject: (error: unknown) => void;
   onChunk?: (item: RpcValue) => void;
@@ -124,7 +126,8 @@ export class T3Client {
   }
 
   #onMessage(raw: string | ArrayBuffer) {
-    const data = JSON.parse(typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8"));
+    const frame = typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8");
+    const data = JSON.parse(frame);
     for (const msg of Array.isArray(data) ? data : [data]) {
       if (msg._tag === "Pong") continue;
       // A defect can echo a request, secrets included, so only its kind is logged.
@@ -142,11 +145,11 @@ export class T3Client {
       if (msg._tag === "Chunk") {
         // Server waits for an Ack before sending the next chunk of a stream.
         this.#send({ _tag: "Ack", requestId: String(msg.requestId) });
-        for (const v of msg.values) p.onChunk?.(v);
+        for (const v of msg.values) p.onChunk?.(cleanFrom(p.tag, frame)(v));
       } else if (msg._tag === "Exit") {
         this.pending.delete(String(msg.requestId));
         const exit = msg.exit;
-        if (exit._tag === "Success") p.resolve(exit.value);
+        if (exit._tag === "Success") p.resolve(cleanFrom(p.tag, frame)(exit.value));
         else p.reject(Object.assign(new Error(describeCause(exit.cause)), { cause: exit.cause }));
       }
     }
@@ -167,7 +170,7 @@ export class T3Client {
           clearTimeout(timer);
           fn(value);
         };
-      this.pending.set(id, { resolve: settle(resolve), reject: settle(reject) });
+      this.pending.set(id, { tag, resolve: settle(resolve), reject: settle(reject) });
       if (limit) {
         // `limit` is the per-call deadline, else the client's
         timer = setTimeout(() => {
@@ -191,6 +194,7 @@ export class T3Client {
     // A cancelled stream resolves with no value.
     const done = new Promise<RpcValue>((resolve: (value?: RpcValue) => void, reject) => {
       this.pending.set(id, {
+        tag,
         resolve,
         // A cancelled stream ends with an Exit whose cause is [{_tag:"Interrupt"}...]; treat as normal end.
         reject: (err: unknown) => (cancelled ? resolve() : reject(err)),

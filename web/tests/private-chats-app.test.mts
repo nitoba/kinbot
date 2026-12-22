@@ -736,6 +736,7 @@ test("an admin's Settings › People has the switches: private chats per bot and
   const rules = document.querySelector("[data-testid=private-rules]")!;
   assert.match(rules.textContent!, /Members of this room approve the bots' requests/);
   assert.match(rules.textContent!, /Off: only admins approve\./);
+  assert.match(rules.textContent!, /What a bot remembers can show up for whoever talks to it\./);
   const toggle = (label: RegExp) =>
     [...rules.querySelectorAll<HTMLButtonElement>("[role=switch]")].find((one) =>
       label.test(one.getAttribute("aria-label") ?? ""),

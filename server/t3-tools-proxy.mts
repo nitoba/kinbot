@@ -3,7 +3,7 @@
 // (`t3-tools-relay.mts`) and stay in this process's memory. What passes is what `t3-tools-rules.mts` lets through, for that bot.
 //   POST /mcp/t3/session   the relay opens a session, or says one is still there (its key only)
 //   *    /mcp/t3           the session's T3 tools
-//   *    /mcp/t3/up/<name> one of the person's MCP servers T3 serves that session itself, as it is
+//   *    /mcp/t3/up/<name> one of the owner's MCP servers T3 serves that session itself: in a person's turn, as Executor's (`upGuard`)
 // A refusal is logged with the bot and the tool, never what was asked.
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -11,18 +11,22 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
-import { linkSecret, secretNames } from "./own-files.mts";
+import { unquietAll } from "../shared/prompt-words.mts";
+import { linkSecret, privateTemp, secretNames } from "./own-files.mts";
 import { bearerToken, tokenMatches } from "./bot-token.mts";
 import { localRequest } from "./executor-proxy.mts";
 import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
 import { wholePage } from "./t3-tools-page.mts";
 import type { RelaySession } from "./t3-tools-relay.mts";
+import type { GuestReader } from "./guest-reads.mts";
+import type { GuestTurn } from "./guest-turn-tools.mts";
 import {
   checkT3Call,
-  filterT3Result,
   filterT3Tools,
+  forPerson,
+  quietPrompts,
   t3Refusal,
-  t3ResultFiltered,
+  t3ResultFilter,
   type T3ToolContext,
 } from "./t3-tools-rules.mts";
 
@@ -52,11 +56,21 @@ const FORWARDED_RESPONSE = [
  * (its requests repeat the call in headers of their own): without an answer to it, a client speaks the one with `initialize`.
  */
 const METHODS = new Set(["initialize", "ping", "logging/setLevel", "tools/list", "tools/call"]);
+/** What a session may ask of one of the owner's servers whoever it works for: to start, and what there is. The rest uses the account behind it. */
+const UP_OPEN = new Set([...METHODS, "resources/list", "resources/templates/list", "prompts/list"]);
+UP_OPEN.delete("tools/call");
+/** Kinbot's own servers, where T3 hands them out: the gateway checks each call to them where it lands. */
+const OWN_UP = new Set(["bot", "executor"]);
+type UpMessage = { id?: unknown; method?: unknown };
+const usesAccount = (one: UpMessage | null) =>
+  typeof one?.method === "string" && !UP_OPEN.has(one.method) && !one.method.startsWith("notifications/");
 const DOWN = "Kinbot isn't ready to pass on T3's tools. Carry on without them, or try again in a few seconds.";
 
 type Session = {
   bot: ToolsBot;
   cwd: string;
+  /** The session's conversation, as the wrapper outside the sandbox gave it: never the bot's to say. */
+  threadId: string;
   endpoint: URL;
   authorization: string;
   up: Set<string>;
@@ -116,6 +130,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
+const ROUTINE_CALLS = new Set(["schedule_task", "delete_scheduled_task", "run_scheduled_task_now"]);
 /** Whether a tool call makes, changes or deletes a routine; null for anything else. Only the ids are read, never its words. */
 export function routineChange(
   name: string,
@@ -131,20 +146,46 @@ export function createT3ToolsProxy({
   secret,
   ownership,
   files,
+  working = async () => [],
   guard,
+  upGuard,
+  reader,
+  boundTo = async () => undefined,
   routineChanged,
+  routineCall,
   log = (line: string) => console.warn(line),
   now = Date.now,
 }: {
   /** (stage 4) A bot made, changed or deleted a routine of its own (T3 said it did), for the action log. */
   routineChanged?: (slug: string, change: "created" | "changed" | "deleted", enabled: boolean | null) => void;
+  /**
+   * (stage 4) A routine tool is about to be called: whose the routine will be is recorded (`routine-authors.mts`). Why it can't
+   * run, what to do with T3's answer, or null.
+   */
+  routineCall?: (
+    slug: string,
+    name: string,
+    args: Record<string, unknown>,
+    turns: readonly GuestTurn[],
+  ) => Promise<{ refused: string } | { answered: (result: unknown) => Promise<void> } | null>;
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
   /** Kinbot's folder of what it keeps for sessions (`own-files.mts`), and where T3 keeps attachments and `request_secret`'s files. */
   files?: { botSessions: string; secrets: string; attachments: string };
+  /**
+   * The people's turns this conversation is at work for (null: it isn't known which one calls). Asked once for each call: what it may do,
+   * what it may read and whose routine it makes are decided for the same people. Throws when it can't be told.
+   */
+  working?: (slug: string, threadId: string | null) => Promise<readonly GuestTurn[]>;
   /** (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. */
-  guard?: (slug: string, name: string) => Promise<string | null>;
+  guard?: (slug: string, name: string, turns: readonly GuestTurn[]) => Promise<string | null>;
+  /** Why this bot may not use one of the owner's MCP servers now, or null: what a connector's account needs. */
+  upGuard?: (slug: string) => Promise<string | null>;
+  /** What the person it works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
+  reader?: (slug: string, threadId: string | null, turns: readonly GuestTurn[]) => Promise<GuestReader | null>;
+  /** The conversation a routine posts to, null when it posts to none, undefined when it isn't known. */
+  boundTo?: (routineId: string) => Promise<string | null | undefined>;
   log?: (line: string) => void;
   now?: () => number;
 }) {
@@ -175,6 +216,7 @@ export function createT3ToolsProxy({
       Object.assign(held ?? ({ open: 0 } as Session), {
         bot,
         cwd: String(asked.cwd),
+        threadId: String(asked.threadId ?? ""),
         endpoint,
         authorization: asked.authorization,
         up: new Set((Array.isArray(asked.up) ? asked.up : []).filter((name) => /^[\w.-]{1,64}$/.test(name))),
@@ -192,14 +234,28 @@ export function createT3ToolsProxy({
     path.dirname(at) === realpathSync(files.attachments) &&
     existsSync(path.join(session.view, "attachments", path.basename(at)));
 
-  /** T3 may open a file for the bot only where its session could: its folder, its session's, the temporary one, and what was attached. */
+  /** Where the session's own Claude puts its temporary files: a link the wrapper leaves in the thread's view, which no bot writes. */
+  const ownTemp = (session: Session) => {
+    if (!files || path.dirname(session.view) !== path.join(files.botSessions, "threads")) return null;
+    try {
+      return realpathSync(path.join(session.view, "tmp"));
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * T3 may open a file for the bot only where its session could: its folder, its session's, the temporary one (but for what the wrapper
+   * keeps from it there, other conversations' files), and what was attached.
+   */
   const mayOpen = (session: Session) => (file: string) => {
     try {
       const at = realpathSync(file);
-      const inside = [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) =>
-        at.startsWith(realpathSync(dir) + path.sep),
-      );
-      return inside || attached(session, at);
+      const inside = (dir: string) => at.startsWith(realpathSync(dir) + path.sep);
+      if ([session.bot.workspaceRoot, session.cwd].some(inside)) return true;
+      const own = ownTemp(session);
+      if (own !== null && at.startsWith(own + path.sep)) return true;
+      return (inside(tmpdir()) && !privateTemp(at, tmpdir())) || attached(session, at);
     } catch {
       return false;
     }
@@ -306,7 +362,27 @@ export function createT3ToolsProxy({
     const up = /^\/mcp\/t3\/up\/([\w.-]{1,64})$/.exec(pathname)?.[1];
     if (up !== undefined) {
       if (!session.up.has(up)) return json(res, 404, { error: "not found" });
-      return forward(req, res, session, new URL(`${base}/up/${up}`), body);
+      const target = new URL(`${base}/up/${up}`);
+      if (!body || OWN_UP.has(up)) return forward(req, res, session, target, body);
+      let sent: UpMessage | UpMessage[] | null;
+      try {
+        sent = unquietAll(JSON.parse(body.toString("utf8")));
+      } catch {
+        return json(res, 400, { error: "Bad request body." });
+      }
+      if ([sent].flat().some(usesAccount)) {
+        const refused = await upGuard?.(session.bot.slug).catch(
+          () => "Kinbot couldn't check whose message you are answering.",
+        );
+        if (refused) {
+          log(`[t3-tools] ${session.bot.slug}: ${up} refused`);
+          // As Executor's: one call answers as MCP does, a batch is refused whole.
+          return Array.isArray(sent)
+            ? json(res, 403, { error: refused })
+            : json(res, 200, { jsonrpc: "2.0", id: sent?.id ?? null, result: t3Refusal(refused) });
+        }
+      }
+      return forward(req, res, session, target, Buffer.from(JSON.stringify(sent)));
     }
     if (pathname !== "/mcp/t3") return json(res, 404, { error: "not found" });
     const target = new URL(base);
@@ -314,7 +390,7 @@ export function createT3ToolsProxy({
 
     let message: any;
     try {
-      message = JSON.parse(body.toString("utf8"));
+      message = unquietAll(JSON.parse(body.toString("utf8"))); // Before `quietPrompts` puts back the marks a prompt needs
     } catch {}
     // One message a request, as MCP has it: a batch would hide calls from the check.
     if (!message || typeof message !== "object" || Array.isArray(message))
@@ -334,36 +410,59 @@ export function createT3ToolsProxy({
     const args = message.params?.arguments ?? {};
     let context: T3ToolContext | undefined;
     let refused: string | null;
+    let filter: ((result: unknown) => unknown) | undefined;
+    let turns: readonly GuestTurn[] = [];
     try {
+      turns = await working(session.bot.slug, session.threadId || null);
       context = await ownership.context(session.bot, page(session));
+      const person = await reader?.(session.bot.slug, session.threadId || null, turns);
+      if (person) context = forPerson(name, context, person, boundTo);
       refused =
         typeof args === "object" && !Array.isArray(args)
           ? await checkT3Call(name, args, context)
           : "The arguments must be an object.";
+      if (refused === null) filter = await t3ResultFilter(name, args, context);
     } catch {
       refused = "Kinbot couldn't check with T3 Code whose this is. Try again in a few seconds.";
     }
     if (refused === null && guard)
-      refused = await guard(session.bot.slug, name).catch(
+      refused = await guard(session.bot.slug, name, turns).catch(
         () => "Kinbot couldn't check whose message you are answering.",
       );
+    let answered: ((result: unknown) => Promise<void>) | undefined;
+    if (refused === null && routineCall && ROUTINE_CALLS.has(name))
+      try {
+        const call = await routineCall(session.bot.slug, name, args, turns);
+        if (call && "refused" in call) refused = call.refused;
+        else answered = call?.answered;
+      } catch {
+        refused = "Kinbot couldn't record whose routine this is. Try again in a few seconds.";
+      }
     if (refused !== null) {
       log(`[t3-tools] ${session.bot.slug}: ${/^\w{1,64}$/.test(name) ? name : "a tool"} refused`);
       return json(res, 200, { jsonrpc: "2.0", id: message.id ?? null, result: t3Refusal(refused) });
     }
+    quietPrompts(name, args, turns.length > 0);
     message.params.arguments = args;
     if (name === "request_secret") return send(undefined, () => secretTap(session));
     const change = routineChange(name, args);
-    if (change && routineChanged)
+    if (answered || (change && routineChanged))
       // Written only when T3 says it did it: an error answer is nothing changed.
-      return send((result) => {
-        if ((result as { isError?: unknown } | null)?.isError !== true)
+      return send(async (result) => {
+        await answered?.(result).catch((error: Error) => log(`[t3-tools] whose routine: ${error.message}`));
+        if (change && routineChanged && (result as { isError?: unknown } | null)?.isError !== true)
           routineChanged(session.bot.slug, change.change, change.enabled);
         return result;
       });
-    send(t3ResultFiltered(name) ? (result) => filterT3Result(name, result, context!) : undefined);
+    send(filter);
   }
 
-  return { handle, sessions: () => sessions.size };
+  /** Whether the server Claude calls `name` reaches this conversation through here, where each call to it is checked. */
+  const serves = (slug: string, threadId: string, name: string) =>
+    [...sessions.values()].some(
+      (session) => session.bot.slug === slug && session.threadId === threadId && session.up.has(name),
+    );
+
+  return { handle, serves, sessions: () => sessions.size };
 }
 export type T3ToolsProxy = ReturnType<typeof createT3ToolsProxy>;

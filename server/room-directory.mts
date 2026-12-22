@@ -4,7 +4,7 @@ import type { Directory } from "./room-requests.mts";
 import type { PeopleStore } from "./people-store.mts";
 import type { Membership } from "./principal.mts";
 import { can } from "./permission-check.mts";
-import { isGuest, readAuthor } from "./room-author.mts";
+import { isGuest, turnAuthor } from "./room-author.mts";
 
 export function peopleDirectory(store: Pick<PeopleStore, "roleOf" | "rights" | "roster">): Directory {
   return {
@@ -48,10 +48,10 @@ export const mayAddBot = (held: Membership | null, slug: string, botOrg: (slug: 
  */
 export function authorMayPost(
   turn: { author?: unknown; fromKey?: string },
-  room: { id: string; parentId?: string | null },
+  room: { id: string; parentId?: string | null; privateChat?: unknown },
   rights: (personId: string) => Membership | null,
 ): boolean {
-  const author = turn.fromKey ? null : readAuthor(turn.author);
+  const author = turnAuthor(room, turn);
   if (!isGuest(author)) return true;
   const held = rights(author.personId);
   return can(held, "rooms.post", room.id) || Boolean(room.parentId && can(held, "rooms.post", room.parentId));

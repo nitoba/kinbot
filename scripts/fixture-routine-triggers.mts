@@ -19,6 +19,9 @@ type Run = (
   dispatched?: string,
 ) => string;
 
+/** The days from one to another, today being 0. */
+const days = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => from + n);
+
 export function triggerRoutines({
   bots,
   task,
@@ -82,7 +85,6 @@ export function triggerRoutines({
       ...extra,
     });
   };
-  const days = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => from + n);
   const workday = (day: number) => weekdays.includes(at(day, "12:00").getDay());
   const disk =
     "O disco do servidor está com 98% de uso. O backup parou na metade; o de segunda continua guardado e nada foi apagado.";
@@ -175,14 +177,15 @@ export function triggerRoutines({
   ];
 }
 
+const ok = async (label: string, asked: Promise<{ status: number; body: any }>) => {
+  const answer = await asked;
+  if (answer.status >= 300)
+    throw new Error(`Seeding ${label} failed (${answer.status}): ${JSON.stringify(answer.body)}`);
+  return answer.body;
+};
+
 /** The rooms, what was said in them, and what each routine watches. */
 export async function seedRoutineTriggers(fixture: SeedFixture, log: (line: string) => void = () => {}) {
-  const ok = async (label: string, asked: Promise<{ status: number; body: any }>) => {
-    const answer = await asked;
-    if (answer.status >= 300)
-      throw new Error(`Seeding ${label} failed (${answer.status}): ${JSON.stringify(answer.body)}`);
-    return answer.body;
-  };
   const room = async (name: string, members: string[]) =>
     (await ok(name, fixture.request("/api/rooms", "POST", { name, description: "", members }))).room.id as string;
   const financeiro = await room("Financeiro", ["alpha", "financas"]);

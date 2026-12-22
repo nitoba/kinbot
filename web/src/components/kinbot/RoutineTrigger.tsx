@@ -139,7 +139,7 @@ export function useTriggerLook(
   const [seen, setSeen] = useState<{ key: string; view: TriggerView } | null>(null);
   const round = Math.floor(now / LOOK_MS);
   useEffect(() => {
-    if (!key || same) return;
+    if (!key || same || !Number.isFinite(round)) return;
     const stop = new AbortController();
     const [bot, wanted] = JSON.parse(key) as [string, TriggerView["trigger"]];
     // Not at every digit typed.

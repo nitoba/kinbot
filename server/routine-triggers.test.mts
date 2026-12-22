@@ -128,14 +128,15 @@ test("somebody writing before the time starts the count again", async (t) => {
   assert.equal(it.ran.size, 0);
 });
 
+const item = (id: string, startedAt: string, more: object = {}) => ({
+  id,
+  type: "user_message",
+  createdBy: "user",
+  startedAt,
+  ...more,
+});
+
 test("only what a person typed counts: not a bot's message, a routine's, or what Kinbot sent", () => {
-  const item = (id: string, startedAt: string, more: object = {}) => ({
-    id,
-    type: "user_message",
-    createdBy: "user",
-    startedAt,
-    ...more,
-  });
   const seen = {
     turnItems: [
       item("typed", "2026-12-09T10:00:00.000Z"),

@@ -165,6 +165,11 @@ const GIVE_UP_MS = 30 * 60_000;
 const FORGET_MS = 10 * 60_000;
 const ID = /^[\w:%.-]{1,600}$/;
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+const triggerIn = (value: unknown): RoutineTrigger => {
+  const parsed = parseTrigger(value);
+  if (!parsed) throw fail("Send what the routine waits for.");
+  return parsed;
+};
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
 export function createRoutineTriggers({
@@ -231,6 +236,10 @@ export function createRoutineTriggers({
   const seen = new Map<string, { id: string; at: number }>();
   let timer: ReturnType<typeof setInterval> | null = null;
 
+  const botOf = async (slug: unknown) => {
+    if (typeof slug !== "string" || !(await knowsBot(slug))) throw fail("Bot not found", 404);
+    return slug;
+  };
   const taskOf = (id: string) => tasks.find((task) => task.id === id);
   /** Whether T3 still has it as Kinbot made it: changed to a time of day there, or by its bot, its trigger rests. */
   const watched = (task: TriggerTask | undefined): task is TriggerTask => task?.schedule?.type === "webhook";
@@ -542,28 +551,18 @@ export function createRoutineTriggers({
       url: URL,
       readBody: (req: IncomingMessage, limit?: number) => Promise<any>,
     ): Promise<boolean> {
-      const base = "/api/routine-triggers";
-      if (url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return false;
+      if (url.pathname !== "/api/routine-triggers" && !url.pathname.startsWith("/api/routine-triggers/")) return false;
       const send = (status: number, body: unknown) => {
         res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
         res.end(JSON.stringify(body));
         return true;
       };
-      const bot = async (slug: unknown) => {
-        if (typeof slug !== "string" || !(await knowsBot(slug))) throw fail("Bot not found", 404);
-        return slug;
-      };
-      const trigger = (value: unknown) => {
-        const parsed = parseTrigger(value);
-        if (!parsed) throw fail("Send what the routine waits for.");
-        return parsed;
-      };
       try {
-        const [first, action, ...more] = url.pathname.slice(base.length + 1).split("/");
+        const [first, action, ...more] = url.pathname.slice("/api/routine-triggers/".length).split("/");
         if (!first)
           return req.method === "GET" ? send(200, { triggers: this.views() }) : send(405, { error: "Use GET" });
         if (first === "rooms" && action === undefined && req.method === "GET") {
-          const slug = await bot(url.searchParams.get("bot"));
+          const slug = await botOf(url.searchParams.get("bot"));
           const found: TriggerRoom[] = (await rooms())
             .filter((one) => one.members.some((member) => member.slug === slug))
             .map(({ id, name, people }) => ({ id, name, people }));
@@ -571,8 +570,8 @@ export function createRoutineTriggers({
         }
         if (first === "look" && action === undefined && req.method === "POST") {
           const body = (await readBody(req, 4 << 10)) ?? {};
-          const wanted = trigger(body.trigger);
-          const { last, problem, name } = await look(await bot(body.bot), wanted, null);
+          const wanted = triggerIn(body.trigger);
+          const { last, problem, name } = await look(await botOf(body.bot), wanted, null);
           const stands = quietState(last, { minutes: wanted.minutes, armedAt: now(), ran: null }, now());
           return send(200, {
             trigger: wanted,
@@ -595,7 +594,7 @@ export function createRoutineTriggers({
         }
         if (req.method !== "PUT") return send(405, { error: "Use PUT or DELETE" });
         const body = (await readBody(req, 4 << 10)) ?? {};
-        return send(200, await set(id, await bot(body.bot), trigger(body.trigger), parseAnswer(body.answer)));
+        return send(200, await set(id, await botOf(body.bot), triggerIn(body.trigger), parseAnswer(body.answer)));
       } catch (error) {
         const status = (error as { status?: number }).status;
         if (!status) log(`routine triggers: ${(error as Error).message}`);

@@ -11,6 +11,7 @@ import type {
 } from "../../../../../shared/people.mts";
 import { HOUR_MS, DAY_MS } from "../../../../../shared/people.mts";
 import { allows, builtInPermissions, parsePermissions, type Permissions } from "../../../../../shared/permissions.mts";
+import { fmt, t } from "../../i18n.ts";
 import { fold } from "../chatSearch.ts";
 
 export type { InviteRole, PersonView, ReachBot, ReachRoom, Role, SessionMembership };
@@ -271,4 +272,13 @@ export const lastOwner = (people: readonly PersonView[], target: PersonView) =>
 export function roomsSummary(ids: readonly string[], names: Readonly<Record<string, string>>, shown = 2) {
   const named = ids.map((id) => names[id]).filter((name): name is string => !!name);
   return { names: named.slice(0, shown), more: Math.max(0, named.length - shown), total: named.length };
+}
+
+/**
+ * (stage 4) A message no bot got because whoever wrote it lost the right to write in the room while it waited, in words; null
+ * when that isn't why these bots didn't get it.
+ */
+export function lostWriter(bots: readonly { name: string; reasons: readonly string[] }[]): string | null {
+  const names = bots.filter((bot) => bot.reasons.includes("no-access")).map((bot) => bot.name);
+  return names.length ? t("people.skipped.noAccess", { bot: fmt.list(names) }) : null;
 }

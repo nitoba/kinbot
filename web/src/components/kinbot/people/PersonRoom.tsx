@@ -41,7 +41,7 @@ import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
-import { mayWriteRoom } from "../../../lib/kinbot/people/model";
+import { lostWriter, mayWriteRoom } from "../../../lib/kinbot/people/model";
 import {
   AttachError,
   attachWords,
@@ -416,16 +416,17 @@ export function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] 
     <ul className="people-skipped" data-testid="skipped">
       {bots.map((bot) => (
         <li key={bot.name}>
-          {bot.reasons.every(isLimitReason)
-            ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
-              t("teamUsage.skipped.line", {
-                bot: bot.name,
-                reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-              })
-            : t("people.skipped.line", {
-                bot: bot.name,
-                reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-              })}
+          {lostWriter([bot]) ??
+            (bot.reasons.every(isLimitReason)
+              ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
+                t("teamUsage.skipped.line", {
+                  bot: bot.name,
+                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                })
+              : t("people.skipped.line", {
+                  bot: bot.name,
+                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                }))}
         </li>
       ))}
     </ul>

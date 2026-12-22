@@ -60,3 +60,29 @@ test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", (
     /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name\) => guestToolGuard\(slug, guestToolNeed\(name\), name\)/,
   );
 });
+
+test("(stage 4) what the gateway asks of a person's role reaches each place that needs it", () => {
+  const wired: Record<string, RegExp> = {
+    "a discussion's channel says who hears its push":
+      /roomRequests\.pushAudience\(\{[\s\S]{0,300}parentId: \(await rooms\.get\(payload\.room\)/,
+    "a limit's warning goes to who sees the usage":
+      /limitAudience\(peopleWire\?\.people\.store\.roster\(notice\.orgId\) \?\? \[\], notice\)[\s\S]{0,1200}audience: \{ people: new Set\(admins\), owner: true \}/,
+    "a waiting message's writer is asked again":
+      /mayStart: async \(room, turn\) => \{[\s\S]{0,400}authorMayPost\(turn, room, rights\)/,
+    "a discussion a bot opens": /createRoomMcpTools\(\{[\s\S]{0,900}guestMayAdd: \(author, slug, channel\) =>/,
+    "a room's switch counts in the ceiling":
+      /createPeopleWire\(\{[\s\S]{0,400}membersApprove: \(roomId\) => privateRules\.membersApprove\(roomId\)/,
+    "a private chat's push":
+      /createPrivateNotifier\(\{[\s\S]{0,200}mayOpen: \(personId, chat\) => privateDirectory\.mayOpen\(/,
+    "a private chat is opened by its bot":
+      /mayOpen\(personId: string, chatId: string, orgId: string\) \{[\s\S]{0,300}mayOpenChat\(/,
+    "a private chat's memory for every bot":
+      /createPrivateMemory\(\{[\s\S]{0,1200}mayShare: [\s\S]{0,200}managesEveryBot\(held\)/,
+    "a room's tool that remembers for every bot":
+      /guestCheck: \(slug, everyBot\) =>[\s\S]{0,120}"bots\.manage", everyBot\)/,
+    "a conversation's room": /threadRoom: async \(id\) => threadRoomIn\(threadRoomsOf\(await rooms\.list\(\)\), id\)/,
+    "the lists of chats":
+      /chatsInScope\(scope, await threadClaims\(\), await threadBots\(\), threadRoomsOf\(await rooms\.list\(\)\)\)/,
+  };
+  for (const [what, code] of Object.entries(wired)) assert.match(gateway, code, what);
+});

@@ -311,6 +311,7 @@ export const EN_PEOPLE = {
   "people.request.what.user_input": "{bot} has a question",
   "people.request.what.other": "{bot} is waiting",
   "people.skipped.line": "{bot} doesn't answer guests: {reason}",
+  "people.skipped.noAccess": "{bot} didn't get this message: whoever wrote it can't write in this room any more",
   "people.skipped.reason.codex": "it runs on Codex",
   "people.skipped.reason.windows": "it runs on Windows",
   "people.skipped.reason.macos": "it runs on macOS",

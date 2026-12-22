@@ -32,6 +32,16 @@ const TITLE_MAX = 80;
 /** A visitor only reads rooms: no private chat. A member, an admin and an owner may (a custom role: its `bots.private`). */
 export const mayTalkAlone = (role: OrgRole | null): role is "member" | "admin" | "owner" =>
   role !== null && can({ role }, "bots.private");
+/**
+ * Whether a person opens a chat: their own while they may talk alone with its bot (a custom role must still name it), another's
+ * only to answer an approval it raised, never to read it.
+ */
+export const mayOpenChat = (
+  held: Held | null,
+  personId: string,
+  chatId: string,
+  mark: NonNullable<Room["privateChat"]>,
+) => (mark.personId === personId ? can(held, "bots.private", mark.slug) : can(held, "rooms.approve", chatId));
 const isAdmin = (held: { role: OrgRole; custom?: Permissions }) =>
   !held.custom && (held.role === "admin" || held.role === "owner");
 

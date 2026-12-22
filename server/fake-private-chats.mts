@@ -9,7 +9,7 @@ import { ORG_A, ORG_B, request, world as baseWorld } from "./fake-gate.mts";
 import { fakeRuntime } from "./fake-room-runtime.mts";
 import { createGate, type GateWorld } from "./gate.mts";
 import { createPrivateChatRules } from "./private-chat-rules.mts";
-import { createPrivateChats } from "./private-chats.mts";
+import { createPrivateChats, mayOpenChat } from "./private-chats.mts";
 import { createPrivateMemory } from "./private-memory.mts";
 import { createPrivateNotifier } from "./private-chat-push.mts";
 import type { Membership, OrgRole, Principal } from "./principal.mts";
@@ -158,7 +158,7 @@ export async function privateKit({
     pollMs: 1,
     guestBlockers: async (slug) => (blocked.has(slug) ? ["codex"] : []),
     mayRun: (room) => chats.mayRun(room),
-    mayStart: async (room) => ((await chats.closedReason(room)) ? "closed" : null),
+    mayStart: async (room) => ((await chats.closedReason(room)) ? { why: "closed" } : null),
     spend: gateOfSpend,
     notify: (payload) => {
       pushed.push(payload);
@@ -167,11 +167,15 @@ export async function privateKit({
   });
   const directory: Directory = {
     roleOf: (personId, orgId) => held[personId]?.[orgId]?.role ?? null,
+    rights: (personId, orgId) => {
+      const row = held[personId]?.[orgId];
+      return row ? { orgId, ...row } : null;
+    },
     mayOpen: (personId, chatId, orgId) => {
       const mark = chats.chatOf(chatId)?.privateChat;
-      const role = held[personId]?.[orgId]?.role ?? null;
-      if (!mark || mark.orgId !== orgId) return false;
-      return mark.personId === personId ? role !== null && role !== "visitor" : role === "admin" || role === "owner";
+      return (
+        Boolean(mark && mark.orgId === orgId) && mayOpenChat(held[personId]?.[orgId] ?? null, personId, chatId, mark!)
+      );
     },
     admins: (orgId) =>
       Object.entries(held)
@@ -194,7 +198,10 @@ export async function privateKit({
     logged: "private",
   });
   const remembered: any[] = [];
+  /** Whether the person of a chat may write the memory every bot reads (a custom role: only one that manages them all). */
+  const mayShare = { value: true };
   const memory = createPrivateMemory({
+    mayShare: () => mayShare.value,
     file: path.join(dir, "memory.json"),
     now: nowMs,
     chats: () => chats.list(),
@@ -334,6 +341,7 @@ export async function privateKit({
 
   const notifier = createPrivateNotifier({
     chatOf: (id) => chats.chatOf(id),
+    mayOpen: (personId, chat) => directory.mayOpen(personId, chat.id, chat.privateChat!.orgId),
     audienceOf: (event) => requests.pushAudience(event),
     botName: async (slug) => (slug ?? "").toUpperCase(),
     send: async (push, to) => void pushes.push({ push, to }),
@@ -361,6 +369,7 @@ export async function privateKit({
     waiting,
     responded,
     remembered,
+    mayShare,
     claimed,
     deleted,
     lived,

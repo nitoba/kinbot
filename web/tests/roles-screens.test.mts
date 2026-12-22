@@ -115,6 +115,8 @@ type Store = { getState: () => Record<string, any>; setState: (patch: object) =>
 const env = await moduleEnv<{
   RolesSection: unknown;
   RoleChanged: unknown;
+  Skipped: unknown;
+  setLocale: (locale: string) => void;
   PeopleSection: unknown;
   roomsState: (rooms: object[]) => object;
   useApp: Store;
@@ -124,6 +126,8 @@ const env = await moduleEnv<{
   "roles-screens",
   (path) => `export { RolesSection } from ${path("components/kinbot/people/RolesSettings.tsx")};
              export { RoleChanged } from ${path("components/kinbot/people/RoleChanged.tsx")};
+             export { Skipped } from ${path("components/kinbot/people/PersonRoom.tsx")};
+             export { setLocale } from ${path("lib/i18n.ts")};
              export { PeopleSection } from ${path("components/kinbot/people/PeopleSettings.tsx")};
              export { roomsState } from ${path("store/context.ts")};
              export { useApp } from ${path("store.ts")};
@@ -484,4 +488,24 @@ test("a person is told once what changed in their role, and not of a room given 
   await env.act(async () => mod.usePerson.setState(member(["fin", "rel"])));
   await settle();
   assert.doesNotMatch(text(), /Your role changed/);
+});
+
+const skippedLines = () => [...document.querySelectorAll('[data-testid="skipped"] li')].map((line) => line.textContent);
+test("a message whose writer lost the room while it waited says so, and no other reason reads that way", async () => {
+  const bots = [
+    { name: "Fin", reasons: ["no-access"] },
+    { name: "Cdx", reasons: ["codex"] },
+  ];
+  await env.mount(h(mod.Skipped as never, { bots }));
+  assert.deepEqual(skippedLines(), [
+    "Fin didn't get this message: whoever wrote it can't write in this room any more",
+    "Cdx doesn't answer guests: it runs on Codex",
+  ]);
+  mod.setLocale("pt-BR");
+  try {
+    await env.render(h(mod.Skipped as never, { bots: [...bots] }));
+    assert.equal(skippedLines()[0], "Fin não recebeu esta mensagem: quem a escreveu não pode mais escrever nesta sala");
+  } finally {
+    mod.setLocale("en");
+  }
 });

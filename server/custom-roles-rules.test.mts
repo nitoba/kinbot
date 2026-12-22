@@ -11,7 +11,7 @@ import { createPrivateChatRules } from "./private-chat-rules.mts";
 import type { Membership } from "./principal.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { whoLabel } from "./room-author.mts";
-import { peopleDirectory } from "./room-directory.mts";
+import { authorMayPost, mayAddBot, peopleDirectory } from "./room-directory.mts";
 import { answerRuleFor, createRoomRequests } from "./room-requests.mts";
 import type { Room } from "./rooms.mts";
 import { testDir } from "./testdirs.mts";
@@ -289,4 +289,115 @@ test("the private chats' switches of a custom role are those of the rooms and bo
   );
   assert.equal((await ask("PUT")).status, 404);
   assert.deepEqual(changed, []);
+});
+
+test("turning on Members approve in a room takes approving there; leaving it as it is, or turning it off, doesn't", async () => {
+  const held = custom((p) => {
+    p.rooms = { read: { only: ["r1", "r2"] }, post: null, approve: { only: ["r2"] } };
+    p.org.settings = true;
+  });
+  held.orgId = ORG_A;
+  let on = ["r1"];
+  let body: object = {};
+  const changed: [string, boolean][] = [];
+  const answers: { status: number; body: any }[] = [];
+  const routes = createDmRoutes({
+    rules: {
+      snapshot: () => ({ bots: {}, rooms: {}, membersApprove: on }),
+      setBot: async () => {},
+      setRoom: async (room: string) => void changed.push([room, true]),
+      setMembersApprove: async (room: string, to: boolean) => void changed.push([room, to]),
+    },
+    named: async () => ({
+      bots: [],
+      rooms: [
+        { id: "r1", name: "Um" },
+        { id: "r2", name: "Dois" },
+      ],
+    }),
+    world: { orgExists: () => true },
+    viewerOf: async () => ({ personId: "p1", name: "Bia", serverOwner: false }),
+    roleOf: () => null,
+    rights: () => held,
+    roomsChanged: () => {},
+    send: (_: unknown, status: number, answer: unknown) => void answers.push({ status, body: answer }),
+    readBody: async () => body,
+    requireJson: () => {},
+    checkOrigin: () => true,
+  } as never);
+  const put = async (next: object) => {
+    body = next;
+    changed.length = 0;
+    const { req, url } = await gated(
+      { kind: "person", personId: "p1", memberships: [held] },
+      "PUT",
+      `/api/organizations/${ORG_A}/private-chats`,
+    );
+    await routes.handle(req, {} as never, url);
+    return answers.at(-1)!;
+  };
+  assert.equal((await put({ membersApprove: { r1: true, r2: true } })).status, 200, "r1 was on already");
+  assert.equal((await put({ membersApprove: { r1: false } })).status, 200);
+  on = [];
+  const refused = await put({ rooms: { r2: true }, membersApprove: { r1: true, r2: true } });
+  assert.deepEqual([refused.status, refused.body.code], [403, "above-role"]);
+  assert.deepEqual(changed, [], "nothing of a refused request is kept");
+});
+
+test("a custom role adds to a room only a bot of the organization it talks alone with or manages; a built-in one as before", () => {
+  const org = (slug: string) => (slug === "bravo" ? "org_bbbbbbbbbbbb" : ORG);
+  const held = custom((p) => {
+    p.bots.private = { only: ["alpha"] };
+    p.bots.manage = { only: ["rel"] };
+    p.org.settings = true;
+  });
+  assert.deepEqual(
+    ["alpha", "rel", "loja"].map((slug) => mayAddBot(held, slug, org)),
+    [true, true, false],
+  );
+  const every = custom((p) => {
+    p.bots.manage = { all: true };
+  });
+  assert.deepEqual([mayAddBot(every, "loja", org), mayAddBot(every, "bravo", org)], [true, false]);
+  assert.equal(mayAddBot({ orgId: ORG, role: "admin", rooms: [] }, "loja", org), true);
+  assert.equal(mayAddBot(null, "alpha", org), false);
+});
+
+test("a waiting message still has a writer: the role as it is now, in the room or a discussion's channel", () => {
+  const author = { personId: "p1", name: "Bia", serverOwner: false, role: "visitor" };
+  const may = (
+    held: Membership | null,
+    room = { id: "r1", parentId: null as string | null },
+    turn: object = { author },
+  ) => authorMayPost(turn, room, () => held);
+  assert.equal(may(writer), true);
+  assert.equal(may(writer, { id: "d1", parentId: "r1" }), true);
+  assert.equal(may(approver), false, "reads, but doesn't write");
+  assert.equal(may(null), false, "no role there any more");
+  assert.equal(may({ orgId: ORG, role: "member", rooms: ["r1"] }), true);
+  assert.equal(may({ orgId: ORG, role: "visitor", rooms: ["r1"] }), false);
+  // The server owner's and a program's aren't asked.
+  assert.equal(may(null, undefined, { author: { ...author, serverOwner: true } }), true);
+  assert.equal(may(null, undefined, { author, fromKey: "bridge" }), true);
+});
+
+test("a bot remembers for every bot only in the turn of someone who manages them all", async () => {
+  let held = custom((p) => {
+    p.bots.manage = { only: ["alpha"] };
+  });
+  const guard = createGuestToolGuard(async () => [
+    {
+      id: "r1",
+      members: [{ slug: "alpha" }],
+      turns: [{ status: "running", author: { personId: "p1", name: "Bia", serverOwner: false, role: "visitor" } }],
+    },
+  ]);
+  guard.readsRights(() => held);
+  const ask = (everyBot: boolean) => guard("alpha", "admin", undefined, "bots.manage", everyBot);
+  assert.equal(await ask(false), null);
+  assert.match((await ask(true))!, /only an admin/);
+  held = custom((p) => {
+    p.bots.manage = { all: true };
+  });
+  assert.equal(await ask(true), null);
 });

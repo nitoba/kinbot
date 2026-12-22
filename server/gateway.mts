@@ -390,7 +390,7 @@ import { readQuestions } from "./room-questions.mts";
 import { createRoomFiles } from "./room-files.mts"; // a person's files in a room, and the bots' (stage 2.7)
 import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
-import { createPrivateChats } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
+import { createPrivateChats, mayOpenChat } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
 import { createPrivateMemory } from "./private-memory.mts";
 import { createDmRoutes } from "./dm-routes.mts";
@@ -1701,6 +1701,14 @@ async function botGuestBlockers(slug: string): Promise<string[]> {
 const roomEngine = createRoomEngine({
   router: roomRouter,
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
+  // (stage 4) and that whoever wrote it may still talk there: a role taken away while the message waited stops it, as said in the room
+  mayStart: async (room, turn) => {
+    const org = organizationsLink.store()?.roomOrganization(room.id) ?? null;
+    const rights = (personId: string) => (org ? (peopleWire?.people.store.rights(personId, org) ?? null) : null);
+    return authorMayPost(turn, room, rights)
+      ? null
+      : { why: "its author can't write there any more", skipped: "no-access" };
+  },
   // (stage 2.11) A person's message runs only the bots that can be shared with people; the server owner's own run them all.
   guestBlockers: botGuestBlockers,
   spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
@@ -7012,8 +7020,7 @@ const privateDirectory = (() => {
     mayOpen(personId: string, chatId: string, orgId: string) {
       const mark = privateChats.chatOf(chatId)?.privateChat;
       if (!mark || mark.orgId !== orgId) return false;
-      const held = peopleWire?.people.store.rights(personId, orgId);
-      return mark.personId === personId ? can(held, "bots.private") : can(held, "rooms.approve", chatId);
+      return mayOpenChat(peopleWire?.people.store.rights(personId, orgId) ?? null, personId, chatId, mark);
     },
   };
 })();
@@ -7035,6 +7042,7 @@ privateRequests = createRoomRequests({
 });
 const notifyPrivateChat = createPrivateNotifier({
   chatOf: (id) => privateChats.chatOf(id),
+  mayOpen: (personId, chat) => privateDirectory.mayOpen(personId, chat.id, chat.privateChat?.orgId ?? ""),
   audienceOf: (event) => privateRequests!.pushAudience(event),
   botName: async (slug) => (slug ? ((await getBot(slug).catch(() => null))?.name ?? slug) : ""),
   send: async ({ speaker, ...push }, to) =>
@@ -7055,7 +7063,7 @@ const privateEngine = createRoomEngine({
   guestBlockers: botGuestBlockers, // a bot that can't be shared with people never runs for a person, alone or in a room
   mayRun: (room) => privateChats.mayRun(room),
   // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
-  mayStart: async (room) => ((await privateChats.closedReason(room)) ? "the chat is closed" : null),
+  mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
   spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
   notify: notifyPrivateChat,
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),

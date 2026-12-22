@@ -384,3 +384,33 @@ test("a person's message is never the user's: their own label, every line marked
   assert.match(files, /Ana Beatriz \(Member\) attached: a\.png \(image\)\./);
   assert.doesNotMatch(files, /The user (sent|attached)/);
 });
+
+test("a message that waited while its writer lost the room doesn't run, and the room says so", async () => {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  let may = true;
+  const asked: unknown[] = [];
+  const { rooms, engine } = engineFor(file, runtime, {
+    mayStart: async (_room: unknown, turn: { author?: MessageAuthor }) => {
+      asked.push(turn.author?.personId);
+      return may ? null : { why: "gone", skipped: "no-access" };
+    },
+  });
+  await engine.send(room.id, { text: "one @Alpha", author: bruno });
+  await waitFor(() => runtime.dispatched.length === 1, "the first dispatch");
+  const waiting = await engine.send(room.id, { text: "two @Alpha", author: ana });
+  assert.equal(waiting.queued, true);
+  may = false;
+  runtime.complete("thread-alpha", "done");
+  const stored = async () => (await rooms.get(room.id))!.turns.find((turn) => turn.id === waiting.turn.id)!;
+  await waitFor(async () => (await stored()).status === "failed", "the refusal");
+  assert.deepEqual((await stored()).skipped, [{ slug: "alpha", reasons: ["no-access"] }]);
+  assert.deepEqual(asked, ["ana-id"]);
+  assert.equal(runtime.dispatched.length, 1, "no bot was asked");
+  // The room goes on.
+  may = true;
+  await engine.send(room.id, { text: "three @Alpha", author: ana });
+  await waitFor(() => runtime.dispatched.length === 2, "the next message");
+  await engine.stop(room.id);
+  await done();
+});

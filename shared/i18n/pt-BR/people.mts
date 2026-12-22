@@ -304,6 +304,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.request.what.user_input": "{bot} tem uma pergunta",
   "people.request.what.other": "{bot} está esperando",
   "people.skipped.line": "{bot} não responde a convidados: {reason}",
+  "people.skipped.noAccess": "{bot} não recebeu esta mensagem: quem a escreveu não pode mais escrever nesta sala",
   "people.skipped.reason.codex": "roda no Codex",
   "people.skipped.reason.windows": "roda no Windows",
   "people.skipped.reason.macos": "roda no macOS",

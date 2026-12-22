@@ -1598,6 +1598,25 @@ a.work-card:focus-visible {
   flex-shrink: 0;
   background: var(--fill-2);
 }
+/* On a phone the days covered go under the name, beside the way to the week. */
+@container (max-width: 459px) {
+  .week-head {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .week-head > :first-child {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .week-head > .week-open {
+    order: 1;
+  }
+  .week-head > span {
+    order: 2;
+    width: 100%;
+    margin: -6px 0 0;
+  }
+}
 .week-open > svg {
   color: var(--fg-muted);
 }

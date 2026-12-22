@@ -559,8 +559,12 @@ export function createRoutineTriggers({
       };
       try {
         const [first, action, ...more] = url.pathname.slice("/api/routine-triggers/".length).split("/");
-        if (!first)
-          return req.method === "GET" ? send(200, { triggers: this.views() }) : send(405, { error: "Use GET" });
+        if (!first) {
+          if (req.method !== "GET") return send(405, { error: "Use GET" });
+          // Somebody is looking: what changed since the last look is told right after (`onChange`).
+          void tick();
+          return send(200, { triggers: this.views() });
+        }
         if (first === "rooms" && action === undefined && req.method === "GET") {
           const slug = await botOf(url.searchParams.get("bot"));
           const found: TriggerRoom[] = (await rooms())

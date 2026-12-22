@@ -51,8 +51,24 @@ const runnable = (file: string) => {
     return false;
   }
 };
+/**
+ * What `spawn` needs to start `command`. Windows starts a `.cmd` or `.bat` (npm's programs are) only through cmd.exe, which gets one
+ * line, quoted here; anywhere else, and for a real program, the command as it is.
+ */
+export function startable(command: string, args: string[]) {
+  if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(command))
+    return { command, args, windowsVerbatimArguments: false };
+  const line = [command, ...args].map((value) => `"${value.replace(/"/g, '""')}"`).join(" ");
+  return {
+    command: process.env.ComSpec || "cmd.exe",
+    args: ["/d", "/s", "/c", `"${line}"`],
+    windowsVerbatimArguments: true,
+  };
+}
+
+// The bare name last on Windows: npm puts a shell script there beside the `.cmd`, and Windows can't start it.
 const names = (name: string) =>
-  process.platform === "win32" ? [name, `${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name];
+  process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, `${name}.bat`, name] : [name];
 
 /**
  * Where `name` is: the first on `pathEnv`, then in `also`, then `/usr/bin` and `/bin`. While bots are isolated, only a

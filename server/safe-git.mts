@@ -22,9 +22,12 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+
+/** Git's own name for the null device: Git for Windows maps it, and refuses Node's `\\.\nul` ("Invalid argument"), so every command failed. */
+const devNull = "/dev/null";
 
 /** Set on every command: each one runs a program or reaches the network when the repository's config says so. */
 export const NEUTRAL_CONFIG = [

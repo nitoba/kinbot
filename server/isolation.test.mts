@@ -53,6 +53,7 @@ import {
   wrapperName,
   type IsolationPaths,
 } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -839,7 +840,7 @@ test("a bot can't change or remove the isolation state the gateway reads when it
   assert.equal(readFileSync(path.join(bin, "claude-hardening", "alpha.json"), "utf8"), "{}\n");
 });
 
-test("the keys' folder is hidden whole, in the config folder the wrapper makes read-only", () => {
+test("the keys' folder is hidden whole, in the config folder the wrapper makes read-only", needsSandboxHost, () => {
   const plan = isolationPlan({
     home: "/h",
     kinbotHome: "/h/.kb",
@@ -912,7 +913,7 @@ test("the wrapper passes the arguments and the exit code through", needsBwrap, a
   assert.equal(code, 7);
 });
 
-test("the wrapper fails closed with a message when bubblewrap or Claude is missing", async (t) => {
+test("the wrapper fails closed with a message when bubblewrap or Claude is missing", needsSandboxHost, async (t) => {
   const l = layout(t);
   const plan = isolationPlan(l.paths);
   writeFileSync(l.fake, "#!/bin/sh\necho ran\n");
@@ -935,7 +936,7 @@ test("the wrapper fails closed with a message when bubblewrap or Claude is missi
   assert.match(second.stderr, /Claude Code is not at .*no-claude/);
 });
 
-test("the wrapper fails closed when bubblewrap cannot start", async (t) => {
+test("the wrapper fails closed when bubblewrap cannot start", needsSandboxHost, async (t) => {
   const l = layout(t);
   const fakeBwrap = path.join(l.root, "bwrap");
   writeFileSync(fakeBwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n");
@@ -952,7 +953,7 @@ test("the wrapper fails closed when bubblewrap cannot start", async (t) => {
   assert.doesNotMatch(result.stdout, /ran/);
 });
 
-test("KINBOT_HOME's own .env stays hidden when the vault key lives in another folder", () => {
+test("KINBOT_HOME's own .env stays hidden when the vault key lives in another folder", needsSandboxHost, () => {
   const plan = isolationPlan({
     home: "/h",
     kinbotHome: "/h/.kb",
@@ -966,7 +967,7 @@ test("KINBOT_HOME's own .env stays hidden when the vault key lives in another fo
   assert.ok(plan.hideDirs.includes("/h/.config/net.imput.helium"));
 });
 
-test("the plan covers every secret the gateway keeps, wherever the vault is", () => {
+test("the plan covers every secret the gateway keeps, wherever the vault is", needsSandboxHost, () => {
   const plan = isolationPlan({
     home: "/h",
     kinbotHome: "/h/.kb",
@@ -1006,7 +1007,7 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
   assert.ok(plan.hideDirs.includes("/h/.var/app/org.mozilla.firefox"));
 });
 
-test("the wrapper quotes a path with a quote or a space in it", () => {
+test("the wrapper quotes a path with a quote or a space in it", needsSandboxHost, () => {
   const plan = isolationPlan({
     home: "/h o'me",
     kinbotHome: "/h o'me/.kb",
@@ -1032,7 +1033,7 @@ test("two instance ids that clean up to the same name still get two wrappers", (
 
 test("a permission rule spells an absolute path with two slashes", () => {
   assert.equal(ruleAbsolute("/home/u/.kb/x"), "//home/u/.kb/x");
-  assert.equal(ruleAbsolute("C:\\Users\\u\\x"), "//C:/Users/u/x");
+  assert.equal(ruleAbsolute("C:\\Users\\u\\x"), "//c/Users/u/x", "Claude matches C:\\ as /c/");
 });
 
 test("resolveClaude keeps the link on PATH, not the versioned folder behind it", (t) => {
@@ -1068,7 +1069,7 @@ const OPTIONS = { plan: PLAN, botDir: "/h/.kb/bots/alpha", allowWrite: ["/h/.kb/
 const GUARDED = { ...OPTIONS, guard: "'/rt' '/g' || exit 2" };
 const text = (value: unknown) => JSON.stringify(value, null, 2);
 
-test("hardening turns Claude's sandbox on and keeps the user's own keys and rules", () => {
+test("hardening turns Claude's sandbox on and keeps the user's own keys and rules", needsSandboxHost, () => {
   const user = {
     enableAllProjectMcpServers: true,
     model: "haiku",
@@ -1118,44 +1119,52 @@ test("hardening turns Claude's sandbox on and keeps the user's own keys and rule
   );
 });
 
-test("hardening starts only the gateway's MCP servers and keeps every bot's .mcp.json out of the bot's reach", () => {
-  const user = { enableAllProjectMcpServers: true, enabledMcpjsonServers: ["mine"] };
-  const { settings } = applyClaudeHardening(user, OPTIONS) as { settings: any };
-  // A stdio server in .mcp.json runs outside Claude's sandbox, so one a bot slipped in must not start.
-  assert.equal(settings.enableAllProjectMcpServers, false);
-  assert.deepEqual(settings.enabledMcpjsonServers, ["mine", "bot", "executor"]);
-  assert.deepEqual(settings.sandbox.filesystem.denyWrite, [
-    "/h/.kb/bots/alpha/.mcp.json",
-    "/h/.claude.json",
-    "/h/.claude/.claude.json",
-    "/h/.cursor/mcp.json",
-  ]);
-  for (const rule of ["Edit(/.mcp.json)", "Edit(//h/.kb/bots/alpha/.mcp.json)", "Edit(//h/.kb/bots/*/.mcp.json)"])
-    assert.ok(settings.permissions.deny.includes(rule), rule);
-});
+test(
+  "hardening starts only the gateway's MCP servers and keeps every bot's .mcp.json out of the bot's reach",
+  needsSandboxHost,
+  () => {
+    const user = { enableAllProjectMcpServers: true, enabledMcpjsonServers: ["mine"] };
+    const { settings } = applyClaudeHardening(user, OPTIONS) as { settings: any };
+    // A stdio server in .mcp.json runs outside Claude's sandbox, so one a bot slipped in must not start.
+    assert.equal(settings.enableAllProjectMcpServers, false);
+    assert.deepEqual(settings.enabledMcpjsonServers, ["mine", "bot", "executor"]);
+    assert.deepEqual(settings.sandbox.filesystem.denyWrite, [
+      "/h/.kb/bots/alpha/.mcp.json",
+      "/h/.claude.json",
+      "/h/.claude/.claude.json",
+      "/h/.cursor/mcp.json",
+    ]);
+    for (const rule of ["Edit(/.mcp.json)", "Edit(//h/.kb/bots/alpha/.mcp.json)", "Edit(//h/.kb/bots/*/.mcp.json)"])
+      assert.ok(settings.permissions.deny.includes(rule), rule);
+  },
+);
 
-test("hardening keeps the user's MCP servers and the other bots' .claude out of the bot's tools", () => {
-  const { settings } = applyClaudeHardening({}, OPTIONS) as { settings: any };
-  // `~/.claude.json` holds user-scope MCP servers, which start outside the sandbox and in the user's own `claude`.
-  for (const rule of ["Edit(//h/.claude.json)", "Edit(//h/.kb/bots/*/.claude/**)"])
-    assert.ok(settings.permissions.deny.includes(rule), rule);
-  assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.claude.json"));
-  // (#178) And the owner's projects and prompts, which only Claude itself reads there; a project's session (no `privacy`) is the owner's too.
-  assert.ok(settings.permissions.deny.includes("Read(//h/.claude.json)"));
-  const owners = applyClaudeHardening({}, { ...OPTIONS, privacy: false }) as { settings: any };
-  assert.ok(!owners.settings.permissions.deny.includes("Read(//h/.claude.json)"));
-  // Cursor's user-wide MCP file is the same kind of place (#102): a server a bot wrote there would start in the user's own Cursor.
-  assert.ok(settings.permissions.deny.includes("Edit(//h/.cursor/mcp.json)"));
-  assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.cursor/mcp.json"));
-  const codex = isolationPlan(PATHS);
-  assert.ok(codex.readOnlyDirs.includes("/h/.codex"), "Codex's config is a read-only folder already");
-  // A bot made from a project keeps its `.claude` in that project, outside the bots' folder.
-  const adopted = isolationPlan({ ...PATHS, adoptedProjects: ["/work/site"] });
-  const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };
-  assert.ok(withProject.settings.permissions.deny.includes("Edit(//work/site/.claude/**)"));
-  // Kinbot's keys (the session and device-cookie keys, the password hash) are denied as a folder, new files included.
-  assert.ok(settings.permissions.deny.includes("Read(//h/.config/kinbot/keys/**)"));
-});
+test(
+  "hardening keeps the user's MCP servers and the other bots' .claude out of the bot's tools",
+  needsSandboxHost,
+  () => {
+    const { settings } = applyClaudeHardening({}, OPTIONS) as { settings: any };
+    // `~/.claude.json` holds user-scope MCP servers, which start outside the sandbox and in the user's own `claude`.
+    for (const rule of ["Edit(//h/.claude.json)", "Edit(//h/.kb/bots/*/.claude/**)"])
+      assert.ok(settings.permissions.deny.includes(rule), rule);
+    assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.claude.json"));
+    // (#178) And the owner's projects and prompts, which only Claude itself reads there; a project's session (no `privacy`) is the owner's too.
+    assert.ok(settings.permissions.deny.includes("Read(//h/.claude.json)"));
+    const owners = applyClaudeHardening({}, { ...OPTIONS, privacy: false }) as { settings: any };
+    assert.ok(!owners.settings.permissions.deny.includes("Read(//h/.claude.json)"));
+    // Cursor's user-wide MCP file is the same kind of place (#102): a server a bot wrote there would start in the user's own Cursor.
+    assert.ok(settings.permissions.deny.includes("Edit(//h/.cursor/mcp.json)"));
+    assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.cursor/mcp.json"));
+    const codex = isolationPlan(PATHS);
+    assert.ok(codex.readOnlyDirs.includes("/h/.codex"), "Codex's config is a read-only folder already");
+    // A bot made from a project keeps its `.claude` in that project, outside the bots' folder.
+    const adopted = isolationPlan({ ...PATHS, adoptedProjects: ["/work/site"] });
+    const withProject = applyClaudeHardening({}, { ...OPTIONS, plan: adopted }) as { settings: any };
+    assert.ok(withProject.settings.permissions.deny.includes("Edit(//work/site/.claude/**)"));
+    // Kinbot's keys (the session and device-cookie keys, the password hash) are denied as a folder, new files included.
+    assert.ok(settings.permissions.deny.includes("Read(//h/.config/kinbot/keys/**)"));
+  },
+);
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools by the guard's list", () => {
   const blocked = [
@@ -1275,7 +1284,7 @@ test("turning the switch on and off puts in and takes out exactly Kinbot's part,
   assert.equal(JSON.parse(on).sandbox.enabled, true);
   assert.ok(bot.recordFile.startsWith(path.join(bot.kinbotHome, "bin")), "the record is out of the bot's reach");
   assert.ok(!bot.recordFile.startsWith(bot.botDir));
-  assert.equal((statSync(bot.file).mode & 0o777).toString(8), "600");
+  if (process.platform !== "win32") assert.equal((statSync(bot.file).mode & 0o777).toString(8), "600");
   await bot.sync(true);
   assert.equal(bot.bytes(), on, "on twice is on once");
   await bot.sync(false);
@@ -1833,41 +1842,45 @@ test(
 
 // (#116) a bot wrote its owner's home into `.git/worktrees/x/gitdir`; `git worktree list` put `$HOME` on the
 // wrapper's list, kept for good, and every owner session under it ran as a bot's (probe `wt`).
-test("the worktree list takes only folders inside T3's worktrees or the bots' folder, and drops an old entry that isn't", async (t) => {
-  const l = layout(t);
-  const plan = isolationPlan(l.paths);
-  const t3Worktrees = path.join(l.paths.home, ".t3", "worktrees");
-  const good = path.join(t3Worktrees, "kinbot", "alpha-1");
-  mkdirSync(good, { recursive: true });
-  assert.equal(botWorktreeAllowed(plan, good), true);
-  for (const bad of [
-    l.paths.home,
-    path.dirname(l.paths.home),
-    path.join(l.paths.home, "projects"),
-    t3Worktrees,
-    l.paths.botsRoot,
-    "relative/path",
-    `${good}\nx`,
-  ])
-    assert.equal(botWorktreeAllowed(plan, bad), false, bad);
-  // A link inside T3's worktrees that leads to the home folder is the home folder.
-  symlinkSync(l.paths.home, path.join(t3Worktrees, "kinbot", "sneaky"));
-  assert.equal(botWorktreeAllowed(plan, path.join(t3Worktrees, "kinbot", "sneaky")), false);
-  // The list is written whole from T3's record each time (round 3): what isn't allowed never makes it, and a bot's folder
-  // outside the bots' folder neither.
-  mkdirSync(l.botDir, { recursive: true });
-  const bot = realpathSync(l.botDir);
-  const written = await writeBotWorktrees(
-    plan,
-    new Map([
-      [l.paths.home, bot],
-      [good, bot],
-      [`${good}2`, l.paths.home],
-    ]),
-  );
-  assert.deepEqual(written, [`${realpathSync(good)}\t${bot}`]);
-  assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\t${bot}\n`);
-});
+test(
+  "the worktree list takes only folders inside T3's worktrees or the bots' folder, and drops an old entry that isn't",
+  needsSandboxHost,
+  async (t) => {
+    const l = layout(t);
+    const plan = isolationPlan(l.paths);
+    const t3Worktrees = path.join(l.paths.home, ".t3", "worktrees");
+    const good = path.join(t3Worktrees, "kinbot", "alpha-1");
+    mkdirSync(good, { recursive: true });
+    assert.equal(botWorktreeAllowed(plan, good), true);
+    for (const bad of [
+      l.paths.home,
+      path.dirname(l.paths.home),
+      path.join(l.paths.home, "projects"),
+      t3Worktrees,
+      l.paths.botsRoot,
+      "relative/path",
+      `${good}\nx`,
+    ])
+      assert.equal(botWorktreeAllowed(plan, bad), false, bad);
+    // A link inside T3's worktrees that leads to the home folder is the home folder.
+    symlinkSync(l.paths.home, path.join(t3Worktrees, "kinbot", "sneaky"));
+    assert.equal(botWorktreeAllowed(plan, path.join(t3Worktrees, "kinbot", "sneaky")), false);
+    // The list is written whole from T3's record each time (round 3): what isn't allowed never makes it, and a bot's folder
+    // outside the bots' folder neither.
+    mkdirSync(l.botDir, { recursive: true });
+    const bot = realpathSync(l.botDir);
+    const written = await writeBotWorktrees(
+      plan,
+      new Map([
+        [l.paths.home, bot],
+        [good, bot],
+        [`${good}2`, l.paths.home],
+      ]),
+    );
+    assert.deepEqual(written, [`${realpathSync(good)}\t${bot}`]);
+    assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\t${bot}\n`);
+  },
+);
 
 // (#101) T3's database and logs keep every thread's transcript, and per-bot bearers were found there (a thread
 // had read a bot's `.mcp.json`; measured on hashes, no value printed). Round 3: a `/dev/null` bound over `statev2.sqlite-wal` was

@@ -70,6 +70,31 @@ export const claudeLockedPaths = ({ dir, others }: ClaudePaths) => ({
   ),
 });
 
+/**
+ * What Claude keeps of conversations, in every account, for the rules on a bot's own tools: the wrapper leaves a session this bot's part of
+ * it, which is every conversation of the bot's, the owner's among them. Claude itself reads and writes these outside its sandbox, so
+ * resuming, `/compact` and undoing an edit go on. Checked with Claude Code 2.1.346 (docs/design/ISOLATION.md):
+ *   `hidden`  no command reads them
+ *   `unread`  nor do Read, Grep, Glob and a file named with `@`. Not all of `projects`: `tool-results` in it holds an output too long
+ *             for the conversation, which Claude has the bot read. Nor `plans`: a file under a `Read` rule can't be written, and
+ *             plan mode writes there.
+ *   `unwritten`  nor written: a line put in a transcript is read back as what was said.
+ */
+export function claudeConversationRules({ dir, others }: ClaudePaths, realPath: (file: string) => string) {
+  /** The folder in every account, also by where a link leads. */
+  const at = (name: string) =>
+    [dir, ...others].map((one) => path.join(one, name)).flatMap((one) => [...new Set([one, realPath(one)])]);
+  const projects = at("projects");
+  return {
+    hidden: [...projects, ...KEPT.flatMap(at)],
+    unread: [
+      ...projects.flatMap((one) => ["*.jsonl*", "memory/**", "session-memory/**"].map((inside) => `${one}/**/${inside}`)),
+      ...KEPT.filter((name) => name !== "plans").flatMap((name) => at(name).map((one) => `${one}/**`)),
+    ],
+    unwritten: projects.map((one) => `${one}/**`),
+  };
+}
+
 /** What an account's folder lends a session that runs on another one, whose own may link here. The rest of it is not there. */
 const LENT = [
   "settings.local.json",

@@ -30,6 +30,7 @@ import {
   claudeLockedPaths,
   BOT_SESSIONS_DIR,
   claudeConfigPaths,
+  claudeConversationRules,
   claudeFilePaths,
   claudeFolderStep,
   claudeStatePaths,
@@ -2007,6 +2008,10 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
   ];
   // Only in the bots' folder: in a project, the owner's own sessions read the same rules.
   const account = privacy ? claudeLockedPaths(plan.botClaude) : { dirs: [], files: [] };
+  // Only there too: the owner's own sessions in a project resume by the same files.
+  const conversations = privacy
+    ? claudeConversationRules(plan.botClaude, canonicalPath)
+    : { hidden: [], unread: [], unwritten: [] };
   const folders = new Set([
     ...plan.hideDirs,
     ...plan.botHideDirs,
@@ -2044,10 +2049,12 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
       "sandbox.autoAllowBashIfSandboxed": autoAllowBash,
       // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
       enableAllProjectMcpServers: false,
+      // Claude's own notes from every conversation, read into the next one: what a bot remembers is Kinbot's memory, which the owner sees.
+      ...(privacy ? { autoMemoryEnabled: false } : {}),
       ...(containers ? { "sandbox.network.allowAllUnixSockets": true } : {}),
     },
     lists: {
-      "sandbox.filesystem.denyRead": secrets,
+      "sandbox.filesystem.denyRead": [...secrets, ...conversations.hidden],
       // Bash in Claude's sandbox writes only under its working folder and what is listed here. The gateway lists nothing (#169): a
       // helper bot is made by `bot_create`, and `.botapp` holds what the gateway trusts (the registry of bots made from projects, the
       // settings, the default access level), so a bot reads it and writes none of it.
@@ -2066,6 +2073,10 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
         ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${folders.has(secret) ? "/**" : ""})`),
+        // A search would find what other conversations left in `tool-results`. The Claude installed here (2.1.346) has neither; Bash has both.
+        ...(privacy ? ["Grep", "Glob"] : []),
+        ...conversations.unread.map((files) => `Read(${ruleAbsolute(files)})`),
+        ...conversations.unwritten.map((files) => `Edit(${ruleAbsolute(files)})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
         // The guard lets T3's tools through by a list of its own; these also leave the tool list. Without it, none of them runs.

@@ -684,8 +684,9 @@ test("what can't be limited gets no Always", () => {
   );
 });
 
+const b64 = (text: string) => Buffer.from(text).toString("base64");
+
 test("the subject, the words and the files of a whole e-mail are on the card", () => {
-  const b64 = (text: string) => Buffer.from(text).toString("base64");
   const raw = Buffer.from(
     [
       "To: ana@example.com",

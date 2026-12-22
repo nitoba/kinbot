@@ -10,8 +10,9 @@ import { readTask, type ReadAnswer, type ReadTask } from "./call-worker.mts";
 export const READ_MS = 2_000;
 const START_MS = 15_000;
 const MEMORY_MB = 256;
-/** Calls of one bot waiting to be read, and threads at once for all of them. */
-const MAX_WAITING = 4;
+/** Calls of one bot waiting to be read (more than may wait for a person), for how long, and threads at once for all bots. */
+const MAX_WAITING = 20;
+const LINE_MS = 40_000;
 const MAX_THREADS = 3;
 /** Where no thread can be started (Node's permission model), only calls this small are read, on the gateway's own. */
 const SMALL = 50_000;
@@ -21,6 +22,7 @@ const sizeOf = (task: ReadTask) => JSON.stringify(task).length;
 export function createCallReader({
   mask = (text) => text,
   readMs = READ_MS,
+  lineMs = LINE_MS,
   start = (task) =>
     new Worker(new URL("./call-worker.mts", import.meta.url), {
       workerData: { readCalls: task },
@@ -29,6 +31,7 @@ export function createCallReader({
 }: {
   mask?: (text: string) => string;
   readMs?: number;
+  lineMs?: number;
   start?: (task: ReadTask) => Worker;
 } = {}) {
   /** The last reading of each bot, for the next to come after it. */
@@ -67,10 +70,12 @@ export function createCallReader({
     });
   }
 
-  async function read(task: ReadTask): Promise<CallRead[]> {
+  async function read(task: ReadTask, until: number): Promise<CallRead[]> {
     if (threads >= MAX_THREADS) await new Promise<void>((resolve) => free.push(resolve));
     threads++;
     try {
+      // The bot's call is held only so long: one that waited past it is nobody's any more.
+      if (Date.now() > until) throw new CallRefused(BUSY);
       const answer = await onThread(task);
       if ("refused" in answer) throw new CallRefused(answer.refused);
       return answer.reads.map((one) => masked(one, mask));
@@ -86,7 +91,8 @@ export function createCallReader({
     const line = lines.get(slug) ?? { last: Promise.resolve(), waiting: 0 };
     if (line.waiting >= MAX_WAITING) throw new CallRefused(BUSY);
     line.waiting++;
-    const mine = line.last.then(() => read(task));
+    const until = Date.now() + lineMs;
+    const mine = line.last.then(() => read(task, until));
     line.last = mine.catch(() => {});
     lines.set(slug, line);
     try {

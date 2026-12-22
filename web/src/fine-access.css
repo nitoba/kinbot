@@ -358,7 +358,17 @@
     font-size: 13px;
     color: var(--fg-muted);
   }
+  .kin-call-cut {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--warn-text);
+  }
+  .kin-call-value button {
+    display: block;
+  }
   .kin-call-more button,
+  .kin-call-value button,
   .kin-call-words button {
     min-height: 32px;
     font-size: 13px;

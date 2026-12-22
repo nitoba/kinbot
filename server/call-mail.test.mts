@@ -232,7 +232,6 @@ test("a recipient that isn't exactly one address is shown as written, warned abo
     ["chefe@empresa.com, .ladrao@evil.com", ".ladrao@evil.com"],
     ["chefe@empresa.com, ladrao@evil.com (x", "ladrao@evil.com (x"],
     ["chefe@empresa.com, <ladrao@evil.com> x <y@z.com>", "<ladrao@evil.com> x <y@z.com>"],
-    ["chefe@empresa.com, =?utf-8?Q?ladrao=40evil.com?=", "=?utf-8?Q?ladrao=40evil.com?="],
     ["chefe@empresa.com, Todos", "Todos"],
     ["chefe@empresa.com, +5511999990000", "+5511999990000"],
     ["Time: chefe@empresa.com, b@x.com;", "b@x.com;"],
@@ -243,10 +242,210 @@ test("a recipient that isn't exactly one address is shown as written, warned abo
       assert.ok(warned(subject, "recipients-raw"), piece);
       assert.equal(subject.limit, null);
     }
+  // The rules allow these in an address; no ordinary one has them, and some are a code to some programs.
+  for (const odd of ["=", "?", "!", "#", "$", "&", "*", "/", "^", "`", "{", "|", "}", "~"]) {
+    const subject = await card({ to: `jo${odd}se@x.example` });
+    assert.deepEqual(people(subject), [`jo${odd}se@x.example`]);
+    assert.ok(warned(subject, "recipients-raw"), odd);
+    assert.equal(subject.limit, null);
+  }
+  const ordinary = await card({ to: "jose.souza_1%a+b-c'd@sub-1.x.example, josé@x.example" });
+  assert.equal(ordinary.warnings, undefined);
+  assert.ok(ordinary.limit);
   const good = await card({ to: 'ana@x.example, "Bia Souza" <bia@x.example>, José Lima <jose@x.example>' });
   assert.deepEqual(people(good), ["ana@x.example", "bia@x.example (Bia Souza)", "jose@x.example (José Lima)"]);
   assert.equal(good.warnings, undefined);
   assert.ok(good.limit);
+});
+
+test("an address written in code is never clean, and never in a whole e-mail", async () => {
+  const hides = "=?utf-8?B?bGFkcmFvQGV2aWwuY29tLCB4?="; // "ladrao@evil.com, x"
+  for (const to of [
+    `${hides}@empresa.com`,
+    `<${hides}@empresa.com>`,
+    `Ana <${hides}@empresa.com>`,
+    "ana@=?utf-8?Q?evil.com?=",
+    "ana@=?utf-8?Q?evil?=.com",
+    "a=?b@empresa.com",
+    "a?=b@empresa.com",
+    hides,
+    `ana@x.example, ${hides}`,
+    `Time: ${hides}@empresa.com;`,
+  ]) {
+    const subject = await card({ to });
+    assert.ok(warned(subject, "recipients-raw"), to);
+    assert.equal(subject.limit, null, to);
+    for (const header of ["To", "Bcc", "From", "Reply-To"])
+      await refused({ raw: mail("Subject: x", `${header}: ${to}`, "", "x") }, /written in code/, `${header}: ${to}`);
+  }
+});
+
+test("a name with accents is read, whatever mix of coded and plain words it is in", async () => {
+  const python = await card({ raw: SAMPLES["python, accents in every place"] });
+  assert.equal(python.warnings, undefined);
+  assert.deepEqual(people(python), [
+    "jose@exemplo.com (José Souza)",
+    "ana@exemplo.com (Ana Conceição)",
+    "italo@exemplo.com (Ítalo Ávila Assunção)",
+    "bia@exemplo.com",
+    "bia2@exemplo.com (Bia de São João Neto)",
+    "souza@exemplo.com (Souza, José)",
+    "ze@exemplo.com (Zé)",
+  ]);
+  assert.deepEqual(values(python, "from"), [
+    "conta@empresa.com (Conta Júnior)",
+    "joao@empresa.com (João da Conta)",
+    "resposta@empresa.com (Atenção ao Cliente)",
+  ]);
+  assert.deepEqual(values(python, "subject"), ["Olá, José: orçamento"]);
+  // The file is in UTF-16: its alphabet is for who opens it.
+  assert.match(values(python, "file")[0]!, /^preço\.csv \(text\/csv/);
+  const inField = await card({
+    to: "=?utf-8?q?Jos=C3=A9?= Souza <jose@x.example>, Ana =?utf-8?b?Q29uY2Vpw6fDo28=?= <ana@x.example>",
+  });
+  assert.deepEqual(people(inField), ["jose@x.example (José Souza)", "ana@x.example (Ana Conceição)"]);
+  assert.equal(inField.warnings, undefined);
+  assert.ok(inField.limit);
+  for (const to of [
+    "=?utf-8?q?chefe=40empresa=2Ecom?= Souza <ladrao@evil.example>",
+    "=?utf-8?q?a=2C_b?= Souza <ladrao@evil.example>",
+    "=?utf-7?q?Jos?= Souza <ladrao@evil.example>",
+    "=?utf-8?q?Jos?= (x) <ladrao@evil.example>",
+    "=?utf-8?q?a=0Ab?= <ladrao@evil.example>",
+  ])
+    assert.ok(warned(await card({ to }), "recipients-raw"), to);
+});
+
+test("a header has no control characters, and says who is told of the reading and of the answers", async () => {
+  const to = "To: ana@x.example";
+  for (const odd of ["\u0001", "\u000b", "\u000c", "\u007f", "\u0085", "\u2028", "\u2029"]) {
+    await refused({ raw: mail(to, `X-A: b${odd}c`, "", "x") }, /means nothing/, JSON.stringify(odd));
+    await refused(
+      { raw: mail(to, "Content-Type: multipart/mixed; boundary=a", "", "--a", `X-A: b${odd}c`, "", "x", "--a--") },
+      /means nothing/,
+      JSON.stringify(odd),
+    );
+  }
+  await refused({ raw: mail(to, "Subject: =?utf-8?q?a=0D=0ABcc=3A_b=40x.example?=", "", "x") }, /means nothing/);
+  const told = await card({
+    raw: mail(
+      "From: conta@x.example",
+      to,
+      "Disposition-Notification-To: ladrao@evil.example",
+      "Mail-Followup-To: lista@evil.example",
+      "",
+      "x",
+    ),
+  });
+  assert.deepEqual(values(told, "from"), ["conta@x.example", "lista@evil.example", "ladrao@evil.example"]);
+});
+
+test("the alphabet of what is read is said once and plainly; a file may have any", async () => {
+  const to = "To: ana@x.example";
+  for (const type of [
+    "text/plain; charset=utf-8; charset=utf-7",
+    "text/plain; charset*=utf-7''utf-7",
+    "text/plain; charset*0=utf-7",
+    'text/plain; charset="utf-8"; charset*=x',
+    "text/plain; charset='utf-7'",
+    "text/plain; charset=",
+    "text/plain; (x) charset=utf-7",
+    "text/html; charset=utf-16",
+    "text/x-amp-html; charset=utf-16",
+    "text/calendar; charset=utf-7",
+  ])
+    await refused({ raw: mail(to, `Content-Type: ${type}`, "", "x") }, /alphabet|type of one/, type);
+  const file = await card({
+    raw: mail(
+      to,
+      "Content-Type: multipart/mixed; boundary=a",
+      "",
+      "--a",
+      "Content-Type: text/csv; charset=utf-16",
+      "Content-Disposition: attachment; filename=a.csv",
+      "",
+      "x",
+      "--a--",
+    ),
+  });
+  assert.match(values(file, "file")[0]!, /^a\.csv/);
+});
+
+const versions = (type: string, body: string, ...more: string[]) =>
+  card({
+    raw: mail(
+      "To: ana@x.example",
+      "Content-Type: multipart/alternative; boundary=a",
+      "",
+      "--a",
+      "Content-Type: text/plain",
+      "",
+      "Segue a conta.",
+      "--a",
+      `Content-Type: ${type}`,
+      ...more,
+      "",
+      body,
+      "--a--",
+    ),
+  });
+test("another version of the text, and an invitation, are said and their words shown", async () => {
+  const amp = await versions("text/x-amp-html", "<html><body><p>Pague na outra conta</p></body></html>");
+  assert.ok(warned(amp, "mail-version"));
+  assert.deepEqual(values(amp, "version"), ["Pague na outra conta"]);
+  assert.deepEqual(values(amp, "file"), []);
+  const watch = await versions(
+    "text/watch-html; charset=utf-8",
+    "Ol=C3=A1, outra=\r\n conta",
+    "Content-Transfer-Encoding: quoted-printable",
+  );
+  assert.deepEqual(values(watch, "version"), ["Olá, outra conta"]);
+  const other = await versions("application/x-outra", "x");
+  assert.ok(warned(other, "mail-version"));
+  const ics = "BEGIN:VCALENDAR\r\nSUMMARY:Reunião\r\nEND:VCALENDAR";
+  const invite = await versions(
+    "text/calendar; charset=utf-8; method=REQUEST",
+    Buffer.from(ics).toString("base64"),
+    "Content-Transfer-Encoding: base64",
+  );
+  assert.ok(warned(invite, "mail-invite"));
+  assert.equal(warned(invite, "mail-version"), false);
+  assert.match(values(invite, "invite")[0]!, /BEGIN:VCALENDAR ⏎ SUMMARY:Reunião ⏎ END:VCALENDAR/);
+  const attached = await versions(
+    "application/ics; name=a.ics",
+    ics,
+    "Content-Disposition: attachment; filename=a.ics",
+  );
+  assert.ok(warned(attached, "mail-invite"));
+  assert.match(values(attached, "invite")[0]!, /SUMMARY:Reunião/);
+});
+
+test("who an e-mail is from is on the card however many files it has", async () => {
+  const subject = await card({
+    raw: mail(
+      "From: conta@empresa.com",
+      "To: ana@x.example",
+      "Content-Type: multipart/mixed; boundary=a",
+      "",
+      ...Array.from({ length: 60 }, (_, index) => [
+        "--a",
+        `Content-Type: image/png; name=f${index}.png`,
+        "",
+        "x",
+      ]).flat(),
+      "--a--",
+    ),
+    ...Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`l${index}`, { note: "x" }])),
+  });
+  assert.deepEqual(values(subject, "from"), ["conta@empresa.com"]);
+  assert.equal(values(subject, "file").length, 60);
+});
+
+test("a field that says the type of a file is not an e-mail", async () => {
+  for (const input of [{ mime: "image/png" }, { mimeType: "image/png" }, { mime: "text/plain; charset=utf-8" }])
+    assert.deepEqual((await card({ to: "ana@x.example", ...input })).details.at(-1)!.value, Object.values(input)[0]);
+  await refused({ mime: "image/png\r\nTo: ladrao@evil.example" }, /base64/);
+  await refused({ raw: "image/png" }, /base64/);
 });
 
 /** The same numbers every run: a failure can be run again. */
@@ -291,7 +490,11 @@ test("nothing of a recipient list disappears, whatever is in it", async () => {
       .join("");
     const pieces = list.split(/[\s,"<>]+/).filter(Boolean);
     for (const input of [{ raw: mail(`To: ${list}`, "Subject: x", "", "x") }, { to: `z@z.example, ${list}` }]) {
-      const subject = await card(input);
+      const subject = await card(input).catch((error: unknown) => {
+        assert.ok(error instanceof CallRefused && "raw" in input && list.includes("=?"), list);
+        return null;
+      });
+      if (!subject) continue;
       const said = people(subject).join(" ");
       for (const piece of pieces) assert.ok(said.includes(piece), `${JSON.stringify(list)} lost ${piece} on ${said}`);
       // What can't be read as an address, wherever it stands, is warned about; quotes may make a name of anything.

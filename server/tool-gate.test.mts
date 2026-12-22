@@ -1232,17 +1232,60 @@ test("what changed is said even where the card can't show it", async () => {
   const tail = changes(await made({ to: "a", body: `${long}1` }), await made({ to: "a", body: `${long}2` }));
   assert.deepEqual(
     tail.list.map((one) => [one.path, one.unseen]),
+    [["body", undefined]],
+  );
+  // Past what a card has, it is said without being shown.
+  const past = "palavra ".repeat(15_000);
+  const end = changes(await made({ to: "a", body: `${past}1` }), await made({ to: "a", body: `${past}2` }));
+  assert.deepEqual(
+    end.list.map((one) => [one.path, one.unseen]),
     [["body", true]],
   );
   const far = changes(await made(manyRows("1")), await made(manyRows("2")));
   assert.deepEqual(
     far.list.map((one) => [one.path, one.unseen]),
-    [["rows[129]", true]],
+    [["rows[129]", undefined]],
   );
   const secret = changes(await made({ to: "a", token: "one" }), await made({ to: "a", token: "two" }));
   assert.equal(secret.list[0]!.unseen, true, "behind its mask");
   const lots = changes(await made(sixtyRows("a")), await made(sixtyRows("b")));
   assert.deepEqual([lots.list.length, lots.more], [30, 30]);
+});
+
+test("a value is on the card whole; one whose end doesn't fit says so and gets no Always", async () => {
+  const long = `${"palavra ".repeat(800)}FIM SECRETO`;
+  const whole = await subjectOf({ to: "ana@example.com", body: long });
+  assert.equal(whole.fields.find((one) => one.kind === "text")!.value, long);
+  assert.equal(whole.warnings, undefined);
+  assert.ok(whole.limit);
+  const raw = Buffer.from(`To: ana@example.com\nSubject: Oi\n\n${long}`).toString("base64url");
+  assert.equal((await subjectOf({ raw })).fields.find((one) => one.kind === "text")!.value, long);
+  // A value nobody recognises, a sender and one more than a hundred values down are whole too.
+  const others = await subjectOf({ to: "a", from: long, jid: long, rows: [...Array(150).fill("x"), long] });
+  assert.equal(others.fields.find((one) => one.kind === "from")!.value, long);
+  for (const at of ["jid", "rows[150]"]) assert.equal(others.details.find((one) => one.path === at)!.value, long, at);
+  assert.equal(said(others, "cut"), undefined);
+
+  const tooLong = `${"palavra ".repeat(20_000)}FIM SECRETO`;
+  for (const args of [
+    { to: "ana@example.com", body: tooLong },
+    { to: "ana@example.com", subject: tooLong },
+    { to: "ana@example.com", from: tooLong },
+    { to: "ana@example.com", jid: tooLong },
+    { raw: Buffer.from(`To: ana@example.com\nSubject: Oi\n\n${tooLong}`).toString("base64url") },
+    { to: "ana@example.com", [`${"n".repeat(150)}`]: { [`${"m".repeat(150)}`]: "x" } },
+  ]) {
+    const subject = await subjectOf(args);
+    assert.ok(said(subject, "cut"), Object.keys(args).join());
+    assert.equal(subject.limit, null);
+  }
+  const both = await subjectOf({ to: "ana@example.com", body: tooLong, subject: "Assunto", note: "b ".repeat(1_000) });
+  const text = both.fields.filter((one) => one.kind === "text");
+  assert.equal(text[0]!.cut, true);
+  assert.ok(text[0]!.value.length > 90_000);
+  assert.match(text[0]!.value, /… \(161 KB\)$/);
+  assert.equal(text[1]!.cut, undefined, "one too long takes the room of no other");
+  assert.equal(both.fields.find((one) => one.kind === "subject")!.value, "Assunto");
 });
 
 test("letters nobody can see are marked, and ones that pass for others are said", async () => {

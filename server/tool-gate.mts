@@ -113,7 +113,8 @@ export function createToolGate({
   mask = (text) => text,
   subject,
   allowedByRule = async () => false,
-  sameThing = () => true,
+  // Two requests of one tool are two things: one never takes the other's place.
+  sameThing = () => false,
   holdMs = HOLD_MS,
   log = () => {},
 }: ToolGateDeps) {

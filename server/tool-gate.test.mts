@@ -211,7 +211,7 @@ test("an approval is for that exact call, once", async (t) => {
   assert.equal(executor.calls.length, 1);
 });
 
-test("a changed value is another call: what was approved doesn't cover it, and the old request is gone", async (t) => {
+test("a changed value is another call: what was approved doesn't cover it, and stays good for its own", async (t) => {
   const { executor, call, approvals, asksFor } = await setup(t, { holdMs: 40 });
   await call("contas", "tools.gmail.messages.send", input);
   const [request] = await asksFor();
@@ -222,7 +222,7 @@ test("a changed value is another call: what was approved doesn't cover it, and t
   // Keys in another order are the same call.
   assert.equal(
     (await call("contas", 'tools["gmail"].messages.send', { subject: "Hi", to: "ana@example.com" })).said,
-    "Waiting for a person to approve this exact call in Kinbot. Nothing ran. Call it again with exactly the same arguments to go on; any changed value asks again.",
+    "ran",
   );
 });
 

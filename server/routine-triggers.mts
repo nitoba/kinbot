@@ -81,6 +81,8 @@ type Looking = {
   failed?: { at: number; tries: number };
   last?: Came;
   skipped?: Came;
+  /** E-mails that couldn't be read, however often they were tried. */
+  lost?: { at: number; count: number };
 };
 type Came = { at: number; count: number; titles: string[] };
 type Stored = {
@@ -96,7 +98,7 @@ type Stored = {
   pending?: Pending;
   app?: Looking;
   /** The runs started, newest last. */
-  fires: { at: number; cause: RunCause; /** When its answer came. */ ended?: number }[];
+  fires: { at: number; cause: RunCause; /** When its answer came, and in which run. */ ended?: number; run?: string }[];
   /** The runs whose answer is in the room already. */
   shown: string[];
 };
@@ -354,8 +356,23 @@ export function createRoutineTriggers({
     onChange();
   };
 
+  /** Whether a routine is the owner's now. When it can't be told, it is taken for a person's. */
+  function ownersNow(id: string): boolean {
+    try {
+      return author(id) === null;
+    } catch {
+      return false;
+    }
+  }
+  /** Where a routine answers in the bot's chat. That chat is the owner's: a person's routine never runs in it. */
+  async function chatThread(one: Stored, task: TriggerTask, owners: boolean): Promise<string | null | undefined> {
+    const { threadId } = await chat(one.bot);
+    if (owners) return threadId ?? task.threadId;
+    return task.threadId === threadId ? null : task.threadId;
+  }
+
   /** The routine in T3 as its trigger needs it: called by Kinbot alone, with the place for the data, answering where it was asked. */
-  async function fit(id: string, one: Stored): Promise<TriggerTask> {
+  async function fit(id: string, one: Stored, owners = ownersNow(id)): Promise<TriggerTask> {
     const task = (await freshTasks()).find((candidate) => candidate.id === id);
     if (!task) throw fail("Routine not found", 404);
     // Bound to it now, T3 would delete the routine with it.
@@ -364,7 +381,7 @@ export function createRoutineTriggers({
       one.answer?.type === "room"
         ? await roomThread(one.answer.id, one.bot)
         : one.answer?.type === "chat"
-          ? ((await chat(one.bot)).threadId ?? task.threadId)
+          ? await chatThread(one, task, owners)
           : task.threadId;
     const { filters } = (task.schedule ?? {}) as { filters?: unknown[] };
     const fits =
@@ -377,7 +394,7 @@ export function createRoutineTriggers({
         prompt: withTriggerTail(task.prompt ?? "", one.trigger.kind),
         schedule: TRIGGER_SCHEDULE,
         threadId: threadId ?? null,
-        ...(threadId !== task.threadId ? { threadMode: "continue" } : {}),
+        ...(threadId !== task.threadId ? { threadMode: threadId ? "continue" : "new_thread" } : {}),
       }),
     );
     const after = (await freshTasks()).find((candidate) => candidate.id === id);
@@ -569,8 +586,21 @@ export function createRoutineTriggers({
       delete looking.failed;
       const titled = (list: readonly AppItem[]) => list.slice(0, 20).map((item) => mask(item.title).slice(0, 120));
       if (found.skipped.length) {
-        looking.skipped = { at, count: found.skipped.length, titles: titled(found.skipped) };
+        // Those of a day are told together: a run by hand is handed as many.
+        const earlier = recentSkipped(looking);
+        looking.skipped = {
+          at,
+          count: found.skipped.length + (earlier?.count ?? 0),
+          titles: [...titled(found.skipped), ...(earlier?.titles ?? [])].slice(0, 20),
+        };
         log(`routine trigger: ${id} left out ${found.skipped.length} made by another routine's run`);
+      }
+      if (found.lost) {
+        looking.lost = {
+          at,
+          count: found.lost + (looking.lost && at - looking.lost.at < 24 * HOUR_MS ? looking.lost.count : 0),
+        };
+        log(`routine trigger: ${id} let go of ${found.lost} e-mail(s) that couldn't be read`);
       }
       if (items.length)
         one.pending = {
@@ -630,6 +660,7 @@ export function createRoutineTriggers({
           app: {
             lastLook: one.app.lastLook ? new Date(one.app.lastLook).toISOString() : null,
             last: one.app.last ? { ...one.app.last, at: new Date(one.app.last.at).toISOString() } : null,
+            lost: one.app.lost ? { ...one.app.lost, at: new Date(one.app.lost.at).toISOString() } : null,
             skipped: one.app.skipped ? { ...one.app.skipped, at: new Date(one.app.skipped.at).toISOString() } : null,
           },
         }
@@ -670,8 +701,10 @@ export function createRoutineTriggers({
     let bound: string | null;
     try {
       await save();
-      bound = (await fit(id, one)).threadId ?? null;
-      if (!before || !same([before.trigger, before.answer], [trigger, answer])) await owned(id);
+      // The owner's choice makes it the owner's.
+      const changed = !before || !same([before.trigger, before.answer], [trigger, answer]);
+      bound = (await fit(id, one, changed || undefined)).threadId ?? null;
+      if (changed) await owned(id);
     } catch (error) {
       if (state.triggers[id] === one) {
         if (before) state.triggers[id] = before;
@@ -722,14 +755,20 @@ export function createRoutineTriggers({
     onChange();
   }
 
+  /** What started nothing in the last day. */
+  const recentSkipped = (app: Stored["app"]) =>
+    app?.skipped && now() - app.skipped.at < 24 * HOUR_MS ? app.skipped : undefined;
+
   /** For a run by hand: what came last in the app, as many as the last run was handed. */
   async function newest(id: string, one: Stored, trigger: AppTrigger): Promise<string> {
     const person = author(id);
     if (person && !mayUseApps(person.personId, one.bot)) throw fail("This routine may not use that app.", 409);
     const last = (
-      await watch.newest(one.bot, trigger, one.app?.last?.count ?? 1).catch(() => {
-        throw fail("Couldn't look at the app just now. Try again.", 502);
-      })
+      await watch
+        .newest(one.bot, trigger, (one.app?.last?.count ?? 0) + (recentSkipped(one.app)?.count ?? 0) || 1)
+        .catch(() => {
+          throw fail("Couldn't look at the app just now. Try again.", 502);
+        })
     ).toReversed();
     return last.length
       ? quiet(one.bot, mask(itemsText(trigger.source, last, trigger.account)))
@@ -750,6 +789,8 @@ export function createRoutineTriggers({
     });
     if (status < 200 || status >= 300) throw fail("Couldn't start the routine. Try again.", 502);
     note(one, { kind: causeKind(one.trigger), byHand: true });
+    // Handed over by now: what was left out isn't any more.
+    if (one.app) delete one.app.skipped;
     await save();
   }
 
@@ -805,12 +846,12 @@ export function createRoutineTriggers({
         else leaving.delete(roomId);
       };
     },
-    /** A room is gone: what answered in it answers in the bot's own chat, where its routine was moved (room-routines.mts). */
+    /** A room is gone: what answered in it answers where its routine was moved (room-routines.mts): the owner's in the bot's own chat. */
     async roomGone(roomId: string) {
-      const there = Object.values(state.triggers).filter(
-        (one) => one.answer?.type === "room" && one.answer.id === roomId,
+      const there = Object.entries(state.triggers).filter(
+        ([, one]) => one.answer?.type === "room" && one.answer.id === roomId,
       );
-      for (const one of there) one.answer = { type: "chat" };
+      for (const [id, one] of there) one.answer = ownersNow(id) ? { type: "chat" } : null;
       if (there.length) await save();
       if (there.length) onChange();
     },
@@ -842,9 +883,14 @@ export function createRoutineTriggers({
       await publish(one.answer.id, { slug: one.bot, taskId, title, runId, at });
     },
     /** A run is over, however it ended: what the account does from now on is a person's again. The same run again changes nothing. */
-    async ended({ taskId, at, endedAt }: { taskId: string; at: string; endedAt: string | null }) {
-      const fire = state.triggers[taskId]?.fires.findLast((one) => one.at <= Date.parse(at) + 5_000);
-      if (!fire || fire.ended) return;
+    async ended({ taskId, runId, at, endedAt }: { taskId: string; runId: string; at: string; endedAt: string | null }) {
+      const fires = state.triggers[taskId]?.fires ?? [];
+      if (fires.some((one) => one.run === runId)) return;
+      // Runs of one routine wait for each other, so the first to end is the first called: a second call may be older than the first run.
+      const start = Date.parse(at);
+      const fire = fires.find((one) => !one.ended && one.at <= start + 5_000 && start - one.at < RUN_MS);
+      if (!fire) return;
+      fire.run = runId;
       fire.ended = Math.max(fire.at, Date.parse(endedAt ?? "") || now());
       await save();
     },

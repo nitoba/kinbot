@@ -559,7 +559,9 @@ export const EN_ROUTINES = {
   "routines.quiet.paused": "Paused: no silence counts until it is on again.",
   "routines.trigger.limit.hour": "It ran {count} times in an hour",
   "routines.trigger.limit.day": "It ran {count} times in 24 hours",
-  "routines.trigger.limitBody": "That is the most it may, so it can't go on without end. It goes on at {at}.",
+  "routines.trigger.today": "today at {at}",
+  "routines.trigger.tomorrow": "tomorrow at {at}",
+  "routines.trigger.limitBody": "That is the most it may, so it can't go on without end. It goes on {when}.",
   "routines.trigger.short.limit": "at its limit",
   "routines.trigger.lost": "Kinbot lost what this routine was watching",
   "routines.trigger.lostBody": "It doesn't run. Choose it again in When, and save.",
@@ -585,4 +587,9 @@ export const EN_ROUTINES = {
   "routines.where.leftBody": "The routine answers there, so it is stopped.",
   "routines.where.useChat": "Answer in the chat",
   "routines.where.away": "In a room it isn't in",
+  "routines.app.skippedRun": "To use it anyway, press Run now.",
+  "routines.app.limitStarting": "An event that starts before then is left out.",
+  "routines.app.unread": "{count, plural, one {# e-mail couldn't be read} other {# e-mails couldn't be read}}",
+  "routines.app.unreadBody":
+    "Kinbot tried for about an hour. It may have been deleted. It didn't start the routine: look in your e-mail.",
 };

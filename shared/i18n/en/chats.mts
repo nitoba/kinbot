@@ -163,7 +163,7 @@ export const EN_CHATS = {
   "deleteChats.askOne": "Delete “{title}” forever?",
   "deleteChats.askMany": "Delete {count} chats forever?",
   "words.deleteFailed": "Couldn't delete.",
-  "deleteChats.body": "{what} deleted from T3 Code. {name} keeps what it saved to memory and files in its Library.",
+  "deleteChats.body": "{what} deleted. {name} keeps what it saved to memory and files in its Library.",
   "deleteChats.oneChat": "The chat and its messages are",
   "deleteChats.manyChats": "The chats and their messages are",
   "deleteChats.theBot": "The bot",

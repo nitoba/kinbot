@@ -768,7 +768,12 @@ test("two routines that make what the other waits for don't start each other, an
     for (const one of later.splice(0).filter((each) => (each.at <= it.now ? true : void later.push(each)))) {
       make(one.summary, it.now, true);
       const started = new Date(it.now - 2 * MIN).toISOString();
-      await triggers.ended({ taskId: one.id, at: started, endedAt: new Date(it.now).toISOString() });
+      await triggers.ended({
+        taskId: one.id,
+        runId: `run-${it.now}-${one.id}`,
+        at: started,
+        endedAt: new Date(it.now).toISOString(),
+      });
     }
     await triggers.tick();
   }
@@ -817,4 +822,116 @@ test("closing waits for what is being written", async (t) => {
   await triggers.close();
   const { triggers: kept } = JSON.parse(await fs.readFile(path.join(dir, "triggers.json"), "utf8"));
   assert.deepEqual(kept, {});
+});
+
+test("a person's routine never runs in the owner's chat: not when its room is gone, nor when it was the owner's first", async (t) => {
+  for (const unreadable of [false, true]) {
+    const { it, make, wrote } = await world(t);
+    const triggers = make({
+      author: () => {
+        if (unreadable && it.author) throw new Error("the file can't be read");
+        return it.author;
+      },
+      mayRead: async () => true,
+    });
+    wrote("m1");
+    await triggers.set(TASK, "atlas", quietRoom, { type: "room", id: "fin" });
+    it.author = { personId: "ana", name: "Ana" };
+    it.task = { ...it.task, threadId: null };
+    await triggers.roomGone("fin");
+    assert.equal(triggers.views()[TASK]?.answer, null);
+  }
+  const { it, make, wrote } = await world(t);
+  const triggers = make({ mayRead: async () => true });
+  wrote("m1");
+  await triggers.set(TASK, "atlas", quietRoom, { type: "chat" });
+  assert.equal(it.task.threadId, "main");
+  it.author = { personId: "ana", name: "Ana" };
+  it.now += 31 * MIN;
+  await triggers.tick();
+  assert.equal(it.ran.size, 1);
+  assert.deepEqual([it.task.threadId, (it.task as { threadMode?: string }).threadMode], [null, "new_thread"]);
+});
+
+/** An app with nothing in it. */
+const stillWatch: TriggerDeps["watch"] = {
+  accounts: async () => [{ ...account, state: "ok" } as WatchableAccount],
+  begin: async () => ({ cursor: START, seen: [] }),
+  preview: async () => ({ runs: 0, more: false, items: [] }),
+  newest: async () => [],
+  forget: () => {},
+  look: async (_slug, _trigger, state) => ({ items: [], skipped: [], state }),
+};
+const iso = (time: number) => new Date(time).toISOString();
+test("two calls in a row each get their own end: what the owner makes afterwards is a person's", async (t) => {
+  const { it, make } = await world(t);
+  const seen: { from: number; to: number }[][] = [];
+  const triggers = make({
+    watch: {
+      ...stillWatch,
+      look: async (_slug, _trigger, state, { busy }) => {
+        seen.push([...busy]);
+        const items = it.app.inbox.filter(({ id }) => !state.seen.includes(id));
+        return {
+          items,
+          skipped: [],
+          state: { cursor: it.now, seen: [...state.seen, ...items.map(({ id }) => id)] },
+        };
+      },
+    },
+  });
+  await triggers.set(TASK, "atlas", mail, null);
+  const called: number[] = [];
+  for (const id of ["m1", "m2"]) {
+    it.now += 5 * MIN;
+    it.app.inbox = [came(id)];
+    await triggers.tick();
+    called.push(it.now);
+  }
+  // The first starts only after the second call: the conversation was busy.
+  const first = { taskId: TASK, runId: "r1", at: iso(it.now + MIN), endedAt: iso(it.now + 2 * MIN) };
+  const second = { taskId: TASK, runId: "r2", at: iso(it.now + 2 * MIN), endedAt: iso(it.now + 3 * MIN) };
+  it.now += 5 * MIN;
+  await triggers.ended(first);
+  await triggers.ended(first);
+  await triggers.ended(second);
+  it.now += 10 * MIN;
+  await triggers.tick();
+  assert.deepEqual(
+    seen.at(-1)!.map(({ to }) => to),
+    [called[1]! + 3 * MIN, called[1]! + 4 * MIN],
+  );
+});
+
+test("Run now is handed what was left out, all of it, and then it isn't said any more; an e-mail that can't be read is", async (t) => {
+  const { it, make } = await world(t);
+  const asked: number[] = [];
+  let out: string[] = ["a", "b"];
+  let lost = 0;
+  const triggers = make({
+    watch: {
+      ...stillWatch,
+      newest: async (_slug, _trigger, count) => {
+        asked.push(count);
+        return [];
+      },
+      look: async (_slug, _trigger, state) => ({
+        items: [],
+        skipped: out.map((id) => came(id)),
+        ...(lost ? { lost } : {}),
+        state,
+      }),
+    },
+  });
+  await triggers.set(TASK, "atlas", mail, null);
+  out = ["c"];
+  lost = 1;
+  it.now += 5 * MIN;
+  await triggers.tick();
+  const app = () => triggers.views()[TASK]!.app!;
+  assert.equal(app().skipped?.count, 3);
+  assert.equal(app().lost?.count, 1);
+  await triggers.runNow(TASK);
+  assert.deepEqual(asked, [3]);
+  assert.equal(app().skipped, null);
 });

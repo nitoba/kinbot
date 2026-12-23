@@ -128,11 +128,13 @@ export function useRoomMenu() {
       const result = await removeRoom(deleting.id);
       const failed = result.threads.failed.length;
       toast(
-        failed > 0
-          ? t("rooms.deletedThreadsLeft", { count: failed })
-          : result.threads.deleted > 0
-            ? t("rooms.deletedWithThreads", { count: result.threads.deleted })
-            : t("words.roomDeleted"),
+        result.threads.unlinked
+          ? t("rooms.deletedUnlinked", { count: result.threads.unlinked })
+          : failed > 0
+            ? t("rooms.deletedThreadsLeft", { count: failed })
+            : result.threads.deleted > 0
+              ? t("rooms.deletedWithThreads", { count: result.threads.deleted })
+              : t("words.roomDeleted"),
       );
       setDeleting(null);
     } catch (error) {

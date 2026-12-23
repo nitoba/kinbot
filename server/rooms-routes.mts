@@ -103,12 +103,12 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   mask = (value) => value,
   spend,
   removed = () => {},
-  moveRoutines = async () => {},
+  moveRoutines = async () => ({ left: [] }),
   leaving = () => () => {},
 }: {
   rooms: RoomsStore;
   /** Moves the routines bound to these conversations out before they are deleted, since T3 deletes them too (room-routines.mts). */
-  moveRoutines?: (threads: { threadId: string; slug: string }[]) => Promise<void>;
+  moveRoutines?: (threads: { threadId: string; slug: string }[]) => Promise<{ left: string[] }>;
   /** The room is being deleted: no routine is bound to it from now until what this gives is called. */
   leaving?: (roomId: string) => () => void;
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
@@ -302,7 +302,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   }
 
   /** Deletes a room with what belongs to it: its member threads in T3 and its discussions. */
-  async function deleteRoom(room: Room): Promise<Awaited<ReturnType<typeof deleteThreads>>> {
+  type Deleted = Awaited<ReturnType<typeof deleteThreads>> & {
+    /** Conversations on a machine taken out of Kinbot: they stay there, and routines bound to them too. */
+    unlinked?: number;
+  };
+  async function deleteRoom(room: Room): Promise<Deleted> {
     const id = room.id;
     const release = leaving(id);
     try {
@@ -311,7 +315,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       release();
     }
   }
-  async function deleteHeld(room: Room): Promise<Awaited<ReturnType<typeof deleteThreads>>> {
+  async function deleteHeld(room: Room): Promise<Deleted> {
     const id = room.id;
     // The member threads belong to this room; leaving them behind is the room equivalent of
     // keeping an orphaned transcript alive in T3. Stop first so no run is holding a thread.
@@ -322,10 +326,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     const current = (await rooms.get(id)) ?? room;
     const discussing = (await rooms.list()).filter((one) => one.parentId === id);
     // All of them before the first is deleted: a routine that can't be moved keeps the room whole.
-    await moveRoutines([current, ...discussing].flatMap(threadsOf)).catch((error: Error) => {
-      log(`[rooms] ${id} wasn't deleted: ${error.message}`);
-      throw new RoomsError(tr("rooms.routinesStay"), 409);
-    });
+    const { left } = await moveRoutines([current, ...discussing].flatMap(threadsOf));
     const threads = await deleteThreads(current);
     const children = discussing.map((one) => one.id);
     await rooms.remove(id);
@@ -333,7 +334,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
     await discussions?.forget(id);
     for (const child of children) if (!(await rooms.get(child))) removed(child); // what named a discussion stops too
-    return threads;
+    return left.length ? { ...threads, unlinked: left.length } : threads;
   }
 
   return {

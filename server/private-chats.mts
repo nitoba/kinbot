@@ -231,14 +231,18 @@ export function createPrivateChats({
       return;
     }
     if (now() - since < RETENTION_MS) return;
-    for (const chat of chats) await dropChat(chat, deleteThreads);
-    delete gone[key];
+    let kept = 0;
+    for (const chat of chats)
+      await dropChat(chat, deleteThreads).catch((error: Error) => {
+        kept++;
+        log(`private-chats: a chat wasn't deleted: ${error.message}`);
+      });
+    if (!kept) delete gone[key]; // one that stayed is tried again at the next sweep
   }
 
+  /** A chat whose thread can't go yet (a routine bound to it would go too) stays whole: `deleteThreads` throws. */
   async function dropChat(chat: Room, deleteThreads: (chat: Room) => Promise<void>) {
-    await deleteThreads(chat).catch((error) =>
-      log(`private-chats: couldn't delete a thread: ${(error as Error).message}`),
-    );
+    await deleteThreads(chat);
     await store.remove(chat.id).catch(() => {});
   }
 

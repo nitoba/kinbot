@@ -424,6 +424,7 @@ function AppNow({
       <AppProblem
         problem={problem}
         source={source}
+        starting={trigger.when === "starting"}
         bot={bot}
         name={name}
         now={now}
@@ -446,11 +447,17 @@ function AppNow({
     );
   const last = saved?.app?.last;
   const skipped = saved?.app?.skipped;
+  const lost = saved?.app?.lost;
   const preview = look?.preview;
   return (
     <>
       {last && last.count > 1 && <Together source={source} last={last} />}
-      {skipped && now - Date.parse(skipped.at) < SKIPPED_SAID_MS && <Skipped source={source} skipped={skipped} />}
+      {lost && now - Date.parse(lost.at) < SAID_MS && (
+        <TriggerCard icon={TriangleAlertIcon} tone="warn" title={t("routines.app.unread", { count: lost.count })}>
+          {t("routines.app.unreadBody")}
+        </TriggerCard>
+      )}
+      {skipped && now - Date.parse(skipped.at) < SAID_MS && <Skipped source={source} skipped={skipped} />}
       {!preview ? (
         <p role="status" className="trigger-now" data-idle="">
           <LoaderIcon size={17} aria-hidden="true" className="trigger-spin shrink-0" />
@@ -508,14 +515,14 @@ function Items({ items, now, zone }: { items: AppPreview["items"]; now: number; 
   );
 }
 
-/** How long the page goes on saying what started nothing. */
-const SKIPPED_SAID_MS = 24 * 60 * 60_000;
+/** How long the page goes on saying what started nothing, or couldn't be read. */
+const SAID_MS = 24 * 60 * 60_000;
 /** What came and started nothing, since a routine made it: said, or an e-mail left out by mistake would only be missing. */
 function Skipped({ source, skipped }: { source: AppSource; skipped: { count: number; titles: string[] } }) {
   const rest = skipped.count - Math.min(3, skipped.titles.length);
   return (
     <TriggerCard icon={RepeatIcon} title={t(`routines.app.skipped.${source}`, { count: skipped.count })}>
-      {t(`routines.app.skippedBody.${source}`)}
+      {t(`routines.app.skippedBody.${source}`)} {t("routines.app.skippedRun")}
       <ul className="mt-2 flex flex-col gap-1 text-[13.5px] text-fg">
         {skipped.titles.slice(0, 3).map((title, index) => (
           <li key={index} className="truncate">
@@ -563,6 +570,7 @@ function Together({ source, last }: { source: AppSource; last: { count: number; 
 function AppProblem({
   problem,
   source,
+  starting,
   bot,
   name,
   now,
@@ -573,6 +581,8 @@ function AppProblem({
 }: {
   problem: TriggerProblem;
   source: AppSource;
+  /** It waits for an event about to start: one that starts meanwhile is past. */
+  starting: boolean;
   bot: Bot;
   name: string;
   now: number;
@@ -589,7 +599,14 @@ function AppProblem({
     );
   switch (problem.why) {
     case "limit":
-      return <LimitCard problem={problem} zone={zone} />;
+      return (
+        <LimitCard
+          problem={problem}
+          now={now}
+          zone={zone}
+          note={starting ? t("routines.app.limitStarting") : undefined}
+        />
+      );
     case "unrecognized":
       return (
         <TriggerCard

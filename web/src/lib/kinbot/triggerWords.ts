@@ -35,3 +35,9 @@ export function hourText(iso: string, zone: string): string {
     .split(":");
   return clockText(`${hour}:${minute}`);
 }
+/** "today at 10:05 PM", "tomorrow at 3:15 AM": a time within a day from now. */
+export function soonText(iso: string, now: number, zone: string): string {
+  const day = (at: number) => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(at);
+  const at = hourText(iso, zone);
+  return t(day(Date.parse(iso)) === day(now) ? "routines.trigger.today" : "routines.trigger.tomorrow", { at });
+}

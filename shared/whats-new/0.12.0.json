@@ -1,0 +1,108 @@
+{
+  "important": true,
+  "date": "2026-12-23",
+  "items": [
+    {
+      "icon": "shield-check",
+      "title": {
+        "en": "Choose what each bot may do in each app",
+        "pt-BR": "Escolha o que cada bot pode fazer em cada app"
+      },
+      "text": {
+        "en": "In a bot's “Apps and tools”: none, read only, read and write, or tool by tool. The bots you have stay as they are until you choose. A bot's first limit, or a new app, turns off its programs of many steps: Kinbot tells you first.",
+        "pt-BR": "Em “Apps e ferramentas” de um bot: nenhum, só ler, ler e escrever ou ferramenta por ferramenta. Seus bots ficam como estão até você escolher. O primeiro limite, ou um app novo, desliga os programas de vários passos: o Kinbot avisa antes."
+      }
+    },
+    {
+      "icon": "folder-lock",
+      "title": {
+        "en": "Approve the exact values",
+        "pt-BR": "Aprove os valores exatos"
+      },
+      "text": {
+        "en": "Before a limited bot pays, sends or deletes, the card shows who, how much and what. If anything changes, it asks again. “Always” can hold for one recipient, up to an amount.",
+        "pt-BR": "Antes de um bot com limites pagar, enviar ou apagar, o cartão mostra para quem, quanto e o quê. Se algo mudar, ele pede de novo. “Sempre” pode valer só para um destinatário, até um valor."
+      }
+    },
+    {
+      "icon": "key-round",
+      "title": {
+        "en": "The Vault can ask each time",
+        "pt-BR": "O Cofre pode perguntar a cada uso"
+      },
+      "text": {
+        "en": "Turn it on for a login, and a bot waits for your approval before every use of it.",
+        "pt-BR": "Ligue isso num login, e o bot espera a sua aprovação antes de cada uso."
+      }
+    },
+    {
+      "icon": "zap",
+      "title": {
+        "en": "Routines that start when something happens",
+        "pt-BR": "Rotinas que começam quando algo acontece"
+      },
+      "text": {
+        "en": "When a conversation goes quiet, or something new arrives in Gmail or Google Calendar connected to Kinbot. Looking for news doesn't use your plan.",
+        "pt-BR": "Quando uma conversa fica quieta, ou quando chega algo novo no Gmail ou no Google Agenda conectados ao Kinbot. Procurar novidade não gasta o seu plano."
+      },
+      "try": {
+        "go": "routines",
+        "label": {
+          "en": "See routines",
+          "pt-BR": "Ver rotinas"
+        }
+      }
+    },
+    {
+      "icon": "book-open",
+      "title": {
+        "en": "Your week of routines, full screen",
+        "pt-BR": "A semana das rotinas em tela cheia"
+      },
+      "text": {
+        "en": "What ran, what failed and what comes next, day by day. Tap a run to see what happened or run it again.",
+        "pt-BR": "O que executou, o que falhou e o que vem aí, dia a dia. Toque numa execução para ver o que houve ou executar de novo."
+      },
+      "try": {
+        "go": "routines",
+        "label": {
+          "en": "Open routines",
+          "pt-BR": "Abrir rotinas"
+        }
+      }
+    },
+    {
+      "icon": "bot",
+      "title": {
+        "en": "“No limits”, if you want it",
+        "pt-BR": "“Sem limites”, se você quiser"
+      },
+      "text": {
+        "en": "Off for every bot, and only the server's owner can turn it on. The bot then uses every app without asking; the Vault still asks.",
+        "pt-BR": "Desligado em todos os bots, e só o dono do servidor pode ligar. O bot passa a usar todos os apps sem perguntar; o Cofre continua perguntando."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "Deleting a room or a private chat no longer deletes the routines that answer in it.",
+      "pt-BR": "Apagar uma sala ou conversa privada não apaga mais as rotinas que respondem nela."
+    },
+    {
+      "en": "Instructions someone leaves in a subfolder of a bot are no longer followed on their own.",
+      "pt-BR": "Instruções que alguém deixa numa subpasta de um bot não são mais seguidas sozinhas."
+    },
+    {
+      "en": "A project turned into a bot inside a hidden folder no longer locks that folder for the other bots.",
+      "pt-BR": "Um projeto que virou bot dentro de uma pasta oculta não trava mais essa pasta para os outros bots."
+    },
+    {
+      "en": "Instructions you repair by hand after a failed save stay as you left them.",
+      "pt-BR": "Instruções que você conserta à mão depois de uma gravação que falhou ficam como você deixou."
+    },
+    {
+      "en": "On Windows, a finished sign-in no longer leaves connections open.",
+      "pt-BR": "No Windows, um login terminado não deixa mais conexões abertas."
+    }
+  ]
+}

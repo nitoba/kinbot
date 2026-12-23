@@ -380,6 +380,7 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.trigger.short.bot-left": "fora da sala",
   "routines.trigger.short.no-access": "sem acesso à sala",
   "routines.trigger.short.unreadable": "tentando de novo",
+  "routines.when.event.any": "quando algo acontece",
   "routines.when.quietRoom": "quando {room} fica quieta por {time}",
   "routines.when.quietChat": "quando sua conversa com o {bot} fica quieta por {time}",
   "routines.length.min": "{n} min",

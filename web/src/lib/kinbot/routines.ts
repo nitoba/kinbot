@@ -391,7 +391,7 @@ export type RoutineInputs = {
 };
 
 /** What is in the way only for now: Kinbot looks again by itself. */
-const PASSING = new Set(["unreadable", "look-failed"]);
+const PASSING = new Set(["unreadable", "look-failed", "limit"]);
 
 /** What the right-hand column says of a routine Kinbot starts: when the silence ends, what is in the way, or when it last ran. */
 function triggerNext(trigger: TriggerView, task: ScheduledTask, now: number): string {

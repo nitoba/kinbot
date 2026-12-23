@@ -493,6 +493,44 @@ export function QuietProblem({
   }
 }
 
+/** The bot can't answer in the room any more, so the routine is stopped: back in the room, or another place. */
+export function AnswerLeft({
+  place,
+  bot,
+  locked,
+  onAdd,
+  onChat,
+}: {
+  /** The room's name; empty when it is gone. */
+  place: string;
+  bot: Bot;
+  locked: boolean;
+  onAdd: () => void;
+  onChat: () => void;
+}) {
+  return (
+    <TriggerCard
+      icon={LogOutIcon}
+      tone="warn"
+      title={place ? t("routines.where.left", { bot: bot.name, room: place }) : t("routines.where.gone")}
+      actions={
+        <>
+          {place && (
+            <CardButton onClick={onAdd} main disabled={locked}>
+              {t("routines.trigger.putBack", { bot: bot.name })}
+            </CardButton>
+          )}
+          <CardButton onClick={onChat} main={!place} disabled={locked}>
+            {t("routines.where.useChat")}
+          </CardButton>
+        </>
+      }
+    >
+      {t("routines.where.leftBody")}
+    </TriggerCard>
+  );
+}
+
 /** Where a routine Kinbot starts answers: the bot's chat, or a room it is in. */
 export function AnswerSelect({
   value,
@@ -521,6 +559,9 @@ export function AnswerSelect({
     room.id === watched ? t("routines.where.itself") : t("routines.where.inRoom", { room: room.name });
   const options = [
     ...(value ? [] : [{ value: "", label: chatLabel(here) }]),
+    ...(rooms && value?.type === "room" && !rooms.some((room) => room.id === value.id)
+      ? [{ value: value.id, label: chatLabel(t("routines.where.away")), disabled: true }]
+      : []),
     ...(rooms ?? [])
       .toSorted((a, b) => Number(b.id === watched) - Number(a.id === watched))
       .map((room) => ({ value: room.id, label: chatLabel(named(room)), typed: named(room) })),

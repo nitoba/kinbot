@@ -2046,3 +2046,123 @@ test("deleting a room says which routines answer in it and go on elsewhere, and 
   await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
   assert.equal(host.textContent, "");
 });
+
+/** The routine of the page that is paused, turned on. */
+const papersOn = () =>
+  act(async () =>
+    useApp.setState(
+      (s) => ({ tasks: s.tasks.map((one) => (one.id === "papers" ? { ...one, enabled: true } : one)) }) as never,
+    ),
+  );
+const onApp = async () => {
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click(radios().find((el) => /Something new in an app/.test(el.textContent)));
+};
+
+test("an app Kinbot doesn't understand is said to be there: never nothing new, and never asked to be connected", async () => {
+  watchable = [{ ...gmail, state: "unsupported" }];
+  withTriggers();
+  await onApp();
+  assert.match(editor().textContent, /Couldn't understand the e-mail app's answer.*It is connected/);
+  assert.equal(byText("Connect app", editor()), undefined);
+  watchable = [gmail];
+  withTriggers({ papers: mailView({ problem: { why: "unrecognized" } }) });
+  await act(() => loadRoutineTriggers());
+  await pick("papers");
+  if (byText("Discard", host)) await click(byText("Discard", host));
+  await papersOn();
+  assert.match(editor().textContent, /Couldn't understand the e-mail app's answer/);
+  assert.match(listRow("papers").textContent, /app not recognized/);
+  await click(byText("Try now", editor()));
+  assert.ok(fetched.some((one) => one.url === "/api/routine-triggers/papers/check"));
+});
+
+test("not being told which apps there are isn't there being none", async () => {
+  watchable = [gmail];
+  withTriggers();
+  const answer = globalThis.fetch;
+  let away = true;
+  globalThis.fetch = async (url, init) =>
+    away && String(url).includes("/accounts?") ? Response.json({ error: "away" }, { status: 502 }) : answer(url, init);
+  await onApp();
+  assert.match(editor().textContent, /Couldn't see your apps just now/);
+  assert.equal(byText("Connect app", editor()), undefined);
+  away = false;
+  await click(byText("Try now", editor()));
+  await previewed();
+  assert.match(editor().textContent, /bills@acme.test/);
+});
+
+test("a look that failed in a form that isn't saved can be made again", async () => {
+  watchable = [gmail];
+  const look: { problem: object | null; preview?: object } = {
+    problem: { why: "look-failed", at: ago(0), nextAt: ago(-5 * MIN) },
+  };
+  withTriggers({}, look);
+  await onApp();
+  await previewed();
+  fetched.length = 0;
+  await click(byText("Try now", editor()));
+  await previewed();
+  assert.equal(fetched.filter((one) => one.url.endsWith("/look")).length, 1);
+});
+
+test("a routine whose bot left the room it answers in says so, and is put back there or given the chat", async () => {
+  watchable = [gmail];
+  const left = {
+    answer: { type: "room", id: "sales" },
+    problem: { why: "answer-left", place: "Sales" },
+  };
+  withTriggers({ papers: mailView(left) });
+  await render();
+  await pick("papers");
+  await papersOn();
+  assert.match(listRow("papers").textContent, /out of the room/);
+  assert.match(editor().textContent, /Pesquisa isn't in the room Sales any more/);
+  const joined = { id: "sales", members: [{ slug: "atlas" }] };
+  const rest = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith("/api/rooms/sales")) return rest(url, init);
+    fetched.push({ url: String(url), method: init?.method ?? "GET", body: init?.body });
+    return Response.json({ room: joined, ...joined });
+  };
+  await click(byText("Put Pesquisa in the room", editor()));
+  const put = fetched.find((one) => one.url === "/api/rooms/sales" && one.method !== "GET");
+  assert.deepEqual(JSON.parse(String(put?.body)).members, ["atlas", "pesquisa"]);
+  assert.ok(
+    fetched.some((one) => one.url === "/api/routine-triggers/papers/check"),
+    "and it is looked at again",
+  );
+  await click(byText("Answer in the chat", editor()));
+  assert.doesNotMatch(editor().textContent, /isn't in the room Sales/);
+  await click(byText("Save routine", editor()));
+  const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/papers");
+  assert.deepEqual(JSON.parse(String(saved?.body)).answer, { type: "chat" });
+  // The same for one that watches a conversation.
+  withTriggers({ papers: quietView({ ...left, quiet: null }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /Pesquisa isn't in the room Sales any more/);
+  assert.doesNotMatch(editor().textContent, /Couldn't look at the conversation/);
+});
+
+test("what another routine made and started nothing is said, and so is an app's routine at its limit", async () => {
+  watchable = [gmail];
+  const skipped = { at: ago(MIN), count: 5, titles: ["Re: Invoice", "Out of office", "Auto reply", "Four"] };
+  withTriggers(
+    { papers: mailView({ app: { lastLook: ago(MIN), last: null, skipped } }) },
+    { preview: { runs: 0, more: false, items: [] } },
+  );
+  await render();
+  await pick("papers");
+  await previewed();
+  assert.match(editor().textContent, /5 e-mails didn't start the routine.*Re: Invoice.*and 2 more/);
+  const until = new Date(now + HOUR).toISOString();
+  withTriggers({ papers: mailView({ problem: { why: "limit", per: "hour", until } }) });
+  await papersOn();
+  await act(() => loadRoutineTriggers());
+  assert.match(listRow("papers").textContent, /at its limit/);
+  assert.match(editor().textContent, /It ran 6 times in an hour.*goes on at 1:00 PM/);
+  assert.doesNotMatch(listRow("papers").textContent, /Blocked/, "it goes on by itself");
+});

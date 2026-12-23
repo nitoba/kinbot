@@ -458,7 +458,7 @@ export const EN_ROUTINES = {
   "routines.app.failed.mail": "Couldn't look at the e-mail at {at}",
   "routines.app.failed.calendar": "Couldn't look at the calendar at {at}",
   "routines.app.failedBody":
-    "Kinbot tries again by itself in {left}. Nothing is lost: it goes on from where it stopped.",
+    "Kinbot tries again by itself in {left}, and looks at what came meanwhile too, up to 7 days.",
   "routines.app.tryNow": "Try now",
   "routines.app.many.mail": "{count} e-mails came together",
   "routines.app.many.calendar": "{count} events came together",
@@ -487,4 +487,25 @@ export const EN_ROUTINES = {
   "routines.trigger.lost": "Kinbot lost what this routine was watching",
   "routines.trigger.lostBody": "It doesn't run. Choose it again in When, and save.",
   "routines.trigger.short.lost": "choose what to watch",
+  "routines.trigger.short.unrecognized": "app not recognized",
+  "routines.trigger.short.answer-left": "out of the room",
+  "routines.app.unlisted": "Couldn't see your apps just now",
+  "routines.app.unlistedBody": "There may be an e-mail or a calendar connected. Try again.",
+  "routines.app.unrecognized.mail": "Couldn't understand the e-mail app's answer",
+  "routines.app.unrecognized.calendar": "Couldn't understand the calendar app's answer",
+  "routines.app.unrecognizedBody":
+    "It is connected, and answers in a way Kinbot doesn't know. Nothing is being seen, so there may be something new in it. The app or Kinbot may need an update.",
+  "routines.app.skipped.mail":
+    "{count, plural, one {# e-mail didn't start the routine} other {# e-mails didn't start the routine}}",
+  "routines.app.skipped.calendar":
+    "{count, plural, one {# event didn't start the routine} other {# events didn't start the routine}}",
+  "routines.app.skippedBody.mail":
+    "It answers what a routine sent, and came while that one ran or was written by a program. It doesn't count, so routines can't start each other without end.",
+  "routines.app.skippedBody.calendar":
+    "This account made or changed it while a routine ran. It doesn't count, so routines can't start each other without end.",
+  "routines.where.left": "{bot} isn't in the room {room} any more",
+  "routines.where.gone": "The room it answers in was deleted",
+  "routines.where.leftBody": "The routine answers there, so it is stopped.",
+  "routines.where.useChat": "Answer in the chat",
+  "routines.where.away": "In a room it isn't in",
 };

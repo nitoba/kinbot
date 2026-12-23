@@ -462,7 +462,8 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
     "A rotina executa com o que {name} pode fazer, por isso está parada. Se você mudar, ela passa a ser sua.",
   "routines.app.failed.mail": "Não consegui olhar o e-mail às {at}",
   "routines.app.failed.calendar": "Não consegui olhar a agenda às {at}",
-  "routines.app.failedBody": "O Kinbot tenta de novo sozinho em {left}. Nada se perde: ele continua de onde parou.",
+  "routines.app.failedBody":
+    "O Kinbot tenta de novo sozinho em {left}, e olha também o que chegou nesse tempo, até 7 dias.",
   "routines.app.tryNow": "Tentar agora",
   "routines.app.many.mail": "Chegaram {count} e-mails juntos",
   "routines.app.many.calendar": "Vieram {count} eventos juntos",
@@ -491,4 +492,25 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.trigger.lost": "O Kinbot perdeu o que esta rotina observava",
   "routines.trigger.lostBody": "Ela não executa. Escolha de novo em Quando e salve.",
   "routines.trigger.short.lost": "escolha o que observar",
+  "routines.trigger.short.unrecognized": "app não reconhecido",
+  "routines.trigger.short.answer-left": "fora da sala",
+  "routines.app.unlisted": "Não consegui ver seus apps agora",
+  "routines.app.unlistedBody": "Pode haver um e-mail ou uma agenda conectada. Tente de novo.",
+  "routines.app.unrecognized.mail": "Não entendi a resposta do app de e-mail",
+  "routines.app.unrecognized.calendar": "Não entendi a resposta do app de agenda",
+  "routines.app.unrecognizedBody":
+    "Ele está conectado, mas responde de um jeito que o Kinbot não conhece. Nada está sendo observado, então pode haver novidade aí. O app ou o Kinbot pode precisar de atualização.",
+  "routines.app.skipped.mail":
+    "{count, plural, one {# e-mail não fez a rotina executar} other {# e-mails não fizeram a rotina executar}}",
+  "routines.app.skipped.calendar":
+    "{count, plural, one {# evento não fez a rotina executar} other {# eventos não fizeram a rotina executar}}",
+  "routines.app.skippedBody.mail":
+    "Responde ao que uma rotina mandou, e chegou enquanto ela executava ou foi escrito por um programa. Não conta, para as rotinas não chamarem umas às outras sem parar.",
+  "routines.app.skippedBody.calendar":
+    "Esta conta criou ou mudou o evento enquanto uma rotina executava. Não conta, para as rotinas não chamarem umas às outras sem parar.",
+  "routines.where.left": "O {bot} não está mais na sala {room}",
+  "routines.where.gone": "A sala onde ela responde foi apagada",
+  "routines.where.leftBody": "É lá que a rotina responde, por isso ela está parada.",
+  "routines.where.useChat": "Responder na conversa",
+  "routines.where.away": "Em uma sala onde ele não está",
 };

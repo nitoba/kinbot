@@ -135,11 +135,23 @@ test("a routine that watches an e-mail runs once with what came, by the app's re
   assert.deepEqual((await look()).problem, { why: "app-level" });
   assert.equal(gmail.state.calls.length, asked);
   await level("read");
+  // Nobody has to press "Try now": the change of access is what it waited for.
+  await until("the change of access is seen", async () => {
+    const view = (await fixture.request("/api/routine-triggers")).body.triggers[id];
+    return view.problem === null && (await calls()).length === 2;
+  });
+  assert.match((await calls())[1].about, /Boleto da água/);
+
+  // An answer Kinbot doesn't know is never "nothing new".
+  gmail.state.odd = { data: [] };
+  assert.deepEqual((await check()).problem, { why: "unrecognized" });
+  gmail.state.odd = null;
 
   // The app is away, and comes back: what came meanwhile is found.
   gmail.state.off = true;
   assert.equal((await check()).problem.why, "look-failed");
+  gmail.receive({ subject: "Boleto do gás", file: true });
   gmail.state.off = false;
   assert.equal((await check()).problem, null);
-  assert.match((await calls())[1].about, /Boleto da água/);
+  assert.match((await calls())[2].about, /Boleto do gás/);
 });

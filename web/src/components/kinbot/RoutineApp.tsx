@@ -14,7 +14,9 @@ import {
   PlugIcon,
   PlusIcon,
   RefreshCwIcon,
+  RepeatIcon,
   SearchXIcon,
+  TriangleAlertIcon,
   UnplugIcon,
   XIcon,
 } from "../../icons";
@@ -44,7 +46,7 @@ import { rovingKeys } from "../../lib/kinbot/roving";
 import { hourText, lengthText } from "../../lib/kinbot/triggerWords";
 import type { Bot } from "../../lib/types";
 import { openBotApps, openDialog } from "../../store";
-import { CardButton, ChoiceCard, TriggerCard } from "./RoutineTrigger";
+import { CardButton, ChoiceCard, LimitCard, TriggerCard } from "./RoutineTrigger";
 import { Select } from "./Select";
 
 const SOURCES = ["mail", "calendar"] as const;
@@ -52,7 +54,7 @@ const ICON = { mail: MailIcon, calendar: CalendarDaysIcon } as const;
 const idOf = ({ app, account }: { app: string; account: string | null }) => `${app}\n${account ?? ""}`;
 
 /** The accounts the bot can watch; null until they were read. Asked again when the page comes back from connecting one. */
-function useAccounts(bot: string) {
+function useAccounts(bot: string): { accounts: WatchableAccount[] | "failed" | null; again: () => void } {
   const [found, setFound] = useState<{ bot: string; accounts: WatchableAccount[] | "failed" } | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -68,13 +70,17 @@ function useAccounts(bot: string) {
       .catch(() => !stop.signal.aborted && setFound((was) => (was?.bot === bot ? was : { bot, accounts: "failed" })));
     return () => stop.abort();
   }, [bot, round]);
-  return found?.bot === bot ? found.accounts : null;
+  const again = () => {
+    setFound(null);
+    setRound((n) => n + 1);
+  };
+  return { accounts: found?.bot === bot ? found.accounts : null, again };
 }
 
 type Look = { preview?: AppPreview; problem: TriggerProblem | null };
 /** What the form's trigger would have started; null while it is being read. */
-function useLook(bot: string, trigger: AppTrigger | null, all: boolean): Look | null {
-  const key = trigger ? JSON.stringify([bot, trigger, all]) : "";
+function useLook(bot: string, trigger: AppTrigger | null, all: boolean, round = 0): Look | null {
+  const key = trigger ? JSON.stringify([bot, trigger, all, round]) : "";
   const [seen, setSeen] = useState<{ key: string; look: Look } | null>(null);
   useEffect(() => {
     if (!key) return;
@@ -109,7 +115,7 @@ type Props = {
 
 export function AppFields({ draft, set, errors, bot, now, zone, field, locked, onPause }: Props) {
   const id = useId();
-  const accounts = useAccounts(bot.slug);
+  const { accounts, again } = useAccounts(bot.slug);
   const { app } = draft;
   const change = (patch: Partial<AppDraft>) => set({ app: { ...app, ...patch } });
   const all = Array.isArray(accounts) ? accounts : [];
@@ -134,6 +140,22 @@ export function AppFields({ draft, set, errors, bot, now, zone, field, locked, o
         <LoaderIcon size={17} aria-hidden="true" className="trigger-spin shrink-0" />
         {t("routines.app.loading")}
       </p>
+    );
+  // Not being told which there are isn't there being none.
+  if (accounts === "failed" && !isSaved)
+    return (
+      <TriggerCard
+        icon={RefreshCwIcon}
+        tone="warn"
+        title={t("routines.app.unlisted")}
+        actions={
+          <CardButton main onClick={again}>
+            {t("routines.app.tryNow")}
+          </CardButton>
+        }
+      >
+        {t("routines.app.unlistedBody")}
+      </TriggerCard>
     );
   if (!all.length && !isSaved)
     return (
@@ -353,6 +375,15 @@ function Conditions({
   );
 }
 
+/** What an account's own state says. One whose tools can't be told is asked: the look says how it went. */
+const OF_ACCOUNT: Record<WatchableAccount["state"], TriggerProblem | null> = {
+  ok: null,
+  unlisted: null,
+  "signed-out": { why: "signed-out", since: null },
+  "app-level": { why: "app-level" },
+  unsupported: { why: "unrecognized" },
+};
+
 /** How the trigger stands: what is in the way, what the last run was handed, and the last seven days. */
 function AppNow({
   bot,
@@ -379,10 +410,11 @@ function AppNow({
 }) {
   const [recent, setRecent] = useState(false);
   const [trying, setTrying] = useState(false);
-  const known: TriggerProblem | null =
-    saved?.problem ??
-    (state === "signed-out" ? { why: "signed-out", since: null } : state === "app-level" ? { why: "app-level" } : null);
-  const look = useLook(bot.slug, known ? null : trigger, false);
+  const [round, setRound] = useState(0);
+  // Where it answers is said where that is chosen (RoutineSetup.tsx).
+  const kept = saved?.problem?.why === "answer-left" ? null : saved?.problem;
+  const known = kept ?? (state ? OF_ACCOUNT[state] : null);
+  const look = useLook(bot.slug, known ? null : trigger, false, round);
   const everything = useLook(bot.slug, recent && !known ? trigger : null, true);
   if (!trigger) return null;
   const problem = known ?? look?.problem ?? null;
@@ -406,15 +438,19 @@ function AppNow({
                   .catch(() => {})
                   .finally(() => setTrying(false));
               }
-            : null
+            : look?.problem
+              ? () => setRound(round + 1)
+              : null
         }
       />
     );
   const last = saved?.app?.last;
+  const skipped = saved?.app?.skipped;
   const preview = look?.preview;
   return (
     <>
       {last && last.count > 1 && <Together source={source} last={last} />}
+      {skipped && now - Date.parse(skipped.at) < SKIPPED_SAID_MS && <Skipped source={source} skipped={skipped} />}
       {!preview ? (
         <p role="status" className="trigger-now" data-idle="">
           <LoaderIcon size={17} aria-hidden="true" className="trigger-spin shrink-0" />
@@ -472,6 +508,26 @@ function Items({ items, now, zone }: { items: AppPreview["items"]; now: number; 
   );
 }
 
+/** How long the page goes on saying what started nothing. */
+const SKIPPED_SAID_MS = 24 * 60 * 60_000;
+/** What came and started nothing, since a routine made it: said, or an e-mail left out by mistake would only be missing. */
+function Skipped({ source, skipped }: { source: AppSource; skipped: { count: number; titles: string[] } }) {
+  const rest = skipped.count - Math.min(3, skipped.titles.length);
+  return (
+    <TriggerCard icon={RepeatIcon} title={t(`routines.app.skipped.${source}`, { count: skipped.count })}>
+      {t(`routines.app.skippedBody.${source}`)}
+      <ul className="mt-2 flex flex-col gap-1 text-[13.5px] text-fg">
+        {skipped.titles.slice(0, 3).map((title, index) => (
+          <li key={index} className="truncate">
+            {title || t("routines.app.noTitle")}
+          </li>
+        ))}
+        {rest > 0 && <li className="text-muted">{t("routines.app.andMore", { count: rest })}</li>}
+      </ul>
+    </TriggerCard>
+  );
+}
+
 /** Several came at once: one run, and what they were. */
 function Together({ source, last }: { source: AppSource; last: { count: number; titles: string[] } }) {
   const [open, setOpen] = useState(false);
@@ -525,7 +581,26 @@ function AppProblem({
   onPause: (() => void) | null;
   onTry: (() => void) | null;
 }) {
+  const tryNow = (main: boolean) =>
+    onTry && (
+      <CardButton main={main} onClick={onTry} disabled={locked}>
+        {t("routines.app.tryNow")}
+      </CardButton>
+    );
   switch (problem.why) {
+    case "limit":
+      return <LimitCard problem={problem} zone={zone} />;
+    case "unrecognized":
+      return (
+        <TriggerCard
+          icon={TriangleAlertIcon}
+          tone="warn"
+          title={t(`routines.app.unrecognized.${source}`)}
+          actions={tryNow(true)}
+        >
+          {t("routines.app.unrecognizedBody")}
+        </TriggerCard>
+      );
     case "no-app":
     case "signed-out":
       return (
@@ -538,6 +613,7 @@ function AppProblem({
               <CardButton main onClick={() => openDialog("connect-apps")}>
                 {t("routines.app.reconnect")}
               </CardButton>
+              {tryNow(false)}
               {onPause && (
                 <CardButton onClick={onPause} disabled={locked}>
                   {t("routines.app.pause")}
@@ -563,9 +639,12 @@ function AppProblem({
           tone="warn"
           title={t("routines.app.level", { bot: bot.name })}
           actions={
-            <CardButton main onClick={() => openBotApps(bot.slug)}>
-              {t("routines.app.levelOpen")}
-            </CardButton>
+            <>
+              <CardButton main onClick={() => openBotApps(bot.slug)}>
+                {t("routines.app.levelOpen")}
+              </CardButton>
+              {tryNow(false)}
+            </>
           }
         >
           {t("routines.app.levelBody")}
@@ -583,13 +662,7 @@ function AppProblem({
           icon={RefreshCwIcon}
           tone="warn"
           title={t(`routines.app.failed.${source}`, { at: hourText(problem.at, zone) })}
-          actions={
-            onTry && (
-              <CardButton main onClick={onTry} disabled={locked}>
-                {t("routines.app.tryNow")}
-              </CardButton>
-            )
-          }
+          actions={tryNow(true)}
         >
           {t("routines.app.failedBody", {
             left: lengthText(Math.max(1, Math.ceil((Date.parse(problem.nextAt) - now) / 60_000))),

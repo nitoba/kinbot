@@ -29,6 +29,7 @@ import {
   type DraftErrors,
   type RoutineDraft,
 } from "../../lib/kinbot/routineDraft";
+import { useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
 import { rovingKeys } from "../../lib/kinbot/roving";
 import { routineNotifyCopy } from "../../lib/kinbot/routineNotify";
 import { everyText } from "../../lib/kinbot/routines";
@@ -37,6 +38,7 @@ import { ModelLabel, ModelPicker } from "../ModelPicker";
 import { BotSwitch } from "./BotSwitch";
 import { AppFields } from "./RoutineApp";
 import {
+  AnswerLeft,
   AnswerSelect,
   EventChoice,
   QuietFields,
@@ -195,6 +197,15 @@ export function RoutineSetup({
   const rooms = useTriggerRooms(bot.slug, byKinbot);
   const look = useTriggerLook(draft, now);
   const picker = useRef<HTMLButtonElement>(null);
+  // Until another place is chosen in the form: saving it is what changes it.
+  const saved = useRoutineTriggers((s) => (draft.taskId ? s.views[draft.taskId] : undefined));
+  const answerLeft =
+    saved?.problem?.why === "answer-left" &&
+    saved.answer?.type === "room" &&
+    draft.answer?.type === "room" &&
+    draft.answer.id === saved.answer.id
+      ? { place: saved.problem.place, room: saved.answer.id }
+      : null;
   const watched = onQuiet && draft.quiet.where?.type === "room" ? draft.quiet.where.id : null;
   const clock = zoneNote ? t("routines.clock.zone", { zone: zoneNote }) : t("routines.clock.server");
   return (
@@ -377,7 +388,7 @@ export function RoutineSetup({
               picker={picker}
             />
           )}
-          {onQuiet && look?.problem && (
+          {onQuiet && look?.problem && look.problem.why !== "answer-left" && (
             <QuietProblem
               problem={look.problem}
               place={look.place}
@@ -449,6 +460,15 @@ export function RoutineSetup({
       </Block>
 
       <Block icon={MessageCircleIcon} title={t("routines.block.where", { bot: bot.name })}>
+        {byKinbot && answerLeft && (
+          <AnswerLeft
+            place={answerLeft.place}
+            bot={bot}
+            locked={disabled}
+            onAdd={() => onJoin(answerLeft.room)}
+            onChat={() => set({ answer: { type: "chat" } })}
+          />
+        )}
         {byKinbot && (
           <AnswerSelect
             value={draft.answer}

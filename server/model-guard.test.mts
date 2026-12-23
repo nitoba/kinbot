@@ -120,12 +120,16 @@ function rig(t: TestContext, overrides: { adopted?: boolean; defaultModel?: unkn
   let now = 1_000_000;
   const runs: Record<string, any[]> = {};
   const store = createPinStore({ file: tempFile(t) });
+  let held: Promise<void> = Promise.resolve();
   const guard = createModelGuard({
     pins: store,
     ownsProject: async (projectId) =>
       projectId === "project-a" ? { slug: "atlas", adopted: !!overrides.adopted, mainThreadId: "chat-main" } : null,
     catalog: async () => ({ providers, preferences }),
-    dispatch: async (command) => void dispatched.push(command),
+    dispatch: async (command) => {
+      dispatched.push(command);
+      await held;
+    },
     upsert: async (input) => void upserts.push(input),
     projection: async (threadId) => ({ runs: runs[threadId] ?? [] }),
     now: () => now,
@@ -139,7 +143,13 @@ function rig(t: TestContext, overrides: { adopted?: boolean; defaultModel?: unkn
         threads: threads.map((thread) => ({ projectId: "project-a", ...thread })),
       },
     });
-  return { guard, store, dispatched, upserts, runs, snapshot, tick: (ms: number) => (now += ms) };
+  /** T3 takes the next commands and answers none until what this gives is called. */
+  const hold = () => {
+    let answer!: () => void;
+    held = new Promise((resolve) => (answer = resolve));
+    return answer;
+  };
+  return { guard, store, dispatched, upserts, runs, snapshot, hold, tick: (ms: number) => (now += ms) };
 }
 const task = (over: Record<string, unknown> = {}) => ({
   id: "r1",
@@ -268,6 +278,40 @@ test("a delegate (or any thread of the bot) on a hidden model is put on the bot'
   ]);
   await settle();
   assert.equal(r.dispatched.length, 1);
+});
+
+test("a correction T3 hasn't answered yet isn't sent again, and doesn't use up the ones a real change needs", async (t) => {
+  const r: Rig = rig(t);
+  const own = (modelSelection: unknown) => r.snapshot([{ id: "own-1", modelSelection }]);
+  own(OPUS);
+  await r.store.set("r1", HAIKU);
+  const answer = r.hold();
+  // The tasks' stream says the same again and again while T3 works on the first.
+  const said = [1, 2, 3, 4, 5, 6].map(() => r.guard.noticeTasks([task()]));
+  await settle();
+  assert.equal(r.dispatched.length, 1);
+  answer();
+  await Promise.all(said);
+  own(HAIKU);
+  await settle();
+  own(OPUS); // changed in T3 Code right after
+  await settle();
+  assert.deepEqual(
+    r.dispatched.map((command) => command.modelSelection),
+    [HAIKU, HAIKU],
+  );
+});
+
+test("a change back that T3 tells as one with the correction is put back too", async (t) => {
+  const r: Rig = rig(t);
+  r.snapshot([{ id: "own-1", modelSelection: OPUS }]);
+  await r.store.set("r1", HAIKU);
+  await r.guard.noticeTasks([task()]);
+  await settle();
+  assert.equal(r.dispatched.length, 1);
+  r.snapshot([{ id: "own-1", modelSelection: OPUS }]); // never said to be on HAIKU in between
+  await settle();
+  assert.equal(r.dispatched.length, 2);
 });
 
 test("a thread something else keeps putting back is corrected a few times, then left, so the two never fight", async (t) => {

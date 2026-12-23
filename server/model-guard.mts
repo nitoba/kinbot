@@ -201,6 +201,8 @@ export function createModelGuard({
   const tasks = new Map<string, TaskRef>();
   const lastRun = new Map<string, string | null>();
   const corrections = new Map<string, number[]>();
+  /** The correction of a thread T3 hasn't answered yet. */
+  const correcting = new Map<string, { to: ModelSelection; done: Promise<void> }>();
   const checks = new Map<string, RunCheck>();
   const listeners = new Set<() => void>();
   let cached: { at: number; value: Catalog } | null = null;
@@ -267,13 +269,29 @@ export function createModelGuard({
    * at most `MAX_CORRECTIONS` times inside the window, so the two never fight in a loop.
    */
   async function correct(thread: ThreadRef, to: ModelSelection, why: string) {
+    // T3's tasks and threads come on two streams, and each asks for the same correction before T3 has answered the first. Sent
+    // again they would use up the cap, and the next real change would stay.
+    const sending = correcting.get(thread.id);
+    if (sending && sameModel(sending.to, to)) return sending.done;
     const recent = (corrections.get(thread.id) ?? []).filter((at) => now() - at < cooldownMs);
     // (#306) Another organization's account is corrected every time: the cap only keeps two settings from fighting.
     if (recent.length >= MAX_CORRECTIONS && why !== "provider-other-org")
       return void corrections.set(thread.id, recent);
     corrections.set(thread.id, [...recent, now()]);
     log(`model: ${thread.id} put on ${to.instanceId}/${to.model} (${why})`);
-    await dispatch({ type: "thread.model-selection.set", threadId: thread.id, modelSelection: to });
+    const done = dispatch({ type: "thread.model-selection.set", threadId: thread.id, modelSelection: to }).then(() => {
+      // What T3 took is what the thread is on, also before its event comes: a change back is a change then, even when T3 tells
+      // the two as one.
+      const known = threads.get(thread.id);
+      if (known === thread) threads.set(thread.id, { ...known, modelSelection: to });
+    });
+    const mine = { to, done };
+    correcting.set(thread.id, mine);
+    try {
+      await done;
+    } finally {
+      if (correcting.get(thread.id) === mine) correcting.delete(thread.id);
+    }
   }
 
   async function checkThread(thread: ThreadRef) {

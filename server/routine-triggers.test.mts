@@ -114,7 +114,9 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
         forget: () => {},
         look: async (_slug, _trigger, state) => {
           it.app.looks++;
-          if (it.app.slow) await new Promise((resolve) => setTimeout(resolve, it.app.slow));
+          // Each look slower than the one before: a second at the same time comes back when the first has done its work.
+          const wait = it.app.slow * it.app.looks;
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
           if (it.app.why) throw new AppWatchError(it.app.why);
           const items = it.app.inbox.filter((item) => !state.seen.includes(item.id));
           return {
@@ -772,4 +774,37 @@ test("two routines that make what the other waits for don't start each other, an
   }
   assert.equal(runs, 1, "the client's invitation, and nothing after it");
   assert.deepEqual(triggers.views().b!.app?.skipped?.titles, ["preparo"]);
+});
+
+test("an app that didn't answer is still said after Kinbot starts again, not only at the next look", async (t) => {
+  const { it, make } = await world(t);
+  const first = make();
+  await first.set(TASK, "atlas", mail, null);
+  it.app.why = "failed";
+  it.now += 5 * MIN;
+  await first.tick();
+  await first.close();
+  const second = make();
+  second.noticeTasks([it.task]);
+  await second.tick();
+  assert.equal(second.views()[TASK]!.problem?.why, "look-failed");
+});
+
+test("a routine of an app that ran as often as it may in an hour says so, and goes on with what came meanwhile", async (t) => {
+  const { it, make } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", mail, null);
+  const first = it.now + 5 * MIN;
+  for (let n = 0; n < 7; n++) {
+    it.now += 5 * MIN;
+    it.app.inbox = [came(`m${n}`)];
+    await triggers.tick();
+  }
+  assert.equal(it.ran.size, 6);
+  const until = new Date(first + 60 * MIN).toISOString();
+  assert.deepEqual(triggers.views()[TASK]!.problem, { why: "limit", per: "hour", until });
+  it.now = first + 60 * MIN;
+  await triggers.tick();
+  assert.equal(it.ran.size, 7);
+  assert.equal(triggers.views()[TASK]!.problem, null);
 });

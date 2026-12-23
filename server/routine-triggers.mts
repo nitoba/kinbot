@@ -549,6 +549,8 @@ export function createRoutineTriggers({
     if (over) return show(id, { quiet: null, problem: over });
     const before = views.get(id)?.problem?.why;
     if (before === "limit" || before === "answer-left") show(id, NOTHING);
+    // Why the last look failed isn't kept: after a start the app is asked again, rather than nothing be said until the next time.
+    if (looking.failed && !views.has(id)) looking.nextAt = 0;
     if (now() < looking.nextAt || !(await mayRun(id))) return;
     let items: AppItem[] = [];
     try {

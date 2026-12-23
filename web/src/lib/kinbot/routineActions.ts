@@ -69,6 +69,7 @@ export async function saveDraft({
   // keeps the time it had. Only then the rest of the form.
   const bound = task && choice ? await saveTrigger(task.id, choice) : null;
   // Not Kinbot's to start any more: before T3 hears of the new time, or a silence could still start it.
+  const watched = task && !trigger ? useRoutineTriggers.getState().views[task.id] : undefined;
   if (task && !trigger) await clearTrigger(task.id);
   // An omitted mode keeps the stored one in T3; saying it keeps a save from reading as a change of destination.
   const ownModel = !task && !!draft.model && !sameModel(draft.model, base.model);
@@ -83,6 +84,11 @@ export async function saveDraft({
           ? { threadMode: task.threadMode }
           : {}
       : { enabled: !ownModel }),
+  }).catch(async (error: unknown) => {
+    // T3 didn't take the new time: it goes on watching what it watched.
+    if (task && watched)
+      await saveTrigger(task.id, { bot: bot.slug, trigger: watched.trigger, answer: watched.answer }).catch(() => {});
+    throw error;
   });
   if (!task && choice) {
     try {

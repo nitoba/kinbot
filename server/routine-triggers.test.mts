@@ -487,3 +487,13 @@ test("another routine's answer in a quiet room, and a program's message, start n
   assert.equal(lastWritten(turns)?.id, "person");
   assert.equal(lastWritten(turns.slice(1)), null);
 });
+
+test("closing waits for what is being written", async (t) => {
+  const { make, dir } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  void triggers.clear(TASK);
+  await triggers.close();
+  const { triggers: kept } = JSON.parse(await fs.readFile(path.join(dir, "triggers.json"), "utf8"));
+  assert.deepEqual(kept, {});
+});

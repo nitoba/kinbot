@@ -1940,3 +1940,23 @@ test("deleting a room says which routines answer in it and go on elsewhere, and 
   await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
   assert.equal(host.textContent, "");
 });
+
+test("a time T3 refuses leaves the routine what it watched", async () => {
+  withTriggers({ papers: quietView() });
+  const answered = t3.call;
+  t3.call = async (tag, payload) => {
+    if (tag === "scheduledTasks.upsert") throw new Error("T3 is away");
+    return answered(tag, payload);
+  };
+  await render();
+  await pick("papers");
+  await click(radios().find((el) => el.textContent === "Daily"));
+  await click(byText("Save routine", editor()));
+  const asked = fetched.filter((one) => one.url === "/api/routine-triggers/papers");
+  assert.deepEqual(
+    asked.map(({ method }) => method),
+    ["DELETE", "PUT"],
+  );
+  const { trigger, answer } = quietView();
+  assert.deepEqual(JSON.parse(String(asked[1]?.body)), { bot: "pesquisa", trigger, answer });
+});

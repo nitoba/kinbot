@@ -333,6 +333,8 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
+import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
 import {
@@ -1977,6 +1979,7 @@ const keepAwake = createKeepAwake({
   // The fixture's: a computer that can be kept awake, with nothing really held (the developer's own computer sleeps as usual).
   dry: process.env.KINBOT_KEEP_AWAKE_DRY === "1",
 });
+let routineZoneNow: string | null = null;
 let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
 const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
   const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));
@@ -2189,6 +2192,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   onLink: (up) => awakeJournal.link(up),
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
+    routineZoneNow = zone ?? null;
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
@@ -7713,6 +7717,54 @@ const dmRoutes = createDmRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+// (custom roles) The pages a role opens in a person's app: what each reaches, and the routines.
+const roleReach = createRoleReach({
+  rights: (personId, orgId) => peopleWire?.people.store.rights(personId, orgId) ?? null,
+  bots: async () => (await listBots()) as Awaited<ReturnType<Parameters<typeof createRoleReach>[0]["bots"]>>,
+  rooms: () => rooms.list(),
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+});
+const roleRoutines = createRoleRoutines({
+  reach: roleReach,
+  authors: routineAuthors,
+  tasks: () => routineTasks as unknown as T3Task[],
+  freshTasks: async () => (await listScheduledTasks(await t3rpc())) as unknown as T3Task[],
+  zone: () => routineZoneNow,
+  botOf: async (task) => (await routineOwnerOf(task as unknown as (typeof routineTasks)[number]))?.slug ?? null,
+  dashboards: (id) => dashboard.owns(id),
+  privateThreads: async () =>
+    new Set(
+      ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
+        [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) => (threadId ? [threadId] : [])),
+      ),
+    ),
+  blockers: botGuestBlockers,
+  runsAs: async (slug) => {
+    const bot = await getBot(slug);
+    if (!bot) throw new Error("the bot is gone");
+    const settings = await settingsOrDefaults();
+    return {
+      modelSelection: await modelGuard.launchModelOf(slug, bot.model ?? settings.defaultModel),
+      runtimeMode: runtimeModeFor(bot, settings),
+    };
+  },
+  call: async (tag, input) => (await t3rpc()).call(tag, input, { timeoutMs: 15_000 }),
+  // The owner isn't told of each run of somebody else's routine.
+  made: (id, slug) => routinePrefs.set(id, { bot: slug, alerts: { finished: false } }),
+  runs: (id) => routineHistoryRoutes.runsOf(id),
+  dots: (ids) => routineHistoryRoutes.dotsOf(ids),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  mayRun: async (id) => (await spendGuard.mayRun(id)).ok,
+  spend: teamSpend,
+  nameOf: async (req) => (await viewerOf(req))?.name ?? null,
+  mask: masker.maskValue,
+  send,
+  readBody,
+  requireJson,
+  log: (line) => console.log(line),
+});
 await Promise.all([privateRules.load(), privateChats.start()]).catch((error) =>
   console.warn("[private-chats] couldn't be read:", (error as Error).message),
 );
@@ -8472,6 +8524,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;

@@ -1,0 +1,367 @@
+// The routines a role manages: which it sees, whose they become, and what stays the owner's. Through the real gatekeeper.
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import { ORG_A, ORG_B, permits, roleKit } from "./fake-roles.mts";
+import { createRoleRoutines, roleSchedule, type T3Task } from "./role-routines.mts";
+import { createRoutineAuthors } from "./routine-authors.mts";
+import { testDir } from "./testdirs.mts";
+
+const BASE = `/api/organizations/${ORG_A}/routines`;
+const NINE = { type: "fixed_time", timeOfDay: "9:00" };
+
+async function setup() {
+  const kit = roleKit();
+  const calls: { tag: string; input: any }[] = [];
+  let tasks: T3Task[] = [];
+  let made = 0;
+  const task = (id: string, bot: string, extra: Partial<T3Task> = {}): T3Task => ({
+    id,
+    title: `Title of ${id}`,
+    prompt: `Prompt of ${id}`,
+    projectId: `p-${bot}`,
+    enabled: true,
+    threadId: null,
+    threadMode: "new_thread",
+    schedule: NINE,
+    runCount: 0,
+    runtimeMode: "full-access",
+    createdBy: "agent",
+    ...extra,
+  });
+  const authors = createRoutineAuthors({
+    file: path.join(testDir("role-routines-"), "authors.json"),
+    rights: (personId, slug) => kit.rights(personId, kit.botOrg[slug]!),
+    orgOf: (slug) => kit.botOrg[slug] ?? null,
+    tasks: () => tasks,
+    freshTasks: async () => [...tasks],
+    projectOf: async (slug) => `p-${slug}`,
+    setEnabled: async (id, enabled) => void (tasks.find((one) => one.id === id)!.enabled = enabled),
+    log: () => {},
+  });
+  const facts = {
+    blocked: new Set<string>(),
+    dashboards: new Set<string>(),
+    privates: new Set<string>(),
+    overLimit: false,
+    capped: false,
+    /** Runs right before T3 is called: what changed while the request was on its way. */
+    meanwhile: () => {},
+    refuse: false,
+    projections: {} as Record<string, any>,
+    rows: [] as { threadId: string | null; runId: string | null }[],
+  };
+  const routes = createRoleRoutines({
+    reach: kit.reach,
+    authors,
+    tasks: () => tasks,
+    freshTasks: async () => {
+      facts.meanwhile();
+      return tasks;
+    },
+    zone: () => "America/Fortaleza",
+    botOf: async (one) => String(one.projectId).replace(/^p-/, ""),
+    dashboards: async (id) => facts.dashboards.has(id),
+    privateThreads: async () => facts.privates,
+    blockers: async (slug) => (facts.blocked.has(slug) ? ["not-isolated"] : []),
+    runsAs: async () => ({ modelSelection: { instanceId: "c", model: "m" }, runtimeMode: "approval-required" }),
+    call: async (tag, input) => {
+      if (facts.refuse) throw new Error("T3 is away");
+      calls.push({ tag, input });
+      if (tag === "scheduledTasks.upsert") {
+        const found = tasks.find((one) => one.id === input.id);
+        const saved = found ?? task(`made-${++made}`, "fin");
+        Object.assign(saved, input, { id: saved.id });
+        if (!found) tasks.push(saved);
+        return { task: saved };
+      }
+      if (tag === "scheduledTasks.delete") tasks = tasks.filter((one) => one.id !== input.id);
+      if (tag === "scheduledTasks.setEnabled")
+        tasks.find((one) => one.id === input.id)!.enabled = input.enabled as boolean;
+      return { task: tasks.find((one) => one.id === input.id) };
+    },
+    made: async () => {},
+    runs: async () => ({ rows: facts.rows, observing: true }),
+    dots: async () => ({}),
+    projection: async (threadId) => facts.projections[threadId] ?? null,
+    mayRun: async () => !facts.capped,
+    spend: {
+      check: async () =>
+        facts.overLimit
+          ? { ok: false, reason: "person-limit", resetsAt: "2027-01-01T00:00:00Z" }
+          : ({ ok: true } as never),
+    },
+    nameOf: async () => "Ana",
+    mask: (value) => value,
+    ...kit.http,
+  });
+  const put = (...list: T3Task[]) => void (tasks = list);
+  const call = (who: string, method: string, at = "", body?: unknown) => kit.call(routes, who, method, BASE + at, body);
+  const of = (id: string) => tasks.find((one) => one.id === id);
+  return { kit, calls, facts, routes, authors, task, put, call, of };
+}
+const ROUTINES = permits(["routines"], { rooms: { read: { only: ["r-fin"] }, post: { only: ["r-fin"] } } });
+const personal = (personId: string, bot = "fin") => ({ personId, name: personId, orgId: ORG_A, bot });
+
+test("who has no Routines, another organization's people, bots and nobody get nothing; the owner uses T3", async () => {
+  const { kit, call } = await setup();
+  kit.give("ana", permits(["usage", "vault", "connectors", "settings"], { bots: { manage: { all: true } } }));
+  kit.give("none", null);
+  const tries: [string, string, unknown?][] = [
+    ["GET", ""],
+    ["POST", "", { bot: "fin", title: "x", prompt: "x", schedule: NINE }],
+    ["PATCH", "/t1", { title: "x" }],
+    ["DELETE", "/t1"],
+    ["POST", "/t1/run", {}],
+    ["GET", "/t1/history"],
+  ];
+  for (const who of ["ana", "mem", "vis", "carl", "none", "server-owner"])
+    for (const [method, at, body] of tries)
+      assert.equal((await call(who, method, at, body)).status, 404, `${who} ${method} ${at}`);
+  assert.equal((await call("nobody", "GET")).status, 401);
+  assert.equal((await call("bot:fin", "GET")).status, 401);
+  assert.equal((await call("adm", "GET")).status, 200, "a ready-made admin has them");
+});
+
+test("a role sees the routines of the bots it reaches; the rest is a number, with no name", async () => {
+  const { kit, facts, authors, task, put, call } = await setup();
+  kit.give("ana", ROUTINES);
+  kit.give("bia", permits(["routines"], { rooms: { read: { all: true }, post: { all: true } } }));
+  put(
+    task("anas", "fin"),
+    task("bias", "fin"),
+    task("bias-chat", "fin", { threadId: "dm-bia" }),
+    task("room", "fin", { threadId: "room-fin" }),
+    task("owners", "fin"),
+    task("owners-chat", "fin", { threadId: "main-fin" }),
+    task("mail", "fin", { threadId: "room-fin", schedule: { type: "webhook" } }),
+    task("card", "fin", { threadId: "room-fin" }),
+    task("far", "far", { threadId: "room-far" }),
+    task("bee", "bee", { threadId: "room-bee" }),
+  );
+  facts.dashboards.add("card");
+  facts.privates.add("dm-bia");
+  await authors.changed("anas", personal("ana"));
+  await authors.changed("bias", personal("bia"));
+  await authors.changed("bias-chat", personal("bia"));
+  const answer = await call("ana", "GET");
+  assert.deepEqual(
+    answer.body.routines.map((one: { id: string }) => one.id),
+    ["anas", "bias", "room"],
+  );
+  assert.equal(answer.body.hidden, 6, "her organization's others, never the other organization's");
+  assert.deepEqual(
+    answer.body.bots.map((one: { slug: string }) => one.slug),
+    ["fin"],
+  );
+  for (const word of ["Far", "Sala Longe", "Bee", "owners", "main-", "room-", "p-fin", "dm-bia", "webhook"])
+    assert.ok(!answer.text.includes(word), `${word} is not told`);
+  assert.deepEqual(
+    answer.body.routines.map((one: any) => [one.author?.name ?? null, one.author?.you ?? null, one.room?.name ?? null]),
+    [
+      ["ana", true, null],
+      ["bia", false, null],
+      [null, null, "Financeiro"],
+    ],
+  );
+  // Asking for one of them by its id says the same as for one that isn't there.
+  for (const id of ["bias-chat", "owners", "owners-chat", "mail", "card", "far", "bee", "nowhere"])
+    for (const [method, at, body] of [
+      ["GET", "/history"],
+      ["POST", "/run", {}],
+      ["PATCH", "", { title: "x" }],
+      ["DELETE", ""],
+    ] as const) {
+      const said = await call("ana", method, `/${id}${at}`, body);
+      assert.deepEqual([said.status, said.body?.error], [404, "not found"], `${method} ${id}`);
+    }
+});
+
+test("a new routine is the person's, at the bot's own level, away from the owner's chat, and goes in the log", async () => {
+  const { kit, calls, authors, call } = await setup();
+  kit.give("ana", ROUTINES);
+  const answer = await call("ana", "POST", "", {
+    bot: "fin",
+    title: " Resumo ",
+    prompt: "Resuma o dia",
+    schedule: NINE,
+    // What the page never sends, and a request may.
+    runtimeMode: "full-access",
+    threadId: "main-fin",
+    createdBy: "user",
+  });
+  assert.equal(answer.status, 201, answer.text);
+  const { input } = calls.find(({ tag }) => tag === "scheduledTasks.upsert")!;
+  assert.equal(input.runtimeMode, "approval-required");
+  assert.equal(input.threadId, null);
+  assert.equal(input.title, "Resumo");
+  assert.equal(authors.authorOf(answer.body.routine.id)?.personId, "ana");
+  assert.deepEqual(
+    kit.logged.map(({ kind, actor, orgId, details }) => [kind, actor.personId, orgId, details]),
+    [["routine.created", "ana", ORG_A, { bot: "Fin" }]],
+  );
+});
+
+test("a new routine is refused for a bot out of reach or not isolated, for what isn't a time, and past a limit", async () => {
+  const { kit, calls, facts, call } = await setup();
+  kit.give("ana", ROUTINES);
+  const make = (patch: object) =>
+    call("ana", "POST", "", { bot: "fin", title: "x", prompt: "x", schedule: NINE, ...patch });
+  facts.blocked.add("far");
+  for (const bot of ["far", "bee", "ops", "nope", "", 3])
+    assert.equal((await make({ bot })).status, 404, `bot ${String(bot)}`);
+  for (const schedule of [
+    { type: "webhook", signature: null },
+    { type: "interval", everyMs: 60_000 },
+    { type: "fixed_time", timeOfDay: "25:00" },
+    { type: "once", runAt: "tomorrow" },
+    null,
+  ])
+    assert.equal((await make({ schedule })).status, 400, JSON.stringify(schedule));
+  assert.equal((await make({ title: " " })).status, 400);
+  assert.equal((await make({ prompt: "x".repeat(9_000) })).status, 400);
+  facts.blocked.add("fin");
+  assert.equal((await make({})).body.code, "not-shareable");
+  facts.blocked.clear();
+  facts.overLimit = true;
+  assert.equal((await make({})).status, 429);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(kit.logged, []);
+});
+
+test("changing what one does makes it the person's; its name or pausing it doesn't; the owner's isn't turned on or deleted", async () => {
+  const { kit, calls, authors, task, put, call, of } = await setup();
+  kit.give("ana", ROUTINES);
+  put(task("room", "fin", { threadId: "room-fin" }));
+  assert.equal((await call("ana", "PATCH", "/room", { title: "Novo nome" })).status, 200);
+  assert.equal(of("room")!.runtimeMode, "full-access", "a name changes nothing of what it may do");
+  assert.equal((await call("ana", "PATCH", "/room", { enabled: false })).status, 200);
+  assert.equal(authors.authorOf("room"), null, "still the owner's");
+  const on = await call("ana", "PATCH", "/room", { enabled: true });
+  assert.deepEqual([on.status, on.body.code], [403, "owner-paused"]);
+  assert.equal((await call("ana", "DELETE", "/room")).body.code, "owners");
+  assert.equal(of("room")!.enabled, false);
+
+  const changed = await call("ana", "PATCH", "/room", { prompt: "Outra coisa", enabled: true });
+  assert.equal(changed.status, 200, changed.text);
+  assert.equal(authors.authorOf("room")?.personId, "ana");
+  assert.equal(of("room")!.runtimeMode, "approval-required", "the level it had was given by the owner to the owner's words");
+  assert.equal(of("room")!.threadId, "room-fin");
+  assert.equal((await call("ana", "DELETE", "/room")).status, 200);
+  assert.equal(calls.at(-1)!.tag, "scheduledTasks.delete");
+  assert.deepEqual(
+    kit.logged.map(({ kind, details }) => [kind, details?.on ?? null]),
+    [
+      ["routine.changed", null],
+      ["routine.changed", false],
+      ["routine.changed", null],
+      ["routine.deleted", null],
+    ],
+  );
+});
+
+test("a routine that answers in a room only read is seen and not touched", async () => {
+  const { kit, calls, task, put, call } = await setup();
+  kit.give("ana", permits(["routines"], { rooms: { read: { only: ["r-fin"] } } }));
+  put(task("room", "fin", { threadId: "room-fin" }));
+  assert.equal((await call("ana", "GET")).body.routines[0].mayChange, false);
+  for (const [method, at, body] of [
+    ["PATCH", "/room", { prompt: "x" }],
+    ["PATCH", "/room", { enabled: false }],
+    ["POST", "/room/run", {}],
+    ["DELETE", "/room"],
+  ] as const)
+    assert.equal((await call("ana", method, at, body)).body.code, "room-read-only", `${method} ${at}`);
+  assert.deepEqual(calls, []);
+});
+
+test("running one now is that person's run, and stops at a limit or a cap", async () => {
+  const { kit, calls, facts, authors, task, put, call } = await setup();
+  kit.give("ana", ROUTINES);
+  put(task("room", "fin", { threadId: "room-fin" }));
+  facts.overLimit = true;
+  assert.equal((await call("ana", "POST", "/room/run", {})).status, 429);
+  facts.overLimit = false;
+  facts.capped = true;
+  assert.equal((await call("ana", "POST", "/room/run", {})).body.code, "limit");
+  assert.deepEqual(calls, []);
+  facts.capped = false;
+  assert.equal((await call("ana", "POST", "/room/run", {})).status, 200);
+  const whose = authors.whoseRun(
+    "room",
+    { messageId: `scheduled-task-message:room:${Date.now()}:manual`, requestedAt: new Date().toISOString() },
+    "fin",
+  );
+  assert.deepEqual(
+    whose.map(({ personId }) => personId),
+    ["ana"],
+  );
+});
+
+test("a right taken away while the request is on its way stops it before T3 hears of it", async () => {
+  const { kit, calls, facts, authors, task, put, call } = await setup();
+  for (const [method, at, body] of [
+    ["PATCH", "/anas", { prompt: "x" }],
+    ["POST", "/anas/run", {}],
+    ["DELETE", "/anas"],
+  ] as const) {
+    kit.give("ana", ROUTINES);
+    put(task("anas", "fin"));
+    await authors.changed("anas", personal("ana"));
+    facts.meanwhile = () => kit.give("ana", permits(["usage"]));
+    assert.equal((await call("ana", method, at, body)).status, 404, `${method} ${at}`);
+    facts.meanwhile = () => {};
+  }
+  assert.deepEqual(calls, []);
+  assert.equal((await call("ana", "GET")).status, 404, "and the page is no longer there");
+});
+
+test("T3 refusing a change leaves the routine whose it was", async () => {
+  const { kit, facts, authors, task, put, call } = await setup();
+  kit.give("ana", ROUTINES);
+  put(task("room", "fin", { threadId: "room-fin" }));
+  facts.refuse = true;
+  assert.equal((await call("ana", "PATCH", "/room", { prompt: "x" })).status, 502);
+  assert.equal(authors.authorOf("room"), null);
+  assert.deepEqual(kit.logged, []);
+});
+
+test("a run's answer is read only when it was a person's or the room's, and no conversation is named", async () => {
+  const { kit, facts, authors, task, put, call } = await setup();
+  kit.give("ana", ROUTINES);
+  put(task("anas", "fin"));
+  await authors.changed("anas", personal("ana"));
+  const run = (id: string, at: number, text: string) => ({
+    runs: [{ id, userMessageId: `scheduled-task-message:anas:${at}:scheduled`, requestedAt: new Date(at).toISOString() }],
+    messages: [{ id: `scheduled-task-message:anas:${at}:scheduled`, scheduledTaskId: "anas" }],
+    turnItems: [{ type: "assistant_message", runId: id, text }],
+  });
+  facts.projections = {
+    "t-new": run("new", Date.now() + 1_000, "hoje: 3 notas"),
+    "t-old": run("old", Date.now() - 86_400_000, "the owner's secret"),
+    "main-fin": run("main", Date.now() + 1_000, "the owner's chat"),
+  };
+  facts.rows = [
+    { threadId: "t-new", runId: "new" },
+    { threadId: "t-old", runId: "old" },
+    { threadId: "main-fin", runId: "main" },
+  ];
+  const answer = await call("ana", "GET", "/anas/history");
+  assert.deepEqual(answer.body.answers, { new: "hoje: 3 notas" });
+  assert.doesNotMatch(answer.text, /t-new|t-old|main-fin/);
+});
+
+test("a schedule keeps only what it is", () => {
+  assert.deepEqual(roleSchedule({ ...NINE, weekdays: [5, 1, 1], extra: 1 }), {
+    type: "fixed_time",
+    timeOfDay: "9:00",
+    weekdays: [1, 5],
+  });
+});
+
+test("another organization's holder has none of these bots", async () => {
+  const { kit, task, put, routes } = await setup();
+  put(task("room", "fin", { threadId: "room-fin" }));
+  const answer = await kit.call(routes, "carl", "GET", `/api/organizations/${ORG_B}/routines`);
+  assert.deepEqual([answer.body.routines, answer.body.hidden], [[], 0]);
+});

@@ -51,8 +51,8 @@ export function fakeApps() {
     start: { dateTime: new Date(ago(hours - 48)).toISOString() },
     organizer: { email: "ana@empresa.test", displayName: "Ana Beatriz" },
   }));
-  /** `off`: the app answers nothing for a while. */
-  const state = { off: false, calls: [] as string[] };
+  /** `off`: the app answers nothing for a while. `odd`: it answers this, whatever it is asked. */
+  const state = { off: false, odd: null as unknown, calls: [] as string[] };
   function call(path: string, { path: at = {}, query = {} }: { path?: any; query?: any }): unknown {
     state.calls.push(path);
     if (path.endsWith("MessagesList")) {
@@ -116,7 +116,7 @@ export function fakeApps() {
         });
       if (message.method !== "tools/call" || message.params?.name !== "call") return reply({});
       const { path, input } = message.params.arguments.calls;
-      const value = state.off ? null : call(String(path), input.input ?? {});
+      const value = state.off ? null : (state.odd ?? call(String(path), input.input ?? {}));
       return reply({
         structuredContent: { status: "completed", execution: { ok: !!value, value: { ok: !!value, value } } },
       });

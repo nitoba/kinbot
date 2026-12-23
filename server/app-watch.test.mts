@@ -14,7 +14,15 @@ const calendar = (more: Partial<AppTrigger>): AppTrigger => ({
   conditions: [],
   ...more,
 });
-type Message = { id: string; at: number; subject?: string; labels?: string[] };
+type Message = {
+  id: string;
+  at: number;
+  subject?: string;
+  labels?: string[];
+  from?: string;
+  replyTo?: string;
+  auto?: string;
+};
 
 /** Executor with a Gmail and a calendar, as its `call` answers. */
 function world() {
@@ -25,16 +33,27 @@ function world() {
     level: "yes" as "yes" | "no" | "unknown",
     signIn: "saved" as "saved" | "reconnect",
     status: "completed",
+    /** What the app answers instead, for one that changed. */
+    odd: undefined as unknown,
+    mailTools: ["MessagesList", "MessagesGet", "MessagesSend"].map((name) => `api.users.gmailUsers${name}`),
+    mailName: "contas@empresa.test",
+    broken: [] as string[],
+    unlisted: false,
     calls: [] as { path: string; accountId?: string; input: any }[],
   };
   const answer = (path: string, input: any): unknown => {
+    if (it.odd !== undefined) return it.odd;
+    if (path.endsWith("GetProfile")) return { emailAddress: "Contas@Empresa.test" };
+    const sent = /rfc822msgid:(\S+)/.exec(input.query?.q ?? "")?.[1];
+    if (sent) return { messages: it.mailbox.filter((one) => one.id === sent).map(({ id }) => ({ id })) };
     if (path.endsWith("MessagesList")) {
       const after = Number(/after:(\d+)/.exec(input.query.q)![1]) * 1000;
       const from = Number(input.query.pageToken ?? 0);
       const all = it.mailbox.filter((one) => one.at >= after).toSorted((a, b) => b.at - a.at);
       return {
-        messages: all.slice(from, from + 100).map(({ id }) => ({ id })),
-        ...(all.length > from + 100 ? { nextPageToken: String(from + 100) } : {}),
+        messages: all.slice(from, from + input.query.maxResults).map(({ id }) => ({ id })),
+        resultSizeEstimate: all.length,
+        ...(all.length > from + input.query.maxResults ? { nextPageToken: String(from + input.query.maxResults) } : {}),
       };
     }
     if (path.endsWith("MessagesGet")) {
@@ -47,7 +66,9 @@ function world() {
         payload: {
           headers: [
             { name: "Subject", value: one.subject ?? one.id },
-            { name: "From", value: "AWS <a@aws.test>" },
+            { name: "From", value: one.from ?? "AWS <a@aws.test>" },
+            ...(one.replyTo ? [{ name: "In-Reply-To", value: `<${one.replyTo}>` }] : []),
+            ...(one.auto ? [{ name: "Auto-Submitted", value: one.auto }] : []),
           ],
         },
       };
@@ -73,22 +94,20 @@ function world() {
     executor: () => ({
       key: "one",
       apps: async () => [
-        app("app-1", "gmail", { id: "acc-1", name: "contas@empresa.test" }),
+        app("app-1", "gmail", { id: "acc-1", name: it.mailName }),
         app("app-2", "google-calendar", { id: "acc-2", name: "Trabalho" }),
         app("app-3", "github", { id: "acc-3", name: "dev" }),
       ],
-      tools: async (id) =>
-        (
-          ({
-            "app-1": [
-              "api.users.gmailUsersMessagesList",
-              "api.users.gmailUsersMessagesGet",
-              "api.users.gmailUsersMessagesSend",
-            ],
+      tools: async (id) => {
+        if (it.unlisted) throw new Error("away");
+        return (
+          {
+            "app-1": it.mailTools,
             "app-2": ["api.events.calendarEventsList"],
             "app-3": ["issues.list"],
-          }) as Record<string, string[]>
-        )[id]!.map((name) => ({ name })),
+          } as Record<string, string[]>
+        )[id]!.map((name) => ({ name }));
+      },
     }),
     mayRead: async () => it.level,
     request: async (_slug, { body }) => {
@@ -98,10 +117,11 @@ function world() {
         assert.equal(message.params.name, "call");
         const { path, input } = message.params.arguments.calls;
         it.calls.push({ path, ...input });
+        const lost = it.broken.includes(input.input.path?.id);
         result = {
           structuredContent: {
             status: it.status,
-            execution: { ok: true, value: { ok: true, value: answer(path, input.input) } },
+            execution: { ok: true, value: { ok: !lost, value: lost ? null : answer(path, input.input) } },
           },
         };
       }
@@ -163,15 +183,18 @@ test("what the account itself sent never counts, so a routine can't start itself
   const { q } = it.calls.at(-2)!.input.query;
   assert.match(q, /-in:sent/);
   assert.match(q, /-from:me -from:contas@empresa\.test/);
+  // Nor what another account connected here sent, whatever Gmail made of the search.
+  it.mailbox = [{ id: "other", at: NOW + MIN, from: "Contas <CONTAS@empresa.test>" }];
+  assert.deepEqual((await watch.look("atlas", mail, state, armed)).items, []);
 });
 
 test("many at once are read whole, and what doesn't fit is found by the next look", async () => {
   const { it, watch } = world();
   let state = await watch.begin("atlas", mail);
   it.now += 5 * MIN;
-  it.mailbox = Array.from({ length: 130 }, (_, n) => ({ id: `m${n}`, at: NOW + n * 100 }));
+  it.mailbox = Array.from({ length: 1_230 }, (_, n) => ({ id: `m${n}`, at: NOW + n * 100 }));
   const found = new Set<string>();
-  for (let n = 0; n < 3; n++) {
+  for (let n = 0; n < 14; n++) {
     const looked = await watch.look("atlas", mail, state, armed);
     for (const { id } of looked.items) {
       assert.ok(!found.has(id));
@@ -180,7 +203,7 @@ test("many at once are read whole, and what doesn't fit is found by the next loo
     state = looked.state;
     it.now += MIN;
   }
-  assert.equal(found.size, 130);
+  assert.equal(found.size, 1_230, "none is left out, however many came");
 });
 
 const conditions = (list: AppTrigger["conditions"]) =>
@@ -227,6 +250,11 @@ test("an event that is made or changes its time counts; another change doesn't, 
   assert.deepEqual(
     looked.items.map(({ id }) => id),
     ["moved", "made"],
+  );
+  assert.deepEqual(
+    looked.skipped.map(({ id }) => id),
+    ["own"],
+    "and it is told",
   );
   assert.deepEqual((await watch.look("atlas", trigger, looked.state, { armedAt: NOW, busy })).items, []);
 });
@@ -292,6 +320,16 @@ test("no access, a sign-in that ran out and an app that doesn't answer are told 
   assert.deepEqual(await why((it) => void (it.level = "unknown")), ["failed", 0]);
   assert.deepEqual(await why((it) => void (it.signIn = "reconnect")), ["signed-out", 0]);
   assert.deepEqual(await why((it) => void (it.status = "approval-required")), ["failed", 1]);
+  assert.deepEqual(await why((it) => void (it.unlisted = true)), ["failed", 0], "not taken for a sign-in that ran out");
+  const odd = (value: unknown) => why((it) => void (it.odd = value));
+  assert.deepEqual(await odd({ data: [] }), ["unrecognized", 1]);
+  assert.deepEqual(await odd({ messages: ["m1"] }), ["unrecognized", 1]);
+  assert.deepEqual(await odd("nothing"), ["unrecognized", 1]);
+  assert.deepEqual(await why((it) => void (it.odd = { events: [] }), calendar({ when: "changed" })), [
+    "unrecognized",
+    1,
+  ]);
+  assert.deepEqual(await why((it) => void (it.mailTools = ["mail.search", "mail.read"])), ["unrecognized", 0]);
   assert.deepEqual(await why(() => {}, { ...mail, account: "another" }), ["signed-out", 0]);
 });
 
@@ -302,10 +340,103 @@ test("a level taken away holds at once, not when the list of apps is read again"
   await assert.rejects(watch.look("atlas", mail, { cursor: NOW, seen: [] }, armed), { why: "app-level" });
 });
 
-test("what is handed over is short and has the id to find each by", () => {
-  const text = itemsText("mail", [{ id: "m1", title: "Boleto", from: "AWS", at: NOW, text: "" }], "acc-1");
+const item = (n: number) => ({ id: `m${n}`, title: `Boleto ${n}`, from: "AWS", at: NOW, text: "" });
+test("what is handed over is short, and every one of them has the id to find it by", () => {
   assert.equal(
-    text,
-    "1 new e-mail(s) in account acc-1:\n1.\n   From: AWS\n   Subject: Boleto\n   When: 2026-12-09T14:00:00.000Z\n   Id: m1",
+    itemsText("mail", [item(1)], "acc-1"),
+    "1 new e-mail(s) in account acc-1:\n1.\n   From: AWS\n   Subject: Boleto 1\n   When: 2026-12-09T14:00:00.000Z\n   Id: m1",
   );
+  const many = itemsText(
+    "mail",
+    Array.from({ length: 100 }, (_, n) => item(n)),
+    null,
+  );
+  assert.ok(Array.from({ length: 100 }, (_, n) => `Id: m${n}`).every((id) => many.includes(id)));
+  assert.ok(many.length < 15_000);
+});
+
+const ids = (list: { id: string }[]) => list.map(({ id }) => id).toSorted();
+test("an answer to what a routine's run sent starts nothing when a machine wrote it or the run went on; a person's later does", async () => {
+  const { it, watch } = world();
+  const state = await watch.begin("atlas", mail);
+  const busy = [{ from: NOW, to: NOW + 4 * MIN }];
+  it.now += 20 * MIN;
+  it.mailbox = [
+    { id: "asked", at: NOW + MIN, labels: ["SENT"] },
+    { id: "typed", at: NOW + 10 * MIN, labels: ["SENT"] },
+    { id: "at-once", at: NOW + 2 * MIN, replyTo: "asked" },
+    { id: "away", at: NOW + 9 * MIN, replyTo: "asked", auto: "auto-replied" },
+    { id: "person", at: NOW + 9 * MIN, replyTo: "asked" },
+    { id: "to-the-owner", at: NOW + 12 * MIN, replyTo: "typed", auto: "auto-replied" },
+    { id: "bill", at: NOW + 2 * MIN, auto: "auto-generated" },
+  ];
+  const { items, skipped } = await watch.look("atlas", mail, state, { armedAt: NOW, busy });
+  assert.deepEqual(ids(items), ["bill", "person", "to-the-owner"]);
+  assert.deepEqual(ids(skipped), ["at-once", "away"]);
+});
+
+test("an account that goes by another name is asked its address, so what it sends to another account here is known", async () => {
+  const { it, watch } = world();
+  it.mailName = "Trabalho";
+  it.mailTools.push("api.users.gmailUsersGetProfile");
+  await watch.look("atlas", mail, await watch.begin("atlas", mail), armed);
+  assert.match(it.calls.findLast(({ input }) => input.query?.q)!.input.query.q, /-from:contas@empresa\.test/);
+  const asked = () => it.calls.filter(({ path }) => path.endsWith("GetProfile")).length;
+  await watch.look("atlas", mail, await watch.begin("atlas", mail), armed);
+  assert.equal(asked(), 1, "once");
+});
+
+test("an e-mail that can't be read doesn't hold the others, and is tried again", async () => {
+  const { it, watch } = world();
+  const state = await watch.begin("atlas", mail);
+  it.now += 5 * MIN;
+  it.mailbox = ["a", "b", "c"].map((id) => ({ id, at: NOW + MIN }));
+  it.broken = ["b"];
+  const first = await watch.look("atlas", mail, state, armed);
+  assert.deepEqual(first.items.map(({ id }) => id).toSorted(), ["a", "c"]);
+  it.broken = [];
+  const second = await watch.look("atlas", mail, first.state, armed);
+  assert.deepEqual(
+    second.items.map(({ id }) => id),
+    ["b"],
+  );
+  assert.equal(second.state.waiting, undefined);
+});
+
+test("being invited to an event from before is new to the account", async () => {
+  const { it, watch } = world();
+  const trigger = calendar({ when: "changed" });
+  const state = await watch.begin("atlas", trigger);
+  it.now += 5 * MIN;
+  const old = {
+    created: new Date(NOW - 30 * 24 * 60 * MIN).toISOString(),
+    updated: new Date(NOW + MIN).toISOString(),
+    start: { dateTime: "2027-05-01T10:00:00Z" },
+    organizer: { email: "ana@x.test" },
+  };
+  it.events = [
+    { ...old, id: "invited", attendees: [{ self: true, responseStatus: "needsAction" }] },
+    { ...old, id: "renamed", attendees: [{ self: true, responseStatus: "accepted" }] },
+  ];
+  const { items } = await watch.look("atlas", trigger, state, armed);
+  assert.deepEqual(
+    items.map(({ id }) => id),
+    ["invited"],
+  );
+});
+
+test("an e-mail or calendar app Kinbot can't look at is said to be there, not to be missing", async () => {
+  const { it, watch } = world();
+  it.mailTools = ["mail.search"];
+  const states = async () => (await watch.accounts("atlas")).map(({ source, state }) => [source, state]);
+  assert.deepEqual(await states(), [
+    ["mail", "unsupported"],
+    ["calendar", "ok"],
+  ]);
+  it.unlisted = true;
+  watch.forget();
+  assert.deepEqual(await states(), [
+    ["mail", "unlisted"],
+    ["calendar", "unlisted"],
+  ]);
 });

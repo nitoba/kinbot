@@ -47,6 +47,7 @@ type ProjectionRun = {
   userMessageId: string;
   requestedAt: string;
   startedAt?: string | null;
+  completedAt?: string | null;
   status: unknown;
 };
 /** The parts of T3's `orchestration.getThreadProjection` result that point a run at a routine. */
@@ -158,6 +159,7 @@ export function createRoutineHistory({
   onMissed,
   onChange,
   onResult,
+  onEnded,
   extraRows,
 }: {
   file: string;
@@ -168,6 +170,8 @@ export function createRoutineHistory({
   extraRows?: (taskId: string) => RoutineHistoryRow[];
   /** (#292) A run finished with something to read: its words, handed on and never stored here (the "To read" list keeps them). */
   onResult?: (result: RoutineResult) => void;
+  /** A run is over, however it ended; told again each time its conversation is read. */
+  onEnded?: (run: { taskId: string; at: string; endedAt: string | null }) => void;
   /** Called once for each slot found missed, after it is saved (a push, a log) */
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** Called after rows were saved, so a page can read them again */
@@ -423,6 +427,8 @@ export function createRoutineHistory({
               : "unknown";
           const status =
             run.status === "completed" && isSilentRoutinePass(replies.get(run.id) ?? "") ? "passed" : observed;
+          if (TERMINAL.has(run.status))
+            onEnded?.({ taskId, at: stamp(run.startedAt) ?? run.requestedAt, endedAt: stamp(run.completedAt) });
           const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
           const reply = replies.get(run.id) ?? "";
           if (status === "completed" && reply.trim())
@@ -539,6 +545,7 @@ export function createRoutineHistoryRoutes({
   onChange,
   onTasks,
   onResult,
+  onEnded,
   watchMs = 15_000,
   mask = (value) => value,
   extraRows,
@@ -556,6 +563,8 @@ export function createRoutineHistoryRoutes({
   onChange?: () => void;
   /** (#292) A run finished with something to read, and the routine it belongs to. */
   onResult?: (result: RoutineResult, task: RoutineTask) => void;
+  /** A run is over (`createRoutineHistory`). */
+  onEnded?: (run: { taskId: string; at: string; endedAt: string | null }) => void;
   /** (#71) Every task snapshot, for the model guard (it shares this connection's task stream) */
   onTasks?: (tasks: RoutineTask[], timeZone?: string | null) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */
@@ -585,6 +594,7 @@ export function createRoutineHistoryRoutes({
     ...(now ? { now } : {}),
     ...(onMissed ? { onMissed } : {}),
     ...(onChange ? { onChange } : {}),
+    ...(onEnded ? { onEnded } : {}),
     onResult: (result) => {
       const task = tasks.find((entry) => entry.id === result.taskId);
       if (task) onResult?.(result, task);

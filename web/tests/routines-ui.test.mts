@@ -72,6 +72,7 @@ const bundle = await buildOnce({
              export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
              export { receiveRoutineHealth } from ${JSON.stringify(`${src}lib/kinbot/routineHealthStore.ts`)};
              export { loadRoutineTriggers, useRoutineTriggers } from ${JSON.stringify(`${src}lib/kinbot/routineTriggers.ts`)};
+             export { RoomRoutinesNote } from ${JSON.stringify(`${src}components/kinbot/RoomRoutinesNote.tsx`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
@@ -102,6 +103,7 @@ const {
   t3,
   loadRoutineTriggers,
   useRoutineTriggers,
+  RoomRoutinesNote,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -1841,6 +1843,7 @@ test("a routine that waits for a conversation to go quiet is saved with the room
     type: "webhook",
     signature: null,
     dedupe: { replayKey: "{{body.key}}" },
+    filters: [],
   });
   const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/brief");
   assert.deepEqual(JSON.parse(String(saved?.body)), {
@@ -2054,4 +2057,215 @@ test("on a phone the week is one day at a time, and a run opens over it", async 
   assert.ok(!host.querySelector(".wk-day-phone"), "over the day");
   await click(host.querySelector('aside [aria-label="Back"]'));
   assert.ok(host.querySelector(".wk-day-phone"));
+});
+
+test("a trigger the gateway refuses leaves the routine its time: T3 isn't told anything", async () => {
+  withTriggers({}, {});
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) =>
+    init?.method === "PUT" && String(url).startsWith("/api/routine-triggers/")
+      ? Response.json({ error: "That conversation can't be watched." }, { status: 409 })
+      : answer(url, init);
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click([...editor().querySelectorAll('[role="combobox"]')].find((el) => /Choose a conv/.test(el.textContent)));
+  await click([...document.querySelectorAll('[role="option"]')].find((el) => /Finance/.test(el.textContent)));
+  await click(byText("Save routine", editor()));
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+  assert.match(editor().textContent, /can't be watched/);
+});
+
+test("the page saves a routine where the gateway bound it, not where it was", async () => {
+  withTriggers({ papers: quietView() }, { bound: "room-thread" });
+  await render();
+  await pick("papers");
+  await click(radios().find((el) => el.textContent === "1 hour"));
+  await click(byText("Save routine", editor()));
+  const [{ payload }] = calledWith("scheduledTasks.upsert");
+  assert.deepEqual([payload.threadId, payload.threadMode], ["room-thread", "continue"]);
+});
+
+test("a paused routine, one at its limit and one whose trigger was lost say so", async () => {
+  withTriggers({ papers: quietView({ quiet: { state: "paused" } }) });
+  await render();
+  await pick("papers");
+  assert.match(editor().textContent, /Paused: no silence counts/);
+  const until = new Date(now + HOUR).toISOString();
+  withTriggers({ papers: quietView({ problem: { why: "limit", per: "day", until } }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /It ran 40 times in 24 hours.*goes on at 1:00 PM/);
+  withTriggers({});
+  const dedupe = { replayKey: "{{body.key}}" };
+  const lost = { enabled: true, schedule: { type: "webhook", signature: null, dedupe } };
+  await act(async () =>
+    useApp.setState(
+      (s) => ({ tasks: s.tasks.map((one) => (one.id === "papers" ? { ...one, ...lost } : one)) }) as never,
+    ),
+  );
+  await act(() => loadRoutineTriggers());
+  assert.match(listRow("papers").textContent, /choose what to watch/);
+  assert.match(editor().textContent, /Kinbot lost what this routine was watching/);
+});
+
+test("deleting a room says which routines answer in it and go on elsewhere, and which only watched it and stop", async () => {
+  withTriggers({ papers: quietView() });
+  await act(async () =>
+    useApp.setState(
+      (s) =>
+        ({
+          rooms: { fin: { id: "fin", threadIds: ["room-atlas"], members: [] } },
+          tasks: s.tasks.map((one) => (one.id === "brief" ? { ...one, threadId: "room-atlas" } : one)),
+        }) as never,
+    ),
+  );
+  await act(async () => {
+    root.render(h(RoomRoutinesNote, { roomId: "fin" }));
+    await flush();
+    await flush();
+  });
+  assert.match(host.textContent, /The routines .*Daily brief.* and .*Summarize new papers.* answer here. They go on/);
+  assert.match(host.textContent, /The routine “Summarize new papers” watches this room, so it stops/);
+  await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
+  assert.equal(host.textContent, "");
+});
+
+/** The routine of the page that is paused, turned on. */
+const papersOn = () =>
+  act(async () =>
+    useApp.setState(
+      (s) => ({ tasks: s.tasks.map((one) => (one.id === "papers" ? { ...one, enabled: true } : one)) }) as never,
+    ),
+  );
+const onApp = async () => {
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click(radios().find((el) => /Something new in an app/.test(el.textContent)));
+};
+
+test("an app Kinbot doesn't understand is said to be there: never nothing new, and never asked to be connected", async () => {
+  watchable = [{ ...gmail, state: "unsupported" }];
+  withTriggers();
+  await onApp();
+  assert.match(editor().textContent, /Couldn't understand the e-mail app's answer.*It is connected/);
+  assert.equal(byText("Connect app", editor()), undefined);
+  watchable = [gmail];
+  withTriggers({ papers: mailView({ problem: { why: "unrecognized" } }) });
+  await act(() => loadRoutineTriggers());
+  await pick("papers");
+  if (byText("Discard", host)) await click(byText("Discard", host));
+  await papersOn();
+  assert.match(editor().textContent, /Couldn't understand the e-mail app's answer/);
+  assert.match(listRow("papers").textContent, /app not recognized/);
+  await click(byText("Try now", editor()));
+  assert.ok(fetched.some((one) => one.url === "/api/routine-triggers/papers/check"));
+});
+
+test("not being told which apps there are isn't there being none", async () => {
+  watchable = [gmail];
+  withTriggers();
+  const answer = globalThis.fetch;
+  let away = true;
+  globalThis.fetch = async (url, init) =>
+    away && String(url).includes("/accounts?") ? Response.json({ error: "away" }, { status: 502 }) : answer(url, init);
+  await onApp();
+  assert.match(editor().textContent, /Couldn't see your apps just now/);
+  assert.equal(byText("Connect app", editor()), undefined);
+  away = false;
+  await click(byText("Try now", editor()));
+  await previewed();
+  assert.match(editor().textContent, /bills@acme.test/);
+});
+
+test("a look that failed in a form that isn't saved can be made again", async () => {
+  watchable = [gmail];
+  const look: { problem: object | null; preview?: object } = {
+    problem: { why: "look-failed", at: ago(0), nextAt: ago(-5 * MIN) },
+  };
+  withTriggers({}, look);
+  await onApp();
+  await previewed();
+  fetched.length = 0;
+  await click(byText("Try now", editor()));
+  await previewed();
+  assert.equal(fetched.filter((one) => one.url.endsWith("/look")).length, 1);
+});
+
+test("a routine whose bot left the room it answers in says so, and is put back there or given the chat", async () => {
+  watchable = [gmail];
+  const left = {
+    answer: { type: "room", id: "sales" },
+    problem: { why: "answer-left", place: "Sales" },
+  };
+  withTriggers({ papers: mailView(left) });
+  await render();
+  await pick("papers");
+  await papersOn();
+  assert.match(listRow("papers").textContent, /out of the room/);
+  assert.match(editor().textContent, /Pesquisa isn't in the room Sales any more/);
+  const joined = { id: "sales", members: [{ slug: "atlas" }] };
+  const rest = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith("/api/rooms/sales")) return rest(url, init);
+    fetched.push({ url: String(url), method: init?.method ?? "GET", body: init?.body });
+    return Response.json({ room: joined, ...joined });
+  };
+  await click(byText("Put Pesquisa in the room", editor()));
+  const put = fetched.find((one) => one.url === "/api/rooms/sales" && one.method !== "GET");
+  assert.deepEqual(JSON.parse(String(put?.body)).members, ["atlas", "pesquisa"]);
+  assert.ok(
+    fetched.some((one) => one.url === "/api/routine-triggers/papers/check"),
+    "and it is looked at again",
+  );
+  await click(byText("Answer in the chat", editor()));
+  assert.doesNotMatch(editor().textContent, /isn't in the room Sales/);
+  await click(byText("Save routine", editor()));
+  const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/papers");
+  assert.deepEqual(JSON.parse(String(saved?.body)).answer, { type: "chat" });
+  // The same for one that watches a conversation.
+  withTriggers({ papers: quietView({ ...left, quiet: null }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /Pesquisa isn't in the room Sales any more/);
+  assert.doesNotMatch(editor().textContent, /Couldn't look at the conversation/);
+});
+
+test("what another routine made and started nothing is said, and so is an app's routine at its limit", async () => {
+  watchable = [gmail];
+  const skipped = { at: ago(MIN), count: 5, titles: ["Re: Invoice", "Out of office", "Auto reply", "Four"] };
+  withTriggers(
+    { papers: mailView({ app: { lastLook: ago(MIN), last: null, skipped } }) },
+    { preview: { runs: 0, more: false, items: [] } },
+  );
+  await render();
+  await pick("papers");
+  await previewed();
+  assert.match(editor().textContent, /5 e-mails didn't start the routine.*Re: Invoice.*and 2 more/);
+  const until = new Date(now + HOUR).toISOString();
+  withTriggers({ papers: mailView({ problem: { why: "limit", per: "hour", until } }) });
+  await papersOn();
+  await act(() => loadRoutineTriggers());
+  assert.match(listRow("papers").textContent, /at its limit/);
+  assert.match(editor().textContent, /It ran 6 times in an hour.*goes on at 1:00 PM/);
+  assert.doesNotMatch(listRow("papers").textContent, /Blocked/, "it goes on by itself");
+});
+
+test("a time T3 refuses leaves the routine what it watched", async () => {
+  withTriggers({ papers: quietView() });
+  const answered = t3.call;
+  t3.call = async (tag, payload) => {
+    if (tag === "scheduledTasks.upsert") throw new Error("T3 is away");
+    return answered(tag, payload);
+  };
+  await render();
+  await pick("papers");
+  await click(radios().find((el) => el.textContent === "Daily"));
+  await click(byText("Save routine", editor()));
+  const asked = fetched.filter((one) => one.url === "/api/routine-triggers/papers");
+  assert.deepEqual(
+    asked.map(({ method }) => method),
+    ["DELETE", "PUT"],
+  );
+  const { trigger, answer } = quietView();
+  assert.deepEqual(JSON.parse(String(asked[1]?.body)), { bot: "pesquisa", trigger, answer });
 });

@@ -54,7 +54,22 @@ test("a routine that watches a room answers in it, handed what was said there as
     ).status,
     409,
   );
-  await fixture.request(`/api/rooms/${financeiro}`, "DELETE");
+  // One with a time of day answers in the room too, as a bot in it may make one.
+  const inRoom = task.threadId;
+  assert.equal((await room()).members.find((one: { slug: string }) => one.slug === "alpha").threadId, inRoom);
+  const listed = async () => (await fixture.request("/t3/fixture/interactions")).body.tasks as Record<string, any>[];
+  const find = async (id: string) => (await listed()).find((one) => one.id === id);
+  await fixture.request("/t3/fixture/bind", "POST", { id: "routine-inbox", threadId: inRoom });
+  await fixture.request("/t3/fixture/bind", "POST", { stuck: true });
+  const refused = await fixture.request(`/api/rooms/${financeiro}`, "DELETE");
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /routine/);
+  assert.ok((await room()).members.length, "the room is whole");
+  await fixture.request("/t3/fixture/bind", "POST", { stuck: false });
+  assert.equal((await fixture.request(`/api/rooms/${financeiro}`, "DELETE")).status, 200);
+  assert.equal((await find("routine-inbox"))?.threadId, "thread-alpha");
+  assert.equal((await find("routine-decided"))?.threadId, "thread-alpha");
+  assert.match((await find("routine-decided"))?.prompt, /Resuma o que foi decidido/);
   await until("the routine says its room is gone", async () => {
     const view = (await fixture.request("/api/routine-triggers")).body.triggers["routine-decided"];
     return view.problem?.why === "gone";
@@ -120,11 +135,23 @@ test("a routine that watches an e-mail runs once with what came, by the app's re
   assert.deepEqual((await look()).problem, { why: "app-level" });
   assert.equal(gmail.state.calls.length, asked);
   await level("read");
+  // Nobody has to press "Try now": the change of access is what it waited for.
+  await until("the change of access is seen", async () => {
+    const view = (await fixture.request("/api/routine-triggers")).body.triggers[id];
+    return view.problem === null && (await calls()).length === 2;
+  });
+  assert.match((await calls())[1].about, /Boleto da água/);
+
+  // An answer Kinbot doesn't know is never "nothing new".
+  gmail.state.odd = { data: [] };
+  assert.deepEqual((await check()).problem, { why: "unrecognized" });
+  gmail.state.odd = null;
 
   // The app is away, and comes back: what came meanwhile is found.
   gmail.state.off = true;
   assert.equal((await check()).problem.why, "look-failed");
+  gmail.receive({ subject: "Boleto do gás", file: true });
   gmail.state.off = false;
   assert.equal((await check()).problem, null);
-  assert.match((await calls())[1].about, /Boleto da água/);
+  assert.match((await calls())[2].about, /Boleto do gás/);
 });

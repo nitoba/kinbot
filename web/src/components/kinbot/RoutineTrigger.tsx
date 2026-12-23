@@ -18,6 +18,8 @@ import {
 } from "../../icons";
 import {
   QUIET_MINUTES,
+  RUNS_PER_DAY,
+  RUNS_PER_HOUR,
   type QuietState,
   type TriggerAnswer,
   type TriggerProblem,
@@ -358,6 +360,13 @@ export function QuietNow({
         {place ? t("routines.quiet.ranBody", { room: place }) : t("routines.quiet.ranBodyChat")}
       </TriggerCard>
     );
+  if (quiet.state === "paused")
+    return (
+      <p role="status" className="trigger-now" data-idle="">
+        <MoonIcon size={17} aria-hidden="true" className="shrink-0" />
+        {t("routines.quiet.paused")}
+      </p>
+    );
   if (quiet.state === "waiting")
     return (
       <p role="status" className="trigger-now" data-idle="">
@@ -388,11 +397,22 @@ export function QuietNow({
   );
 }
 
+/** It ran as often as it may, and when it goes on. */
+export function LimitCard({ problem, zone }: { problem: Extract<TriggerProblem, { why: "limit" }>; zone: string }) {
+  const count = problem.per === "day" ? RUNS_PER_DAY : RUNS_PER_HOUR;
+  return (
+    <TriggerCard icon={HourglassIcon} tone="warn" title={t(`routines.trigger.limit.${problem.per}`, { count })}>
+      {t("routines.trigger.limitBody", { at: hourText(problem.until, zone) })}
+    </TriggerCard>
+  );
+}
+
 /** What stopped the routine from watching, and the way out. */
 export function QuietProblem({
   problem,
   place,
   bot,
+  zone,
   locked,
   onPick,
   onDelete,
@@ -401,6 +421,7 @@ export function QuietProblem({
   problem: TriggerProblem;
   place: string;
   bot: Bot;
+  zone: string;
   locked: boolean;
   onPick: () => void;
   onDelete: (() => void) | null;
@@ -412,6 +433,8 @@ export function QuietProblem({
     </CardButton>
   );
   switch (problem.why) {
+    case "limit":
+      return <LimitCard problem={problem} zone={zone} />;
     case "gone":
       return (
         <TriggerCard
@@ -470,6 +493,44 @@ export function QuietProblem({
   }
 }
 
+/** The bot can't answer in the room any more, so the routine is stopped: back in the room, or another place. */
+export function AnswerLeft({
+  place,
+  bot,
+  locked,
+  onAdd,
+  onChat,
+}: {
+  /** The room's name; empty when it is gone. */
+  place: string;
+  bot: Bot;
+  locked: boolean;
+  onAdd: () => void;
+  onChat: () => void;
+}) {
+  return (
+    <TriggerCard
+      icon={LogOutIcon}
+      tone="warn"
+      title={place ? t("routines.where.left", { bot: bot.name, room: place }) : t("routines.where.gone")}
+      actions={
+        <>
+          {place && (
+            <CardButton onClick={onAdd} main disabled={locked}>
+              {t("routines.trigger.putBack", { bot: bot.name })}
+            </CardButton>
+          )}
+          <CardButton onClick={onChat} main={!place} disabled={locked}>
+            {t("routines.where.useChat")}
+          </CardButton>
+        </>
+      }
+    >
+      {t("routines.where.leftBody")}
+    </TriggerCard>
+  );
+}
+
 /** Where a routine Kinbot starts answers: the bot's chat, or a room it is in. */
 export function AnswerSelect({
   value,
@@ -498,6 +559,9 @@ export function AnswerSelect({
     room.id === watched ? t("routines.where.itself") : t("routines.where.inRoom", { room: room.name });
   const options = [
     ...(value ? [] : [{ value: "", label: chatLabel(here) }]),
+    ...(rooms && value?.type === "room" && !rooms.some((room) => room.id === value.id)
+      ? [{ value: value.id, label: chatLabel(t("routines.where.away")), disabled: true }]
+      : []),
     ...(rooms ?? [])
       .toSorted((a, b) => Number(b.id === watched) - Number(a.id === watched))
       .map((room) => ({ value: room.id, label: chatLabel(named(room)), typed: named(room) })),

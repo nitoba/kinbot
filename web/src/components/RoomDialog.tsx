@@ -16,6 +16,7 @@ import { startLines } from "../lib/kinbot/router";
 import { useRouterView } from "../lib/kinbot/routerStore";
 import { t } from "../lib/i18n";
 import { OrgWhere, OtherOrgBots } from "./kinbot/Organizations";
+import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what a deleted room does to its routines
 
 /** Create or edit a room. Errors from the API stay in the dialog until the next attempt. */
 export function RoomDialog({ roomId }: { roomId?: string }) {
@@ -559,6 +560,12 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             <p className="text-[12px] text-muted">
               <span className="text-fg">{t("words.deleteRoom")}</span> {t("roomDialog.deleteText")}
             </p>
+            {confirmDelete && initial && (
+              <RoomRoutinesNote
+                roomId={initial.id}
+                className="flex flex-col gap-1.5 rounded-xl bg-warn-bg px-3 py-2.5 text-[12.5px] text-warn-text"
+              />
+            )}
             {confirmDelete && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl bg-card p-2">
                 <span className="mr-auto text-[12.5px]">{t("roomDialog.deleteAsk")}</span>

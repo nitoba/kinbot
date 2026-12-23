@@ -282,3 +282,13 @@ test("each idea is a routine that could be saved as it stands", () => {
   // Nothing the design draws that routines can't do: no idea runs on "day 5 of the month".
   assert.ok(ROUTINE_IDEAS.every((idea) => !/month/i.test(idea.when)));
 });
+
+test("a routine Kinbot started until now, given to another program, drops Kinbot's rule by name: T3 keeps what isn't said", () => {
+  const kinbots = {
+    type: "webhook",
+    signature: null,
+    dedupe: { replayKey: "{{body.key}}" },
+  } as ScheduledTask["schedule"];
+  const draft = { ...draftOf(task(kinbots), base), event: "webhook" as const };
+  assert.deepEqual(scheduleOf(draft, NOW), { type: "webhook", signature: null, dedupe: {} });
+});

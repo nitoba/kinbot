@@ -1227,6 +1227,16 @@ export async function startFakeT3(
         publish();
         return json(res, status, status === 202 ? { deliveryId: "delivery:fixture" } : { error: "refused" });
       }
+      // A routine put in a conversation as a bot in it would, and a T3 that takes no change of a routine for a while.
+      if (url.pathname === "/fixture/bind" && routinesBase && req.method === "POST") {
+        const sent: Buffer[] = [];
+        for await (const buffer of req) sent.push(buffer);
+        const { id, threadId, stuck } = JSON.parse(Buffer.concat(sent).toString("utf8"));
+        if (stuck !== undefined) routinesBase.stick(stuck === true);
+        for (const one of routinesBase.tasks) if (one.id === id) one.threadId = threadId;
+        publish();
+        return json(res, 200, { ok: true });
+      }
       if (url.pathname === "/.well-known/t3/environment")
         return json(res, 200, {
           label: "Disposable local fixture (fake T3)",
@@ -1610,6 +1620,7 @@ export async function startFakeT3(
           threads.splice(index, 1);
           items.delete(payload.threadId);
           runs.delete(payload.threadId); // a deleted room thread has no projection any more
+          routinesBase?.threadGone(payload.threadId);
           publish();
           return exit(ws, id, { sequence: ++sequence });
         }

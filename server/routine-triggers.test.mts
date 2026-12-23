@@ -477,8 +477,8 @@ test("while a room is being deleted no routine is bound to it, and what answered
   assert.deepEqual(triggers.views()[TASK]?.problem, { why: "gone" });
 });
 
+const at = (minute: number) => new Date(START + minute * MIN).toISOString();
 test("another routine's answer in a quiet room, and a program's message, start no silence: routines can't chain by a room", () => {
-  const at = (minute: number) => new Date(START + minute * MIN).toISOString();
   const turns = [
     { id: "person", at: at(0) },
     { id: "routine", at: at(30), fromKey: "Resumir", routine: {} },

@@ -11,13 +11,15 @@ export function RoomRoutinesNote({ roomId, className }: { roomId: string; classN
   const triggers = useRoutineTriggers((s) => s.views);
   useEffect(() => void loadRoutineTriggers(), []);
   const threads = new Set([...(room?.threadIds ?? []), ...(room?.members ?? []).map((member) => member.threadId)]);
-  const answers = tasks.filter((task) => {
-    const answer = triggers[task.id]?.answer;
-    return (task.threadId && threads.has(task.threadId)) || (answer?.type === "room" && answer.id === roomId);
-  });
   const watches = tasks.filter((task) => {
     const trigger = triggers[task.id]?.trigger;
     return trigger?.kind === "quiet" && trigger.where.type === "room" && trigger.where.id === roomId;
+  });
+  // One that watches it stops, wherever it answers: said once.
+  const answers = tasks.filter((task) => {
+    if (watches.includes(task)) return false;
+    const answer = triggers[task.id]?.answer;
+    return (task.threadId && threads.has(task.threadId)) || (answer?.type === "room" && answer.id === roomId);
   });
   if (!answers.length && !watches.length) return null;
   const said = (list: typeof tasks) => ({

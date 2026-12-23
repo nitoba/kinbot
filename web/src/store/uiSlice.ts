@@ -119,6 +119,9 @@ export function openAllChats() {
   set({ page: "chats", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+/** The Routines page's week, full screen, or back from it to the list. */
+export const showRoutinesWeek = (week: boolean) => set({ page: "routines", routinesWeek: week });
+
 /** `openRoutines(NEW_ROUTINE)` opens the page on a new routine, as its own "New routine" button does. */
 export const NEW_ROUTINE = "kinbot:new-routine";
 
@@ -127,6 +130,7 @@ export function openRoutines(taskId: string | null = null) {
   set({
     page: "routines",
     routineFocus: taskId,
+    routinesWeek: false,
     projectItemId: null,
     exchangeBotSlug: null,
     dialog: null,

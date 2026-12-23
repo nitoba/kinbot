@@ -277,6 +277,8 @@ beforeEach(() => {
     if (target.startsWith("/api/routine-alerts")) return Response.json({ tasks: {} });
     if (target.startsWith("/api/routine-history/latest")) return Response.json({ tasks: {} });
     if (target.startsWith("/api/routine-history/health")) return Response.json({ tasks: health, observing: true });
+    if (target.startsWith("/api/routine-history/week"))
+      return weekRows ? Response.json(weekRows) : Response.json({ error: "away" }, { status: 503 });
     if (target.startsWith("/api/routine-history"))
       return Response.json({
         observingSince: ago(DAY),
@@ -345,6 +347,7 @@ beforeEach(() => {
     return Response.json([]);
   };
   useApp.setState({
+    routinesWeek: false,
     bots,
     tasks,
     tasksLoaded: true,
@@ -1775,6 +1778,9 @@ test("the waiting routine's button opens Needs you on its own request", async ()
   assert.equal(useApp.getState().needsFocus, "own-review");
 });
 
+/** What the gateway has of a week; null: it doesn't answer. */
+let weekRows: object | null = null;
+
 /** The accounts a bot can watch, as the gateway says. */
 let watchable: object[] = [];
 const gmail = {
@@ -1974,6 +1980,83 @@ test("what came together is said once, with what each was", async () => {
   assert.match(editor().textContent, /12 e-mails came together/);
   await click(byText("See the 12", editor()));
   assert.match(editor().textContent, /Invoice 1.*Invoice 2.*and 10 more/);
+});
+
+const failedRun = (id: string, taskId: string, at: string) => ({
+  id,
+  taskId,
+  at,
+  status: "failed",
+  trigger: "scheduled",
+  threadId: "t-run",
+  runId: "run-1",
+  source: "execution",
+  state: "failed",
+});
+const openWeek = async (props: Record<string, unknown> = {}) => {
+  await render(props);
+  await click(byText("See week"));
+  await act(async () => flush());
+};
+const weekCard = (words: RegExp) =>
+  [...host.querySelectorAll<HTMLElement>("[data-week-card]")].find((el) =>
+    words.test(el.getAttribute("aria-label") ?? ""),
+  );
+
+test("See week opens the week; a run opens what happened, runs again, and Back returns to the list", async () => {
+  weekRows = { tasks: { backups: [failedRun("r1", "backups", ago(5 * HOUR))] }, oldest: ago(20 * DAY) };
+  await openWeek();
+  assert.equal(useApp.getState().routinesWeek, true);
+  assert.match(host.textContent, /Week.*1 ran · 1 failed/);
+  await click(weekCard(/Check backups.*failed/));
+  assert.match(host.querySelector("aside").textContent, /It didn't finish/);
+  await click(byText("Run again", host.querySelector("aside")));
+  assert.deepEqual(
+    calledWith("scheduledTasks.runNow").map((call) => call.payload),
+    [{ id: "backups" }],
+  );
+  await click(byText("Adjust the routine"));
+  assert.equal(useApp.getState().routinesWeek, false);
+  assert.match(editor().getAttribute("aria-label"), /Check backups/);
+});
+
+test("the week's filters: one bot, and only the ones that failed", async () => {
+  weekRows = { tasks: { backups: [failedRun("r1", "backups", ago(5 * HOUR))] }, oldest: ago(20 * DAY) };
+  await openWeek();
+  const names = () =>
+    new Set([...host.querySelectorAll<HTMLElement>("[data-week-card]")].map((el) => el.dataset.weekCard));
+  assert.ok(names().size > 1);
+  await click(buttons().find((el) => el.textContent === "Only the ones that failed1"));
+  assert.deepEqual([...names()], ["backups"]);
+  await click(buttons().find((el) => el.textContent === "Atlas" && el.hasAttribute("aria-pressed")));
+  assert.match(host.textContent, /Nothing failed this week/);
+  await click(byText("Show all"));
+  assert.ok(names().size > 0 && !names().has("backups"));
+});
+
+test("a week that couldn't be read, and one from before what is kept, each say so", async () => {
+  weekRows = null;
+  await openWeek();
+  assert.match(host.textContent, /Couldn't load the week.*The routines go on running as usual/);
+  weekRows = { tasks: {}, oldest: ago(DAY) };
+  await click(byText("Try again"));
+  assert.doesNotMatch(host.textContent, /Couldn't load/);
+  await click(host.querySelector('[aria-label="Previous week"]'));
+  assert.match(host.textContent, /Kinbot didn't keep this week.*isn't a failure/);
+  await click(byText("Back to today"));
+  assert.doesNotMatch(host.textContent, /didn't keep/);
+});
+
+test("on a phone the week is one day at a time, and a run opens over it", async () => {
+  weekRows = { tasks: { backups: [failedRun("r1", "backups", ago(30 * HOUR))] }, oldest: ago(20 * DAY) };
+  await openWeek({ narrow: true });
+  assert.equal(weekCard(/Check backups.*failed/), undefined, "it was yesterday");
+  await click(host.querySelector('[aria-label^="Sat 5"]'));
+  await click(weekCard(/Check backups.*failed/));
+  assert.match(host.querySelector("aside").textContent, /It didn't finish/);
+  assert.ok(!host.querySelector(".wk-day-phone"), "over the day");
+  await click(host.querySelector('aside [aria-label="Back"]'));
+  assert.ok(host.querySelector(".wk-day-phone"));
 });
 
 test("a trigger the gateway refuses leaves the routine its time: T3 isn't told anything", async () => {

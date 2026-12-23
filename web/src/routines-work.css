@@ -408,7 +408,7 @@ a.work-card:focus-visible {
 }
 .week-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -1575,6 +1575,453 @@ a.work-card:focus-visible {
   .trigger-spin,
   .trigger-preview,
   .trigger-length.trigger-field {
+    animation: none;
+  }
+}
+
+/* ---- The week, full screen ---- */
+.week-open,
+.wk-today,
+.wk-filter {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 13px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.week-open,
+.wk-today {
+  flex-shrink: 0;
+  background: var(--fill-2);
+}
+/* On a phone the days covered go under the name, beside the way to the week. */
+@container (max-width: 459px) {
+  .week-head {
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .week-head > :first-child {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .week-head > .week-open {
+    order: 1;
+  }
+  .week-head > span {
+    order: 2;
+    width: 100%;
+    margin: -6px 0 0;
+  }
+}
+.week-open > svg {
+  color: var(--fg-muted);
+}
+.week-open:hover,
+.wk-today:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.wk-today:disabled {
+  color: var(--fg-muted);
+}
+.wk-filter {
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.wk-filter:hover {
+  color: var(--fg);
+}
+.wk-filter[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.wk-failed[aria-pressed="true"] {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+.wk-failed-phone {
+  width: 46px;
+  min-height: 46px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 14px;
+}
+.wk-count {
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 12px;
+  text-align: center;
+}
+.wk-back,
+.wk-step,
+.wk-close {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+}
+.wk-back {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--surface-tile);
+}
+.wk-step {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+.wk-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+}
+.wk-back:hover,
+.wk-step:hover,
+.wk-close:hover {
+  background: var(--hover);
+}
+.wk-range {
+  min-width: 158px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.wk-frame {
+  flex-shrink: 0;
+  overflow-x: auto;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.wk-grid {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.wk-grid thead td {
+  width: 72px;
+}
+.wk-grid thead :is(td, th) {
+  padding: 10px 3px;
+}
+.wk-grid thead th:last-child,
+.wk-grid tbody td:last-child {
+  padding-right: 10px;
+}
+.wk-grid tbody tr {
+  border-top: 1px solid var(--hairline);
+}
+.wk-grid tbody :is(td, th) {
+  padding: 8px 3px;
+  vertical-align: top;
+}
+.wk-part {
+  padding-left: 16px !important;
+  padding-top: 18px !important;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: left;
+}
+.wk-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 4px;
+  border-radius: 14px;
+}
+.wk-day > :first-child {
+  color: var(--fg-muted);
+}
+.wk-day[data-past] {
+  color: var(--fg-muted);
+}
+.wk-day[data-today],
+.wk-day-phone[aria-pressed="true"] {
+  background: var(--fill-2);
+}
+.wk-day[data-today] > :first-child,
+.wk-day-phone[aria-pressed="true"] > :first-child {
+  color: var(--fg);
+}
+.wk-day-phone {
+  gap: 3px;
+  padding: 9px 0;
+}
+.wk-day-phone[aria-current="date"]:not([aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.wk-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.wk-dot:is([data-state="planned"], [data-state="nothing"], [data-state="other"]) {
+  background: var(--border-strong);
+}
+.wk-dot[data-state="failed"] {
+  background: var(--danger);
+}
+.wk-dot:is([data-state="missed"], [data-state="waiting"]) {
+  background: var(--warn);
+}
+.wk-card {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border: 1.5px solid transparent;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bot) 16%, transparent);
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+  animation: week-pop var(--motion-in) var(--ease-kin, ease-out) both;
+}
+.wk-card:hover {
+  background: color-mix(in srgb, var(--bot) 24%, transparent);
+}
+.wk-card:active {
+  scale: 0.98;
+}
+.wk-card-time {
+  color: var(--bot-text);
+}
+.wk-card-note,
+.wk-cause {
+  color: var(--fg-muted);
+}
+.wk-card .wk-mark {
+  flex-shrink: 0;
+  color: var(--success-text);
+}
+.wk-card[aria-pressed="true"],
+.wk-card[data-state="soon"] {
+  border-color: var(--bot);
+}
+.wk-card:is([data-state="planned"], [data-state="nothing"], [data-state="other"]) {
+  border-color: var(--border);
+  background: var(--rw-fill);
+}
+.wk-card:is([data-state="planned"], [data-state="nothing"], [data-state="other"])
+  :is(.wk-card-time, .wk-card-title, .wk-mark) {
+  color: var(--fg-muted);
+}
+.wk-card:is([data-state="planned"], [data-state="nothing"], [data-state="other"])[aria-pressed="true"] {
+  border-color: var(--fg-muted);
+}
+.wk-card[data-state="failed"] {
+  background: var(--danger-bg);
+}
+.wk-card[data-state="failed"] :is(.wk-card-time, .wk-mark, .wk-card-note) {
+  color: var(--danger-text);
+}
+.wk-card[data-state="failed"][aria-pressed="true"],
+.wk-card-phone[data-state="failed"] {
+  border-color: var(--danger);
+}
+.wk-card:is([data-state="missed"], [data-state="waiting"]) {
+  background: var(--warn-bg);
+}
+.wk-card:is([data-state="missed"], [data-state="waiting"]) :is(.wk-card-time, .wk-mark, .wk-card-note) {
+  color: var(--warn-text);
+}
+.wk-card:is([data-state="missed"], [data-state="waiting"])[aria-pressed="true"] {
+  border-color: var(--warn);
+}
+.wk-card-phone {
+  min-height: 62px;
+  flex-direction: row;
+  align-items: center;
+  gap: 13px;
+  padding: 10px 14px;
+  border-radius: 18px;
+}
+/* Where a day is narrow its time is what counts: a card that says what started it drops its bot's face, and keeps its colour. */
+.wk-cell {
+  container-type: inline-size;
+}
+@container (max-width: 117px) {
+  .wk-card {
+    padding: 8px 7px;
+  }
+  .wk-card-head {
+    gap: 4px;
+  }
+  .wk-card:is([data-cause], [data-part="all"]) .wk-card-face,
+  .wk-card[data-state="soon"] .wk-cause {
+    display: none;
+  }
+}
+.wk-more {
+  min-height: 34px;
+  border-radius: 11px;
+  background: var(--fill-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.wk-panel {
+  display: flex;
+  width: 380px;
+  min-height: 0;
+  flex-shrink: 0;
+  flex-direction: column;
+  animation: wk-panel-in 200ms ease-out;
+}
+.wk-panel-phone {
+  width: 100%;
+  flex: 1;
+}
+@keyframes wk-panel-in {
+  from {
+    opacity: 0;
+    translate: 10px 0;
+  }
+}
+.wk-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px;
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  background: var(--rw-fill);
+}
+.wk-result-text {
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.wk-result[data-tone="ok"] .wk-result-title {
+  color: var(--success-text);
+}
+.wk-result[data-tone="failed"] {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+.wk-result[data-tone="failed"] .wk-result-title {
+  color: var(--danger-text);
+}
+.wk-result[data-tone="warn"] {
+  border-color: var(--warn);
+}
+.wk-result[data-tone="warn"] .wk-result-title {
+  color: var(--warn-text);
+}
+.wk-again {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px;
+  border-radius: 12px;
+  background: var(--fill-2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.wk-result[data-tone="failed"] .wk-again {
+  background: var(--fg);
+  color: var(--bg-chat);
+}
+.wk-result[data-tone="warn"] .wk-again {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.wk-again:disabled {
+  opacity: 0.6;
+}
+.wk-line {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 10px;
+}
+.wk-line-mark {
+  align-self: center;
+  color: var(--success-text);
+}
+.wk-line-mark[data-state="failed"] {
+  color: var(--danger-text);
+}
+.wk-line-mark[data-state="missed"] {
+  color: var(--warn-text);
+}
+.wk-line-mark:is([data-state="nothing"], [data-state="other"]) {
+  color: var(--fg-muted);
+}
+.wk-line-button {
+  margin: -5px -8px;
+  width: calc(100% + 16px);
+  padding: 5px 8px;
+  border-radius: 9px;
+  text-align: left;
+}
+.wk-line-button:hover,
+.wk-line-button[aria-pressed="true"] {
+  background: var(--hover);
+}
+.wk-before {
+  padding: 13px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--sheen), var(--surface-raised);
+}
+.wk-adjust {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.wk-adjust > svg {
+  color: var(--fg-muted);
+}
+.wk-adjust:hover {
+  background: var(--hover);
+}
+@media (max-width: 767px) {
+  .week-open,
+  .wk-today {
+    min-height: 44px;
+  }
+  .wk-step,
+  .wk-close {
+    width: 44px;
+    height: 44px;
+  }
+  .wk-again {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk-card,
+  .wk-panel {
     animation: none;
   }
 }

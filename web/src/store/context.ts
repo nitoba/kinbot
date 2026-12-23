@@ -198,6 +198,8 @@ export type State = {
   settingsBot: string | null;
   /** The routine the Routines page opens on, when another page sent the person to one. */
   routineFocus: string | null;
+  /** The Routines page shows the week, full screen. */
+  routinesWeek: boolean;
   /** The Needs you item the page opens on (Home's rows); consumed once by the page. */
   needsFocus: string | null;
   /** (#307) The dashboard tab another page sent the person to (Home's strip); consumed once by the page. */
@@ -282,6 +284,7 @@ export const useApp = create<State>(() => ({
   toastLink: null,
   page: null,
   routineFocus: null,
+  routinesWeek: false,
   needsFocus: null,
   dashboardTab: null,
   projectItemId: null,

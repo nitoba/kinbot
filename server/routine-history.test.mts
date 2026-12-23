@@ -172,6 +172,20 @@ test("gateway handler subscribes read-only, records linked executions and reject
     "scheduledTasks.subscribe",
   ]);
   assert.ok(!JSON.stringify(result).includes("PRIVATE"));
+  // The week has the same row, in the week it was and in no other.
+  const day = 86_400_000;
+  const at = Date.parse(result.rows[0].at);
+  const week = async (from: number, to: number) =>
+    fetch(`${url}/week?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`);
+  const seen = await (await week(at - day, at + 6 * day)).json();
+  assert.ok(seen.tasks["task-1"].some((row: { id: string }) => row.id === result.rows[0].id));
+  assert.ok(!JSON.stringify(seen).includes("PRIVATE"));
+  assert.deepEqual((await (await week(at + day, at + 8 * day)).json()).tasks, {});
+  for (const [from, to] of [
+    [at, at],
+    [at, at + 9 * day],
+  ])
+    assert.equal((await week(from!, to!)).status, 400);
 });
 test("a T3 disconnect with projection reads still queued does not throw from the read queue", async (t) => {
   const { file } = await fixture(t);

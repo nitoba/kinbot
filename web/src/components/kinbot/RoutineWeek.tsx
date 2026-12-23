@@ -2,7 +2,7 @@
 // what worked or failed on the days that have passed. The plan is `lib/kinbot/routineWeek.ts`; this file draws it. Where the
 // strip is narrow (a phone, or a list with the editor beside it) a day is its number and a dot for each run, which is the
 // phone board's way; the container query in routines-work.css makes the switch, so the markup holds both.
-import { CheckIcon, EllipsisIcon, HandIcon, MinusIcon, XIcon } from "../../icons";
+import { CalendarDaysIcon, CheckIcon, EllipsisIcon, HandIcon, MinusIcon, XIcon } from "../../icons";
 import { useMemo } from "react";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -13,7 +13,7 @@ import { Avatar } from "../Avatar";
 import { Skeleton } from "./Shimmer";
 
 /** "Dec 7 – 13", "7 a 13 de dezembro": the days the strip covers. */
-export function weekRange({ from, to }: Week) {
+export function weekRange({ from, to }: Pick<Week, "from" | "to">) {
   return from.month === to.month
     ? t("routines.week.sameMonth", { from: from.day, to: to.day, month: monthName(from.month) })
     : t("routines.week.crossMonth", {
@@ -96,12 +96,15 @@ export function RoutineWeek({
   zone,
   selectedId,
   onSelect,
+  onOpen,
 }: {
   views: readonly RoutineView[];
   now: number;
   zone: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Opens the week, full screen. */
+  onOpen: () => void;
 }) {
   const health = useRoutineHealth((state) => state.tasks);
   const dots = useMemo(
@@ -117,7 +120,11 @@ export function RoutineWeek({
           <h2 id="week-title" className="font-display text-[16px] leading-6 font-semibold">
             {t("routines.week.title")}
           </h2>
-          <span className="text-[12.5px] text-muted">{weekRange(week)}</span>
+          <span className="ml-auto text-[12.5px] text-muted">{weekRange(week)}</span>
+          <button type="button" onClick={onOpen} className="week-open">
+            <CalendarDaysIcon size={15} aria-hidden="true" />
+            {t("routines.week.see")}
+          </button>
         </header>
         <ol className="week-days">
           {week.days.map((day) => {

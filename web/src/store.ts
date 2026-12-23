@@ -150,6 +150,7 @@ export {
   openHealth,
   openAllChats,
   openRoutines,
+  showRoutinesWeek,
   NEW_ROUTINE,
   openMemory,
   openSettings,

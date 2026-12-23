@@ -479,6 +479,19 @@ export function createRoutineHistory({
         ),
       }));
     },
+    /** Every routine's runs between two moments, and since when anything is kept: before that, a day with none says nothing. */
+    between(from: number, to: number) {
+      return serial(() => {
+        const tasks: Record<string, RoutineHistoryRow[]> = {};
+        const inside = (row: RoutineHistoryRow) => Date.parse(row.at) >= from && Date.parse(row.at) < to;
+        for (const taskId of new Set(state.rows.map((row) => row.taskId)))
+          tasks[taskId] = [...state.rows.filter((row) => row.taskId === taskId), ...(extraRows?.(taskId) ?? [])].filter(
+            inside,
+          );
+        const oldest = state.rows.reduce((least, row) => (row.at < least ? row.at : least), state.observingSince);
+        return { tasks, oldest };
+      });
+    },
     /** (#299) Every missed slot since a time, of every routine: what the Health page's sleep notice counts. */
     missedSince(since: number) {
       return serial(() => state.rows.filter((row) => row.status === "missed" && Date.parse(row.at) >= since));
@@ -768,7 +781,8 @@ export function createRoutineHistoryRoutes({
       if (
         url.pathname !== "/api/routine-history" &&
         url.pathname !== "/api/routine-history/latest" &&
-        url.pathname !== "/api/routine-history/health"
+        url.pathname !== "/api/routine-history/health" &&
+        url.pathname !== "/api/routine-history/week"
       )
         return false;
       res.setHeader("content-type", "application/json");
@@ -794,6 +808,39 @@ export function createRoutineHistoryRoutes({
           const found = await history.health(ids, count, gapOf);
           res.writeHead(200);
           res.end(JSON.stringify({ tasks: found, observing: healthy }));
+        } catch {
+          res.writeHead(503);
+          res.end(JSON.stringify({ error: "Routine history is temporarily unavailable" }));
+        }
+        return true;
+      }
+      // One week of every routine's runs, each with its state and what the gateway knows of it, as the routine's own history says them.
+      if (url.pathname === "/api/routine-history/week") {
+        const from = Date.parse(url.searchParams.get("from") ?? "");
+        const to = Date.parse(url.searchParams.get("to") ?? "");
+        // A week with a clock change in it is an hour longer.
+        if (!(to > from) || to - from > 8 * 86_400_000) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ error: "Invalid week" }));
+          return true;
+        }
+        try {
+          const found = await history.between(from, to);
+          const known = new Map(tasks.map((task) => [task.id, task]));
+          const rows = Object.entries(found.tasks)
+            .filter(([taskId, own]) => known.has(taskId) && own.length)
+            .map(([taskId, own]) => {
+              const states = new Map(classifyRuns(own, gapOf).map((row) => [row.id, row.state]));
+              return [
+                taskId,
+                own.map((row) => ({
+                  ...(annotate ? annotate(row, known.get(taskId)) : row),
+                  state: states.get(row.id) ?? null,
+                })),
+              ];
+            });
+          res.writeHead(200);
+          res.end(JSON.stringify({ tasks: mask(Object.fromEntries(rows)), oldest: found.oldest, observing: healthy }));
         } catch {
           res.writeHead(503);
           res.end(JSON.stringify({ error: "Routine history is temporarily unavailable" }));

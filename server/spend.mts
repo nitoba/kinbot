@@ -27,6 +27,7 @@ import {
   type SpendView,
 } from "../shared/spend.mts";
 import { dayIn, type UsageEntry } from "./bot-usage.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { LiveRun, LiveTurn } from "./spend-live.mts";
 import {
@@ -331,8 +332,8 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     return next;
   };
 
-  const load = async (): Promise<GuardState> => {
-    if (state) return state;
+  const load = firstRead(() => state, readStore);
+  async function readStore(): Promise<GuardState> {
     try {
       const saved = JSON.parse(await fs.readFile(deps.file, "utf8")) as Partial<GuardState>;
       if (saved.version !== 1 || !saved.caps || typeof saved.caps !== "object") throw new Error("not a caps file");
@@ -350,7 +351,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       state = { version: 1, stallMinutes: 20, caps: {} };
     }
     return state;
-  };
+  }
   const save = async () => {
     await fs.mkdir(path.dirname(deps.file), { recursive: true, mode: 0o700 });
     await replaceFile(deps.file, `${JSON.stringify(state, null, 2)}\n`, 0o600);

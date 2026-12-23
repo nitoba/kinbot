@@ -148,8 +148,9 @@ export function createTelegramConfig({
         value = null;
       }
     }
-    token = { value };
-    return value;
+    // One saved or removed while the key was read is the token now; what this read found is the old one (#387).
+    token ??= { value };
+    return token.value;
   }
 
   const view = async (): Promise<TelegramView> => {

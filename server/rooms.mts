@@ -6,6 +6,7 @@ import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
 
@@ -462,8 +463,8 @@ export function createRooms({
     return normalized(rooms);
   }
 
-  async function load(): Promise<RoomsFile> {
-    if (cache) return cache;
+  const load = firstRead(() => cache, readStore);
+  async function readStore(): Promise<RoomsFile> {
     if (db) {
       cache = fromDatabase(db);
       return cache;

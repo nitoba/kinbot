@@ -1936,7 +1936,7 @@ test("deleting a room says which routines answer in it and go on elsewhere, and 
     await flush();
     await flush();
   });
-  assert.match(host.textContent, /The routines .*Daily brief.* and .*Summarize new papers.* answer here. They go on/);
+  assert.match(host.textContent, /The routine “Daily brief” answers here. It goes on/, "not the one that stops");
   assert.match(host.textContent, /The routine “Summarize new papers” watches this room, so it stops/);
   await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
   assert.equal(host.textContent, "");

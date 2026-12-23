@@ -22,7 +22,6 @@ import {
   type RoutineInputs,
 } from "../src/lib/kinbot/routines.ts";
 import { TRIGGER_SCHEDULE } from "../../shared/routine-triggers.mts";
-import { scheduleText } from "../src/lib/routines.ts";
 import { FAILED_WINDOW } from "../src/lib/kinbot/needsYou.ts";
 import type { Bot, ScheduledTask } from "../src/lib/types.ts";
 import type { WorkRow } from "../src/lib/workOverview.ts";
@@ -113,7 +112,6 @@ test("a schedule is written the way the design writes it", () => {
   );
   assert.equal(whenText({ type: "webhook", signature: null }, ZONE), "When another program calls");
   assert.equal(whenText(TRIGGER_SCHEDULE as never, ZONE), "When something happens");
-  assert.equal(scheduleText({ schedule: TRIGGER_SCHEDULE as never }), "When something happens");
 });
 
 test("times are relative to today in the reader's zone", () => {

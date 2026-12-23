@@ -1,7 +1,7 @@
 // What the editor says about the routine's state ("30 · Routines · State sheet"): it failed, waits for you, is running,
 // paused or blocked, or an action on it didn't go through. Each is one row card (the rich card's row: a tile, a title,
 // one line under it, and the buttons that answer it), so the editor speaks the way the request cards do.
-import { CloudOffIcon, LockIcon, TriangleAlertIcon } from "../../icons";
+import { CloudOffIcon, LockIcon, SearchXIcon, TriangleAlertIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import { capStanding, type PausedCap } from "../../lib/kinbot/spend";
@@ -191,6 +191,12 @@ export function StateBanner({
       </StateRow>
     );
   }
+  if (view.lost)
+    return (
+      <TriggerCard icon={SearchXIcon} tone="warn" title={t("routines.trigger.lost")}>
+        {t("routines.trigger.lostBody")}
+      </TriggerCard>
+    );
   // What is in the way of its trigger is said beside the trigger, with the way out.
   if (view.trigger?.problem && view.status === "blocked") return null;
   switch (view.status) {

@@ -72,6 +72,7 @@ const bundle = await buildOnce({
              export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
              export { receiveRoutineHealth } from ${JSON.stringify(`${src}lib/kinbot/routineHealthStore.ts`)};
              export { loadRoutineTriggers, useRoutineTriggers } from ${JSON.stringify(`${src}lib/kinbot/routineTriggers.ts`)};
+             export { RoomRoutinesNote } from ${JSON.stringify(`${src}components/kinbot/RoomRoutinesNote.tsx`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
@@ -102,6 +103,7 @@ const {
   t3,
   loadRoutineTriggers,
   useRoutineTriggers,
+  RoomRoutinesNote,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -1835,6 +1837,7 @@ test("a routine that waits for a conversation to go quiet is saved with the room
     type: "webhook",
     signature: null,
     dedupe: { replayKey: "{{body.key}}" },
+    filters: [],
   });
   const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/brief");
   assert.deepEqual(JSON.parse(String(saved?.body)), {
@@ -1971,4 +1974,75 @@ test("what came together is said once, with what each was", async () => {
   assert.match(editor().textContent, /12 e-mails came together/);
   await click(byText("See the 12", editor()));
   assert.match(editor().textContent, /Invoice 1.*Invoice 2.*and 10 more/);
+});
+
+test("a trigger the gateway refuses leaves the routine its time: T3 isn't told anything", async () => {
+  withTriggers({}, {});
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) =>
+    init?.method === "PUT" && String(url).startsWith("/api/routine-triggers/")
+      ? Response.json({ error: "That conversation can't be watched." }, { status: 409 })
+      : answer(url, init);
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click([...editor().querySelectorAll('[role="combobox"]')].find((el) => /Choose a conv/.test(el.textContent)));
+  await click([...document.querySelectorAll('[role="option"]')].find((el) => /Finance/.test(el.textContent)));
+  await click(byText("Save routine", editor()));
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+  assert.match(editor().textContent, /can't be watched/);
+});
+
+test("the page saves a routine where the gateway bound it, not where it was", async () => {
+  withTriggers({ papers: quietView() }, { bound: "room-thread" });
+  await render();
+  await pick("papers");
+  await click(radios().find((el) => el.textContent === "1 hour"));
+  await click(byText("Save routine", editor()));
+  const [{ payload }] = calledWith("scheduledTasks.upsert");
+  assert.deepEqual([payload.threadId, payload.threadMode], ["room-thread", "continue"]);
+});
+
+test("a paused routine, one at its limit and one whose trigger was lost say so", async () => {
+  withTriggers({ papers: quietView({ quiet: { state: "paused" } }) });
+  await render();
+  await pick("papers");
+  assert.match(editor().textContent, /Paused: no silence counts/);
+  const until = new Date(now + HOUR).toISOString();
+  withTriggers({ papers: quietView({ problem: { why: "limit", per: "day", until } }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /It ran 40 times in 24 hours.*goes on at 1:00 PM/);
+  withTriggers({});
+  const dedupe = { replayKey: "{{body.key}}" };
+  const lost = { enabled: true, schedule: { type: "webhook", signature: null, dedupe } };
+  await act(async () =>
+    useApp.setState(
+      (s) => ({ tasks: s.tasks.map((one) => (one.id === "papers" ? { ...one, ...lost } : one)) }) as never,
+    ),
+  );
+  await act(() => loadRoutineTriggers());
+  assert.match(listRow("papers").textContent, /choose what to watch/);
+  assert.match(editor().textContent, /Kinbot lost what this routine was watching/);
+});
+
+test("deleting a room says which routines answer in it and go on elsewhere, and which only watched it and stop", async () => {
+  withTriggers({ papers: quietView() });
+  await act(async () =>
+    useApp.setState(
+      (s) =>
+        ({
+          rooms: { fin: { id: "fin", threadIds: ["room-atlas"], members: [] } },
+          tasks: s.tasks.map((one) => (one.id === "brief" ? { ...one, threadId: "room-atlas" } : one)),
+        }) as never,
+    ),
+  );
+  await act(async () => {
+    root.render(h(RoomRoutinesNote, { roomId: "fin" }));
+    await flush();
+    await flush();
+  });
+  assert.match(host.textContent, /The routines .*Daily brief.* and .*Summarize new papers.* answer here. They go on/);
+  assert.match(host.textContent, /The routine “Summarize new papers” watches this room, so it stops/);
+  await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
+  assert.equal(host.textContent, "");
 });

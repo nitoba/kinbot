@@ -18,6 +18,8 @@ import type { Held } from "../shared/permissions.mts";
 import type { LogKind } from "../shared/action-log.mts";
 
 export type FineAccessDeps = {
+  /** What a bot may do in its apps changed: what waited for that goes on. */
+  accessChanged?: (slug: string) => void;
   keysDir: string;
   /** Kinbot's own folder with the bots' data, away from the keys: where it is noted that the settings files exist. */
   dataDir: string;
@@ -142,6 +144,7 @@ export function createFineAccess(deps: FineAccessDeps) {
     onChange(slug) {
       deps.emit("tool-access", { slug });
       deps.instructions(slug);
+      deps.accessChanged?.(slug);
     },
     onNewApp: (slugs) => slugs.forEach((slug) => deps.instructions(slug)),
     hearsFrom: deps.hearsFrom,

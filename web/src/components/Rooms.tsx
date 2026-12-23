@@ -17,6 +17,7 @@ import {
 } from "../icons";
 import { GroupAvatar } from "./Avatar";
 import { HoldButton, Menu, Modal, Pill, Spinner, type MenuItem, type MenuPoint } from "./ui";
+import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what a deleted room does to its routines
 import { useGrowth } from "../lib/kinbot/sidebarGrowth";
 import { loadRooms, openDialog, removeRoom, saveRoom, saveSettings, selectRoom, toast, useApp } from "../store";
 import { type RoomSummary } from "../lib/rooms";
@@ -153,6 +154,10 @@ export function useRoomMenu() {
         >
           <div className="p-5 text-[16px]">{t("roomList.deleteAsk", { name: deleting.name })}</div>
           <p className="px-5 pb-2 text-[13px] text-muted">{t("roomList.deleteText")}</p>
+          <RoomRoutinesNote
+            roomId={deleting.id}
+            className="mx-5 mb-2 flex flex-col gap-1.5 rounded-xl bg-warn-bg px-3 py-2.5 text-[13px] text-warn-text"
+          />
           <div className="flex justify-end gap-3 p-4">
             <Pill variant="ghost" disabled={busy} onClick={() => setDeleting(null)}>
               {t("words.cancel")}

@@ -2971,6 +2971,13 @@ const nextRunFor = (schedule: FixtureTask): string | null =>
           : null
         : null;
 
+/** Like T3: a webhook's rules that a save doesn't name stay as they were; an empty list of filters is none. */
+function keptSchedule(before: FixtureTask, next: FixtureTask): FixtureTask {
+  if (next.type !== "webhook") return next;
+  const { dedupe = before?.dedupe, filters = before?.filters, ...rest } = next;
+  return { ...rest, ...(dedupe ? { dedupe } : {}), ...(filters?.length ? { filters } : {}) };
+}
+
 export function seedRoutines({
   threads,
   items,
@@ -3368,6 +3375,7 @@ export function seedRoutines({
       };
   /** The calls a webhook routine took, by key: T3 runs one key once (`dedupe`). */
   const keys = new Set<string>();
+  let stuck = false;
   let created = 0;
   const known = (id: string) => tasks.find((candidate) => candidate.id === id);
   return {
@@ -3375,15 +3383,21 @@ export function seedRoutines({
     requests,
     armFailure: () => false,
     inspect: () => ({ tasks, calls }),
+    stick: (on: boolean) => void (stuck = on),
+    /** T3 deletes with a conversation every routine bound to it (`deleteForThread`). */
+    threadGone(threadId: string) {
+      for (const one of tasks.filter((each) => each.threadId === threadId)) tasks.splice(tasks.indexOf(one), 1);
+    },
     /** A call to a webhook routine's address, as T3 takes one: the status it answers. */
     hook(id: string, body: string): number {
       const found = known(id);
       if (!found || found.schedule.type !== "webhook") return 404;
       if (!found.enabled) return 409;
       const sent = JSON.parse(body || "{}") as { key?: string; about?: string };
-      const key = `${id} ${sent.key}`;
+      if (found.schedule.filters?.length) return 202; // Taken, and nothing runs: none of Kinbot's calls pass another's filter
+      const key = `${id} ${found.schedule.dedupe?.replayKey ? sent.key : ""}`;
       calls.push({ tag: "hook", id, ...sent });
-      if (sent.key && keys.has(key)) return 202;
+      if (found.schedule.dedupe?.replayKey && sent.key && keys.has(key)) return 202;
       keys.add(key);
       const thread = threads.find((entry) => entry.id === found.threadId)!;
       const at = new Date().toISOString();
@@ -3412,6 +3426,7 @@ export function seedRoutines({
         calls.push({ tag: payload.type, threadId: thread.id });
         return { ok: true };
       }
+      if (tag === "scheduledTasks.upsert" && stuck) return { error: "Couldn't save the schedule task." };
       if (tag === "scheduledTasks.upsert") {
         const found = payload.id ? known(payload.id) : null;
         if (payload.id && !found) return { error: "Unknown fixture routine." };
@@ -3431,7 +3446,7 @@ export function seedRoutines({
           title: payload.title,
           prompt: payload.prompt,
           enabled: payload.enabled,
-          schedule: payload.schedule,
+          schedule: keptSchedule(target.schedule, payload.schedule),
           projectId: payload.projectId,
           threadId: payload.threadId,
           threadMode: payload.threadMode ?? target.threadMode,
@@ -3514,7 +3529,12 @@ export function seedRoutines({
       }
       return null;
     },
-  } satisfies FixtureInteractions & { tasks: FixtureTask[]; hook(id: string, body: string): number };
+  } satisfies FixtureInteractions & {
+    tasks: FixtureTask[];
+    hook(id: string, body: string): number;
+    threadGone(threadId: string): void;
+    stick(on: boolean): void;
+  };
 }
 
 // The Home page (delivery 7). Needs you's four waiting things (an approval, a question, a chat's approval, a failed

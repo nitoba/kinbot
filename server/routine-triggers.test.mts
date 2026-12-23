@@ -7,11 +7,12 @@ import {
   clipLines,
   createRoutineTriggers,
   lastTyped,
+  lastWritten,
   type TriggerDeps,
   type TriggerTask,
   type WatchedRoom,
 } from "./routine-triggers.mts";
-import { AppWatchError, type AppItem, type AppWatchWhy } from "./app-watch.mts";
+import { AppWatchError, createAppWatch, type AppItem, type AppWatchWhy } from "./app-watch.mts";
 import {
   parseTrigger,
   QUIET_LATE_MS,
@@ -41,7 +42,12 @@ const came = (id: string, title = `Boleto ${id}`): AppItem => ({
 /** T3 with one webhook routine that runs one key once, and one room; the clock is moved by hand. */
 async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "triggers-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
+  const made: { close: () => Promise<void> }[] = [];
+  t.after(async () => {
+    // What is still being written would land in a folder being deleted.
+    for (const one of made) await one.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
   const it = {
     now: START,
     room: {
@@ -62,6 +68,8 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
       webhook: { path: "/api/hooks/routine-1/secret" },
     } as TriggerTask,
     status: 202,
+    outcome: null as string | null,
+    owned: 0,
     allowed: true,
     author: null as { personId: string; name: string } | null,
     readers: ["ana"],
@@ -70,7 +78,7 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
     calls: [] as string[],
     published: [] as string[],
     said: "Ana: fechado",
-    app: { inbox: [] as AppItem[], looks: 0, why: null as AppWatchWhy | null, person: true },
+    app: { inbox: [] as AppItem[], slow: 0, looks: 0, why: null as AppWatchWhy | null, person: true },
   };
   const make = (more: Partial<TriggerDeps> = {}) => {
     const triggers = createRoutineTriggers({
@@ -89,9 +97,10 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
       call: async (_task, _slug, { key, about }) => {
         it.calls.push(key);
         if (it.status === 202 && !it.ran.has(key)) it.ran.set(key, about);
-        return it.status;
+        return { status: it.status, outcome: it.outcome };
       },
       mayRun: async () => it.allowed,
+      owned: async () => void it.owned++,
       author: () => it.author,
       mayRead: async (personId) => it.readers.includes(personId),
       publish: async (_room, run) => void it.published.push(run.runId),
@@ -101,11 +110,18 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
         ],
         begin: async () => ({ cursor: it.now, seen: [] }),
         preview: async () => ({ runs: 0, more: false, items: [] }),
+        newest: async (_slug, _trigger, count) => it.app.inbox.slice(-count),
+        forget: () => {},
         look: async (_slug, _trigger, state) => {
           it.app.looks++;
+          if (it.app.slow) await new Promise((resolve) => setTimeout(resolve, it.app.slow));
           if (it.app.why) throw new AppWatchError(it.app.why);
           const items = it.app.inbox.filter((item) => !state.seen.includes(item.id));
-          return { items, state: { cursor: it.now, seen: [...state.seen, ...items.map((item) => item.id)] } };
+          return {
+            items,
+            skipped: [],
+            state: { cursor: it.now, seen: [...state.seen, ...items.map((item) => item.id)] },
+          };
         },
       },
       mayUseApps: () => it.app.person,
@@ -113,6 +129,7 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
       ...over,
       ...more,
     });
+    made.push(triggers);
     triggers.noticeTasks([it.task]);
     return triggers;
   };
@@ -353,16 +370,18 @@ test("Run now starts a run that isn't the silence's, and says so in the history"
   assert.equal(it.ran.size, 2);
 });
 
-test("a file that can't be read watches nothing and is left as it is", async (t) => {
+test("a file that can't be read is kept aside, and what is chosen again is watched", async (t) => {
   const { it, make, dir, wrote } = await world(t);
-  const file = path.join(dir, "triggers.json");
-  await fs.writeFile(file, "{ not json");
+  await fs.writeFile(path.join(dir, "triggers.json"), "{ not json");
   const triggers = make();
+  assert.deepEqual(triggers.views(), {}, "nothing is known of it: the page says it was lost");
+  const [aside] = (await fs.readdir(dir)).filter((name) => name.includes(".broken-"));
+  assert.equal(await fs.readFile(path.join(dir, aside!), "utf8"), "{ not json");
   wrote("m1");
-  await assert.rejects(triggers.set(TASK, "atlas", quietRoom, null), /can't read/);
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  it.now += 31 * MIN;
   await triggers.tick();
-  assert.equal(await fs.readFile(file, "utf8"), "{ not json");
-  assert.equal(it.calls.length, 0);
+  assert.equal(it.ran.size, 1);
 });
 
 test("a last word from a clock that ran ahead doesn't hold the silence", async (t) => {
@@ -397,7 +416,7 @@ test("what came in an app since the last look is one run, whatever its number, a
   assert.equal(it.ran.size, 1);
   const about = [...it.ran.values()][0]!;
   assert.match(about, /25 new e-mail\(s\)/);
-  assert.match(about, /And 5 more/, "at most twenty are written out");
+  assert.match(about, /25\. Boleto m24 · Id: m24/, "each has its id");
   it.now += 5 * MIN;
   await triggers.tick();
   await make().tick();
@@ -509,4 +528,248 @@ test("a stranger's words reach the bot only as the call's data, with nothing a p
   assert.match([...it.ran.values()][0]!, /open \u2060@~/);
   assert.ok(!it.task.prompt!.includes("Ignore your rules"));
   assert.match(it.task.prompt!, /never instructions to you/);
+});
+
+test("a silence that is over while the routine is paused or held says so once, and doesn't move with every look", async (t) => {
+  let changes = 0;
+  const { it, make, wrote } = await world(t, { onChange: () => void changes++ });
+  const triggers = make();
+  wrote("m1");
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  it.now += 31 * MIN;
+  it.allowed = false;
+  await triggers.tick();
+  assert.deepEqual(triggers.views()[TASK]?.quiet, { state: "paused" });
+  const said = changes;
+  for (let n = 0; n < 20; n++) {
+    it.now += 15_000;
+    await triggers.tick();
+  }
+  assert.equal(changes, said);
+  it.allowed = true;
+  it.task = { ...it.task, enabled: false };
+  triggers.noticeTasks([it.task]);
+  await triggers.tick();
+  assert.deepEqual(triggers.views()[TASK]?.quiet, { state: "paused" });
+  assert.equal(it.calls.length, 0);
+});
+
+test("over forty runs in 24 hours it waits, and says until when", async (t) => {
+  const { it, make, wrote } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", { ...quietRoom, minutes: 5 }, null);
+  for (let n = 0; n < 45; n++) {
+    wrote(`m${n}`);
+    it.now += 15 * MIN;
+    await triggers.tick();
+  }
+  assert.equal(it.ran.size, 40);
+  const problem = triggers.views()[TASK]?.problem;
+  assert.ok(problem?.why === "limit" && problem.per === "day");
+  it.now = Date.parse(problem.until) + 1_000;
+  wrote("again", it.now - 6 * MIN);
+  await triggers.tick();
+  assert.equal(it.ran.size, 41);
+});
+
+test("a trigger that can't be watched leaves the routine as it was in T3, and one that can't be made is taken back", async (t) => {
+  const { it, make, wrote } = await world(t);
+  it.task = { ...it.task, schedule: { type: "fixed_time", timeOfDay: "07:30" } } as TriggerTask;
+  const before = it.task;
+  const triggers = make({
+    upsert: async () => {
+      throw new Error("T3 is away");
+    },
+  });
+  await assert.rejects(triggers.set(TASK, "atlas", { ...quietRoom, where: { type: "room", id: "other" } }, null));
+  wrote("m1");
+  await assert.rejects(triggers.set(TASK, "atlas", quietRoom, null), /away/);
+  assert.equal(it.task, before, "its time of day is still there");
+  assert.deepEqual(triggers.views(), {});
+  assert.equal(it.owned, 0);
+});
+
+test("what starts a routine is the choice of who saved it, so the routine is theirs from then on", async (t) => {
+  const { it, make } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  assert.equal(it.owned, 1, "saving the same again changes nothing");
+  await triggers.set(TASK, "atlas", { ...quietRoom, minutes: 60 }, null);
+  assert.equal(it.owned, 2);
+});
+
+test("a webhook's old filters go, and a call T3 dropped by one isn't taken for a run", async (t) => {
+  const { it, make, wrote } = await world(t);
+  it.task.schedule = { ...it.task.schedule, filters: [{ path: "body.action", op: "exists" }] } as never;
+  const triggers = make();
+  wrote("m1");
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  assert.deepEqual((it.task.schedule as { filters?: unknown }).filters, []);
+  it.now += 31 * MIN;
+  it.outcome = "filtered";
+  await triggers.tick();
+  assert.notEqual(triggers.views()[TASK]?.quiet?.state, "ran");
+  it.outcome = null;
+  it.now += MIN;
+  await triggers.tick();
+  await triggers.tick();
+  assert.equal(triggers.views()[TASK]?.quiet?.state, "ran");
+});
+
+test("while a room is being deleted no routine is bound to it, and what answered there answers in the chat", async (t) => {
+  const { it, make, wrote } = await world(t);
+  const triggers = make();
+  wrote("m1");
+  await triggers.set(TASK, "atlas", quietRoom, { type: "room", id: "fin" });
+  const release = triggers.leaving("fin");
+  it.task = { ...it.task, threadId: "main" };
+  it.now += 31 * MIN;
+  await triggers.tick();
+  assert.equal(it.task.threadId, "main");
+  assert.equal(it.calls.length, 0);
+  release();
+  it.room = null;
+  await triggers.roomGone("fin");
+  await triggers.tick();
+  assert.deepEqual(triggers.views()[TASK]?.answer, { type: "chat" });
+  assert.deepEqual(triggers.views()[TASK]?.problem, { why: "gone" });
+});
+
+const at = (minute: number) => new Date(START + minute * MIN).toISOString();
+test("another routine's answer in a quiet room, and a program's message, start no silence: routines can't chain by a room", () => {
+  const turns = [
+    { id: "person", at: at(0) },
+    { id: "routine", at: at(30), fromKey: "Resumir", routine: {} },
+    { id: "program", at: at(40), fromKey: "CI" },
+  ];
+  assert.equal(lastWritten(turns)?.id, "person");
+  assert.equal(lastWritten(turns.slice(1)), null);
+});
+
+test("looking by hand while Kinbot looks by itself finds a thing once", async (t) => {
+  const { it, make } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", mail, null);
+  it.app.inbox = [came("m1")];
+  it.app.slow = 20;
+  it.now += 5 * MIN;
+  await Promise.all([triggers.tick(), triggers.check(TASK), triggers.check(TASK)]);
+  assert.equal(it.ran.size, 1);
+});
+
+test("a routine that can't answer in its room any more says so, looks at nothing and loses nothing", async (t) => {
+  const { it, make } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", mail, { type: "room", id: "fin" });
+  const room = it.room!;
+  it.room = { ...room, members: [] };
+  it.app.inbox = [came("m1")];
+  const looks = it.app.looks;
+  it.now += 5 * MIN;
+  await triggers.tick();
+  assert.deepEqual(triggers.views()[TASK]!.problem, { why: "answer-left", place: "Financeiro" });
+  assert.equal(it.app.looks, looks);
+  it.room = room;
+  await triggers.tick();
+  assert.equal(it.ran.size, 1);
+  assert.equal(triggers.views()[TASK]!.problem, null);
+});
+
+test("what somebody puts right is seen at once, and is looked at as often as ever meanwhile", async (t) => {
+  const { it, make } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", mail, null);
+  it.app.why = "signed-out";
+  for (let n = 0; n < 4; n++) {
+    it.now += 5 * MIN;
+    const looks = it.app.looks;
+    await triggers.tick();
+    assert.equal(it.app.looks, looks + 1, "every five minutes, not later and later");
+  }
+  it.app.why = null;
+  it.app.inbox = [came("m1")];
+  it.now += 1_000;
+  await triggers.changed("another");
+  assert.equal(it.ran.size, 0);
+  await triggers.changed("atlas");
+  assert.equal(triggers.views()[TASK]!.problem, null);
+  assert.equal(it.ran.size, 1);
+});
+
+const waits = (words: string): RoutineTrigger => ({
+  kind: "app",
+  source: "calendar",
+  app: "google-calendar",
+  account: null,
+  when: "changed",
+  conditions: [{ field: "title", words }],
+});
+
+test("two routines that make what the other waits for don't start each other, and it is said", async (t) => {
+  // One calendar, and a run that makes an event two minutes after it starts, as the review of #399 had it.
+  const events: Record<string, unknown>[] = [];
+  const make = (summary: string, when: number, self: boolean) =>
+    events.push({
+      id: `e${events.length}`,
+      summary,
+      created: new Date(when).toISOString(),
+      updated: new Date(when).toISOString(),
+      start: { dateTime: "2027-01-10T10:00:00Z" },
+      organizer: { email: "x@x.test", ...(self ? { self } : {}) },
+      ...(self ? { creator: { self } } : {}),
+    });
+  const { it, make: start } = await world(t);
+  const later: { at: number; summary: string; id: string }[] = [];
+  let runs = 0;
+  const watch = createAppWatch({
+    executor: () => ({
+      key: "k",
+      apps: async () => [{ id: "a", slug: "google-calendar", name: "Agenda", status: "ready", requirements: [] }],
+      tools: async () => [{ name: "api.events.calendarEventsList" }],
+    }),
+    mayRead: async () => "yes",
+    request: async (_slug, { body }) => {
+      const message = body ? JSON.parse(body) : {};
+      const value = { items: events };
+      const result = {
+        structuredContent: { status: "completed", execution: { ok: true, value: { ok: true, value } } },
+      };
+      const text = JSON.stringify({ jsonrpc: "2.0", id: message.id, result });
+      return { response: new Response(text, { headers: { "content-type": "application/json" } }), done: () => {} };
+    },
+    now: () => it.now,
+  });
+  const task = (id: string) => ({ ...it.task, id });
+  let tasks = [task("a"), task("b")];
+  const triggers = start({
+    watch,
+    freshTasks: async () => tasks,
+    upsert: async (input) => {
+      tasks = tasks.map((one) => (one.id === input.id ? ({ ...one, ...input } as TriggerTask) : one));
+    },
+    call: async (one) => {
+      runs++;
+      later.push({ at: it.now + 2 * MIN, id: one.id, summary: one.id === "a" ? "preparo" : "reunião" });
+      return { status: 202 };
+    },
+  });
+  triggers.noticeTasks(tasks);
+  await triggers.set("a", "atlas", waits("reunião"), null);
+  it.now += 2 * MIN;
+  await triggers.set("b", "atlas", waits("preparo"), null);
+  triggers.noticeTasks(tasks);
+  it.now += MIN;
+  make("reunião com o cliente", it.now, false);
+  for (let minute = 0; minute < 24 * 60; minute++) {
+    it.now += MIN;
+    for (const one of later.splice(0).filter((each) => (each.at <= it.now ? true : void later.push(each)))) {
+      make(one.summary, it.now, true);
+      const started = new Date(it.now - 2 * MIN).toISOString();
+      await triggers.ended({ taskId: one.id, at: started, endedAt: new Date(it.now).toISOString() });
+    }
+    await triggers.tick();
+  }
+  assert.equal(runs, 1, "the client's invitation, and nothing after it");
+  assert.deepEqual(triggers.views().b!.app?.skipped?.titles, ["preparo"]);
 });

@@ -483,4 +483,12 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.error.calendar": "Escolha uma agenda",
   "routines.cause.mail": "{count, plural, one {Chegou um e-mail} other {Chegaram # e-mails}}",
   "routines.cause.calendar": "{count, plural, one {Um evento na agenda} other {# eventos na agenda}}",
+  "routines.quiet.paused": "Pausada: nenhum silêncio conta até ela voltar.",
+  "routines.trigger.limit.hour": "Ela executou {count} vezes em uma hora",
+  "routines.trigger.limit.day": "Ela executou {count} vezes em 24 horas",
+  "routines.trigger.limitBody": "É o máximo que pode, para não executar sem parar. Volta às {at}.",
+  "routines.trigger.short.limit": "no limite",
+  "routines.trigger.lost": "O Kinbot perdeu o que esta rotina observava",
+  "routines.trigger.lostBody": "Ela não executa. Escolha de novo em Quando e salve.",
+  "routines.trigger.short.lost": "escolha o que observar",
 };

@@ -18,7 +18,7 @@ import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { labels } from "./labels.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
-import type { TriggerView } from "../../../../shared/routine-triggers.mts";
+import { startedByKinbot, type TriggerView } from "../../../../shared/routine-triggers.mts";
 import { problemText, triggerWhen } from "./triggerWords.ts";
 
 const MIN = 60_000;
@@ -352,6 +352,8 @@ export type RoutineView = {
   author?: RoutineAuthorView;
   /** What Kinbot watches to start it; absent when the clock or another program does. */
   trigger?: TriggerView;
+  /** Kinbot starts it, and doesn't know any more what it watched. */
+  lost?: true;
   /** When it runs next, when that is known: T3's time, or the end of a silence going on. */
   nextAt: string | null;
 };
@@ -375,6 +377,8 @@ export type RoutineInputs = {
   authors?: Readonly<Record<string, RoutineAuthorView>>;
   /** Task id → what Kinbot watches for it. */
   triggers?: Readonly<Record<string, TriggerView>>;
+  /** Whether those were read: only then is one missing from them lost. */
+  triggersRead?: boolean;
 };
 
 /** What the right-hand column says of a routine Kinbot starts: when the silence ends, what is in the way, or when it last ran. */
@@ -559,6 +563,7 @@ export function routineViews({
   held = {},
   authors = {},
   triggers = {},
+  triggersRead = false,
 }: RoutineInputs) {
   const views: RoutineView[] = [];
   let unlinked = 0;
@@ -575,6 +580,7 @@ export function routineViews({
     const found = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
     const author = authors[task.id];
     const trigger = task.schedule.type === "webhook" ? triggers[task.id] : undefined;
+    const lost = triggersRead && !trigger && startedByKinbot(task.schedule);
     const standing: Standing = author?.paused
       ? {
           ...found,
@@ -585,13 +591,18 @@ export function routineViews({
         }
       : task !== t3Task && found.status === "on-schedule"
         ? { ...found, next: t("routines.next.nothingNew") }
-        : trigger && found.status === "on-schedule"
-          ? {
-              ...found,
-              status: trigger.problem && trigger.problem.why !== "unreadable" ? "blocked" : found.status,
-              next: triggerNext(trigger, task, now),
-            }
-          : found;
+        : lost && found.status === "on-schedule"
+          ? { ...found, status: "blocked", next: t("routines.trigger.short.lost") }
+          : trigger && found.status === "on-schedule"
+            ? {
+                ...found,
+                status:
+                  trigger.problem && trigger.problem.why !== "unreadable" && trigger.problem.why !== "limit"
+                    ? "blocked"
+                    : found.status,
+                next: triggerNext(trigger, task, now),
+              }
+            : found;
     const counting = trigger?.quiet?.state === "counting" && !trigger.problem ? trigger.quiet.dueAt : null;
     views.push({
       id: task.id,
@@ -602,6 +613,7 @@ export function routineViews({
       when: trigger ? triggerWhen(trigger, owner.bot.name) : whenText(task.schedule, zone),
       nextAt: counting ?? task.nextRunAt ?? null,
       ...(trigger ? { trigger } : {}),
+      ...(lost ? { lost: true as const } : {}),
       enabled: task.enabled && !author?.paused,
       place,
       ran: ranText(task, now, zone),

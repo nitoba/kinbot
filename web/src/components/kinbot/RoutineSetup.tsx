@@ -370,6 +370,7 @@ export function RoutineSetup({
               problem={look.problem}
               place={look.place}
               bot={bot}
+              zone={zone}
               locked={disabled}
               onPick={() => {
                 picker.current?.focus();

@@ -64,19 +64,31 @@ export async function saveDraft({
     commandId: uuid(),
   });
   const trigger = triggerOf(draft);
+  const choice = trigger && { bot: bot.slug, trigger, answer: draft.answer };
+  // The gateway checks what is watched, writes it down and makes the routine one it starts, all or nothing: refused, the routine
+  // keeps the time it had. Only then the rest of the form.
+  const bound = task && choice ? await saveTrigger(task.id, choice) : null;
   // Not Kinbot's to start any more: before T3 hears of the new time, or a silence could still start it.
   if (task && !trigger) await clearTrigger(task.id);
   // An omitted mode keeps the stored one in T3; saying it keeps a save from reading as a change of destination.
   const ownModel = !task && !!draft.model && !sameModel(draft.model, base.model);
+  const moved = bound !== null && bound !== task?.threadId;
   let saved = await saveRoutine({
     ...input,
-    ...(task ? (task.threadMode ? { threadMode: task.threadMode } : {}) : { enabled: !ownModel }),
+    ...(moved ? { threadId: bound } : {}),
+    ...(task
+      ? moved
+        ? { threadMode: "continue" as const }
+        : task.threadMode
+          ? { threadMode: task.threadMode }
+          : {}
+      : { enabled: !ownModel }),
   });
-  if (trigger) {
+  if (!task && choice) {
     try {
-      await saveTrigger(saved.id, { bot: bot.slug, trigger, answer: draft.answer });
+      await saveTrigger(saved.id, choice);
     } catch (error) {
-      if (!task) await removeRoutine(saved).catch(() => {});
+      await removeRoutine(saved).catch(() => {});
       throw error;
     }
   }

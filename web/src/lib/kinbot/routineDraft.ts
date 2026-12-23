@@ -23,6 +23,8 @@ import {
 import {
   QUIET_MAX,
   QUIET_MIN,
+  PLAIN_WEBHOOK,
+  startedByKinbot,
   TRIGGER_SCHEDULE,
   type QuietWhere,
   type RoutineTrigger,
@@ -154,7 +156,8 @@ export function draftOf(
     const at = Date.parse(s.runAt);
     return { ...draft, frequency: "once", onceAt: Number.isNaN(at) ? "" : stampIn(at, base.zone) };
   }
-  if (!trigger) return { ...draft, frequency: "webhook", event: "webhook" };
+  // One Kinbot starts, whose trigger it no longer has, is asked again what to watch.
+  if (!trigger) return { ...draft, frequency: "webhook", event: startedByKinbot(s) ? "quiet" : "webhook" };
   const { where, minutes } = trigger.trigger;
   return { ...draft, frequency: "webhook", quiet: { where, minutes: String(minutes) }, answer: trigger.answer };
 }
@@ -279,11 +282,11 @@ export function scheduleOf(draft: RoutineDraft, now: number): Schedule | null {
   const kept = draft.kept;
   const { time, days: noDays, onceAt, every } = draftErrors(draft, now);
   if (time || noDays || onceAt || every) return null;
-  const byKinbot = kept?.type === "webhook" && JSON.stringify(kept.dedupe) === JSON.stringify(TRIGGER_SCHEDULE.dedupe);
+  const byKinbot = startedByKinbot(kept);
   switch (draft.frequency) {
     case "webhook":
       if (draft.event !== "webhook") return byKinbot ? kept : TRIGGER_SCHEDULE;
-      return kept?.type === "webhook" && !byKinbot ? kept : { type: "webhook", signature: null };
+      return kept?.type !== "webhook" ? { type: "webhook", signature: null } : byKinbot ? PLAIN_WEBHOOK : kept;
     case "once":
       return kept?.type === "once" && keptOnce(draft)
         ? kept

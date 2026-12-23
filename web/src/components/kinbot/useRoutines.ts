@@ -50,6 +50,7 @@ export function useRoutines() {
   useEffect(() => void loadRoutineChecks(), []);
   // What Kinbot watches to start one: a conversation that goes quiet.
   const triggers = useRoutineTriggers((s) => s.views);
+  const triggersRead = useRoutineTriggers((s) => s.read);
   useEffect(() => void loadRoutineTriggers(), []);
   // (custom roles) Whose each routine is: asked again when T3 turned one on or off, as Kinbot does when a person's access changes.
   const authors = useRoutineAuthors((s) => s.authors);
@@ -90,12 +91,25 @@ export function useRoutines() {
 
   return useMemo(
     () => ({
-      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone, missed, held, authors, triggers }),
+      ...routineViews({
+        tasks,
+        bots: roster,
+        records,
+        rows,
+        runThreads,
+        now,
+        zone,
+        missed,
+        held,
+        authors,
+        triggers,
+        triggersRead,
+      }),
       now,
       zone,
       zoneNote: note,
       loaded,
     }),
-    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed, held, authors, triggers],
+    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed, held, authors, triggers, triggersRead],
   );
 }

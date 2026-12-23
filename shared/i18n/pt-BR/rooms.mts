@@ -361,4 +361,10 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "newDiscussion.first": "Primeira mensagem (opcional)",
   "newDiscussion.firstHint": "Diga o que você precisa. @Nome escolhe quem responde primeiro.",
   "newDiscussion.open": "Abrir tópico",
+  "rooms.routinesStay":
+    "A sala não foi apagada: não deu para tirar dela uma rotina que responde ali, e ela seria apagada junto. Tente de novo daqui a pouco.",
+  "rooms.deleteRoutines":
+    "{count, plural, one {A rotina {names} responde aqui. Ela continua, na conversa do bot dela.} other {As rotinas {names} respondem aqui. Elas continuam, na conversa do bot de cada uma.}}",
+  "rooms.deleteWatchers":
+    "{count, plural, one {A rotina {names} observa esta sala e para até você escolher outra.} other {As rotinas {names} observam esta sala e param até você escolher outra.}}",
 };

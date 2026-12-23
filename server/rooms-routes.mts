@@ -7,6 +7,7 @@
 //   POST   /api/rooms/:id/messages  start or queue a turn
 //   POST   /api/rooms/:id/stop      interrupt the members that are answering
 //   POST   /api/rooms/:id/reset     forget the messages and start every Bot a fresh session
+import { tr } from "./owner-language.mts";
 import type { IncomingHttpHeaders } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -102,8 +103,14 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   mask = (value) => value,
   spend,
   removed = () => {},
+  moveRoutines = async () => {},
+  leaving = () => () => {},
 }: {
   rooms: RoomsStore;
+  /** Moves the routines bound to these conversations out before they are deleted, since T3 deletes them too (room-routines.mts). */
+  moveRoutines?: (threads: { threadId: string; slug: string }[]) => Promise<void>;
+  /** The room is being deleted: no routine is bound to it from now until what this gives is called. */
+  leaving?: (roomId: string) => () => void;
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -247,7 +254,19 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     return latest;
   }
 
-  /** Deletes each member thread; a Stop has already run, so no run should be holding them. */
+  /** Every conversation of a room, with whose it is. */
+  const threadsOf = (room: Room) => [
+    ...new Map(
+      [...room.members, ...room.formerMembers].flatMap(({ threadId, slug }) =>
+        threadId ? [[threadId, { threadId, slug }] as const] : [],
+      ),
+    ).values(),
+  ];
+
+  /**
+   * Deletes each member thread; a Stop has already run, so no run should be holding them. Throws, with nothing deleted, when a
+   * routine bound to one couldn't be moved out.
+   */
   async function deleteThreads(
     room: Room,
   ): Promise<{ deleted: number; failed: { threadId: string; error: string }[] }> {
@@ -256,6 +275,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         [...room.members, ...room.formerMembers].flatMap((member) => (member.threadId ? [member.threadId] : [])),
       ),
     ];
+    await moveRoutines(threadsOf(room));
     const failed: { threadId: string; error: string }[] = [];
     let deleted = 0;
     await Promise.all(
@@ -284,14 +304,30 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   /** Deletes a room with what belongs to it: its member threads in T3 and its discussions. */
   async function deleteRoom(room: Room): Promise<Awaited<ReturnType<typeof deleteThreads>>> {
     const id = room.id;
+    const release = leaving(id);
+    try {
+      return await deleteHeld(room);
+    } finally {
+      release();
+    }
+  }
+  async function deleteHeld(room: Room): Promise<Awaited<ReturnType<typeof deleteThreads>>> {
+    const id = room.id;
     // The member threads belong to this room; leaving them behind is the room equivalent of
     // keeping an orphaned transcript alive in T3. Stop first so no run is holding a thread.
     await engine.stop(id).catch(() => {});
     // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
     await new Promise((resolve) => setTimeout(resolve, 300));
     // Read again: a member thread may have been launched while the stop settled.
-    const threads = await deleteThreads((await rooms.get(id)) ?? room);
-    const children = (await rooms.list()).filter((one) => one.parentId === id).map((one) => one.id);
+    const current = (await rooms.get(id)) ?? room;
+    const discussing = (await rooms.list()).filter((one) => one.parentId === id);
+    // All of them before the first is deleted: a routine that can't be moved keeps the room whole.
+    await moveRoutines([current, ...discussing].flatMap(threadsOf)).catch((error: Error) => {
+      log(`[rooms] ${id} wasn't deleted: ${error.message}`);
+      throw new RoomsError(tr("rooms.routinesStay"), 409);
+    });
+    const threads = await deleteThreads(current);
+    const children = discussing.map((one) => one.id);
     await rooms.remove(id);
     removed(id);
     await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile

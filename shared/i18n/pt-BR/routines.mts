@@ -399,4 +399,12 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.owner.take": "Assumir rotina",
   "routines.cause.quiet": "A conversa ficou quieta",
   "routines.cause.byHand": "Você pediu para executar",
+  "routines.quiet.paused": "Pausada: nenhum silêncio conta até ela voltar.",
+  "routines.trigger.limit.hour": "Ela executou {count} vezes em uma hora",
+  "routines.trigger.limit.day": "Ela executou {count} vezes em 24 horas",
+  "routines.trigger.limitBody": "É o máximo que pode, para não executar sem parar. Volta às {at}.",
+  "routines.trigger.short.limit": "no limite",
+  "routines.trigger.lost": "O Kinbot perdeu o que esta rotina observava",
+  "routines.trigger.lostBody": "Ela não executa. Escolha de novo em Quando e salve.",
+  "routines.trigger.short.lost": "escolha o que observar",
 };

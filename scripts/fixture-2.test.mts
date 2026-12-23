@@ -549,8 +549,12 @@ test(
         expectedRevision: memory.body.bot.revision,
       });
       assert.equal(saved.status, 200);
-      for (let i = 0; i < 50 && !(await read("CLAUDE.local.md")).includes("ships on Fridays"); i++)
-        await new Promise((r) => setTimeout(r, 200));
+      // Written one after the other: the first being there says nothing of the second.
+      const both = async () =>
+        (await Promise.all([read("CLAUDE.local.md"), read("AGENTS.override.md")])).every((text) =>
+          text.includes("ships on Fridays"),
+        );
+      for (let i = 0; i < 50 && !(await both()); i++) await new Promise((r) => setTimeout(r, 200));
       assert.match(await read("CLAUDE.local.md"), /ships on Fridays/, "memory reaches the instructions");
       assert.match(await read("AGENTS.override.md"), /ships on Fridays/);
       // Standing instructions: kept in .bot/, copied into both managed blocks right away, repo untouched.

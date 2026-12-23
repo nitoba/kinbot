@@ -54,7 +54,22 @@ test("a routine that watches a room answers in it, handed what was said there as
     ).status,
     409,
   );
-  await fixture.request(`/api/rooms/${financeiro}`, "DELETE");
+  // One with a time of day answers in the room too, as a bot in it may make one.
+  const inRoom = task.threadId;
+  assert.equal((await room()).members.find((one: { slug: string }) => one.slug === "alpha").threadId, inRoom);
+  const listed = async () => (await fixture.request("/t3/fixture/interactions")).body.tasks as Record<string, any>[];
+  const find = async (id: string) => (await listed()).find((one) => one.id === id);
+  await fixture.request("/t3/fixture/bind", "POST", { id: "routine-inbox", threadId: inRoom });
+  await fixture.request("/t3/fixture/bind", "POST", { stuck: true });
+  const refused = await fixture.request(`/api/rooms/${financeiro}`, "DELETE");
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /routine/);
+  assert.ok((await room()).members.length, "the room is whole");
+  await fixture.request("/t3/fixture/bind", "POST", { stuck: false });
+  assert.equal((await fixture.request(`/api/rooms/${financeiro}`, "DELETE")).status, 200);
+  assert.equal((await find("routine-inbox"))?.threadId, "thread-alpha");
+  assert.equal((await find("routine-decided"))?.threadId, "thread-alpha");
+  assert.match((await find("routine-decided"))?.prompt, /Resuma o que foi decidido/);
   await until("the routine says its room is gone", async () => {
     const view = (await fixture.request("/api/routine-triggers")).body.triggers["routine-decided"];
     return view.problem?.why === "gone";

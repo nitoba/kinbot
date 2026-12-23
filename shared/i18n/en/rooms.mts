@@ -354,4 +354,10 @@ export const EN_ROOMS = {
   "newDiscussion.first": "First message (optional)",
   "newDiscussion.firstHint": "Tell them what you need. @Name picks who answers first.",
   "newDiscussion.open": "Open discussion",
+  "rooms.routinesStay":
+    "The room wasn't deleted: a routine that answers in it couldn't be moved out, and would be deleted with it. Try again in a moment.",
+  "rooms.deleteRoutines":
+    "{count, plural, one {The routine {names} answers here. It goes on, in its bot's chat.} other {The routines {names} answer here. They go on, in their bots' chats.}}",
+  "rooms.deleteWatchers":
+    "{count, plural, one {The routine {names} watches this room, so it stops until you choose another.} other {The routines {names} watch this room, so they stop until you choose another.}}",
 } as const;

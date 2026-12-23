@@ -191,6 +191,7 @@ import {
   clipLines,
   createChatWords,
   createRoutineTriggers,
+  lastWritten,
   type TriggerTask,
   type WatchedRoom,
 } from "./routine-triggers.mts"; // what starts a routine besides the clock
@@ -324,6 +325,7 @@ import {
 import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
+import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // what answers in a room that is deleted
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
@@ -2064,13 +2066,12 @@ function callingPerson(slug: string, turns: readonly GuestTurn[]) {
 }
 // Routines that start when something happens: T3 has them as webhook routines, and this calls them.
 const watchedRoom = async (room: Room): Promise<WatchedRoom> => {
-  const last = room.turns.findLast((turn) => !turn.fromKey);
   return {
     id: room.id,
     name: room.name,
     people: 1 + ((await roomReaders(room))?.length ?? 0),
     members: room.members.filter((member) => member.status !== "unavailable"),
-    last: last ? { id: last.id, at: Date.parse(last.at) } : null,
+    last: lastWritten(room.turns),
   };
 };
 const chatWords = createChatWords({
@@ -2107,12 +2108,13 @@ const routineTriggers = createRoutineTriggers({
         signal: AbortSignal.timeout(15_000),
       });
       await answer.body?.cancel();
-      return answer.status;
+      return { status: answer.status, outcome: answer.headers.get("x-t3-hook-outcome") };
     };
     // The bot's level on that conversation, and its instructions held, as before any message of Kinbot's.
     return task.threadId ? withThreadAccess(slug, task.threadId, send) : send();
   },
   mayRun: async (id) => routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  owned: (id) => routineAuthors.ownerDid("upsert", id, true),
   author: (id) => routineAuthors.authorOf(id),
   mayRead: async (personId, roomId) => {
     const readers = await roomReaders({ id: roomId });
@@ -6418,6 +6420,14 @@ const roomDiscussionRoutes = createRoomDiscussionRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+const roomRoutines = createRoomRoutines({
+  tasks: async (threadId) =>
+    (await usageRoutines((await environmentForRoomPayload({ threadId })) ?? "local")) as unknown as BoundTask[],
+  upsert: (_threadId, task) => roomRpc.call("scheduledTasks.upsert", { ...task, threadId: task.threadId ?? null }),
+  mainThread: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
+  isPersons: (id) => routineAuthors.authorOf(id) !== null,
+  log: (line) => console.log(line),
+});
 const roomRoutes = createRoomRoutes({
   mask: masker.maskValue, // (#180) what a bot wrote in a room's record
   rooms,
@@ -6452,7 +6462,12 @@ const roomRoutes = createRoomRoutes({
   discussions: roomDiscussions,
   discussionFlow: roomDiscussionFlow,
   spend: teamSpend, // (stage 3) a person's message past a limit is refused: 429 spend-limit
-  removed: (id) => forgetInRoles({ room: id }),
+  removed: (id) => {
+    forgetInRoles({ room: id });
+    void routineTriggers.roomGone(id).catch((error: Error) => console.error("routine triggers:", error.message));
+  },
+  moveRoutines: (threads) => roomRoutines.moveOut(threads),
+  leaving: (id) => routineTriggers.leaving(id),
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -9215,7 +9230,7 @@ async function stopGateway() {
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   routineGate.close();
-  routineTriggers.close();
+  void routineTriggers.close();
   keepAwake.close(); // A hold on sleep goes with the gateway
   awakeJournal.close();
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before

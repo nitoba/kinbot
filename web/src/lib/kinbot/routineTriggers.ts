@@ -6,8 +6,13 @@ import type { RoutineTrigger, TriggerAnswer, TriggerRoom, TriggerView } from "..
 import { apiRequest } from "../api.ts";
 import { record } from "./routineCheckShapes.ts";
 
-type Store = { views: Record<string, TriggerView>; loaded: boolean };
-export const useRoutineTriggers = create<Store>(() => ({ views: {}, loaded: false }));
+type Store = {
+  views: Record<string, TriggerView>;
+  loaded: boolean;
+  /** The gateway answered at least once: what it doesn't have, it lost. */
+  read: boolean;
+};
+export const useRoutineTriggers = create<Store>(() => ({ views: {}, loaded: false, read: false }));
 
 const BASE = "/api/routine-triggers";
 const of = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
@@ -17,7 +22,9 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 /** Reads them all again. A gateway that doesn't answer leaves the page as it was. */
 export function loadRoutineTriggers(): Promise<void> {
   reading ??= apiRequest<{ triggers?: unknown }>(BASE, { cache: "no-store" })
-    .then((body) => useRoutineTriggers.setState({ views: record(body?.triggers) as Store["views"], loaded: true }))
+    .then((body) =>
+      useRoutineTriggers.setState({ views: record(body?.triggers) as Store["views"], loaded: true, read: true }),
+    )
     .catch(() => useRoutineTriggers.setState({ loaded: true }))
     .finally(() => {
       reading = null;
@@ -33,12 +40,17 @@ export function receiveRoutineTriggers(delayMs = 400) {
   }, delayMs);
 }
 
+/** Saves what starts a routine; gives the conversation the gateway bound it to, where it answers. */
 export async function saveTrigger(
   id: string,
   body: { bot: string; trigger: RoutineTrigger; answer: TriggerAnswer | null },
-) {
-  const view = await apiRequest<TriggerView>(of(id), { method: "PUT", body: JSON.stringify(body) });
+): Promise<string | null> {
+  const { bound = null, ...view } = await apiRequest<TriggerView & { bound?: string | null }>(of(id), {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
   useRoutineTriggers.setState((s) => ({ views: { ...s.views, [id]: view } }));
+  return bound;
 }
 export async function clearTrigger(id: string) {
   if (!(id in useRoutineTriggers.getState().views)) return;

@@ -395,4 +395,12 @@ export const EN_ROUTINES = {
   "routines.owner.take": "Take over",
   "routines.cause.quiet": "The conversation went quiet",
   "routines.cause.byHand": "You pressed Run now",
+  "routines.quiet.paused": "Paused: no silence counts until it is on again.",
+  "routines.trigger.limit.hour": "It ran {count} times in an hour",
+  "routines.trigger.limit.day": "It ran {count} times in 24 hours",
+  "routines.trigger.limitBody": "That is the most it may, so it can't go on without end. It goes on at {at}.",
+  "routines.trigger.short.limit": "at its limit",
+  "routines.trigger.lost": "Kinbot lost what this routine was watching",
+  "routines.trigger.lostBody": "It doesn't run. Choose it again in When, and save.",
+  "routines.trigger.short.lost": "choose what to watch",
 };

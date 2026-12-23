@@ -15,8 +15,9 @@ export const QUIET_MINUTES = [15, 30, 60, 180] as const;
 /** The least and the most a conversation may have to be quiet for. */
 export const QUIET_MIN = 5;
 export const QUIET_MAX = 24 * 60;
-/** Runs of one routine by its trigger in an hour. What comes over that waits, and goes together in the next. */
+/** Runs of one routine by its trigger in an hour, and in 24 hours. Over that it waits, and says until when. */
 export const RUNS_PER_HOUR = 6;
+export const RUNS_PER_DAY = 40;
 
 /** What stops a trigger from watching, in the order the page says it. */
 export type TriggerProblem =
@@ -27,13 +28,17 @@ export type TriggerProblem =
   /** The person the routine runs for can't read the conversation. */
   | { why: "no-access"; name: string }
   /** The conversation couldn't be read just now; it is tried again. */
-  | { why: "unreadable" };
+  | { why: "unreadable" }
+  /** It ran as often as it may (`per`): it goes on at `until`. */
+  | { why: "limit"; per: "hour" | "day"; until: string };
 
 export type QuietState =
   /** Somebody wrote `since`; it runs at `dueAt` if nobody else does. */
   | { state: "counting"; since: string; dueAt: string }
   /** It ran for this silence. */
   | { state: "ran"; since: string; at: string }
+  /** The routine is paused, or something holds it: no silence counts. */
+  | { state: "paused" }
   /** Nothing to count: nobody wrote yet, or the silence is from before the routine was turned on, or was over long ago. */
   | { state: "waiting"; since: string | null };
 
@@ -79,7 +84,17 @@ export const TRIGGER_SCHEDULE = {
   type: "webhook" as const,
   signature: null,
   dedupe: { replayKey: "{{body.key}}" },
+  // Said, or T3 keeps the ones a webhook of before had, and drops Kinbot's calls by them.
+  filters: [] as never[],
 };
+/** What another program's address is, for a routine Kinbot started until now: T3 keeps a rule that isn't named. */
+export const PLAIN_WEBHOOK = { type: "webhook" as const, signature: null, dedupe: {} };
+/** Whether a routine is one Kinbot starts, by how T3 has it. */
+export const startedByKinbot = (schedule: unknown): boolean =>
+  object(schedule) &&
+  schedule.type === "webhook" &&
+  object(schedule.dedupe) &&
+  schedule.dedupe.replayKey === TRIGGER_SCHEDULE.dedupe.replayKey;
 const TAIL = "\n\n[Kinbot] ";
 const DATA = "{{body.about}}";
 const SAYS: Record<RoutineTrigger["kind"], string> = {

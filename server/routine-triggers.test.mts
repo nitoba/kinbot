@@ -808,3 +808,13 @@ test("a routine of an app that ran as often as it may in an hour says so, and go
   assert.equal(it.ran.size, 7);
   assert.equal(triggers.views()[TASK]!.problem, null);
 });
+
+test("closing waits for what is being written", async (t) => {
+  const { make, dir } = await world(t);
+  const triggers = make();
+  await triggers.set(TASK, "atlas", quietRoom, null);
+  void triggers.clear(TASK);
+  await triggers.close();
+  const { triggers: kept } = JSON.parse(await fs.readFile(path.join(dir, "triggers.json"), "utf8"));
+  assert.deepEqual(kept, {});
+});

@@ -42,7 +42,7 @@ const BETA = bots[1];
 
 async function setup(
   t: TestContext,
-  options: { freshContext?: boolean; beforeFresh?: () => Promise<void>; keeps?: string[] } = {},
+  options: { freshContext?: boolean; beforeFresh?: () => Promise<void>; keeps?: string[]; bound?: string } = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "room-routes-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
@@ -123,6 +123,9 @@ async function setup(
     discussions,
     discussionFlow: flow,
     removed: (id) => void gone.push(id),
+    moveRoutines: async (threads) => {
+      if (threads.some(({ threadId }) => threadId === options.bound)) throw new Error("still bound");
+    },
     leftThreads: async (threads) => {
       if (options.keeps?.includes("unwritable")) throw new Error("no space");
       left.push(...threads.map((one) => ({ ...one, room: gone.length })));
@@ -329,6 +332,14 @@ test("a thread T3 refuses to delete is written down, with its bot, before the ro
     if (res.status !== 200) throw new Error("refused");
   });
   assert.ok(await full.rooms.get(kept.id));
+});
+
+test("a routine that can't be moved out of a discussion keeps the room and all its conversations", async (t) => {
+  const { call, rooms, deleted, gone, channelWithDiscussion } = await setup(t, { bound: "child-beta" });
+  const { channel, child } = await channelWithDiscussion();
+  assert.equal((await call("DELETE", `/api/rooms/${channel.id}`)).status, 409);
+  assert.deepEqual([deleted, gone], [[], []]);
+  assert.ok((await rooms.get(channel.id)) && (await rooms.get(child.id)));
 });
 
 test("a discussion opened while start over runs does not outlive it", async (t) => {

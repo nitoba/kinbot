@@ -188,7 +188,7 @@ export const EN_BOTS = {
   "words.deleteBotFailed": "Couldn't delete the Bot",
   "newBotDialog.plainAsk": "Turn {name} back into a plain project?",
   "newBotDialog.plainText":
-    "The project, its T3 threads and its git history stay exactly as they are. The Bot's instructions and settings files leave the folder, and its memory and library are archived on the server, not deleted.",
+    "The project, its conversations and its git history stay exactly as they are. The Bot's instructions and settings files leave the folder, and its memory and library are archived on the server, not deleted.",
   "newBotDialog.plainDone": "{name} is a plain project again",
   "newBotDialog.plainFailed": "Couldn't turn the Bot back into a project",
   "newBotDialog.turnBack": "Turn back",

@@ -48,7 +48,7 @@ import {
 import { fetchPrivateRequests } from "../../../lib/kinbot/people/privateChats";
 import type { RoomRequestView } from "../../../lib/kinbot/people/roomRequests";
 import type { MemberView, RoomView } from "../../../lib/rooms";
-import { openSettings, selectRoom, useApp } from "../../../store";
+import { openSettings, selectRoom, toast, useApp } from "../../../store";
 import { followPrivateChat, refreshPerson } from "../../../store/personSlice";
 import { BoneRows, Empty } from "../finish";
 import { RoomUserMessage } from "../RoomUserMessage";
@@ -412,7 +412,8 @@ function Confirm({ chat, onClose }: { chat: PrivateChatView; onClose: () => void
               await deletePrivate(chat.id);
               selectRoom(null);
               useApp.setState({ page: "home" });
-            } catch {
+            } catch (error) {
+              toast(error instanceof Error ? error.message : t("words.deleteFailed"));
               setBusy(false);
             }
           }}

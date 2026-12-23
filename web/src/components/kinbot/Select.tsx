@@ -17,13 +17,15 @@ export type SelectOption<V extends string = string> = {
   label: ReactNode;
   /** Plain text for the trigger and for typing ahead; defaults to `label` when that is a string. */
   text?: string;
+  /** What typing ahead looks for, when `label` isn't text and the trigger shows it whole. */
+  typed?: string;
   disabled?: boolean;
   /** A heading over the first option of each group, when the list has groups. */
   group?: string;
 };
 
 const textOf = (option: SelectOption) =>
-  option.text ?? (typeof option.label === "string" ? option.label : option.value);
+  option.typed ?? option.text ?? (typeof option.label === "string" ? option.label : option.value);
 
 /** The index a typed prefix lands on, searching on from `from` (the next match after the current one). */
 export function typeAheadIndex(options: readonly SelectOption[], typed: string, from: number): number {

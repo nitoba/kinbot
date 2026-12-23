@@ -99,7 +99,17 @@ test("the hand-written routes file wins over paired machines, and a routes file 
   assert.deepEqual(await router("shared"), { baseUrl: "https://manual.test", token: "manual-only" });
   assert.deepEqual(await router("mine"), { baseUrl: "https://mine.test", token: "mine-only" });
   const unwritten = createEnvironmentRouter({ file: [undefined, "not-written-yet"], readPrivate, fetcher });
-  await assert.rejects(unwritten("mine"), { status: 403 });
+  // Told apart from a machine that is linked and doesn't answer.
+  await assert.rejects(unwritten("mine"), { status: 403, code: "unlinked" });
+  await assert.rejects(router("taken-out"), { status: 403, code: "unlinked" });
+  const away = createEnvironmentRouter({
+    file: "manual",
+    readPrivate,
+    fetcher: async () => {
+      throw new Error("no answer");
+    },
+  });
+  await assert.rejects(away("shared"), (error: { code?: string }) => error.code !== "unlinked");
 });
 
 test("the local T3's own environment id routes locally, and other ids still go remote", async () => {

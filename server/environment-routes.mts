@@ -9,6 +9,8 @@ export type EnvironmentTarget = { baseUrl: string; token: string };
 export type EnvironmentFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 const failure = (message: string, status = 403) => Object.assign(new Error(message), { status });
+/** No machine of that id is linked: it was taken out of Kinbot, or never was in. */
+const unlinked = (message: string) => Object.assign(failure(message), { code: "unlinked" });
 export function environmentPath(pathname: string): { environmentId: string | null; path: string } {
   const match = /^\/t3\/environments\/([a-zA-Z0-9_-]{1,128})(\/.*)$/.exec(pathname);
   if (pathname.startsWith("/t3/environments/") && !match) throw failure("Invalid environment route", 400);
@@ -45,7 +47,7 @@ export function createEnvironmentRouter<Local = EnvironmentTarget>({
     if (local !== undefined && localId && environmentId === (await localId().catch(() => null))) return local;
     const files = (Array.isArray(file) ? file : [file]).filter((name): name is string => Boolean(name));
     if (!files.length)
-      throw failure("This machine has no scoped gateway access. Configure a credential for this environment.");
+      throw unlinked("This machine has no scoped gateway access. Configure a credential for this environment.");
     let route = null;
     for (const name of files) {
       let routes;
@@ -61,7 +63,7 @@ export function createEnvironmentRouter<Local = EnvironmentTarget>({
         break;
       }
     }
-    if (!route) throw failure("This machine has no scoped gateway access. Link or authorize this environment.");
+    if (!route) throw unlinked("This machine has no scoped gateway access. Link or authorize this environment.");
     let base;
     try {
       base = new URL(route.baseUrl);

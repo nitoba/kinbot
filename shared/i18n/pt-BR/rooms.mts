@@ -98,7 +98,7 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "words.startOver": "Começar de novo",
   "roomDialog.startOverText":
     ", no menu + da caixa de mensagem, apaga as mensagens da sala e começa uma sessão nova para cada bot.",
-  "roomDialog.deleteText": " remove a sala e apaga as conversas dos bots no T3. Não dá para desfazer.",
+  "roomDialog.deleteText": " remove a sala e apaga também a conversa de cada bot nela. Não dá para desfazer.",
   "roomDialog.deleteAsk": "Apagar esta sala e as conversas dela?",
   "roomDialog.createRoom": "Criar sala",
   "roomView.youStopped": "Você parou a sala",
@@ -152,7 +152,7 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "roomList.linkCopied": "Link da sala copiado",
   "roomList.linkFailed": "Não deu para copiar o link",
   "roomList.deleteAsk": "Apagar “{name}”?",
-  "roomList.deleteText": "A conversa de cada bot nesta sala também é apagada no T3. Não dá para desfazer.",
+  "roomList.deleteText": "A conversa de cada bot nesta sala também é apagada. Não dá para desfazer.",
   "roomList.answering": "Respondendo…",
   "roomList.queued": "{count} na fila",
   "roomList.bots": "{count} bots · {mode}",
@@ -281,6 +281,7 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "routerMenu.changeFailed": "Não deu para mudar quem responde",
   "routerMenu.nobody": "Quando ninguém é @mencionado",
   "routerMenu.whoAnswers": "Quem responde quando ninguém é @mencionado",
+  "roomMessage.routine": "A rotina “{name}”",
   "roomMessage.fromKey": "Sua chave “{name}”",
   "roomMessage.queued": "Na fila · a sala está respondendo antes",
   "roomMessage.noBot": "Nenhum bot recebeu estes arquivos.",
@@ -360,4 +361,14 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "newDiscussion.first": "Primeira mensagem (opcional)",
   "newDiscussion.firstHint": "Diga o que você precisa. @Nome escolhe quem responde primeiro.",
   "newDiscussion.open": "Abrir tópico",
+  "rooms.routinesStay":
+    "Nada foi apagado: uma rotina que responde ali não pôde ser movida, e seria apagada junto. Tente de novo daqui a pouco.",
+  "rooms.machineAway":
+    "Nada foi apagado: o computador onde o {bot} trabalha não respondeu, e pode haver rotinas lá. Ligue-o e tente de novo.",
+  "rooms.deletedUnlinked":
+    "Sala apagada. {count, plural, one {A conversa de um bot ficou em um computador que não está mais ligado ao Kinbot, com as rotinas dela.} other {As conversas de # bots ficaram em um computador que não está mais ligado ao Kinbot, com as rotinas delas.}}",
+  "rooms.deleteRoutines":
+    "{count, plural, one {A rotina {names} responde aqui. Ela continua, em outra conversa do bot.} other {As rotinas {names} respondem aqui. Elas continuam, em outra conversa do bot de cada uma.}}",
+  "rooms.deleteWatchers":
+    "{count, plural, one {A rotina {names} observa esta sala e para até você escolher outra.} other {As rotinas {names} observam esta sala e param até você escolher outra.}}",
 };

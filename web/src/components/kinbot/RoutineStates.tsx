@@ -1,7 +1,7 @@
 // What the editor says about the routine's state ("30 · Routines · State sheet"): it failed, waits for you, is running,
 // paused or blocked, or an action on it didn't go through. Each is one row card (the rich card's row: a tile, a title,
 // one line under it, and the buttons that answer it), so the editor speaks the way the request cards do.
-import { CloudOffIcon, TriangleAlertIcon } from "../../icons";
+import { CloudOffIcon, LockIcon, SearchXIcon, TriangleAlertIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import { capStanding, type PausedCap } from "../../lib/kinbot/spend";
@@ -13,6 +13,7 @@ import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
 import { RowCard } from "./Receipt";
 import { IconTile } from "./RichCard";
+import { CardButton, TriggerCard } from "./RoutineTrigger";
 import { useBudgetAction } from "./useBudgetAction";
 
 export type StateTone = "danger" | "warn" | "plain";
@@ -133,7 +134,8 @@ export function StateBanner({
   limit?: PausedCap | null;
 }) {
   const open = view.threadId ? () => selectThread(bot, view.threadId as string) : null;
-  const webhook = view.task.schedule.type === "webhook";
+  // One another program calls: there is no running it from here, and no time it runs at.
+  const webhook = view.task.schedule.type === "webhook" && !view.trigger;
   const action = useBudgetAction();
   const face = (state: "failed" | "waiting" | "working" | "sleeping" | "drowsy") => (
     <IconTile bare size={40}>
@@ -189,6 +191,14 @@ export function StateBanner({
       </StateRow>
     );
   }
+  if (view.lost)
+    return (
+      <TriggerCard icon={SearchXIcon} tone="warn" title={t("routines.trigger.lost")}>
+        {t("routines.trigger.lostBody")}
+      </TriggerCard>
+    );
+  // What is in the way of its trigger is said beside the trigger, with the way out.
+  if (view.trigger?.problem && view.status === "blocked") return null;
   switch (view.status) {
     case "failed":
       return (
@@ -253,6 +263,18 @@ export function StateBanner({
         />
       );
     default:
-      return null;
+      return view.author ? (
+        <TriggerCard
+          icon={LockIcon}
+          title={t("routines.owner.title", { name: view.author.name })}
+          actions={
+            <CardButton onClick={onTakeOver} main disabled={locked}>
+              {t("routines.owner.take")}
+            </CardButton>
+          }
+        >
+          {t("routines.owner.body", { name: view.author.name })}
+        </TriggerCard>
+      ) : null;
   }
 }

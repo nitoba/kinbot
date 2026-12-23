@@ -1,6 +1,7 @@
 // (#296, #299) What one row of a routine's History says, in words: "Mon 7:30 AM · Ran" and the line under it. A run its check
 // held is "Nothing new · Without spending the plan"; a missed run says what the computer was doing then ("The computer was off
 // from 2:00 AM to 7:10 AM"); a run that started late says why it waited. Pure: the page draws it, the tests read it.
+import type { RunCause } from "../../../../shared/routine-triggers.mts";
 import { t } from "../i18n.ts";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import type { AwakeWhy, DotState, RunMeta } from "../../../../shared/routine-run-state.mts";
@@ -169,5 +170,9 @@ export function parseRunMeta(value: unknown): RunMeta | undefined {
   const late = v.late as Record<string, unknown> | undefined;
   const waited = parseWhy(late?.why);
   if (late && typeof late.slot === "string" && waited) meta.late = { slot: late.slot, why: waited };
+  const cause = v.cause as Record<string, unknown> | undefined;
+  if (cause?.kind === "quiet") meta.cause = { kind: "quiet", ...(cause.byHand === true ? { byHand: true } : {}) };
   return Object.keys(meta).length ? meta : undefined;
 }
+/** What started a run Kinbot started: "The conversation went quiet", "You pressed Run now". */
+export const causeText = ({ kind, byHand }: RunCause) => t(byHand ? "routines.cause.byHand" : `routines.cause.${kind}`);

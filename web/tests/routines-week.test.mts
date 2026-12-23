@@ -209,7 +209,7 @@ test("in Portuguese a time is 24 hours, a week is 'dom a sáb', and a list reads
   assert.equal(DAY_TOGGLES.map((d) => d.letter).join(""), "STQQSSD", "S T Q Q S S D, Monday first");
   assert.deepEqual(
     FREQUENCIES.map((f) => f.label),
-    ["Uma vez", "Dia", "Semana", "A cada", "Evento"],
+    ["Uma vez", "Dia", "Semana", "A cada", "Algo acontece"],
   );
   assert.equal(STATE_LABEL.ok, "Executou", "executar, never rodar");
   assert.equal(draftErrors({ ...draft, title: "" }, NOW).title, "Dê um nome");

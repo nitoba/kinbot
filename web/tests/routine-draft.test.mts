@@ -95,7 +95,10 @@ test("what is wrong with the form is said by field", () => {
   }
   assert.equal(draftErrors(valid({ frequency: "interval", every: "15", unit: "minutes" }), NOW).every, undefined);
   // The fields of a frequency the form isn't on don't count.
-  assert.deepEqual(draftErrors(valid({ frequency: "webhook", time: "", every: "x", onceAt: "" }), NOW), {});
+  assert.deepEqual(
+    draftErrors(valid({ frequency: "webhook", event: "webhook", time: "", every: "x", onceAt: "" }), NOW),
+    {},
+  );
 });
 
 test("a run time already in the past is only wrong when the person typed it", () => {
@@ -134,7 +137,7 @@ test("the form becomes the schedule T3 stores", () => {
     type: "once",
     runAt: new Date(at(12, 7, 8, 30)).toISOString(),
   });
-  assert.deepEqual(s({ frequency: "webhook" }), { type: "webhook", signature: null });
+  assert.deepEqual(s({ frequency: "webhook", event: "webhook" }), { type: "webhook", signature: null });
   assert.equal(s({ frequency: "weekly", days: [] }), null, "a form with errors has no schedule");
   assert.equal(s({ frequency: "once", onceAt: "" }), null);
 });
@@ -181,7 +184,10 @@ test("the preview names the next days, by the day toggles", () => {
   assert.equal(previewText(valid({ frequency: "once", onceAt: "2026-12-07T08:30" }), NOW), "Runs Mon Dec 7 at 8:30 AM");
   assert.equal(previewText(valid({ frequency: "interval", every: "3", unit: "hours" }), NOW), "Every 3 hours");
   assert.equal(previewText(valid({ frequency: "weekly", days: [] }), NOW), null);
-  assert.equal(previewText(valid({ frequency: "webhook" }), NOW), "Runs each time its sender calls the private URL");
+  assert.equal(
+    previewText(valid({ frequency: "webhook", event: "webhook" }), NOW),
+    "Runs each time its sender calls the private URL",
+  );
 });
 
 test("every time in the form is on the server's clock, whatever clock this machine keeps", () => {
@@ -275,4 +281,14 @@ test("each idea is a routine that could be saved as it stands", () => {
   }
   // Nothing the design draws that routines can't do: no idea runs on "day 5 of the month".
   assert.ok(ROUTINE_IDEAS.every((idea) => !/month/i.test(idea.when)));
+});
+
+test("a routine Kinbot started until now, given to another program, drops Kinbot's rule by name: T3 keeps what isn't said", () => {
+  const kinbots = {
+    type: "webhook",
+    signature: null,
+    dedupe: { replayKey: "{{body.key}}" },
+  } as ScheduledTask["schedule"];
+  const draft = { ...draftOf(task(kinbots), base), event: "webhook" as const };
+  assert.deepEqual(scheduleOf(draft, NOW), { type: "webhook", signature: null, dedupe: {} });
 });

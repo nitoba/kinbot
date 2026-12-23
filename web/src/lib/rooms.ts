@@ -64,6 +64,8 @@ export type RoomTurn = {
   answersCard?: RoomCardRef;
   /** One of the owner's programs sent it, with the access key of this name. */
   fromKey?: string;
+  /** Nobody wrote it: a bot's routine answered here on its own; `fromKey` is the routine's name. */
+  routine?: { taskId?: string };
   /** Who wrote it (a person's or the server owner's message since accounts; none: the owner's from before, or a program's). */
   author?: TurnAuthor | null;
   /** The bots that didn't answer a person's message, and why (they can't be shared with people yet). */
@@ -183,7 +185,8 @@ export type SendRoomMessageInput = {
 
 export type DeleteRoomResult = {
   ok: true;
-  threads: { deleted: number; failed: { threadId: string; error: string }[] };
+  /** `unlinked`: how many conversations stay on a machine that was taken out of Kinbot, with the routines bound to them. */
+  threads: { deleted: number; failed: { threadId: string; error: string }[]; unlinked?: number };
 };
 
 const roomPath = (id: string) => `/api/rooms/${encodeURIComponent(id)}`;

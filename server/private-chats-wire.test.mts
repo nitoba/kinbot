@@ -71,3 +71,9 @@ test("the team's spend limits hold a private chat: its message, its running turn
   assert.match(gateway, /privateChatAttributions\(\(await privateChatsRef\.current\?\.list\(\)\) \?\? \[\]\)/);
   assert.doesNotMatch(gateway, /spend-gate-link|loadSpendGate/);
 });
+
+test("a private chat's routines leave it before it is deleted, and never for the owner's chat", () => {
+  const body = /async function deletePrivateChat\(chat: Room\) \{([\s\S]*?)\n\}/.exec(gateway)![1]!;
+  const move = body.indexOf("await roomRoutines.moveOut(threads, { personal: true });");
+  assert.ok(move > 0 && move < body.indexOf('"thread.delete"'), body);
+});

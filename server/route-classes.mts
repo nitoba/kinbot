@@ -323,6 +323,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/routine-authors/", unscoped("routines.manage")],
   ["/api/routine-checks", unscoped("routines.manage")],
   ["/api/routine-checks/", unscoped("routines.manage")],
+  ["/api/routine-triggers", unscoped("routines.manage")],
+  ["/api/routine-triggers/", unscoped("routines.manage")],
   ["/api/routine-history", unscoped("routines.manage")],
   ["/api/routine-history/health", unscoped("routines.manage")],
   ["/api/routine-history/latest", unscoped("routines.manage")],

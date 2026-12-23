@@ -819,6 +819,10 @@ a.work-card:focus-visible {
 .routine-block-title > svg {
   color: var(--fg-muted);
 }
+.routine-segment .routine-segment-item {
+  flex: 1 1 auto;
+  padding-inline: 8px;
+}
 .routine-day {
   height: 46px;
 }
@@ -1255,4 +1259,199 @@ a.work-card:focus-visible {
 .kin-keep-awake[data-lit] .settings-card {
   border-color: color-mix(in oklab, var(--warn) 55%, var(--border));
   box-shadow: 0 0 0 4px color-mix(in oklab, var(--warn) 16%, transparent);
+}
+
+/* ---- What starts a routine besides the clock ("49 · Gatilhos") ---- */
+.trigger-choice {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  align-items: center;
+  gap: 13px;
+  padding: 10px 14px 10px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  background: var(--rw-fill);
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.trigger-choice:hover {
+  border-color: var(--border-strong);
+}
+.trigger-choice[aria-checked="true"] {
+  border-color: var(--bot);
+  background: var(--bot-bg);
+}
+.trigger-choice-tile,
+.trigger-card-tile {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.trigger-choice[aria-checked="true"] .trigger-choice-tile {
+  background: var(--bg-chat);
+  color: var(--bot-text);
+}
+.trigger-radio {
+  position: relative;
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+.trigger-radio::after {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--bot);
+  content: "";
+  scale: 0;
+  transition: scale var(--motion-fast) cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.trigger-choice[aria-checked="true"] .trigger-radio {
+  border-color: var(--bot);
+}
+.trigger-choice[aria-checked="true"] .trigger-radio::after {
+  scale: 1;
+}
+.trigger-lengths {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.trigger-length {
+  min-height: 42px;
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  background: var(--rw-fill);
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.trigger-length:hover {
+  border-color: var(--border-strong);
+}
+.trigger-length[aria-checked="true"] {
+  border-color: var(--bot);
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+/* How long it has been quiet: the strip fills as the time comes. */
+.trigger-now {
+  position: relative;
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  padding: 8px 14px;
+  border-radius: 13px;
+  background: var(--bot-bg);
+  color: var(--bot-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  isolation: isolate;
+}
+.trigger-now::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--bot) 13%, transparent);
+  content: "";
+  transform: scaleX(var(--share, 0));
+  transform-origin: left;
+  transition: transform 600ms ease-out;
+}
+.trigger-now[data-idle] {
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+.trigger-glass {
+  animation: trigger-glass 6s ease-in-out infinite;
+}
+@keyframes trigger-glass {
+  0%,
+  86% {
+    rotate: 0deg;
+  }
+  96%,
+  100% {
+    rotate: 180deg;
+  }
+}
+.trigger-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine);
+  animation: trigger-card-in 220ms ease-out;
+}
+.trigger-card[data-tone="ok"] .trigger-card-tile {
+  color: var(--success-text);
+}
+.trigger-card[data-tone="warn"] {
+  border-color: var(--warn);
+}
+.trigger-card[data-tone="warn"] .trigger-card-tile {
+  color: var(--warn-text);
+}
+.trigger-card[data-tone="danger"] {
+  border-color: var(--danger);
+}
+.trigger-card[data-tone="danger"] .trigger-card-tile {
+  color: var(--danger-text);
+}
+.trigger-card-button {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--fg);
+}
+.trigger-card-button:hover {
+  background: var(--hover);
+}
+.trigger-card-main {
+  border-color: transparent;
+  background: var(--fill-2);
+}
+.trigger-card[data-tone="warn"] .trigger-card-main {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+@keyframes trigger-card-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@media (max-width: 767px) {
+  .trigger-length {
+    min-height: 46px;
+  }
+  .trigger-card-button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trigger-glass,
+  .trigger-card {
+    animation: none;
+  }
 }

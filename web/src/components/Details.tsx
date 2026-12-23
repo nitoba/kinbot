@@ -88,11 +88,14 @@ import {
   routineHistory,
   scheduleText,
   setRoutineModel,
-  testRoutine,
   threadMode,
 } from "../lib/routines";
 import { t as tr } from "../lib/i18n";
 import { roleName } from "./kinbot/SidebarBots";
+import { canRun, runNow } from "../lib/kinbot/routineActions";
+import { useTriggerOf } from "../lib/kinbot/routineTriggers";
+import { triggerWhen } from "../lib/kinbot/triggerWords";
+
 export { scheduleText } from "../lib/routines";
 
 /**
@@ -794,7 +797,7 @@ function DetailsTab({
           ) : (
             <div className="kf-rows settings-card">
               {tasks.map((t) => (
-                <RoutineRow key={t.id} task={t} onOpen={() => onOpenRoutine(t.id)} />
+                <RoutineRow key={t.id} task={t} bot={bot} onOpen={() => onOpenRoutine(t.id)} />
               ))}
             </div>
           )}
@@ -883,7 +886,8 @@ function DevicePushRow() {
   );
 }
 
-function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void }) {
+function RoutineRow({ task, bot, onOpen }: { task: ScheduledTask; bot: Bot; onOpen: () => void }) {
+  const watched = useTriggerOf(task.id);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState("");
@@ -943,7 +947,7 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
               )}
             >
               {stateText}
-              {scheduleText(task, timezone)}
+              {watched ? triggerWhen(watched, bot.name) : scheduleText(task, timezone)}
             </span>
           </span>
         </button>
@@ -1012,6 +1016,7 @@ function RoutineDetail({
   const picker = useRef<HTMLButtonElement>(null);
   const modelAction = useRef<HTMLButtonElement>(null);
   const backAction = useRef<HTMLButtonElement>(null);
+  const watched = useTriggerOf(task.id);
   const confirmBox = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const previousDestination = useRef(destination);
@@ -1116,7 +1121,7 @@ function RoutineDetail({
         <div className="max-w-full break-words text-[16px] font-medium">{task.title}</div>
         <div className="text-[13px] text-muted">
           {!task.enabled && tr("details.pausedDot")}
-          {scheduleText(task, timezone)}
+          {watched ? triggerWhen(watched, bot.name) : scheduleText(task, timezone)}
         </div>
       </div>
       <div className="mb-5 flex flex-wrap justify-center gap-2">
@@ -1130,12 +1135,12 @@ function RoutineDetail({
         <Pill variant="soft" disabled={!!pending} onClick={onEdit}>
           {tr("words.edit")}
         </Pill>
-        {task.schedule.type !== "webhook" && (
+        {canRun(task, watched ? { [task.id]: watched } : {}) && (
           <Pill
             disabled={!!pending || task.lastRunStatus === "running"}
             onClick={() =>
               void action("test", async () => {
-                await testRoutine(task);
+                await runNow(task);
                 if (destination === "own" && task.threadId)
                   toast(tr("details.testStarted"), {
                     href: "#",
@@ -1188,10 +1193,12 @@ function RoutineDetail({
       </Section>
       <Section title={tr("words.whenRun")}>
         <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">
-          {scheduleText(task, timezone)}
+          {watched ? triggerWhen(watched, bot.name) : scheduleText(task, timezone)}
           {!task.enabled && (
             <p className="mt-1 text-muted">
-              {task.schedule.type === "webhook" ? tr("details.pausedWebhook") : tr("details.pausedSchedule")}
+              {task.schedule.type === "webhook" && !watched
+                ? tr("details.pausedWebhook")
+                : tr("details.pausedSchedule")}
             </p>
           )}
           {task.schedule.type === "fixed_time" && (
@@ -1340,7 +1347,7 @@ function RoutineDetail({
       <Section title={tr("words.notifications")}>
         <RoutineNotifications bot={bot} task={task} />
       </Section>
-      {task.schedule.type === "webhook" && <WebhookDetails task={task} />}
+      {task.schedule.type === "webhook" && !watched && <WebhookDetails task={task} />}
       <RoutineHistory task={task} timezone={timezone} bot={bot} />
       {confirm ? (
         <div className="flex flex-wrap items-center gap-2">

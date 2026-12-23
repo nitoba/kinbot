@@ -14,7 +14,7 @@ import {
   TriangleAlertIcon,
   type IconComponent,
 } from "../../icons";
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import {
   DAY_TOGGLES,
@@ -35,6 +35,15 @@ import { everyText } from "../../lib/kinbot/routines";
 import type { Bot, ModelSelection } from "../../lib/types";
 import { ModelLabel, ModelPicker } from "../ModelPicker";
 import { BotSwitch } from "./BotSwitch";
+import {
+  AnswerSelect,
+  EventChoice,
+  QuietFields,
+  QuietNow,
+  QuietProblem,
+  useTriggerLook,
+  useTriggerRooms,
+} from "./RoutineTrigger";
 import { Select } from "./Select";
 import { DateTimeField, TimeField } from "./DateField";
 import { RoutineSpend } from "./SpendParts";
@@ -97,6 +106,11 @@ export type SetupProps = {
   choices: Bot[] | null;
   onBot: (slug: string) => void;
   now: number;
+  zone: string;
+  /** Deletes the routine; null while it isn't saved. */
+  onDelete: (() => void) | null;
+  /** Puts the bot back in the room it watches. */
+  onJoin: (roomId: string) => void;
   /** The T3 server's zone, named, when it reads differently from the person's own. */
   zoneNote: string | null;
   /** Where it answers, in words, and whether it can be opened. */
@@ -151,6 +165,9 @@ export function RoutineSetup({
   choices,
   onBot,
   now,
+  zone,
+  onDelete,
+  onJoin,
   zoneNote,
   where,
   model,
@@ -168,6 +185,12 @@ export function RoutineSetup({
   const preview = previewText(draft, now);
   const kept = draft.kept?.type === "interval" && !everyEditable(draft.kept) ? draft.kept : null;
   const attention = spend?.problem ?? (model.check ? t("routines.more.attention") : null);
+  const onEvent = draft.frequency === "webhook";
+  const byKinbot = onEvent && draft.event !== "webhook";
+  const rooms = useTriggerRooms(bot.slug, byKinbot);
+  const look = useTriggerLook(draft, now);
+  const picker = useRef<HTMLButtonElement>(null);
+  const watched = draft.quiet.where?.type === "room" ? draft.quiet.where.id : null;
   const clock = zoneNote ? t("routines.clock.zone", { zone: zoneNote }) : t("routines.clock.server");
   return (
     <div className="flex flex-col gap-6">
@@ -328,7 +351,47 @@ export function RoutineSetup({
                 )}
               </div>
             ))}
-          {draft.frequency === "webhook" && (
+          {onEvent && <EventChoice value={draft.event} onChange={(event) => set({ event })} />}
+          {byKinbot && (
+            <QuietFields
+              key={bot.slug}
+              draft={draft}
+              set={set}
+              errors={errors}
+              bot={bot}
+              rooms={rooms}
+              place={look?.place ?? ""}
+              field={field}
+              picker={picker}
+            />
+          )}
+          {byKinbot && look?.problem && (
+            <QuietProblem
+              problem={look.problem}
+              place={look.place}
+              bot={bot}
+              now={now}
+              zone={zone}
+              locked={disabled}
+              onPick={() => {
+                picker.current?.focus();
+                picker.current?.click();
+              }}
+              onDelete={onDelete}
+              onAdd={() => watched && onJoin(watched)}
+            />
+          )}
+          {byKinbot && look?.quiet && (
+            <QuietNow
+              key={JSON.stringify(draft.quiet)}
+              quiet={look.quiet}
+              place={look.place}
+              minutes={Number(draft.quiet.minutes)}
+              now={now}
+              zone={zone}
+            />
+          )}
+          {onEvent && !byKinbot && (
             <div className="routine-address">
               <p className="text-[13px] font-medium">{t("routines.webhook.title")}</p>
               <p className="text-[12.5px] text-muted">
@@ -361,7 +424,19 @@ export function RoutineSetup({
       </Block>
 
       <Block icon={MessageCircleIcon} title={t("routines.block.where", { bot: bot.name })}>
-        <div className="routine-readonly">
+        {byKinbot && (
+          <AnswerSelect
+            value={draft.answer}
+            watched={watched}
+            rooms={rooms}
+            bot={bot}
+            here={where.text}
+            onChange={(answer) => set({ answer })}
+            field={field}
+            label={t("routines.block.where", { bot: bot.name })}
+          />
+        )}
+        <div className="routine-readonly" hidden={byKinbot}>
           <span className="min-w-0 flex-1 truncate">{where.text}</span>
           {where.open && (
             <button

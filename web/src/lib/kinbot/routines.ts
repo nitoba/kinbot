@@ -18,6 +18,8 @@ import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import { labels } from "./labels.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
+import { startedByKinbot, type TriggerView } from "../../../../shared/routine-triggers.mts";
+import { problemText, triggerWhen } from "./triggerWords.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -293,7 +295,8 @@ export function whenText(schedule: Schedule, zone: string) {
       return t("routines.onceAt", { date: dateText(w), time: wallClock(w) });
     }
     case "webhook":
-      return t("routines.webhook");
+      // Kinbot starts it, and what it watches isn't known here (yet, or any more): never another program.
+      return t(startedByKinbot(schedule) ? "routines.when.event.any" : "routines.webhook");
   }
 }
 
@@ -348,6 +351,12 @@ export type RoutineView = {
   ran: string;
   /** (custom roles) The person it runs for, and why it is paused for them; absent when it is the server owner's. */
   author?: RoutineAuthorView;
+  /** What Kinbot watches to start it; absent when the clock or another program does. */
+  trigger?: TriggerView;
+  /** Kinbot starts it, and doesn't know any more what it watched. */
+  lost?: true;
+  /** When it runs next, when that is known: T3's time, or the end of a silence going on. */
+  nextAt: string | null;
 };
 
 export type RoutineInputs = {
@@ -367,7 +376,18 @@ export type RoutineInputs = {
   held?: Readonly<Record<string, string>>;
   /** (custom roles) Task id → whose it is, when it isn't the server owner's. */
   authors?: Readonly<Record<string, RoutineAuthorView>>;
+  /** Task id → what Kinbot watches for it. */
+  triggers?: Readonly<Record<string, TriggerView>>;
+  /** Whether those were read: only then is one missing from them lost. */
+  triggersRead?: boolean;
 };
+
+/** What the right-hand column says of a routine Kinbot starts: when the silence ends, what is in the way, or when it last ran. */
+function triggerNext(trigger: TriggerView, task: ScheduledTask, now: number): string {
+  if (trigger.problem) return problemText(trigger.problem);
+  if (trigger.quiet?.state === "counting") return inText(trigger.quiet.dueAt, now);
+  return task.lastRunAt ? agoText(task.lastRunAt, now) : t("routines.next.watching");
+}
 
 /**
  * The conversation a routine's current run is in: the one the gateway observed for it, when that is still the
@@ -522,10 +542,10 @@ export function ranText(task: Pick<ScheduledTask, "runCount" | "lastRunAt">, now
 
 const byNext = (a: RoutineView, b: RoutineView) => {
   // Live ones first by their next run, a routine with nothing scheduled after them, paused ones last.
-  const rank = (view: RoutineView) => (view.enabled ? (view.task.nextRunAt ? 0 : 1) : 2);
+  const rank = (view: RoutineView) => (view.enabled ? (view.nextAt ? 0 : 1) : 2);
   return (
     rank(a) - rank(b) ||
-    (a.task.nextRunAt ?? "").localeCompare(b.task.nextRunAt ?? "") ||
+    (a.nextAt ?? "").localeCompare(b.nextAt ?? "") ||
     a.title.localeCompare(b.title) ||
     a.id.localeCompare(b.id)
   );
@@ -543,6 +563,8 @@ export function routineViews({
   missed = {},
   held = {},
   authors = {},
+  triggers = {},
+  triggersRead = false,
 }: RoutineInputs) {
   const views: RoutineView[] = [];
   let unlinked = 0;
@@ -558,6 +580,8 @@ export function routineViews({
     const threadId = runThreads[task.id] ?? null;
     const found = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
     const author = authors[task.id];
+    const trigger = task.schedule.type === "webhook" ? triggers[task.id] : undefined;
+    const lost = triggersRead && !trigger && startedByKinbot(task.schedule);
     const standing: Standing = author?.paused
       ? {
           ...found,
@@ -568,14 +592,29 @@ export function routineViews({
         }
       : task !== t3Task && found.status === "on-schedule"
         ? { ...found, next: t("routines.next.nothingNew") }
-        : found;
+        : lost && found.status === "on-schedule"
+          ? { ...found, status: "blocked", next: t("routines.trigger.short.lost") }
+          : trigger && found.status === "on-schedule"
+            ? {
+                ...found,
+                status:
+                  trigger.problem && trigger.problem.why !== "unreadable" && trigger.problem.why !== "limit"
+                    ? "blocked"
+                    : found.status,
+                next: triggerNext(trigger, task, now),
+              }
+            : found;
+    const counting = trigger?.quiet?.state === "counting" && !trigger.problem ? trigger.quiet.dueAt : null;
     views.push({
       id: task.id,
       task,
       bot: owner.bot,
       title: task.title,
       group: groupOf(task.schedule),
-      when: whenText(task.schedule, zone),
+      when: trigger ? triggerWhen(trigger, owner.bot.name) : whenText(task.schedule, zone),
+      nextAt: counting ?? task.nextRunAt ?? null,
+      ...(trigger ? { trigger } : {}),
+      ...(lost ? { lost: true as const } : {}),
       enabled: task.enabled && !author?.paused,
       place,
       ran: ranText(task, now, zone),
@@ -588,13 +627,17 @@ export function routineViews({
 
 export type RoutineGroup = { id: RoutineGroupId; label: string; views: RoutineView[] };
 
-/** The groups that have routines, in the design's order. */
+/** The groups that have routines, in the design's order: what happens comes first once Kinbot watches for something. */
 export function groupRoutines(views: readonly RoutineView[]): RoutineGroup[] {
-  return GROUP_ORDER.map((id) => ({
-    id,
-    label: GROUP_LABEL[id],
-    views: views.filter((view) => view.group === id),
-  })).filter((group) => group.views.length > 0);
+  const watching = views.some((view) => view.trigger);
+  const order = watching ? (["events", ...GROUP_ORDER.filter((id) => id !== "events")] as const) : GROUP_ORDER;
+  return order
+    .map((id) => ({
+      id,
+      label: GROUP_LABEL[id],
+      views: views.filter((view) => view.group === id),
+    }))
+    .filter((group) => group.views.length > 0);
 }
 
 /** "6 routines · next in 38 min": the header's second line. */
@@ -602,11 +645,8 @@ export function summaryText(views: readonly RoutineView[], now: number) {
   if (!views.length) return t("routines.summary.none");
   const count = t("routines.summary.count", { count: views.length });
   const upcoming = views
-    .filter(
-      (view) =>
-        view.enabled && !view.task.blockedByPolicy && view.task.nextRunAt && Date.parse(view.task.nextRunAt) >= now,
-    )
-    .map((view) => view.task.nextRunAt as string)
+    .filter((view) => view.enabled && !view.task.blockedByPolicy && view.nextAt && Date.parse(view.nextAt) >= now)
+    .map((view) => view.nextAt as string)
     .toSorted()[0];
   return upcoming
     ? t("routines.summary.next", { count, in: inText(upcoming, now) })

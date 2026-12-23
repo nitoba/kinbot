@@ -92,7 +92,7 @@ export const EN_ROOMS = {
   "words.startOver": "Start over",
   "roomDialog.startOverText":
     ", in the composer's + menu, clears this room's messages and starts every Bot a fresh session.",
-  "roomDialog.deleteText": "removes the room and deletes its Bot threads in T3. This cannot be undone.",
+  "roomDialog.deleteText": "removes the room and deletes each bot's conversation in it too. This can't be undone.",
   "roomDialog.deleteAsk": "Delete this room and its threads?",
   "roomDialog.createRoom": "Create room",
   "roomView.youStopped": "You stopped the room",
@@ -146,7 +146,7 @@ export const EN_ROOMS = {
   "roomList.linkCopied": "Copied room link",
   "roomList.linkFailed": "Couldn't copy the link",
   "roomList.deleteAsk": "Delete “{name}”?",
-  "roomList.deleteText": "Each Bot's thread for this room is deleted in T3 too. This can't be undone.",
+  "roomList.deleteText": "Each bot's conversation in this room is deleted too. This can't be undone.",
   "roomList.answering": "Answering…",
   "roomList.queued": "{count} queued",
   "roomList.bots": "{count} Bots · {mode}",
@@ -275,6 +275,7 @@ export const EN_ROOMS = {
   "routerMenu.changeFailed": "Couldn't change who answers",
   "routerMenu.nobody": "When nobody is @mentioned",
   "routerMenu.whoAnswers": "Who answers when nobody is @mentioned",
+  "roomMessage.routine": "The routine “{name}”",
   "roomMessage.fromKey": "Your key “{name}”",
   "roomMessage.queued": "Queued · the room is answering first",
   "roomMessage.noBot": "No Bot received these files.",
@@ -353,4 +354,14 @@ export const EN_ROOMS = {
   "newDiscussion.first": "First message (optional)",
   "newDiscussion.firstHint": "Tell them what you need. @Name picks who answers first.",
   "newDiscussion.open": "Open discussion",
+  "rooms.routinesStay":
+    "Nothing was deleted: a routine that answers there couldn't be moved out, and would be deleted too. Try again in a moment.",
+  "rooms.machineAway":
+    "Nothing was deleted: the computer {bot} works on didn't answer, and there may be routines there. Turn it on and try again.",
+  "rooms.deletedUnlinked":
+    "Room deleted. {count, plural, one {A bot's conversation stayed on a computer that is no longer linked to Kinbot, and its routines too.} other {# bots' conversations stayed on a computer that is no longer linked to Kinbot, and their routines too.}}",
+  "rooms.deleteRoutines":
+    "{count, plural, one {The routine {names} answers here. It goes on, in another conversation with its bot.} other {The routines {names} answer here. They go on, each in another conversation with its bot.}}",
+  "rooms.deleteWatchers":
+    "{count, plural, one {The routine {names} watches this room, so it stops until you choose another.} other {The routines {names} watch this room, so they stop until you choose another.}}",
 } as const;

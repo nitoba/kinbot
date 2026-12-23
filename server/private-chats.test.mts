@@ -151,6 +151,26 @@ test("a deleted organization's private chats get the same 30 days, never deleted
   assert.deepEqual(removed, [chat.id]);
 });
 
+test("a chat whose conversation can't be deleted yet stays whole, for its person's delete and for the sweep, which tries again", async (t) => {
+  let clock = Date.parse("2026-12-01T10:00:00Z");
+  const kit = await privateKit({ nowMs: () => clock });
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  let away = true;
+  const drop = async () => {
+    if (away) throw new Error("a routine couldn't be moved out");
+  };
+  await assert.rejects(kit.chats.remove(chat.id, drop), /moved out/);
+  assert.ok(await kit.chats.get(chat.id));
+  delete kit.held.ana![ORG_A];
+  await kit.chats.sweep(drop);
+  clock += 31 * DAY;
+  assert.deepEqual(await kit.chats.sweep(drop), { marked: 1, deleted: 0 });
+  assert.ok(await kit.chats.get(chat.id));
+  away = false;
+  assert.deepEqual(await kit.chats.sweep(drop), { marked: 0, deleted: 1 });
+});
+
 test("security: a sweep while the organizations or the people don't answer touches nothing (a restart deleted every chat)", async (t) => {
   let clock = Date.parse("2026-12-01T10:00:00Z");
   const kit = await privateKit({ nowMs: () => clock });

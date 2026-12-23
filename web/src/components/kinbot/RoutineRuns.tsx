@@ -24,7 +24,7 @@ import {
 } from "../../icons";
 import { useEffect, useState } from "react";
 import { t } from "../../lib/i18n";
-import { runDay, runWords, type RunKind } from "../../lib/kinbot/runLines";
+import { runDay, runWords, causeText, type RunKind } from "../../lib/kinbot/runLines";
 import type { AwakeWhy } from "../../../../shared/routine-run-state.mts";
 import { routineHistory, type RoutineHistoryRow } from "../../lib/routines";
 import type { ScheduledTask } from "../../lib/types";
@@ -178,7 +178,9 @@ export function RoutineRuns({
                   <span className="min-w-0 flex-1">
                     <RunState kind={kind} day={runDay(row.at, now, zone)} title={words.title} note={words.note} />
                     {trigger(row.trigger) && row.trigger !== "scheduled" && (
-                      <span className="block text-[12.5px] text-muted">{trigger(row.trigger)}</span>
+                      <span className="block text-[12.5px] text-muted">
+                        {row.meta?.cause ? causeText(row.meta.cause) : trigger(row.trigger)}
+                      </span>
                     )}
                     {/* Tokens and estimated cost of this run; a run T3 has not reported usage for yet says so. */}
                     {row.source === "execution" && spendLoaded && (

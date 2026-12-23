@@ -140,6 +140,8 @@ export type RoomTurn = {
   answersCard?: RoomCardRef;
   /** A program of the owner's sent it, with the access key of this name (server/access-keys.mts): nobody typed it here. */
   fromKey?: string;
+  /** Nobody wrote it: a bot's routine answered here on its own (routine-triggers.mts). `fromKey` has the routine's name. */
+  routine?: { taskId: string };
   /**
    * (stage 2.4) Who wrote it, when a person did: worked out by the gateway from who is signed in, never from the request.
    * A message with no author is one from before accounts, or a program's.

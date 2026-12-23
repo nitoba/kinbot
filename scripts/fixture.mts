@@ -28,6 +28,7 @@ import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
+import { seedRoutineTriggers } from "./fixture-routine-triggers.mts";
 import { seedPeople } from "./fixture-people.mts"; // organizations stage 2: an owner, a member, a visitor and an admin
 import { seedChangeLedger } from "./fixture-change-connect.mts"; // (#297) a bot's changes to itself, with Undo
 import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
@@ -340,7 +341,7 @@ async function seed(root: string, scenario = "basic") {
           mainThreadId: `thread-${sample.slug}`,
           createdAt: STAMP,
           model: (sample as { model?: typeof MODEL }).model ?? MODEL,
-          notifications: scenario === "routines", // The routines scenario has them on, so a missed run's push is observable (#58)
+          notifications: scenario === "routines" || scenario === "routine-triggers", // The routines scenario has them on, so a missed run's push is observable (#58)
         },
         null,
         2,
@@ -1165,7 +1166,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|people|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions|fine-access] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|people|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|routine-triggers|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions|fine-access] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }
@@ -1289,6 +1290,10 @@ async function main() {
     await seedPeople(fixture, console.log).catch((error) => {
       console.error(error);
     });
+  if (scenario === "routine-triggers")
+    await seedRoutineTriggers(fixture, console.log).catch((error) => {
+      console.error(error);
+    });
   console.log("Commands: restart (preserve data), reset (restore samples), quit (remove data).");
   input = createInterface({ input: process.stdin });
   input.on("line", (line) => {
@@ -1303,6 +1308,7 @@ async function main() {
           if (scenario === "room-discussions") await seedRoomDiscussions(fixture, console.log);
           if (scenario === "showcase") await seedShowcaseRoom(fixture, console.log);
           if (scenario === "people") await seedPeople(fixture, console.log);
+          if (scenario === "routine-triggers") await seedRoutineTriggers(fixture, console.log);
         } else {
           console.log("Commands: restart, reset, quit");
           return;

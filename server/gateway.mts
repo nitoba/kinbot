@@ -187,6 +187,14 @@ import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createAwakeJournal } from "./awake-journal.mts"; // (#299) off, asleep, offline: why a routine was missed
 import { createKeepAwake } from "./keep-awake.mts"; // (#299) Keep the computer awake near routines
+import {
+  clipLines,
+  createChatWords,
+  createRoutineTriggers,
+  lastWritten,
+  type TriggerTask,
+  type WatchedRoom,
+} from "./routine-triggers.mts"; // what starts a routine besides the clock
 import { createRoutineGate } from "./routine-gate.mts"; // (#296) a routine's check, before the AI runs
 import { ROUTINE_CHECK_TOOLS, createRoutineCheckTools } from "./routine-gate-mcp.mts";
 import { runCheck } from "./routine-check-run.mts";
@@ -317,6 +325,7 @@ import {
 import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
+import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // what answers in a room that is deleted
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
@@ -596,7 +605,7 @@ import {
   requestAuthed,
 } from "./isolation-control.mts";
 import { helperSandbox } from "./isolation-macos.mts";
-import { quiet } from "../shared/prompt-words.mts";
+import { onCodex, quiet } from "../shared/prompt-words.mts";
 import { createLeftThreads } from "./left-threads.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
@@ -2055,6 +2064,80 @@ function callingPerson(slug: string, turns: readonly GuestTurn[]) {
   if (!author) throw new Error("the bot is in no organization");
   return author;
 }
+// Routines that start when something happens: T3 has them as webhook routines, and this calls them.
+const watchedRoom = async (room: Room): Promise<WatchedRoom> => {
+  return {
+    id: room.id,
+    name: room.name,
+    people: 1 + ((await roomReaders(room))?.length ?? 0),
+    members: room.members.filter((member) => member.status !== "unavailable"),
+    last: lastWritten(room.turns),
+  };
+};
+const chatWords = createChatWords({
+  shell: () => t3Adapter.getShellSnapshot(),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+});
+const routineTriggers = createRoutineTriggers({
+  file: path.join(appDir, "routine-triggers.json"),
+  room: async (id) => {
+    const room = await rooms.get(id);
+    return room ? watchedRoom(room) : null;
+  },
+  rooms: async () => Promise.all((await rooms.list()).filter((room) => !room.parentId).map(watchedRoom)),
+  chat: async (slug) => {
+    const threadId = (await getBot(slug))?.mainThreadId ?? null;
+    return { threadId, last: threadId ? await chatWords(threadId) : null };
+  },
+  said: async (roomId, since) => clipLines(await roomEngine.saidSince(roomId, since)),
+  roomThread: (roomId, slug) => roomEngine.threadOf(roomId, slug),
+  quiet: async (slug, text) => quiet(text, onCodex((await getBot(slug))?.model)),
+  knowsBot: async (slug) => (await getBot(slug)) !== null,
+  freshTasks: async () => (await listScheduledTasks(await t3rpc())) as unknown as TriggerTask[],
+  upsert: async (task) => (await t3rpc()).call("scheduledTasks.upsert", task, { timeoutMs: 15_000 }),
+  call: async (task, slug, body) => {
+    const hook = task.webhook?.path;
+    if (typeof hook !== "string" || !hook.startsWith("/")) throw new Error("T3 gave the routine no address");
+    const send = async () => {
+      const answer = await fetch(cfg.t3Url + hook, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
+      await answer.body?.cancel();
+      return { status: answer.status, outcome: answer.headers.get("x-t3-hook-outcome") };
+    };
+    // The bot's level on that conversation, and its instructions held, as before any message of Kinbot's.
+    return task.threadId ? withThreadAccess(slug, task.threadId, send) : send();
+  },
+  mayRun: async (id) => routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  owned: (id) => routineAuthors.ownerDid("upsert", id, true),
+  author: (id) => routineAuthors.authorOf(id),
+  mayRead: async (personId, roomId) => {
+    const readers = await roomReaders({ id: roomId });
+    if (!readers) throw new Error("who may read the room can't be told");
+    return readers.some((reader) => reader.personId === personId);
+  },
+  publish: async (roomId, { slug, taskId, title, runId, at }) => {
+    await rooms.appendTurn(roomId, {
+      id: randomUUID(),
+      at,
+      text: "",
+      mentions: [],
+      replyTo: null,
+      status: "done",
+      fromKey: title,
+      routine: { taskId },
+      runs: [{ slug, runId, replyRunId: runId, status: "replied", at: new Date().toISOString() }],
+    });
+    events.emit("rooms");
+  },
+  onChange: () => events.emit("routine-health"),
+  log: (line) => console.log(line),
+});
 const routineCheckTools = {
   tools: ROUTINE_CHECK_TOOLS,
   call: createRoutineCheckTools({
@@ -2074,11 +2157,12 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   db,
   mask: masker.maskValue, // (#180) a run's result, as the routine's history shows it
   extraRows: (taskId) => routineGate.rows(taskId),
-  annotate: (row, task) => routineGate.annotate(row, task),
+  annotate: (row, task) => routineTriggers.annotate(routineGate.annotate(row, task)),
   onLink: (up) => awakeJournal.link(up),
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
     routineGate.noticeTasks(tasks, zone);
+    routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
     keepAwake.noticeTasks(tasks);
     void dashboard.noticeTasks(tasks).catch(() => {});
@@ -2092,11 +2176,15 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   },
   onChange: () => events.emit("routine-health"),
   // A dashboard card's refresh is the card itself, not a result to read on Home.
-  onResult: (result, task) =>
+  onResult: (result, task) => {
+    void routineTriggers
+      .answered(result)
+      .catch((error: Error) => console.error("routine triggers: couldn't show an answer", error.message));
     void dashboard
       .owns(task.id)
       .then((own) => (own ? false : keepResult(result, task)))
-      .catch((error) => console.error("to-read: couldn't keep a result", (error as Error).message)),
+      .catch((error) => console.error("to-read: couldn't keep a result", (error as Error).message));
+  },
 });
 const routinePrefs = createRoutinePrefs({ file: path.join(appDir, "routine-alerts.json") });
 const routineAlertRoutes = createRoutineAlertRoutes({
@@ -6332,6 +6420,31 @@ const roomDiscussionRoutes = createRoomDiscussionRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+/** The machine a bot works on; null is this one. */
+const environmentOfBot = async (slug: string): Promise<string | null> => {
+  const bot = (await listBots()).find((one) => one.slug === slug);
+  return bot?.activeEnvironmentId ?? bot?.environmentId ?? null;
+};
+const roomRoutines = createRoomRoutines({
+  tasks: async (slug) => (await usageRoutines((await environmentOfBot(slug)) ?? "local")) as unknown as BoundTask[],
+  upsert: async (slug, task) =>
+    environmentPool.call(await environmentOfBot(slug), "scheduledTasks.upsert", {
+      ...task,
+      threadId: task.threadId ?? null,
+    }),
+  mainThread: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
+  unlinked: async (slug) => {
+    const environment = await environmentOfBot(slug);
+    if (!environment) return false;
+    return resolveEnvironment(environment).then(
+      () => false,
+      (error: { code?: string }) => error.code === "unlinked",
+    );
+  },
+  nameOf: async (slug) => (await getBot(slug).catch(() => null))?.name ?? slug,
+  isPersons: (id) => routineAuthors.authorOf(id) !== null,
+  log: (line) => console.log(line),
+});
 const roomRoutes = createRoomRoutes({
   mask: masker.maskValue, // (#180) what a bot wrote in a room's record
   rooms,
@@ -6366,7 +6479,12 @@ const roomRoutes = createRoomRoutes({
   discussions: roomDiscussions,
   discussionFlow: roomDiscussionFlow,
   spend: teamSpend, // (stage 3) a person's message past a limit is refused: 429 spend-limit
-  removed: (id) => forgetInRoles({ room: id }),
+  removed: (id) => {
+    forgetInRoles({ room: id });
+    void routineTriggers.roomGone(id).catch((error: Error) => console.error("routine triggers:", error.message));
+  },
+  moveRoutines: (threads) => roomRoutines.moveOut(threads),
+  leaving: (id) => routineTriggers.leaving(id),
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -7402,8 +7520,15 @@ const privateChats = createPrivateChats({
   log: (line) => console.warn(line),
 });
 privateChatsRef.current = privateChats;
-/** A deleted chat leaves nothing of its own: its threads in T3, its files, what waited for the person's yes. */
+/**
+ * A deleted chat leaves nothing of its own: its threads in T3, its files, what waited for the person's yes. A routine bound to it goes
+ * on in a conversation of its own; throws, with nothing deleted, when it couldn't be moved there.
+ */
 async function deletePrivateChat(chat: Room) {
+  const threads = [...chat.members, ...chat.formerMembers].flatMap(({ threadId, slug }) =>
+    threadId ? [{ threadId, slug }] : [],
+  );
+  await roomRoutines.moveOut(threads, { personal: true });
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
@@ -8429,6 +8554,7 @@ const server = http.createServer(async (req, res) => {
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await handleRoutineAuthors(routineAuthors, req, res, url, (bot) => actionLogWire.tookRoutine(req, bot))) return;
     if (await routineGate.handle(req, res, url, readBody)) return;
+    if (await routineTriggers.handle(req, res, url, readBody)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
       return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
@@ -9099,6 +9225,7 @@ if (!remoteOnly) {
   awakeJournal.start();
   keepAwake.start();
   routineGate.start();
+  routineTriggers.start();
   setInterval(() => void routineAuthors.enforce(), 15_000).unref(); // a person's access may change with no request here
 } // The history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
@@ -9127,6 +9254,7 @@ async function stopGateway() {
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   routineGate.close();
+  void routineTriggers.close();
   keepAwake.close(); // A hold on sleep goes with the gateway
   awakeJournal.close();
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before

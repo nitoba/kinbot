@@ -165,7 +165,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "deleteChats.askOne": "Apagar “{title}” para sempre?",
   "deleteChats.askMany": "Apagar {count} conversas para sempre?",
   "words.deleteFailed": "Não deu para apagar.",
-  "deleteChats.body": "{what} apagadas do T3 Code. {name} guarda na Biblioteca o que salvou na memória e em arquivos.",
+  "deleteChats.body": "{what} apagadas. {name} guarda na Biblioteca o que salvou na memória e em arquivos.",
   "deleteChats.oneChat": "A conversa e as mensagens serão",
   "deleteChats.manyChats": "As conversas e as mensagens serão",
   "deleteChats.theBot": "O bot",

@@ -6420,11 +6420,28 @@ const roomDiscussionRoutes = createRoomDiscussionRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+/** The machine a bot works on; null is this one. */
+const environmentOfBot = async (slug: string): Promise<string | null> => {
+  const bot = (await listBots()).find((one) => one.slug === slug);
+  return bot?.activeEnvironmentId ?? bot?.environmentId ?? null;
+};
 const roomRoutines = createRoomRoutines({
-  tasks: async (threadId) =>
-    (await usageRoutines((await environmentForRoomPayload({ threadId })) ?? "local")) as unknown as BoundTask[],
-  upsert: (_threadId, task) => roomRpc.call("scheduledTasks.upsert", { ...task, threadId: task.threadId ?? null }),
+  tasks: async (slug) => (await usageRoutines((await environmentOfBot(slug)) ?? "local")) as unknown as BoundTask[],
+  upsert: async (slug, task) =>
+    environmentPool.call(await environmentOfBot(slug), "scheduledTasks.upsert", {
+      ...task,
+      threadId: task.threadId ?? null,
+    }),
   mainThread: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
+  unlinked: async (slug) => {
+    const environment = await environmentOfBot(slug);
+    if (!environment) return false;
+    return resolveEnvironment(environment).then(
+      () => false,
+      (error: { code?: string }) => error.code === "unlinked",
+    );
+  },
+  nameOf: async (slug) => (await getBot(slug).catch(() => null))?.name ?? slug,
   isPersons: (id) => routineAuthors.authorOf(id) !== null,
   log: (line) => console.log(line),
 });
@@ -7503,8 +7520,15 @@ const privateChats = createPrivateChats({
   log: (line) => console.warn(line),
 });
 privateChatsRef.current = privateChats;
-/** A deleted chat leaves nothing of its own: its threads in T3, its files, what waited for the person's yes. */
+/**
+ * A deleted chat leaves nothing of its own: its threads in T3, its files, what waited for the person's yes. A routine bound to it goes
+ * on in a conversation of its own; throws, with nothing deleted, when it couldn't be moved there.
+ */
 async function deletePrivateChat(chat: Room) {
+  const threads = [...chat.members, ...chat.formerMembers].flatMap(({ threadId, slug }) =>
+    threadId ? [{ threadId, slug }] : [],
+  );
+  await roomRoutines.moveOut(threads, { personal: true });
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {

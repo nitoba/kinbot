@@ -1905,7 +1905,11 @@ test("a paused routine, one at its limit and one whose trigger was lost say so",
   const until = new Date(now + HOUR).toISOString();
   withTriggers({ papers: quietView({ problem: { why: "limit", per: "day", until } }) });
   await act(() => loadRoutineTriggers());
-  assert.match(editor().textContent, /It ran 40 times in 24 hours.*goes on at 1:00 PM/);
+  assert.match(editor().textContent, /It ran 40 times in 24 hours.*goes on today at 1:00 PM/);
+  const night = new Date(now + 15 * HOUR).toISOString();
+  withTriggers({ papers: quietView({ problem: { why: "limit", per: "day", until: night } }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /goes on tomorrow at 3:00 AM/);
   withTriggers({});
   const dedupe = { replayKey: "{{body.key}}" };
   const lost = { enabled: true, schedule: { type: "webhook", signature: null, dedupe } };
@@ -1936,10 +1940,47 @@ test("deleting a room says which routines answer in it and go on elsewhere, and 
     await flush();
     await flush();
   });
-  assert.match(host.textContent, /The routine “Daily brief” answers here. It goes on/, "not the one that stops");
+  assert.match(
+    host.textContent,
+    /The routine “Daily brief” answers here. It goes on, in another conversation with its bot/,
+    "not the one that stops",
+  );
   assert.match(host.textContent, /The routine “Summarize new papers” watches this room, so it stops/);
   await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
   assert.equal(host.textContent, "");
+});
+
+const title = (id: string) => useApp.getState().tasks.find((one) => one.id === id)!.title;
+test("starting a room over says which routines go on elsewhere: its discussions', and the room's own with an older T3", async () => {
+  // Kinbot has "papers" answer in the room, which is still there.
+  withTriggers({ papers: quietView() });
+  const bind: Record<string, string> = { brief: "room-atlas", sweep: "talk-atlas", papers: "room-atlas" };
+  const over = async (freshContext: boolean) => {
+    await act(async () =>
+      useApp.setState(
+        (s) =>
+          ({
+            runtimeFeatures: { ...s.runtimeFeatures, freshContext },
+            rooms: {
+              fin: { id: "fin", threadIds: ["room-atlas", "talk-atlas"], members: [{ threadId: "room-atlas" }] },
+            },
+            tasks: s.tasks.map((one) => ({ ...one, threadId: bind[one.id] ?? one.threadId })),
+          }) as never,
+      ),
+    );
+    await act(async () => {
+      root.render(h(RoomRoutinesNote, { roomId: "fin", startOver: true }));
+      await flush();
+      await flush();
+    });
+    return host.textContent;
+  };
+  const kept = await over(true);
+  assert.ok(kept.includes(title("sweep")) && !kept.includes(title("brief")), kept);
+  const older = await over(false);
+  assert.ok(older.includes(title("sweep")) && older.includes(title("brief")), older);
+  assert.ok(!older.includes(title("papers")));
+  assert.doesNotMatch(older, /watches/);
 });
 
 test("a time T3 refuses leaves the routine what it watched", async () => {

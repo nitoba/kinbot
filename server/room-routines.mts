@@ -1,8 +1,10 @@
 // The routines that answer in a conversation about to be deleted. T3 deletes with a conversation every routine bound to it, their words
 // included (`scheduled-tasks.cleanup`), one Kinbot starts and one with a time of day alike. So before the conversations of a room are
-// deleted, theirs move out: the owner's to the bot's own chat, a person's to a new conversation each run (the bot's chat is the owner's).
-// All of them, or the conversations stay: what moved goes back, and the caller deletes nothing.
+// or of a private chat are deleted, theirs move out: the owner's to the bot's own chat, a person's to a new conversation each run (the
+// bot's chat is the owner's). All of them, or the conversations stay: what moved goes back, and the caller deletes nothing.
 import { randomUUID } from "node:crypto";
+import { RoomsError } from "./rooms.mts";
+import { tr } from "./owner-language.mts";
 
 /** A routine as T3 lists it. */
 export type BoundTask = { id: string; threadId?: string | null; enabled?: boolean } & Record<string, unknown>;
@@ -37,45 +39,71 @@ export function createRoomRoutines({
   upsert,
   mainThread,
   isPersons,
+  unlinked = async () => false,
+  nameOf = async (slug) => slug,
   log = () => {},
 }: {
-  /** T3's routines asked now, of the machine a conversation is on. */
-  tasks: (threadId: string) => Promise<readonly BoundTask[]>;
-  upsert: (threadId: string, task: Record<string, unknown>) => Promise<unknown>;
+  /** T3's routines asked now, of the machine a bot is on. */
+  tasks: (slug: string) => Promise<readonly BoundTask[]>;
+  upsert: (slug: string, task: Record<string, unknown>) => Promise<unknown>;
   /** The conversation of the bot's own chat; null when it has none (or there is no such bot). */
   mainThread: (slug: string) => Promise<string | null>;
   /** Whether a routine runs for a person. Throws when it can't be told. */
   isPersons: (taskId: string) => boolean;
+  /** Whether a bot is on a machine that was taken out of Kinbot: nothing there can be asked any more. */
+  unlinked?: (slug: string) => Promise<boolean>;
+  nameOf?: (slug: string) => Promise<string>;
   log?: (line: string) => void;
 }) {
+  /** A bot's routines, or null when it is on a machine Kinbot doesn't reach any more. One that is only away now is an error. */
+  async function listed(slug: string): Promise<readonly BoundTask[] | null> {
+    try {
+      return await tasks(slug);
+    } catch (error) {
+      if (await unlinked(slug)) return null;
+      log(`[routines] couldn't be asked of the machine of ${slug} (${(error as Error).message})`);
+      throw new RoomsError(tr("rooms.machineAway", { bot: await nameOf(slug) }), 409);
+    }
+  }
   return {
-    /** Moves out every routine bound to these conversations. Throws when one couldn't, with the others back where they were. */
-    async moveOut(threads: readonly { threadId: string; slug: string }[]): Promise<void> {
-      const moved: { threadId: string; task: BoundTask }[] = [];
+    /**
+     * Moves out every routine bound to these conversations. Throws when one couldn't, with the others back where they were; the error
+     * says why, in words for who asked. `left`: the conversations on a machine taken out of Kinbot, which stay there with theirs.
+     * `personal`: the conversations are a person's own, so nothing of theirs goes to the bot's chat, whoever a routine is said to be of.
+     */
+    async moveOut(
+      threads: readonly { threadId: string; slug: string }[],
+      { personal = false }: { personal?: boolean } = {},
+    ): Promise<{ left: string[] }> {
+      const moved: { slug: string; task: BoundTask }[] = [];
+      const left: string[] = [];
       try {
         for (const { threadId, slug } of threads) {
-          const bound = (await tasks(threadId)).filter((task) => task.threadId === threadId);
-          if (!bound.length) continue;
-          const main = await mainThread(slug);
+          const bound = (await listed(slug))?.filter((task) => task.threadId === threadId);
+          if (!bound) left.push(threadId);
+          if (!bound?.length) continue;
+          const main = personal ? null : await mainThread(slug);
           for (const task of bound) {
             const to: Binding =
               main && main !== threadId && !isPersons(task.id)
                 ? { threadId: main, threadMode: "continue" }
                 : { threadId: null, threadMode: "new_thread" };
-            moved.push({ threadId, task });
-            await upsert(threadId, routineSave(task, to));
+            moved.push({ slug, task });
+            await upsert(slug, routineSave(task, to));
           }
           // T3's word that it took it isn't enough: what is still bound would be deleted.
-          if ((await tasks(threadId)).some((task) => task.threadId === threadId))
+          if ((await tasks(slug)).some((task) => task.threadId === threadId))
             throw new Error("a routine is still bound to the conversation");
-          log(`[rooms] ${bound.length} routine(s) of ${slug} moved out of a conversation that is being deleted`);
+          log(`[routines] ${bound.length} of ${slug} moved out of a conversation that is being deleted`);
         }
+        return { left };
       } catch (error) {
-        for (const { threadId, task } of moved.toReversed())
-          await upsert(threadId, routineSave(task, {})).catch((failed: Error) =>
-            log(`[rooms] couldn't put ${task.id} back in its conversation (${failed.message})`),
+        for (const { slug, task } of moved.toReversed())
+          await upsert(slug, routineSave(task, {})).catch((failed: Error) =>
+            log(`[routines] couldn't put ${task.id} back in its conversation (${failed.message})`),
           );
-        throw error;
+        log(`[routines] a conversation wasn't deleted: ${(error as Error).message}`);
+        throw error instanceof RoomsError ? error : new RoomsError(tr("rooms.routinesStay"), 409);
       }
     },
   };

@@ -29,7 +29,7 @@ import { t } from "../../lib/i18n";
 import { rovingKeys } from "../../lib/kinbot/roving";
 import { triggerOf, type DraftErrors, type EventKind, type RoutineDraft } from "../../lib/kinbot/routineDraft";
 import { lookTrigger, roomsOf, useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
-import { hourText, lengthText } from "../../lib/kinbot/triggerWords";
+import { hourText, lengthText, soonText } from "../../lib/kinbot/triggerWords";
 import type { Bot } from "../../lib/types";
 import { Pill } from "../ui";
 import { Select } from "./Select";
@@ -394,11 +394,19 @@ export function QuietNow({
 }
 
 /** It ran as often as it may, and when it goes on. */
-export function LimitCard({ problem, zone }: { problem: Extract<TriggerProblem, { why: "limit" }>; zone: string }) {
+export function LimitCard({
+  problem,
+  now,
+  zone,
+}: {
+  problem: Extract<TriggerProblem, { why: "limit" }>;
+  now: number;
+  zone: string;
+}) {
   const count = problem.per === "day" ? RUNS_PER_DAY : RUNS_PER_HOUR;
   return (
     <TriggerCard icon={HourglassIcon} tone="warn" title={t(`routines.trigger.limit.${problem.per}`, { count })}>
-      {t("routines.trigger.limitBody", { at: hourText(problem.until, zone) })}
+      {t("routines.trigger.limitBody", { when: soonText(problem.until, now, zone) })}
     </TriggerCard>
   );
 }
@@ -408,6 +416,7 @@ export function QuietProblem({
   problem,
   place,
   bot,
+  now,
   zone,
   locked,
   onPick,
@@ -417,6 +426,7 @@ export function QuietProblem({
   problem: TriggerProblem;
   place: string;
   bot: Bot;
+  now: number;
   zone: string;
   locked: boolean;
   onPick: () => void;
@@ -430,7 +440,7 @@ export function QuietProblem({
   );
   switch (problem.why) {
     case "limit":
-      return <LimitCard problem={problem} zone={zone} />;
+      return <LimitCard problem={problem} now={now} zone={zone} />;
     case "gone":
       return (
         <TriggerCard

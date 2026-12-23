@@ -298,8 +298,23 @@ export function createRoutineTriggers({
     onChange();
   };
 
+  /** Whether a routine is the owner's now. When it can't be told, it is taken for a person's. */
+  function ownersNow(id: string): boolean {
+    try {
+      return author(id) === null;
+    } catch {
+      return false;
+    }
+  }
+  /** Where a routine answers in the bot's chat. That chat is the owner's: a person's routine never runs in it. */
+  async function chatThread(one: Stored, task: TriggerTask, owners: boolean): Promise<string | null | undefined> {
+    const { threadId } = await chat(one.bot);
+    if (owners) return threadId ?? task.threadId;
+    return task.threadId === threadId ? null : task.threadId;
+  }
+
   /** The routine in T3 as its trigger needs it: called by Kinbot alone, with the place for the data, answering where it was asked. */
-  async function fit(id: string, one: Stored): Promise<TriggerTask> {
+  async function fit(id: string, one: Stored, owners = ownersNow(id)): Promise<TriggerTask> {
     const task = (await freshTasks()).find((candidate) => candidate.id === id);
     if (!task) throw fail("Routine not found", 404);
     // Bound to it now, T3 would delete the routine with it.
@@ -308,7 +323,7 @@ export function createRoutineTriggers({
       one.answer?.type === "room"
         ? await roomThread(one.answer.id, one.bot)
         : one.answer?.type === "chat"
-          ? ((await chat(one.bot)).threadId ?? task.threadId)
+          ? await chatThread(one, task, owners)
           : task.threadId;
     const { filters } = (task.schedule ?? {}) as { filters?: unknown[] };
     const fits = startedByKinbot(task.schedule) && !filters?.length && hasTriggerTail(task.prompt ?? "");
@@ -318,7 +333,7 @@ export function createRoutineTriggers({
         prompt: withTriggerTail(task.prompt ?? "", one.trigger.kind),
         schedule: TRIGGER_SCHEDULE,
         threadId: threadId ?? null,
-        ...(threadId !== task.threadId ? { threadMode: "continue" } : {}),
+        ...(threadId !== task.threadId ? { threadMode: threadId ? "continue" : "new_thread" } : {}),
       }),
     );
     const after = (await freshTasks()).find((candidate) => candidate.id === id);
@@ -497,8 +512,10 @@ export function createRoutineTriggers({
     let bound: string | null;
     try {
       await save();
-      bound = (await fit(id, one)).threadId ?? null;
-      if (!before || !same([before.trigger, before.answer], [trigger, answer])) await owned(id);
+      // The owner's choice makes it the owner's.
+      const changed = !before || !same([before.trigger, before.answer], [trigger, answer]);
+      bound = (await fit(id, one, changed || undefined)).threadId ?? null;
+      if (changed) await owned(id);
     } catch (error) {
       if (state.triggers[id] === one) {
         if (before) state.triggers[id] = before;
@@ -589,12 +606,12 @@ export function createRoutineTriggers({
         else leaving.delete(roomId);
       };
     },
-    /** A room is gone: what answered in it answers in the bot's own chat, where its routine was moved (room-routines.mts). */
+    /** A room is gone: what answered in it answers where its routine was moved (room-routines.mts): the owner's in the bot's own chat. */
     async roomGone(roomId: string) {
-      const there = Object.values(state.triggers).filter(
-        (one) => one.answer?.type === "room" && one.answer.id === roomId,
+      const there = Object.entries(state.triggers).filter(
+        ([, one]) => one.answer?.type === "room" && one.answer.id === roomId,
       );
-      for (const one of there) one.answer = { type: "chat" };
+      for (const [id, one] of there) one.answer = ownersNow(id) ? { type: "chat" } : null;
       if (there.length) await save();
       if (there.length) onChange();
     },

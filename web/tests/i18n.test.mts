@@ -207,3 +207,19 @@ function walk(dir: string): string[] {
     return /\.(mts|ts|tsx)$/.test(entry.name) ? [path] : [];
   });
 }
+
+test("what a delete does is said without naming T3, which people here never see", () => {
+  for (const words of Object.values(CATALOG) as (typeof EN)[])
+    for (const key of [
+      "roomDialog.deleteText",
+      "roomDialog.deleteAsk",
+      "roomList.deleteText",
+      "rooms.deleteRoutines",
+      "rooms.routinesStay",
+      "deleteChats.body",
+      "private.delete.text",
+      "newBotDialog.deleteText",
+      "newBotDialog.plainText",
+    ] as const)
+      assert.doesNotMatch(words[key], /T3/, key);
+});

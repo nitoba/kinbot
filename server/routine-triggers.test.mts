@@ -497,3 +497,32 @@ test("closing waits for what is being written", async (t) => {
   const { triggers: kept } = JSON.parse(await fs.readFile(path.join(dir, "triggers.json"), "utf8"));
   assert.deepEqual(kept, {});
 });
+
+test("a person's routine never runs in the owner's chat: not when its room is gone, nor when it was the owner's first", async (t) => {
+  for (const unreadable of [false, true]) {
+    const { it, make, wrote } = await world(t);
+    const triggers = make({
+      author: () => {
+        if (unreadable && it.author) throw new Error("the file can't be read");
+        return it.author;
+      },
+      mayRead: async () => true,
+    });
+    wrote("m1");
+    await triggers.set(TASK, "atlas", quietRoom, { type: "room", id: "fin" });
+    it.author = { personId: "ana", name: "Ana" };
+    it.task = { ...it.task, threadId: null };
+    await triggers.roomGone("fin");
+    assert.equal(triggers.views()[TASK]?.answer, null);
+  }
+  const { it, make, wrote } = await world(t);
+  const triggers = make({ mayRead: async () => true });
+  wrote("m1");
+  await triggers.set(TASK, "atlas", quietRoom, { type: "chat" });
+  assert.equal(it.task.threadId, "main");
+  it.author = { personId: "ana", name: "Ana" };
+  it.now += 31 * MIN;
+  await triggers.tick();
+  assert.equal(it.ran.size, 1);
+  assert.deepEqual([it.task.threadId, (it.task as { threadMode?: string }).threadMode], [null, "new_thread"]);
+});

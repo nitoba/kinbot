@@ -171,7 +171,7 @@ export function createRoutineHistory({
   /** (#292) A run finished with something to read: its words, handed on and never stored here (the "To read" list keeps them). */
   onResult?: (result: RoutineResult) => void;
   /** A run is over, however it ended; told again each time its conversation is read. */
-  onEnded?: (run: { taskId: string; at: string; endedAt: string | null }) => void;
+  onEnded?: (run: { taskId: string; runId: string; at: string; endedAt: string | null }) => void;
   /** Called once for each slot found missed, after it is saved (a push, a log) */
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** Called after rows were saved, so a page can read them again */
@@ -428,7 +428,12 @@ export function createRoutineHistory({
           const status =
             run.status === "completed" && isSilentRoutinePass(replies.get(run.id) ?? "") ? "passed" : observed;
           if (TERMINAL.has(run.status))
-            onEnded?.({ taskId, at: stamp(run.startedAt) ?? run.requestedAt, endedAt: stamp(run.completedAt) });
+            onEnded?.({
+              taskId,
+              runId: run.id,
+              at: stamp(run.startedAt) ?? run.requestedAt,
+              endedAt: stamp(run.completedAt),
+            });
           const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
           const reply = replies.get(run.id) ?? "";
           if (status === "completed" && reply.trim())
@@ -551,7 +556,7 @@ export function createRoutineHistoryRoutes({
   /** (#292) A run finished with something to read, and the routine it belongs to. */
   onResult?: (result: RoutineResult, task: RoutineTask) => void;
   /** A run is over (`createRoutineHistory`). */
-  onEnded?: (run: { taskId: string; at: string; endedAt: string | null }) => void;
+  onEnded?: (run: { taskId: string; runId: string; at: string; endedAt: string | null }) => void;
   /** (#71) Every task snapshot, for the model guard (it shares this connection's task stream) */
   onTasks?: (tasks: RoutineTask[], timeZone?: string | null) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */

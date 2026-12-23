@@ -67,6 +67,7 @@ import {
   type JoinSummary,
 } from "../lib/kinbot/roomDiscussions";
 import "../mobile-chat.css";
+import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what starting over does to the routines there
 import { t } from "../lib/i18n";
 import { lostWriter } from "../lib/kinbot/people/model";
 import { CallRequests } from "./kinbot/CallApprovalCard";
@@ -1062,6 +1063,7 @@ function RoomComposer({
           className="flex flex-wrap items-center gap-2 px-3 pt-3 text-[12.5px]"
         >
           <span className="mr-auto text-muted">{t("roomView.startOverAsk")}</span>
+          <RoomRoutinesNote roomId={roomId} startOver className="order-last w-full pb-1 text-warn-text" />
           <Pill variant="ghost" disabled={resetting} onClick={cancelReset}>
             {t("words.cancel")}
           </Pill>

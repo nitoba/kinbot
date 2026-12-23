@@ -39,6 +39,8 @@ function world() {
     mailName: "contas@empresa.test",
     broken: [] as string[],
     unlisted: false,
+    /** How long a message takes to be read. */
+    slowRead: (_id: string) => 0,
     calls: [] as { path: string; accountId?: string; input: any }[],
   };
   const answer = (path: string, input: any): unknown => {
@@ -118,6 +120,8 @@ function world() {
         const { path, input } = message.params.arguments.calls;
         it.calls.push({ path, ...input });
         const lost = it.broken.includes(input.input.path?.id);
+        const wait = input.input.path?.id ? it.slowRead(input.input.path.id) : 0;
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
         result = {
           structuredContent: {
             status: it.status,
@@ -439,4 +443,60 @@ test("an e-mail or calendar app Kinbot can't look at is said to be there, not to
     ["mail", "unlisted"],
     ["calendar", "unlisted"],
   ]);
+});
+
+const titles = (list: { title: string }[]) => list.map(({ title }) => title);
+test("an event about to start that a routine's run made starts nothing, and is told; one from before the run, or made by hand, does", async () => {
+  const { it, watch } = world();
+  const trigger = calendar({ when: "starting", lead: 5 });
+  const state = await watch.begin("atlas", trigger);
+  it.now += 20 * MIN;
+  const event = (id: string, created: number) => ({
+    id,
+    summary: id,
+    created: new Date(created).toISOString(),
+    updated: new Date(NOW + 3 * MIN).toISOString(),
+    start: { dateTime: new Date(it.now + 4 * MIN).toISOString() },
+    creator: { self: true },
+    organizer: { self: true },
+  });
+  it.events = [event("before", NOW - 60 * MIN), event("in-run", NOW + 3 * MIN), event("by-hand", NOW + 10 * MIN)];
+  const busy = [{ from: NOW, to: NOW + 5 * MIN }];
+  const { items, skipped, state: next } = await watch.look("atlas", trigger, state, { armedAt: NOW, busy });
+  assert.deepEqual([titles(items), titles(skipped)], [["before", "by-hand"], ["in-run"]]);
+  assert.deepEqual((await watch.look("atlas", trigger, next, { armedAt: NOW, busy })).skipped, [], "told once");
+  // Run by hand, it is handed the next ones.
+  assert.deepEqual(titles(await watch.newest("atlas", trigger, 1)), ["before"]);
+});
+
+test("an e-mail that can never be read is let go after an hour, and that is said", async () => {
+  const { it, watch } = world();
+  let state = await watch.begin("atlas", mail);
+  it.mailbox = [{ id: "locked", at: NOW + MIN }];
+  it.broken = ["locked"];
+  const said: number[] = [];
+  for (let n = 0; n < 14; n++) {
+    it.now += 5 * MIN;
+    const looked = await watch.look("atlas", mail, state, armed);
+    said.push(looked.lost ?? 0);
+    state = looked.state;
+  }
+  assert.equal(
+    said.reduce((a, b) => a + b),
+    1,
+  );
+  assert.equal(said.indexOf(1), 11);
+});
+
+test("what is handed over is in the order it came, also when it was read in another", async () => {
+  const { it, watch } = world();
+  const state = await watch.begin("atlas", mail);
+  it.now += 5 * MIN;
+  it.mailbox = Array.from({ length: 12 }, (_, n) => ({ id: `m${n}`, at: NOW + n * 1_000 }));
+  it.slowRead = (id) => (Number(id.slice(1)) % 4 === 0 ? 5 : 0);
+  const { items } = await watch.look("atlas", mail, state, armed);
+  assert.deepEqual(
+    items.map(({ id }) => id),
+    Array.from({ length: 12 }, (_, n) => `m${n}`),
+  );
 });

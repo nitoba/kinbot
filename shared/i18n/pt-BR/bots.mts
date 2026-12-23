@@ -190,7 +190,7 @@ export const PT_BOTS: Record<keyof typeof EN_BOTS, string> = {
   "words.deleteBotFailed": "Não deu para apagar o bot",
   "newBotDialog.plainAsk": "Voltar {name} a ser um projeto comum?",
   "newBotDialog.plainText":
-    "O projeto, as conversas dele no T3 e o histórico do git continuam como estão. As instruções e as configurações do bot saem da pasta, e a memória e a biblioteca dele são arquivadas no seu computador, não apagadas.",
+    "O projeto, as conversas dele e o histórico do git continuam como estão. As instruções e as configurações do bot saem da pasta, e a memória e a biblioteca dele são arquivadas no seu computador, não apagadas.",
   "newBotDialog.plainDone": "{name} voltou a ser um projeto comum",
   "newBotDialog.plainFailed": "Não deu para voltar o bot a ser um projeto",
   "newBotDialog.turnBack": "Voltar",

@@ -185,7 +185,8 @@ export type SendRoomMessageInput = {
 
 export type DeleteRoomResult = {
   ok: true;
-  threads: { deleted: number; failed: { threadId: string; error: string }[] };
+  /** `unlinked`: how many conversations stay on a machine that was taken out of Kinbot, with the routines bound to them. */
+  threads: { deleted: number; failed: { threadId: string; error: string }[]; unlinked?: number };
 };
 
 const roomPath = (id: string) => `/api/rooms/${encodeURIComponent(id)}`;

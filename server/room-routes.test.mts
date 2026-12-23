@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import type { IncomingHttpHeaders } from "node:http";
-import { createRooms, type Room } from "./rooms.mts";
+import { RoomsError, createRooms, type Room } from "./rooms.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
 import { createRoomDiscussions } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
@@ -42,7 +42,13 @@ const BETA = bots[1];
 
 async function setup(
   t: TestContext,
-  options: { freshContext?: boolean; beforeFresh?: () => Promise<void>; keeps?: string[]; bound?: string } = {},
+  options: {
+    freshContext?: boolean;
+    beforeFresh?: () => Promise<void>;
+    keeps?: string[];
+    bound?: string;
+    unlinked?: string;
+  } = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "room-routes-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
@@ -124,7 +130,8 @@ async function setup(
     discussionFlow: flow,
     removed: (id) => void gone.push(id),
     moveRoutines: async (threads) => {
-      if (threads.some(({ threadId }) => threadId === options.bound)) throw new Error("still bound");
+      if (threads.some(({ threadId }) => threadId === options.bound)) throw new RoomsError("still bound", 409);
+      return { left: threads.filter(({ threadId }) => threadId === options.unlinked).map(({ threadId }) => threadId) };
     },
     leftThreads: async (threads) => {
       if (options.keeps?.includes("unwritable")) throw new Error("no space");
@@ -340,6 +347,15 @@ test("a routine that can't be moved out of a discussion keeps the room and all i
   assert.equal((await call("DELETE", `/api/rooms/${channel.id}`)).status, 409);
   assert.deepEqual([deleted, gone], [[], []]);
   assert.ok((await rooms.get(channel.id)) && (await rooms.get(child.id)));
+});
+
+test("a room with a conversation on a machine taken out of Kinbot is deleted, and says what stayed there", async (t) => {
+  const { call, rooms, channelWithDiscussion } = await setup(t, { unlinked: "channel-beta", keeps: ["channel-beta"] });
+  const { channel } = await channelWithDiscussion();
+  const answer = await call("DELETE", `/api/rooms/${channel.id}`);
+  assert.equal(answer.status, 200);
+  assert.equal((answer.body as { threads: { unlinked?: number } }).threads.unlinked, 1);
+  assert.equal(await rooms.get(channel.id), null);
 });
 
 test("a discussion opened while start over runs does not outlive it", async (t) => {

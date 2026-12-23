@@ -86,6 +86,8 @@ const READ_AT_ONCE = 100;
 const UNREAD_TRIES = 12;
 const PREVIEW_READ = 25;
 const EVENTS_AHEAD_MS = 90 * DAY;
+/** A run by hand before an event starts is handed the next one, looked for this far ahead. */
+const NEXT_WITHIN_MS = 30 * DAY;
 const SOURCES_MS = 60_000;
 
 /** A word as Gmail's search takes it: quoted, with nothing in it that means something there. */
@@ -426,13 +428,16 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
     return { cursor: at, seen: [], starts: startsOf(ahead, at) };
   }
 
-  /** What came since the last look, and how it stands after it. `next`: when to look again, when that is before the usual. */
+  /**
+   * What came since the last look, and how it stands after it. `next`: when to look again, when that is before the usual. `lost`: how
+   * many e-mails were tried for the last time and couldn't be read.
+   */
   async function look(
     slug: string,
     trigger: AppTrigger,
     state: AppState,
     { armedAt, busy }: { armedAt: number; busy: Busy },
-  ): Promise<{ items: AppItem[]; skipped: AppItem[]; state: AppState; next?: number }> {
+  ): Promise<{ items: AppItem[]; skipped: AppItem[]; lost?: number; state: AppState; next?: number }> {
     const at = now();
     // A clock put back must not leave a time ahead as the last look.
     const cursor = Math.max(Math.min(state.cursor, at), at - CATCH_UP_MS);
@@ -461,9 +466,12 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
           ((await answersRun(opened, message, item.at, busy)) ? skipped : items).push(item);
         }
         const rest = waiting.slice(READ_AT_ONCE);
+        // Read a few at a time, they come in any order.
+        const byTime = (some: AppItem[]) => some.toSorted((a, b) => a.at - b.at);
         return {
-          items,
-          skipped,
+          items: byTime(items),
+          skipped: byTime(skipped),
+          ...(missed.length > again.length ? { lost: missed.length - again.length } : {}),
           state: {
             cursor: at,
             // All of this list is kept: the next one asks from a little before now.
@@ -474,6 +482,9 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
           ...(rest.length ? { next: at + MIN } : {}),
         };
       }
+      /** An event the account itself made or changed while a triggered routine ran: taken for the routine's. */
+      const madeInRun = (event: Json, when: number) =>
+        isMine(event, opened.own) && busy.some((run) => when >= run.from && when <= run.to);
       if (trigger.when === "starting") {
         const lead = trigger.lead! * MIN;
         const ahead = await events(opened, {
@@ -483,6 +494,7 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
           orderBy: "startTime",
         });
         const items: AppItem[] = [];
+        const skipped: AppItem[] = [];
         let next: number | undefined;
         for (const event of ahead) {
           const starts = Date.parse(startOf(event));
@@ -492,10 +504,16 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
           if (starts - lead > at) next = Math.min(next ?? Infinity, starts - lead);
           else if (starts - lead >= armedAt) {
             const item = eventItem(event, trigger, at);
-            if (item) items.push({ ...item, id: key });
+            if (item)
+              (madeInRun(event, Date.parse(String(event.created))) ? skipped : items).push({ ...item, id: key });
           }
         }
-        return { items, skipped: [], state: after(items.map((item) => item.id)), ...(next ? { next } : {}) };
+        return {
+          items,
+          skipped,
+          state: after([...items, ...skipped].map((item) => item.id)),
+          ...(next ? { next } : {}),
+        };
       }
       const changed = await events(opened, {
         updatedMin: iso(cursor - OVERLAP_MS),
@@ -517,8 +535,7 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
         keys.push(key);
         const item = eventItem(event, trigger, updated);
         if (!item) continue;
-        const routines = isMine(event, opened.own) && busy.some((run) => updated >= run.from && updated <= run.to);
-        (routines ? skipped : items).push(item);
+        (madeInRun(event, updated) ? skipped : items).push(item);
       }
       return { items, skipped, state: after(keys, { starts: startsOf([], at, starts) }) };
     });
@@ -561,8 +578,21 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
   /** What came last, newest first, for a run somebody asks for by hand. */
   async function newest(slug: string, trigger: AppTrigger, count: number): Promise<AppItem[]> {
     const since = now() - 7 * DAY;
-    if (trigger.when === "starting") return [];
     return within(slug, trigger, async (opened) => {
+      if (trigger.when === "starting") {
+        const at = now();
+        const ahead = await events(opened, {
+          timeMin: iso(at),
+          timeMax: iso(at + NEXT_WITHIN_MS),
+          singleEvents: true,
+          orderBy: "startTime",
+        });
+        return ahead
+          .filter((event) => object(event.start) && event.start.dateTime && Date.parse(startOf(event)) > at)
+          .flatMap((event) => eventItem(event, trigger, at) ?? [])
+          .slice(0, count)
+          .toReversed();
+      }
       if (trigger.source === "mail") {
         const { ids } = await mailIds(opened, trigger, since, 1);
         const { read } = await readAll(opened, ids.slice(0, Math.min(count, READ_AT_ONCE)));

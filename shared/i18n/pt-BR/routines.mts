@@ -488,7 +488,9 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.quiet.paused": "Pausada: nenhum silêncio conta até ela voltar.",
   "routines.trigger.limit.hour": "Ela executou {count} vezes em uma hora",
   "routines.trigger.limit.day": "Ela executou {count} vezes em 24 horas",
-  "routines.trigger.limitBody": "É o máximo que pode, para não executar sem parar. Volta às {at}.",
+  "routines.trigger.today": "hoje às {at}",
+  "routines.trigger.tomorrow": "amanhã às {at}",
+  "routines.trigger.limitBody": "É o máximo que pode, para não executar sem parar. Volta {when}.",
   "routines.trigger.short.limit": "no limite",
   "routines.trigger.lost": "O Kinbot perdeu o que esta rotina observava",
   "routines.trigger.lostBody": "Ela não executa. Escolha de novo em Quando e salve.",
@@ -514,4 +516,9 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.where.leftBody": "É lá que a rotina responde, por isso ela está parada.",
   "routines.where.useChat": "Responder na conversa",
   "routines.where.away": "Em uma sala onde ele não está",
+  "routines.app.skippedRun": "Para usar mesmo assim, toque em Executar.",
+  "routines.app.limitStarting": "Um evento que começar antes disso fica de fora.",
+  "routines.app.unread": "{count, plural, one {# e-mail não pôde ser lido} other {# e-mails não puderam ser lidos}}",
+  "routines.app.unreadBody":
+    "O Kinbot tentou por cerca de uma hora. Pode ter sido apagado. Não fez a rotina executar: confira no seu e-mail.",
 };

@@ -187,11 +187,13 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
       const result = await removeRoom(initial.id);
       const failed = result.threads.failed.length;
       toast(
-        failed > 0
-          ? t("rooms.deletedThreadsLeft", { count: failed })
-          : result.threads.deleted > 0
-            ? t("rooms.deletedWithThreads", { count: result.threads.deleted })
-            : t("words.roomDeleted"),
+        result.threads.unlinked
+          ? t("rooms.deletedUnlinked", { count: result.threads.unlinked })
+          : failed > 0
+            ? t("rooms.deletedThreadsLeft", { count: failed })
+            : result.threads.deleted > 0
+              ? t("rooms.deletedWithThreads", { count: result.threads.deleted })
+              : t("words.roomDeleted"),
       );
       onClose();
     } catch (cause) {

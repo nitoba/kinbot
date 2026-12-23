@@ -93,6 +93,8 @@ export type TriggerView = {
     last: { at: string; count: number; titles: string[] } | null;
     /** What came and started nothing, since a routine of a trigger made it, or it answers what one sent. */
     skipped: { at: string; count: number; titles: string[] } | null;
+    /** E-mails that couldn't be read, and are not tried again. */
+    lost?: { at: string; count: number } | null;
   };
   problem: TriggerProblem | null;
 };

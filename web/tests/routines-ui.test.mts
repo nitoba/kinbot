@@ -2105,6 +2105,7 @@ test("a paused routine, one at its limit and one whose trigger was lost say so",
   );
   await act(() => loadRoutineTriggers());
   assert.match(listRow("papers").textContent, /choose what to watch/);
+  assert.doesNotMatch(host.textContent, /Summarize new papers[^.]*another program calls/i);
   assert.match(editor().textContent, /Kinbot lost what this routine was watching/);
 });
 

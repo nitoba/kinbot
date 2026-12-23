@@ -380,6 +380,7 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.trigger.short.bot-left": "fora da sala",
   "routines.trigger.short.no-access": "sem acesso à sala",
   "routines.trigger.short.unreadable": "tentando de novo",
+  "routines.when.event.any": "quando algo acontece",
   "routines.when.quietRoom": "quando {room} fica quieta por {time}",
   "routines.when.quietChat": "quando sua conversa com o {bot} fica quieta por {time}",
   "routines.length.min": "{n} min",
@@ -581,9 +582,9 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.app.skipped.calendar":
     "{count, plural, one {# evento não fez a rotina executar} other {# eventos não fizeram a rotina executar}}",
   "routines.app.skippedBody.mail":
-    "Responde ao que uma rotina mandou, e chegou enquanto ela executava ou foi escrito por um programa. Não conta, para as rotinas não chamarem umas às outras sem parar.",
+    "Não conta a resposta ao que uma rotina mandou, se chega enquanto ela executa ou é escrita por um programa. Assim as rotinas não chamam umas às outras sem parar.",
   "routines.app.skippedBody.calendar":
-    "Esta conta criou ou mudou o evento enquanto uma rotina executava. Não conta, para as rotinas não chamarem umas às outras sem parar.",
+    "Não conta o que esta conta cria ou muda enquanto uma rotina executa. Assim as rotinas não chamam umas às outras sem parar.",
   "routines.where.left": "O {bot} não está mais na sala {room}",
   "routines.where.gone": "A sala onde ela responde foi apagada",
   "routines.where.leftBody": "É lá que a rotina responde, por isso ela está parada.",

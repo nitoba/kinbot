@@ -501,9 +501,9 @@ export const EN_ROUTINES = {
   "routines.app.skipped.calendar":
     "{count, plural, one {# event didn't start the routine} other {# events didn't start the routine}}",
   "routines.app.skippedBody.mail":
-    "It answers what a routine sent, and came while that one ran or was written by a program. It doesn't count, so routines can't start each other without end.",
+    "An answer to what a routine sent doesn't count when it comes while that one runs or a program wrote it. So routines can't start each other without end.",
   "routines.app.skippedBody.calendar":
-    "This account made or changed it while a routine ran. It doesn't count, so routines can't start each other without end.",
+    "What this account makes or changes while a routine runs doesn't count. So routines can't start each other without end.",
   "routines.where.left": "{bot} isn't in the room {room} any more",
   "routines.where.gone": "The room it answers in was deleted",
   "routines.where.leftBody": "The routine answers there, so it is stopped.",

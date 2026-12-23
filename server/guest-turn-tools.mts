@@ -16,6 +16,7 @@
 import { isGuest, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { effectivePermissions, isAll, type Held, type Perm } from "../shared/permissions.mts";
+import { LeftWork } from "./left-threads.mts";
 import { can } from "./permission-check.mts";
 
 type OrgRole = NonNullable<MessageAuthor["role"]>;
@@ -349,12 +350,15 @@ export function createGuestToolGuard(
   const working = async (slug: string, caller: string | null = null): Promise<GuestTurn[]> => {
     if (caller && lateWork) return lateWork.calling(slug, caller);
     const running = guestTurns(await rooms(), slug);
-    const late = await lateWork?.working(slug);
+    const late = await lateWork?.working(slug).catch((error: unknown) => {
+      // The name of a conversation is for the owner alone.
+      throw error instanceof LeftWork && running.length ? new Error(error.message) : error;
+    });
     return [...running.filter(({ threadId }) => !(threadId && late?.parked.has(threadId))), ...(late?.turns ?? [])];
   };
   /**
    * `perm`: what an admin's tool takes, when it isn't told by the tool's own name (`guestToolPerm`). `asked`: whose work the call is for,
-   * when that was asked for more than this check.
+   * when that was asked for more than this check. `args`: the call's, to tell one that starts work from one that stops it.
    */
   const guard = async (
     slug: string,
@@ -363,14 +367,17 @@ export function createGuestToolGuard(
     perm: Perm = guestToolPerm(tool),
     everyBot = false,
     asked: () => Promise<readonly GuestTurn[]> = () => working(slug),
+    args: Readonly<Record<string, unknown>> = {},
   ): Promise<string | null> => {
-    const starts = tool !== undefined && STARTS_WORK.has(tool) && spend !== undefined;
+    const starts = tool !== undefined && STARTS_WORK.has(tool) && !stopsRoutine(tool, args) && spend !== undefined;
     if ((!need || need === "anyone") && !starts) return null;
     let turns: GuestTurn[];
     try {
       const held = tool !== undefined && PRIVATE_CHAT_OK.has(tool);
       turns = (await asked()).filter((turn) => !(held && turn.privateChat));
-    } catch {
+    } catch (error) {
+      if (error instanceof LeftWork)
+        return `Another conversation of yours is still working, and Kinbot can't tell whose work it is: "${error.title}", left in T3 Code by a room or private chat that was deleted. Until it ends, this stays out. Tell the person they can stop or delete that conversation in T3 Code; trying again before that won't help.`;
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
     // Every person the bot is answering must be allowed: the tool server can't tell which of them it is calling for.
@@ -408,15 +415,24 @@ export function createGuestToolGuard(
 }
 
 /**
- * The tools that start a bot's work now: a routine's run, a delegated task, a message that wakes another thread. Past a limit
+ * The tools that start a bot's work, now or later: a routine and its run, a delegated task, a message that wakes another thread. Past a limit
  * they don't, for the person whose turn it is. A delegated task's thread is the person's turn's (room-turn.mts records it).
  */
 export const STARTS_WORK: ReadonlySet<string> = new Set([
+  "schedule_task",
   "run_scheduled_task_now",
   "delegate_task",
   "t3_thread_send",
   "t3_thread_launch",
 ]);
+/** Turning a routine off, or only renaming it, starts nothing: a person past their limit may still do it. */
+const stopsRoutine = (tool: string, args: Readonly<Record<string, unknown>>) =>
+  tool === "schedule_task" &&
+  typeof args.scheduledTaskId === "string" &&
+  Object.keys(args).every(
+    (key) =>
+      ["scheduledTaskId", "title", "clientRequestId"].includes(key) || (key === "enabled" && args[key] === false),
+  );
 const LIMIT_WORDS = {
   "person-limit":
     "You are answering a person who has reached their limit for this month, so no new work (a routine, a task, another thread) starts for them.",

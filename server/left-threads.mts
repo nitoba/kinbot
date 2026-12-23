@@ -10,6 +10,18 @@ import { lastSetAside, setAside } from "./set-aside.mts";
 
 export type LeftThread = { threadId: string; slug: string };
 
+/** One of them is still working and is all that keeps Kinbot from telling whose the bot's work is: it can be named. */
+export class LeftWork extends Error {
+  readonly title: string;
+  constructor(title: string) {
+    super("A conversation of a room that is gone is still working.");
+    this.title = title
+      .replace(/[\s"]+/g, " ")
+      .trim()
+      .slice(0, 80);
+  }
+}
+
 export function createLeftThreads(file: string, log: (line: string) => void = console.warn) {
   let threads: Record<string, string> = {};
   /** The file is there, can't be read and can't be moved: nothing is written over it. */

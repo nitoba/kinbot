@@ -338,13 +338,18 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       live.add(entry.key);
       let attribution: TurnAttribution | null = s.attributed[entry.key] ?? null;
       if (!attribution) {
-        const key = { ...(entry.run ? { run: entry.run } : {}), ...(entry.thread ? { thread: entry.thread } : {}) };
+        const key = {
+          day: entry.day,
+          ...(entry.run ? { run: entry.run } : {}),
+          ...(entry.thread ? { thread: entry.thread } : {}),
+          ...(entry.task ? { task: entry.task } : {}),
+        };
         let found: ReturnType<AttributionSource> = null;
         for (const source of sources) {
           found = source(key);
           if (found) break;
         }
-        // A turn no source knows is the server owner's own (their chats, a bot's helpers, a routine): no organization counts it.
+        // A turn no source knows is the server owner's own (their chats, a bot's helpers, a routine of theirs): no organization counts it.
         if (!found) continue;
         attribution = {
           orgId: found.orgId,

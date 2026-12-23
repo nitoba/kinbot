@@ -9,7 +9,7 @@ import type { TurnAttribution } from "../shared/room-people.mts";
 import type { PriceBook } from "../shared/spend.mts";
 import type { UsageEntry } from "./bot-usage.mts";
 import { createOrgSpend, nextMonthStart, type OrgSpendNotice } from "./org-spend.mts";
-import { roomAttributions, type AttributionSource } from "./room-author.mts";
+import { roomAttributions, routineAttributions, type AttributionSource } from "./room-author.mts";
 
 const DAY = "2026-12-07";
 const NOW = Date.parse(`${DAY}T12:00:00Z`);
@@ -134,6 +134,26 @@ test("a turn is the author's of the run that started it, the room's by its threa
     assert.equal(view.other.usd, 8 + 16);
     const other = await h.spend.view(OTHER_ORG, null);
     assert.equal(other.org.usd, 0);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+const anasRoutine = (task: string) => (task === "anas" ? { personId: ANA, orgId: ORG } : null);
+test("a routine's runs count for the person who had it scheduled, and for the room it posts in; the owner's for nobody", async () => {
+  const talks = [roomAttributions(rooms, (id) => (id === "fin" ? ORG : null)), privateChats];
+  const h = await harness({ sources: [routineAttributions(anasRoutine, talks), ...talks] });
+  try {
+    h.world.entries.push(
+      turn(1, { task: "anas", thread: "its-own", run: "x1" }),
+      turn(2, { task: "anas", run: "x2" }), // it posts in the room's conversation
+      turn(4, { task: "anas", run: "r2" }), // a run the room has on record is that turn's: Bea's
+      turn(8, { task: "owners", thread: "its-own", run: "x3" }),
+    );
+    const view = await h.spend.view(ORG, null);
+    const person = (id: string) => view.people.find((one) => one.personId === id)!.usd;
+    assert.deepEqual([view.org.usd, person(ANA), person(BEA)], [7, 3, 4]);
+    assert.equal(view.rooms.find((one) => one.roomId === "fin")!.usd, 6);
   } finally {
     await h.cleanup();
   }

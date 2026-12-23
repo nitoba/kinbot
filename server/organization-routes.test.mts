@@ -10,9 +10,15 @@ import { createOrganizationRoutes } from "./organization-routes.mts";
 import { openOrganizationsStore, type OrganizationsStore } from "./organizations-store.mts";
 import { setOwnerLanguage } from "./owner-language.mts";
 
-async function serve(t: TestContext, registry: OrganizationsStore | null, beforeCreate?: () => Promise<void>) {
+async function serve(
+  t: TestContext,
+  registry: OrganizationsStore | null | (() => OrganizationsStore | null),
+  beforeCreate?: () => Promise<void>,
+  opening?: () => Promise<void>,
+) {
   const routes = createOrganizationRoutes({
-    store: () => registry,
+    store: typeof registry === "function" ? registry : () => registry,
+    opening,
     send: (res, status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
@@ -97,4 +103,21 @@ test("without the registry the routes say so, and change nothing", async (t) => 
   const ask = await serve(t, null);
   assert.equal((await ask("GET", "/api/organizations")).status, 503);
   assert.equal((await ask("POST", "/api/organizations", { name: "Empresa" })).status, 503);
+});
+
+test("a page that asks while the registry is being opened, right after the start, gets its organizations and not a 503", async (t) => {
+  const organizations = store(t);
+  let opened: typeof organizations | null = null;
+  const ask = await serve(
+    t,
+    () => opened,
+    undefined,
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      opened = organizations;
+    },
+  );
+  const listed = await ask("GET", "/api/organizations");
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.organizations.length, 1);
 });

@@ -410,7 +410,7 @@ import { createPeopleWire } from "./people-wire.mts";
 import { makerOfProvider } from "../shared/plan-usage.mts";
 import { organizationLabel } from "./organization-routes.mts";
 import { createOrgSpend, limitAudience, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
-import { privateChatAttributions, roomAttributions } from "./room-author.mts";
+import { privateChatAttributions, roomAttributions, routineAttributions } from "./room-author.mts";
 import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
 import { shareBlockers, shareFacts } from "./invite-reach.mts";
 import { authorOf, cleanName, type MessageAuthor } from "./room-author.mts"; // who wrote a room's message (organizations stage 2.4)
@@ -1380,6 +1380,7 @@ const organizationsLink = linkOrganizations({
     const [bots, roomList] = await Promise.all([listBots(), rooms.list()]);
     return { bots, rooms: roomList };
   },
+  onOpen: () => events.emit("organizations"), // a page that asked before they could be read asks again
 });
 // (#306) Whether the organizations can be told apart now; with two or more that can't (the store not open yet, another
 // machine's), the Vault and the shared memory fail closed (organizations-guard.mts).
@@ -4835,8 +4836,8 @@ const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   working: (slug, threadId) => guestToolGuard.working(slug, threadId),
-  guard: (slug, name, turns) =>
-    guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns),
+  guard: (slug, name, turns, args) =>
+    guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns, args),
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   upGate: fineAccess.upGate,
   reader: guestReads,
@@ -5057,6 +5058,7 @@ const vaultRoutes = createVaultRoutes({
 });
 const organizationRoutes = createOrganizationRoutes({
   store: organizationsLink.store,
+  opening: organizationsLink.opening,
   send,
   readBody,
   requireJson,
@@ -5899,11 +5901,14 @@ const orgSpend = createOrgSpend({
   entries: () => usagePass.ledger.entries(),
   prices: spendPrices,
   zone: async () => (await spendToday()).zone,
-  sources: async () => [
-    roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
-    // A person's private chats: their person's spend in their organization, with no room (never a word or a chat id of them).
-    privateChatAttributions((await privateChatsRef.current?.list()) ?? []),
-  ],
+  sources: async () => {
+    const talks = [
+      roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
+      // A person's private chats: their person's spend in their organization, with no room (never a word or a chat id of them).
+      privateChatAttributions((await privateChatsRef.current?.list()) ?? []),
+    ];
+    return [routineAttributions(routineAuthors.spender, talks), ...talks]; // a routine's runs are its author's
+  },
   // A plan with a price is a subscription: what a turn on it "cost" is what the same use would cost by the API, so an estimate.
   subscriptionMakers: async () =>
     new Set(Object.keys((await planUsage.settings()).plans).map((id) => makerOfProvider(id, ""))),

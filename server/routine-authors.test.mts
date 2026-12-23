@@ -806,6 +806,45 @@ const chatOf = (turns: LateRoom["turns"], mark: object = { personId: "rita", per
   ...room(turns),
   privateChat: mark,
 });
+test("a deleted room's conversation that goes on is named to the owner's bot, and never while a person is being answered", async (t) => {
+  const k = kit(t);
+  k.world.left = createLeftThreads(path.join(testDir("left-threads-"), "left-threads.json"));
+  await k.world.left.add([{ threadId: "room-thread", slug: "ops" }]);
+  woke(k, "room-thread");
+  k.world.threads[0]!.title = 'Finance\n"Ops"';
+  const vault = async () => {
+    const guard = createGuestToolGuard(async () => k.world.rooms as never);
+    guard.readsLateWork(k.late());
+    return (await guard("ops", guestToolNeed("vault_list"), "vault_list")) ?? "allowed";
+  };
+  assert.match(await vault(), /"Finance Ops", left in T3 Code by a room or private chat that was deleted/);
+  assert.doesNotMatch(await vault(), /few seconds/);
+  k.world.threads.push({ ...live("helper"), title: "A helper", lineage: { parentThreadId: "room-thread" } });
+  k.world.threads.shift();
+  k.world.threads.push({ ...live("room-thread", { status: "idle" }), title: "Finance" });
+  assert.match(await vault(), /"Finance"/, "a helper it started: the conversation is the one to stop");
+  k.world.rooms = [
+    { ...room([{ status: "running", author: person("rita") }]), members: [{ slug: "ops", threadId: "other" }] },
+  ];
+  assert.match(await vault(), /few seconds/);
+  assert.doesNotMatch(await vault(), /Finance/);
+  k.world.rooms = [];
+  k.world.down = "threads";
+  assert.match(await vault(), /few seconds/, "T3 not answering is still a moment's");
+});
+
+test("a routine's spend is its author's from the day it was theirs, also once deleted, and nobody's when the owner takes it", async (t) => {
+  const k = kit(t);
+  assert.equal(k.authors.spender("r1", "2026-12-21"), null);
+  await k.call("schedule_task", { prompt: "x" }, "rita", { structuredContent: { scheduledTaskId: "r1" } });
+  assert.deepEqual(k.authors.spender("r1", "2026-12-21"), { personId: "rita", orgId: "org" });
+  assert.equal(k.authors.spender("r1", "2026-12-19"), null, "before it was hers");
+  await k.call("delete_scheduled_task", { scheduledTaskId: "r1" }, "rita");
+  assert.equal(k.authors.spender("r1", "2026-12-21")?.personId, "rita");
+  await k.call("schedule_task", { scheduledTaskId: "r1", prompt: "y" }, null);
+  assert.equal(k.authors.spender("r1", "2026-12-21"), null);
+});
+
 test("a room is gone and T3 kept its conversation: what that one does later is nobody's, never the owner's", async (t) => {
   const k = kit(t);
   const file = path.join(testDir("left-threads-"), "left-threads.json");
@@ -1044,6 +1083,9 @@ test("the gateway hands every door the same answer", () => {
       "T3's tools, by the conversation that calls",
       /working: \(slug, threadId\) => guestToolGuard\.working\(slug, threadId\)/,
     ],
+    ["whose a routine's spend is", /routineAttributions\(routineAuthors\.spender, talks\), \.\.\.talks/],
+    ["a call that only turns a routine off", /name, undefined, undefined, async \(\) => turns, args\)/],
+    ["the first question about organizations", /opening: organizationsLink\.opening,/],
     ["a room's name", /homeOf: \(room\) => organizationsLink\.roomHome\(room\)/],
     ["the audit", /db\.recordAudit\(toolAudit\(line, botSlug\)\)/],
   ] as const)

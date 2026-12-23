@@ -500,6 +500,16 @@ export function createRoutineAuthors({
       usable();
       return state.tasks[taskId]?.author ?? null;
     },
+    /**
+     * Whose spend a routine's turn on `day` (YYYY-MM-DD) is; null, the server owner's. A turn is counted moments after it ends and stays
+     * whose it was, so one from before the routine was this person's is only met when old turns are first counted: it is nobody's.
+     */
+    spender: (taskId: string, day?: string): { personId: string; orgId: string } | null => {
+      const entry = broken ? undefined : state.tasks[taskId];
+      if (!entry) return null;
+      const ended = day ? Date.parse(`${day}T23:59:59Z`) + 12 * 3_600_000 : NaN; // in the last time zone to end it
+      return ended < entry.at ? null : { personId: entry.author.personId, orgId: entry.author.orgId };
+    },
     /** Everyone a check that runs now, before a routine, may have been started for. */
     whoseCheck: (taskId: string): RoutineAuthor[] => {
       usable();

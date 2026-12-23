@@ -295,7 +295,8 @@ export function whenText(schedule: Schedule, zone: string) {
       return t("routines.onceAt", { date: dateText(w), time: wallClock(w) });
     }
     case "webhook":
-      return t("routines.webhook");
+      // Kinbot starts it, and what it watches isn't known here (yet, or any more): never another program.
+      return t(startedByKinbot(schedule) ? "routines.when.event.any" : "routines.webhook");
   }
 }
 

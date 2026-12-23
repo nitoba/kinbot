@@ -376,6 +376,7 @@ export const EN_ROUTINES = {
   "routines.trigger.short.bot-left": "out of the room",
   "routines.trigger.short.no-access": "no access to the room",
   "routines.trigger.short.unreadable": "trying again",
+  "routines.when.event.any": "When something happens",
   "routines.when.quietRoom": "When {room} is quiet for {time}",
   "routines.when.quietChat": "When your chat with {bot} is quiet for {time}",
   "routines.length.min": "{n} min",

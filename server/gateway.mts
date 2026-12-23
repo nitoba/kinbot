@@ -187,6 +187,7 @@ import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createAwakeJournal } from "./awake-journal.mts"; // (#299) off, asleep, offline: why a routine was missed
 import { createKeepAwake } from "./keep-awake.mts"; // (#299) Keep the computer awake near routines
+import { createAppWatch } from "./app-watch.mts"; // what a connected e-mail or calendar has that is new
 import {
   clipLines,
   createChatWords,
@@ -329,6 +330,7 @@ import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // wha
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
+import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
@@ -2135,9 +2137,35 @@ const routineTriggers = createRoutineTriggers({
     });
     events.emit("rooms");
   },
+  watch: createAppWatch({
+    executor: (slug) => {
+      const { profile } = connectionsLink.executorFor(slug);
+      if (!profile || !connectorBots.executorFor(slug)) return null;
+      const client = createExecutorClient(profile);
+      return {
+        key: `${profile.apiUrl} ${profile.organization}`,
+        apps: () => client.apps(),
+        tools: (id) => client.tools(id),
+      };
+    },
+    // By itself: a tool that asks a person first can't be used every five minutes.
+    mayRead: async (slug, app, tool) => {
+      if (neverSendsFile(await approvalRules.get(slug))) return "no";
+      const found = await fineAccess.access.check(slug, app, tool);
+      if (!found.ok) return found.why === "unreadable" ? "no" : "unknown";
+      return found.level === "yes" ? "yes" : "no";
+    },
+    request: (slug, init) => executorProxy.request(slug, init),
+  }),
+  mayUseApps: (personId, slug) => can(botRights(personId, slug), "org.connectors"),
+  mask: (text) => masker.maskValue(text),
   onChange: () => events.emit("routine-health"),
   log: (line) => console.log(line),
 });
+/** An app was connected or a bot's access to one changed: a routine that waits for that looks again now. */
+function appsChanged(slug?: string) {
+  void routineTriggers.changed(slug).catch((error: Error) => console.error("routine triggers:", error.message));
+}
 const routineCheckTools = {
   tools: ROUTINE_CHECK_TOOLS,
   call: createRoutineCheckTools({
@@ -2176,6 +2204,8 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   },
   onChange: () => events.emit("routine-health"),
   // A dashboard card's refresh is the card itself, not a result to read on Home.
+  onEnded: (run) =>
+    void routineTriggers.ended(run).catch((error: Error) => console.error("routine triggers:", error.message)),
   onResult: (result, task) => {
     void routineTriggers
       .answered(result)
@@ -4653,6 +4683,7 @@ const executorElicitation = (approval: Bot["executorApproval"]) =>
 const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 // ("Acesso fino") What each bot may do in each app, the calls that wait for a person, and who may answer them.
 const fineAccess = createFineAccess({
+  accessChanged: (slug) => appsChanged(slug),
   keysDir,
   dataDir: appDir,
   baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise
@@ -5447,6 +5478,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({
   changed: () => {
     executorConfig = executorConfigurationWith(executorSaved.read());
     executorProxy.revoke(); // (#101) a chat that is running loses (Disconnect) or changes (Replace token) its Executor at once, with no restart
+    appsChanged();
     void refreshAllAgentsMd().catch((error) =>
       console.warn(
         "Executor: refreshing the bots' tool config failed:",
@@ -5513,6 +5545,7 @@ const connectorBotsRoutes = createConnectorBotsRoutes({
   },
   changed: () => {
     executorProxy.revokeDenied(); // (#101) a bot left out of Executor loses it in the chats that are running too; the others keep theirs
+    appsChanged();
     void refreshAllAgentsMd().catch((error) =>
       console.warn(
         "Connectors: refreshing the bots' tool config failed:",
@@ -8101,7 +8134,7 @@ const server = http.createServer(async (req, res) => {
         adds ? connectionsLink.executorOfOrg(requestOrganization(req)).profile : null,
       );
       if (!ready) return send(res, 503, { error: tr("tools.notReady.apps"), code: "not-ready" });
-      res.once("finish", () => fineAccess.access.invalidate()); // and what there is after it is read again
+      res.once("finish", () => (fineAccess.access.invalidate(), appsChanged())); // and what there is after it is read again
     }
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
     if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
@@ -8165,7 +8198,10 @@ const server = http.createServer(async (req, res) => {
       }
       const client = executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!);
       const found = await client.connection(id);
-      if (found.status === "completed") fineAccess.access.invalidate(); // ("Acesso fino") a new app counts at once
+      if (found.status === "completed") {
+        fineAccess.access.invalidate(); // ("Acesso fino") a new app counts at once
+        appsChanged();
+      }
       await actionLogWire.appConnection(req, found, async (app) => (await client.app(app)).name); // (stage 4)
       return send(res, 200, found);
     }

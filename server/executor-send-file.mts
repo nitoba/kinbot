@@ -432,10 +432,14 @@ export function scrubber(content: string, marker: string, head = content.slice(0
 type Scrub = ReturnType<typeof scrubber>;
 
 /** An MCP session with Executor, made through the proxy for one bot. */
-function executorSession(
+export function executorSession(
   request: Request,
   slug: string,
-  { answerMs = ANSWER_TIMEOUT_MS, callMs = CALL_TIMEOUT_MS }: { answerMs?: number; callMs?: number } = {},
+  {
+    answerMs = ANSWER_TIMEOUT_MS,
+    callMs = CALL_TIMEOUT_MS,
+    client = "kinbot-send-file",
+  }: { answerMs?: number; callMs?: number; client?: string } = {},
 ) {
   let id: string | undefined;
   let version = PROTOCOL_VERSION;
@@ -577,15 +581,15 @@ function executorSession(
       const hello = await rpc("initialize", {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: "kinbot-send-file", version: "1" },
+        clientInfo: { name: client, version: "1" },
       });
       if (!object(hello?.result)) throw refusal("Executor didn't start a session.");
       if (typeof hello.result.protocolVersion === "string") version = hello.result.protocolVersion;
       await rpc("notifications/initialized", {}, { notify: true });
     },
-    /** One of Executor's tools (a write: `call`, `resume`); its result, or a refusal with Executor's words, scrubbed. */
-    async tool(name: string, args: Json, scrub: Scrub): Promise<Json> {
-      const reply = await rpc("tools/call", { name, arguments: args }, { write: true });
+    /** One of Executor's tools (a write, `call` or `resume`, unless said); its result, or a refusal with Executor's words, scrubbed. */
+    async tool(name: string, args: Json, scrub: Scrub, { write = true } = {}): Promise<Json> {
+      const reply = await rpc("tools/call", { name, arguments: args }, { write });
       if (!reply || object(reply.error)) {
         const reason = object(reply?.error) ? scrub.text(String(reply.error.message ?? "")).slice(0, 500) : "";
         throw refusal(`Executor refused ${name}${reason ? `: ${reason}` : "."}`);
@@ -634,7 +638,7 @@ type Waiting = {
 const markerOf = (file: Sent) => `<file: ${file.name}, ${file.size} bytes, sha256 ${file.sha256}>`;
 
 /** The app's answer inside Executor's `call` result, where Drive puts its checksums. */
-function appValue(result: Json): Json | null {
+export function appValue(result: Json): Json | null {
   const execution = object(result.execution) ? result.execution : null;
   const item = execution && object(execution.value) ? execution.value : null;
   return item && object(item.value) ? item.value : null;

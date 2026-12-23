@@ -34,7 +34,7 @@ import { capDraft, spendProblem } from "./SpendParts";
 import { DeletedElsewhere, Failure, StateBanner } from "./RoutineStates";
 import { RoutineCheckBlock } from "./RoutineCheck";
 import { takeOverRoutine } from "../../lib/kinbot/routineAuthors";
-import { loadRoutineTriggers, useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
+import { checkTrigger, useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
 import { fetchRoom, updateRoom } from "../../lib/rooms";
 import { saveCheckOn, useRoutineChecks } from "../../lib/kinbot/routineChecks";
 
@@ -278,7 +278,7 @@ export function RoutineEditor({
     void act("pause", t("routines.err.join", { bot: bot.name }), async () => {
       const room = await fetchRoom(roomId);
       await updateRoom(roomId, { members: [...room.members.map((member) => member.slug), bot.slug] });
-      await loadRoutineTriggers();
+      if (task) await checkTrigger(task.id);
     });
 
   const place = live ? routineDestination(live, bot) : "chat";
@@ -294,7 +294,7 @@ export function RoutineEditor({
   const answersIn = kept?.answer?.type === "room" ? kept.answer.id : null;
   const placeWords = answersIn
     ? t(
-        kept!.trigger.where.type === "room" && kept!.trigger.where.id === answersIn
+        kept!.trigger.kind === "quiet" && kept!.trigger.where.type === "room" && kept!.trigger.where.id === answersIn
           ? "routines.sub.room"
           : "routines.sub.otherRoom",
       )
@@ -468,6 +468,7 @@ export function RoutineEditor({
               now={now}
               zone={zone}
               onDelete={task && !deleted ? () => setConfirmDelete(true) : null}
+              onPause={task?.enabled && !deleted ? () => pause(true) : null}
               onJoin={join}
               zoneNote={zoneNote}
               where={where}

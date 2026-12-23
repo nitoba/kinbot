@@ -11,6 +11,7 @@ import {
   LogOutIcon,
   MessageSquareIcon,
   MoonIcon,
+  PlugIcon,
   TriangleAlertIcon,
   WebhookIcon,
   type IconComponent,
@@ -36,6 +37,7 @@ import { Select } from "./Select";
 
 const EVENTS: { id: EventKind; icon: IconComponent }[] = [
   { id: "quiet", icon: MoonIcon },
+  { id: "app", icon: PlugIcon },
   { id: "webhook", icon: WebhookIcon },
 ];
 const MIN = 60_000;
@@ -135,7 +137,9 @@ export function useTriggerLook(
   now: number,
 ): Pick<TriggerView, "quiet" | "problem" | "place"> | null {
   const saved = useRoutineTriggers((s) => (draft.taskId ? s.views[draft.taskId] : undefined));
-  const trigger = triggerOf(draft);
+  const found = triggerOf(draft);
+  // An app is looked at by its own part of the form (RoutineApp.tsx).
+  const trigger = found?.kind === "quiet" ? found : null;
   const key = trigger ? JSON.stringify([draft.botSlug, trigger]) : "";
   const same = !!saved && JSON.stringify([draft.botSlug, saved.trigger]) === key;
   const [seen, setSeen] = useState<{ key: string; view: TriggerView } | null>(null);
@@ -398,15 +402,18 @@ export function LimitCard({
   problem,
   now,
   zone,
+  note,
 }: {
   problem: Extract<TriggerProblem, { why: "limit" }>;
   now: number;
   zone: string;
+  note?: string;
 }) {
   const count = problem.per === "day" ? RUNS_PER_DAY : RUNS_PER_HOUR;
   return (
     <TriggerCard icon={HourglassIcon} tone="warn" title={t(`routines.trigger.limit.${problem.per}`, { count })}>
       {t("routines.trigger.limitBody", { when: soonText(problem.until, now, zone) })}
+      {note && ` ${note}`}
     </TriggerCard>
   );
 }
@@ -499,6 +506,44 @@ export function QuietProblem({
   }
 }
 
+/** The bot can't answer in the room any more, so the routine is stopped: back in the room, or another place. */
+export function AnswerLeft({
+  place,
+  bot,
+  locked,
+  onAdd,
+  onChat,
+}: {
+  /** The room's name; empty when it is gone. */
+  place: string;
+  bot: Bot;
+  locked: boolean;
+  onAdd: () => void;
+  onChat: () => void;
+}) {
+  return (
+    <TriggerCard
+      icon={LogOutIcon}
+      tone="warn"
+      title={place ? t("routines.where.left", { bot: bot.name, room: place }) : t("routines.where.gone")}
+      actions={
+        <>
+          {place && (
+            <CardButton onClick={onAdd} main disabled={locked}>
+              {t("routines.trigger.putBack", { bot: bot.name })}
+            </CardButton>
+          )}
+          <CardButton onClick={onChat} main={!place} disabled={locked}>
+            {t("routines.where.useChat")}
+          </CardButton>
+        </>
+      }
+    >
+      {t("routines.where.leftBody")}
+    </TriggerCard>
+  );
+}
+
 /** Where a routine Kinbot starts answers: the bot's chat, or a room it is in. */
 export function AnswerSelect({
   value,
@@ -527,6 +572,9 @@ export function AnswerSelect({
     room.id === watched ? t("routines.where.itself") : t("routines.where.inRoom", { room: room.name });
   const options = [
     ...(value ? [] : [{ value: "", label: chatLabel(here) }]),
+    ...(rooms && value?.type === "room" && !rooms.some((room) => room.id === value.id)
+      ? [{ value: value.id, label: chatLabel(t("routines.where.away")), disabled: true }]
+      : []),
     ...(rooms ?? [])
       .toSorted((a, b) => Number(b.id === watched) - Number(a.id === watched))
       .map((room) => ({ value: room.id, label: chatLabel(named(room)), typed: named(room) })),

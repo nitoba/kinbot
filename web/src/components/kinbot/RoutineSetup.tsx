@@ -29,13 +29,16 @@ import {
   type DraftErrors,
   type RoutineDraft,
 } from "../../lib/kinbot/routineDraft";
+import { useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
 import { rovingKeys } from "../../lib/kinbot/roving";
 import { routineNotifyCopy } from "../../lib/kinbot/routineNotify";
 import { everyText } from "../../lib/kinbot/routines";
 import type { Bot, ModelSelection } from "../../lib/types";
 import { ModelLabel, ModelPicker } from "../ModelPicker";
 import { BotSwitch } from "./BotSwitch";
+import { AppFields } from "./RoutineApp";
 import {
+  AnswerLeft,
   AnswerSelect,
   EventChoice,
   QuietFields,
@@ -109,6 +112,8 @@ export type SetupProps = {
   zone: string;
   /** Deletes the routine; null while it isn't saved. */
   onDelete: (() => void) | null;
+  /** Pauses it; null while it isn't saved, or is paused. */
+  onPause: (() => void) | null;
   /** Puts the bot back in the room it watches. */
   onJoin: (roomId: string) => void;
   /** The T3 server's zone, named, when it reads differently from the person's own. */
@@ -167,6 +172,7 @@ export function RoutineSetup({
   now,
   zone,
   onDelete,
+  onPause,
   onJoin,
   zoneNote,
   where,
@@ -187,10 +193,20 @@ export function RoutineSetup({
   const attention = spend?.problem ?? (model.check ? t("routines.more.attention") : null);
   const onEvent = draft.frequency === "webhook";
   const byKinbot = onEvent && draft.event !== "webhook";
+  const onQuiet = onEvent && draft.event === "quiet";
   const rooms = useTriggerRooms(bot.slug, byKinbot);
   const look = useTriggerLook(draft, now);
   const picker = useRef<HTMLButtonElement>(null);
-  const watched = draft.quiet.where?.type === "room" ? draft.quiet.where.id : null;
+  // Until another place is chosen in the form: saving it is what changes it.
+  const saved = useRoutineTriggers((s) => (draft.taskId ? s.views[draft.taskId] : undefined));
+  const answerLeft =
+    saved?.problem?.why === "answer-left" &&
+    saved.answer?.type === "room" &&
+    draft.answer?.type === "room" &&
+    draft.answer.id === saved.answer.id
+      ? { place: saved.problem.place, room: saved.answer.id }
+      : null;
+  const watched = onQuiet && draft.quiet.where?.type === "room" ? draft.quiet.where.id : null;
   const clock = zoneNote ? t("routines.clock.zone", { zone: zoneNote }) : t("routines.clock.server");
   return (
     <div className="flex flex-col gap-6">
@@ -232,7 +248,7 @@ export function RoutineSetup({
       </Block>
 
       <Block icon={CalendarClockIcon} title={t("routines.block.when")}>
-        <fieldset className="flex flex-col gap-3" disabled={disabled}>
+        <fieldset className="flex min-w-0 flex-col gap-3" disabled={disabled}>
           <legend className="sr-only">{t("routines.block.when")}</legend>
           <div role="radiogroup" aria-label={t("routines.how")} className="routine-segment">
             {FREQUENCIES.map(({ id: frequency, label }, index) => (
@@ -351,8 +367,15 @@ export function RoutineSetup({
                 )}
               </div>
             ))}
-          {onEvent && <EventChoice value={draft.event} onChange={(event) => set({ event })} />}
-          {byKinbot && (
+          {onEvent && (
+            <EventChoice
+              value={draft.event}
+              onChange={(event) =>
+                set({ event, answer: event === "app" ? (draft.answer ?? { type: "chat" }) : draft.answer })
+              }
+            />
+          )}
+          {onQuiet && (
             <QuietFields
               key={bot.slug}
               draft={draft}
@@ -365,7 +388,7 @@ export function RoutineSetup({
               picker={picker}
             />
           )}
-          {byKinbot && look?.problem && (
+          {onQuiet && look?.problem && look.problem.why !== "answer-left" && (
             <QuietProblem
               problem={look.problem}
               place={look.place}
@@ -381,7 +404,7 @@ export function RoutineSetup({
               onAdd={() => watched && onJoin(watched)}
             />
           )}
-          {byKinbot && look?.quiet && (
+          {onQuiet && look?.quiet && (
             <QuietNow
               key={JSON.stringify(draft.quiet)}
               quiet={look.quiet}
@@ -389,6 +412,20 @@ export function RoutineSetup({
               minutes={Number(draft.quiet.minutes)}
               now={now}
               zone={zone}
+            />
+          )}
+          {onEvent && draft.event === "app" && (
+            <AppFields
+              key={bot.slug}
+              draft={draft}
+              set={set}
+              errors={errors}
+              bot={bot}
+              now={now}
+              zone={zone}
+              field={field}
+              locked={disabled}
+              onPause={onPause}
             />
           )}
           {onEvent && !byKinbot && (
@@ -424,6 +461,15 @@ export function RoutineSetup({
       </Block>
 
       <Block icon={MessageCircleIcon} title={t("routines.block.where", { bot: bot.name })}>
+        {byKinbot && answerLeft && (
+          <AnswerLeft
+            place={answerLeft.place}
+            bot={bot}
+            locked={disabled}
+            onAdd={() => onJoin(answerLeft.room)}
+            onChat={() => set({ answer: { type: "chat" } })}
+          />
+        )}
         {byKinbot && (
           <AnswerSelect
             value={draft.answer}

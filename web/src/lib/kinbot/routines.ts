@@ -217,6 +217,15 @@ export function pastText(iso: string, now: number, zone: string) {
     : t("routines.dayAt", { day: apart === -1 ? t("routines.yesterday") : dateText(at), time: wallClock(at) });
 }
 
+/** "today", "yesterday", "Mon" within the week, else "Dec 5": the day something happened, in few letters. */
+export function pastDayText(iso: string, now: number, zone: string) {
+  const at = wall(Date.parse(iso), zone);
+  const apart = dayNumber(wall(now, zone)) - dayNumber(at);
+  if (apart === 0) return t("routines.todayLower");
+  if (apart === 1) return t("routines.yesterdayLower");
+  return apart > 1 && apart < 7 ? weekdayName(at.weekday) : dateText(at);
+}
+
 /** "40 s ago", "3 min ago", "2 h ago", "4 d ago". */
 export function agoText(iso: string, now: number) {
   const ms = Math.max(0, now - Date.parse(iso));
@@ -381,6 +390,9 @@ export type RoutineInputs = {
   /** Whether those were read: only then is one missing from them lost. */
   triggersRead?: boolean;
 };
+
+/** What is in the way only for now: Kinbot looks again by itself. */
+const PASSING = new Set(["unreadable", "look-failed", "limit"]);
 
 /** What the right-hand column says of a routine Kinbot starts: when the silence ends, what is in the way, or when it last ran. */
 function triggerNext(trigger: TriggerView, task: ScheduledTask, now: number): string {
@@ -597,10 +609,7 @@ export function routineViews({
           : trigger && found.status === "on-schedule"
             ? {
                 ...found,
-                status:
-                  trigger.problem && trigger.problem.why !== "unreadable" && trigger.problem.why !== "limit"
-                    ? "blocked"
-                    : found.status,
+                status: trigger.problem && !PASSING.has(trigger.problem.why) ? "blocked" : found.status,
                 next: triggerNext(trigger, task, now),
               }
             : found;

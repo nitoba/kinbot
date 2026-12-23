@@ -1775,6 +1775,16 @@ test("the waiting routine's button opens Needs you on its own request", async ()
   assert.equal(useApp.getState().needsFocus, "own-review");
 });
 
+/** The accounts a bot can watch, as the gateway says. */
+let watchable: object[] = [];
+const gmail = {
+  source: "mail",
+  app: "gmail",
+  appName: "Gmail",
+  account: "acc",
+  accountName: "bills@acme.test",
+  state: "ok",
+};
 /** The gateway's side of what starts a routine: the rooms of a bot, how a form's trigger stands, and what is saved. */
 function withTriggers(views: Record<string, unknown> = {}, look: object = {}) {
   const answer = globalThis.fetch;
@@ -1783,6 +1793,8 @@ function withTriggers(views: Record<string, unknown> = {}, look: object = {}) {
     if (!target.startsWith("/api/routine-triggers")) return answer(url, init);
     fetched.push({ url: target, method: init?.method ?? "GET", body: init?.body });
     if (target.includes("/rooms?")) return Response.json({ rooms: [{ id: "fin", name: "Finance", people: 4 }] });
+    if (target.includes("/accounts?")) return Response.json({ accounts: watchable });
+    if (target.endsWith("/check")) return Response.json(Object.values(views)[0]);
     if (target.endsWith("/look") || init?.method === "PUT")
       return Response.json({
         ...JSON.parse(String(init?.body)),
@@ -1870,6 +1882,100 @@ test("changing it back to a time stops Kinbot from watching before T3 hears of t
   assert.equal(calledWith("scheduledTasks.upsert")[0].payload.schedule.type, "fixed_time");
 });
 
+const mailView = (more: object = {}) => ({
+  trigger: {
+    kind: "app",
+    source: "mail",
+    app: "gmail",
+    account: "acc",
+    conditions: [{ field: "subject", words: "invoice" }],
+  },
+  answer: { type: "chat" },
+  place: "bills@acme.test",
+  quiet: null,
+  problem: null,
+  app: { lastLook: ago(MIN), last: null },
+  ...more,
+});
+const previewed = () => act(() => new Promise((resolve) => setTimeout(resolve, 750)));
+
+test("a routine that waits for an e-mail shows what it would have done in the last week and is saved with its conditions", async () => {
+  watchable = [gmail];
+  withTriggers({}, { preview: { runs: 3, more: false, items: [{ title: "December invoice", at: ago(DAY) }] } });
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click(radios().find((el) => /Something new in an app/.test(el.textContent)));
+  await previewed();
+  assert.match(editor().textContent, /In the last 7 days it would have run 3 times.*December invoice.*yesterday/);
+  await type(editor().querySelector('input[aria-label="Subject has"]'), "invoice, bill");
+  await click(byText("Another condition", editor()));
+  await click(byText("Has a file", editor()));
+  await click(byText("Save routine", editor()));
+  const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/brief");
+  assert.deepEqual(JSON.parse(String(saved?.body)), {
+    bot: "atlas",
+    trigger: {
+      kind: "app",
+      source: "mail",
+      app: "gmail",
+      account: "acc",
+      conditions: [
+        { field: "subject", words: "invoice, bill" },
+        { field: "attachment", words: "" },
+      ],
+    },
+    answer: { type: "chat" },
+  });
+});
+
+test("with no e-mail or calendar connected, the form says which work and how to connect one", async () => {
+  watchable = [];
+  withTriggers();
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click(radios().find((el) => /Something new in an app/.test(el.textContent)));
+  assert.match(editor().textContent, /Connect an e-mail or a calendar.*Gmail and Google Calendar/);
+  assert.ok(byText("Connect app", editor()));
+  await click(byText("Save routine", editor()));
+  assert.equal(calledWith("scheduledTasks.upsert").length, 0);
+});
+
+test("a sign-in that ran out, a bot with no access and a look that failed each say what to do", async () => {
+  watchable = [gmail];
+  const says = async (stopped: object, words: RegExp, button?: string) => {
+    withTriggers({ papers: mailView({ problem: stopped }) });
+    await act(() => loadRoutineTriggers());
+    assert.match(editor().textContent, words);
+    if (button) assert.ok(byText(button, editor()), button);
+  };
+  withTriggers({ papers: mailView() });
+  await render();
+  await pick("papers");
+  assert.match(listRow("papers").textContent, /When an e-mail comes with invoice/);
+  await says(
+    { why: "signed-out", since: ago(DAY) },
+    /bills@acme.test was disconnected.*since yesterday/,
+    "Connect again",
+  );
+  await says({ why: "app-level" }, /Pesquisa may not read this app/);
+  await says({ why: "look-failed", at: ago(0), nextAt: ago(-5 * MIN) }, /tries again by itself in 5 min/, "Try now");
+  await click(byText("Try now", editor()));
+  assert.ok(fetched.some((one) => one.method === "POST" && one.url === "/api/routine-triggers/papers/check"));
+});
+
+test("what came together is said once, with what each was", async () => {
+  watchable = [gmail];
+  const last = { at: ago(MIN), count: 12, titles: ["Invoice 1", "Invoice 2"] };
+  withTriggers({ papers: mailView({ app: { lastLook: ago(MIN), last } }) });
+  await render();
+  await pick("papers");
+  assert.match(editor().textContent, /12 e-mails came together/);
+  await click(byText("See the 12", editor()));
+  assert.match(editor().textContent, /Invoice 1.*Invoice 2.*and 10 more/);
+});
+
 test("a trigger the gateway refuses leaves the routine its time: T3 isn't told anything", async () => {
   withTriggers({}, {});
   const answer = globalThis.fetch;
@@ -1948,6 +2054,145 @@ test("deleting a room says which routines answer in it and go on elsewhere, and 
   assert.match(host.textContent, /The routine “Summarize new papers” watches this room, so it stops/);
   await act(async () => root.render(h(RoomRoutinesNote, { roomId: "other" })));
   assert.equal(host.textContent, "");
+});
+
+/** The routine of the page that is paused, turned on. */
+const papersOn = () =>
+  act(async () =>
+    useApp.setState(
+      (s) => ({ tasks: s.tasks.map((one) => (one.id === "papers" ? { ...one, enabled: true } : one)) }) as never,
+    ),
+  );
+const onApp = async () => {
+  await render();
+  await pick("brief");
+  await click(radios().find((el) => el.textContent === "On event"));
+  await click(radios().find((el) => /Something new in an app/.test(el.textContent)));
+};
+
+test("an app Kinbot doesn't understand is said to be there: never nothing new, and never asked to be connected", async () => {
+  watchable = [{ ...gmail, state: "unsupported" }];
+  withTriggers();
+  await onApp();
+  assert.match(editor().textContent, /Couldn't understand the e-mail app's answer.*It is connected/);
+  assert.equal(byText("Connect app", editor()), undefined);
+  watchable = [gmail];
+  withTriggers({ papers: mailView({ problem: { why: "unrecognized" } }) });
+  await act(() => loadRoutineTriggers());
+  await pick("papers");
+  if (byText("Discard", host)) await click(byText("Discard", host));
+  await papersOn();
+  assert.match(editor().textContent, /Couldn't understand the e-mail app's answer/);
+  assert.match(listRow("papers").textContent, /app not recognized/);
+  await click(byText("Try now", editor()));
+  assert.ok(fetched.some((one) => one.url === "/api/routine-triggers/papers/check"));
+});
+
+test("not being told which apps there are isn't there being none", async () => {
+  watchable = [gmail];
+  withTriggers();
+  const answer = globalThis.fetch;
+  let away = true;
+  globalThis.fetch = async (url, init) =>
+    away && String(url).includes("/accounts?") ? Response.json({ error: "away" }, { status: 502 }) : answer(url, init);
+  await onApp();
+  assert.match(editor().textContent, /Couldn't see your apps just now/);
+  assert.equal(byText("Connect app", editor()), undefined);
+  away = false;
+  await click(byText("Try now", editor()));
+  await previewed();
+  assert.match(editor().textContent, /bills@acme.test/);
+});
+
+test("a look that failed in a form that isn't saved can be made again", async () => {
+  watchable = [gmail];
+  const look: { problem: object | null; preview?: object } = {
+    problem: { why: "look-failed", at: ago(0), nextAt: ago(-5 * MIN) },
+  };
+  withTriggers({}, look);
+  await onApp();
+  await previewed();
+  fetched.length = 0;
+  await click(byText("Try now", editor()));
+  await previewed();
+  assert.equal(fetched.filter((one) => one.url.endsWith("/look")).length, 1);
+});
+
+test("a routine whose bot left the room it answers in says so, and is put back there or given the chat", async () => {
+  watchable = [gmail];
+  const left = {
+    answer: { type: "room", id: "sales" },
+    problem: { why: "answer-left", place: "Sales" },
+  };
+  withTriggers({ papers: mailView(left) });
+  await render();
+  await pick("papers");
+  await papersOn();
+  assert.match(listRow("papers").textContent, /out of the room/);
+  assert.match(editor().textContent, /Pesquisa isn't in the room Sales any more/);
+  const joined = { id: "sales", members: [{ slug: "atlas" }] };
+  const rest = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith("/api/rooms/sales")) return rest(url, init);
+    fetched.push({ url: String(url), method: init?.method ?? "GET", body: init?.body });
+    return Response.json({ room: joined, ...joined });
+  };
+  await click(byText("Put Pesquisa in the room", editor()));
+  const put = fetched.find((one) => one.url === "/api/rooms/sales" && one.method !== "GET");
+  assert.deepEqual(JSON.parse(String(put?.body)).members, ["atlas", "pesquisa"]);
+  assert.ok(
+    fetched.some((one) => one.url === "/api/routine-triggers/papers/check"),
+    "and it is looked at again",
+  );
+  await click(byText("Answer in the chat", editor()));
+  assert.doesNotMatch(editor().textContent, /isn't in the room Sales/);
+  await click(byText("Save routine", editor()));
+  const saved = fetched.find((one) => one.method === "PUT" && one.url === "/api/routine-triggers/papers");
+  assert.deepEqual(JSON.parse(String(saved?.body)).answer, { type: "chat" });
+  // The same for one that watches a conversation.
+  withTriggers({ papers: quietView({ ...left, quiet: null }) });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /Pesquisa isn't in the room Sales any more/);
+  assert.doesNotMatch(editor().textContent, /Couldn't look at the conversation/);
+});
+
+test("what another routine made and started nothing is said, and so is an app's routine at its limit", async () => {
+  watchable = [gmail];
+  const skipped = { at: ago(MIN), count: 5, titles: ["Re: Invoice", "Out of office", "Auto reply", "Four"] };
+  withTriggers(
+    { papers: mailView({ app: { lastLook: ago(MIN), last: null, skipped } }) },
+    { preview: { runs: 0, more: false, items: [] } },
+  );
+  await render();
+  await pick("papers");
+  await previewed();
+  assert.match(editor().textContent, /5 e-mails didn't start the routine.*press Run now.*Re: Invoice.*and 2 more/);
+  const until = new Date(now + HOUR).toISOString();
+  withTriggers({ papers: mailView({ problem: { why: "limit", per: "hour", until } }) });
+  await papersOn();
+  await act(() => loadRoutineTriggers());
+  assert.match(listRow("papers").textContent, /at its limit/);
+  assert.match(editor().textContent, /It ran 6 times in an hour.*goes on today at 1:00 PM/);
+  assert.doesNotMatch(editor().textContent, /left out/);
+  const mail = mailView({ problem: { why: "limit", per: "hour", until } });
+  const starting = {
+    kind: "app",
+    source: "calendar",
+    app: "google-calendar",
+    account: null,
+    conditions: [],
+    when: "starting",
+    lead: 5,
+  };
+  withTriggers({ papers: { ...mail, trigger: starting } });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /An event that starts before then is left out/);
+  withTriggers({
+    papers: mailView({ app: { lastLook: ago(MIN), last: null, skipped: null, lost: { at: ago(MIN), count: 1 } } }),
+  });
+  await act(() => loadRoutineTriggers());
+  assert.match(editor().textContent, /1 e-mail couldn't be read/);
+  assert.doesNotMatch(listRow("papers").textContent, /Blocked/, "it goes on by itself");
 });
 
 const title = (id: string) => useApp.getState().tasks.find((one) => one.id === id)!.title;

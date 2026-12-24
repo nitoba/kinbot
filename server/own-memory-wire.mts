@@ -58,13 +58,14 @@ export function createMemorySide({
   };
 }
 
+type ListedRoutine = { id: string; projectId?: string | null; threadId?: string | null };
 /**
  * T3's routines that post to a conversation, of one project. `listed`: the list as T3 last sent it, null while it hasn't yet, which isn't
  * having none: then T3 is asked, and this fails when it doesn't answer.
  */
-export function routinesFrom<T extends { id: string; projectId?: string | null; threadId?: string | null }>(
-  listed: () => readonly T[] | null,
-  ask: () => Promise<readonly T[]>,
+export function routinesFrom(
+  listed: () => readonly ListedRoutine[] | null,
+  ask: () => Promise<readonly ListedRoutine[]>,
 ) {
   return async (projectId: string | null): Promise<{ id: string; threadId: string }[]> =>
     (listed() ?? (await ask())).flatMap((task) =>

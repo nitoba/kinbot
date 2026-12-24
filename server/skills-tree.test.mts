@@ -273,6 +273,10 @@ test("a text that runs a command as it is opened, and a program with no extensio
   assert.deepEqual(await changeNotes(already, later, await diffTrees(already, later)), []);
 });
 
+const zip = (...names: string[]) => [
+  ...Buffer.from("PK\u0003\u0004\u0014\u0000"),
+  ...Buffer.from(names.join("\u0000")),
+];
 test("what is neither text nor a picture is a program, whatever it is called", async (t) => {
   const dir = folder(t, {
     "SKILL.md": "# x\n`Hi!` and `bye`\n",
@@ -286,6 +290,29 @@ test("what is neither text nor a picture is a program, whatever it is called", a
   put("letters.ttf", 0, 1, 0, 0, 0, 0x0f);
   const quiet = await describeRuns(dir, await readTree(dir), none);
   assert.deepEqual([quiet.scripts.names, quiet.inline, quiet.partial], [[], [], false]);
+  // A document, a song and a text written in older letters are no programs; a document with macros, or a program named as one, is.
+  put("model.docx", ...zip("[Content_Types].xml", "word/document.xml"));
+  put("sheet.xlsx", ...zip("docProps/app.xml", "xl/workbook.xml"));
+  put("deck.pptx", ...zip("_rels/.rels"));
+  put("song.mp3", ...Buffer.from("ID3\u0003\u0000"), 0xff, 0xfb);
+  put("raw.mp3", 0xff, 0xfb, 0x90, 0, 0, 1);
+  put("old.csv", ...Buffer.from("descrição;preço\n", "latin1"));
+  put("old.txt", ...Buffer.from("ação\n", "latin1"));
+  put("wide.csv", 0xff, 0xfe, ...Buffer.from("descrição;preço\r\n", "utf16le"));
+  put("wide-be.csv", 0xfe, 0xff, ...Buffer.from("ação\n", "utf16le").swap16());
+  const documents = await describeRuns(dir, await readTree(dir), none);
+  assert.deepEqual([documents.scripts.names, documents.inline], [[], []]);
+  put("wide.md", 0xff, 0xfe, ...Buffer.from("Now: !`date`\n", "utf16le"));
+  assert.deepEqual((await describeRuns(dir, await readTree(dir), none)).inline, ["wide.md"], "read in its own letters");
+  put("macros.docm", ...zip("[Content_Types].xml", "word/vbaProject.bin"));
+  put("macros.xlsm", ...zip("[Content_Types].xml", "xl/workbook.xml"));
+  put("tool.docx", ...zip("META-INF/MANIFEST.MF", "word/x.class"));
+  put("fake.xlsx", 0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0);
+  put("wide.bin", 0xff, 0xfe, 1, 0, 2, 0);
+  const macros = ["fake.xlsx", "macros.docm", "macros.xlsm", "tool.docx", "wide.bin"];
+  assert.deepEqual((await describeRuns(dir, await readTree(dir), none)).scripts.names.toSorted(), macros);
+  for (const name of macros) rmSync(path.join(dir, name));
+
   const elf = [0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0, 0];
   for (const name of ["tool", "logo2.png", "notes.md", "data.bin"]) put(name, ...elf);
   for (const name of ["a.exe", "b.jar", "c.so", "d.pyz", "e.tsx", "f.awk", "g.command", "Makefile"])

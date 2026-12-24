@@ -1,6 +1,15 @@
 // T3's tools for an isolated bot, through the gateway: what each bot reaches, with a T3 made up here (docs/design/ISOLATION.md).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  promises as fs,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,7 +17,10 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import type { GuestTurn } from "./guest-turn-tools.mts";
+import { createReceiptStore } from "./receipt-store.mts";
+import { createReceipts } from "./receipts.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
+import { callKey } from "./tool-gate.mts";
 import { rewriteLine } from "./t3-tools-relay.mts";
 import { checkT3Call, filterT3Result, filterT3Tools } from "./t3-tools-rules.mts";
 import { needsSandboxHost } from "./test-platform.mts";
@@ -813,6 +825,49 @@ test("a server's list in pages is read whole for the bot's levels, and each page
   ]);
   await (await send({ method: "tools/call", params: { name: "two" } })).text();
   assert.deepEqual(whole, [["one", "two"]]);
+});
+
+test("what a bot does in one of the owner's servers is taken down, from the conversation T3 says, and what a person approved isn't", async (t) => {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-up-receipt-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = createReceiptStore({ dir });
+  const asked: unknown[] = [];
+  let yes = new Set<string>();
+  const s = await serve(t, undefined, {
+    upGate: { server: async () => (yes.size ? { yes } : null), saw: async () => {} },
+    receipts: createReceipts({
+      store,
+      facts: async () => ({ appName: "notes", tool: null }),
+      origin: async (_slug, threadId) => (
+        asked.push(threadId),
+        [{ threadId: threadId!, rooms: [], privateChat: false }]
+      ),
+    }),
+  });
+  await s.open({ up: ["notes"] });
+  const send = async (name: string) =>
+    (
+      await s.post(`${s.base}/up/notes`, TOKEN, {
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name, arguments: { a: 1 } },
+      })
+    ).text();
+  await send("create_note");
+  await send("get_note");
+  yes = new Set([callKey({ app: "mcp:notes", tool: "delete_note", input: { a: 1 } })]);
+  await send("delete_note");
+  for (let tries = 0; (await store.read("alpha")).lines[0]?.outcome !== "done"; tries++) {
+    assert.ok(tries < 500, "its answer was never seen");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const { lines } = await store.read("alpha");
+  assert.deepEqual(
+    lines.map((line) => [line.app.id, line.tool, line.from?.[0]?.threadId]),
+    [["mcp:notes", "create_note", "a-main"]],
+  );
+  assert.deepEqual([...new Set(asked)], ["a-main"]);
 });
 
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {

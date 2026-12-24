@@ -37,7 +37,7 @@ function desk(file = path.join(testDir("person-words-"), "marks.json")) {
   const open = () => createPersonMarks({ file, log: () => {} });
   let marks = open();
   const save = (text: string, by: string | null, work = async () => void (it.now = text)) =>
-    marks.writing([{ what, text }], by, async () => it.now, work);
+    marks.writing([{ what, text, was: it.now }], by, async () => it.now, work);
   return Object.assign(it, {
     save,
     writer: () => marks.writer(what, it.now),
@@ -114,6 +114,25 @@ test("of two saves at once the one that stays keeps its person, in any order", a
     it.restart();
     assert.equal(it.writer(), last);
   }
+});
+
+test("her own words saved again, landing after the owner wrote others, are still hers", async () => {
+  const it = desk();
+  await it.save("de Ana", "Ana");
+  const gate: { land?: () => void } = {};
+  const again = it.save("de Ana", "Bia", async () => {
+    await new Promise<void>((resolve) => (gate.land = resolve));
+    it.now = "de Ana";
+  });
+  await it.save("do dono", null);
+  assert.equal(it.writer(), null);
+  while (!gate.land) await new Promise((resolve) => setImmediate(resolve));
+  gate.land();
+  await again;
+  assert.equal(it.writer(), "Ana");
+  await it.save("do dono", null);
+  await it.save("do dono", "Ana");
+  assert.equal(it.writer(), null, "the owner's words sent back are the owner's");
 });
 
 test("damaged marks count for every word there is, until the owner writes it", async () => {

@@ -7146,7 +7146,7 @@ const botRoutes = () =>
       }),
     writes: async (req, slug, words, save) =>
       personMarks.writing(
-        words.map(({ what, text }) => ({ what: `bot:${slug}:${what}`, text })),
+        words.map(({ what, ...text }) => ({ what: `bot:${slug}:${what}`, ...text })),
         askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
         async (what) => (await getBot(slug))?.[what.endsWith(":name") ? "name" : "label"] ?? null,
         save,

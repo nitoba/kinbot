@@ -242,7 +242,7 @@ export function PhoneHeader({
   const waits = !!useReserveThread(threadId)?.waiting && live.kind === "failed"; // (#423) its message is kept: no failure
   const line =
     statusText ||
-    (waits ? t("reserve.waitLine") : phoneLine(live)) ||
+    (waits ? t("reserve.phoneWait") : phoneLine(live)) ||
     (reserve && t("reserve.phoneLine", { model: reserve }));
   const startChat = async () => {
     if (creating) return;

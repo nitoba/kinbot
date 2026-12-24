@@ -133,6 +133,7 @@ export const EN_RESERVE = {
   "reserve.badge": "Reserve",
   "reserve.line": "On the reserve model",
   "reserve.waitLine": "Waiting for the plan",
+  "reserve.phoneWait": "waiting for the plan",
   "reserve.phoneLine": "on the reserve, {model}",
   "reserve.room.on": "{names} {count, plural, one {is} other {are}} on the reserve",
   "reserve.room.waiting": "{names} {count, plural, one {waits} other {wait}} for the plan to come back {when}.",

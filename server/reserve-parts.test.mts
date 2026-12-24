@@ -178,7 +178,7 @@ test("the model guard leaves a conversation on its reserve, and still puts back 
     dispatch: async (command) => sent.push(command),
     upsert: async (task) => upserts.push(task),
     projection: async () => null,
-    standIn: async () => (away ? gpt : null),
+    standIn: async () => (away ? { on: gpt, from: opus } : null),
   });
   const thread = { id: "kinbot-routine:1", projectId: "p", modelSelection: gpt };
   guard.noticeShell({ kind: "thread", thread });
@@ -192,6 +192,41 @@ test("the model guard leaves a conversation on its reserve, and still puts back 
   await guard.noticeTasks(tasks);
   assert.equal(sent.length, 1);
   assert.deepEqual(upserts[0].modelSelection, opus);
+});
+
+test("a reserve the bot may no longer use: the guard puts back the model it left, not the bot's usual one", async (t) => {
+  const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-reserve-guard-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sonnet = { instanceId: "claude", model: "sonnet" };
+  const gpt = { instanceId: "codex", model: "gpt" };
+  const sent: any[] = [];
+  const guard = createModelGuard({
+    pins: createPinStore({ file: path.join(dir, "pins.json") }),
+    ownsProject: async () => ({ slug: "atlas", mainThreadId: "main" }),
+    catalog: async () => ({
+      providers: [
+        { instanceId: "claude", enabled: true, models: [{ slug: "sonnet" }, { slug: "opus" }] },
+        { instanceId: "codex", enabled: false, models: [{ slug: "gpt" }] },
+      ],
+      preferences: {},
+    }),
+    dispatch: async (command) => sent.push(command),
+    upsert: async () => {},
+    projection: async () => null,
+    standIn: async () => ({ on: gpt, from: sonnet }),
+  });
+  guard.noticeShell({
+    kind: "snapshot",
+    snapshot: {
+      projects: [{ id: "p", defaultModelSelection: { instanceId: "claude", model: "opus" } }],
+      threads: [{ id: "main", projectId: "p", modelSelection: gpt }],
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(
+    sent.map((command) => command.modelSelection),
+    [sonnet],
+  );
 });
 
 test("when it comes back, as people say it", () => {

@@ -39,7 +39,17 @@ import {
   type ReserveView,
   type ReserveWhy,
 } from "../shared/reserve.mts";
-import { continueText, routineOf, stoppedWork, type StoppedProjection } from "./reserve-continue.mts";
+import {
+  continueText,
+  helpersIn,
+  helpersOf,
+  routineOf,
+  stoppedWork,
+  type HelperWork,
+  type StoppedProjection,
+  type StoppedWork,
+} from "./reserve-continue.mts";
+import type { StandIn } from "./model-guard.mts";
 import { addEvent, type Kept, type Move, type ReserveStore } from "./reserve-store.mts";
 
 const CONFIG_FRESH_MS = 5_000;
@@ -47,6 +57,11 @@ const LIMITS_EVERY_MS = 5 * 60_000;
 const LIMITS_CLOSE_EVERY_MS = 60_000;
 /** A routine is moved this long before its time: long enough for one look (every 30 s) to always fall inside. */
 const ROUTINE_LEAD_MS = 75_000;
+/** The usage ledger reads T3 every 15 minutes: an account's conversations of this last while are read apart from it. */
+const LEDGER_LAG_MS = 20 * 60_000;
+/** A reserve that can't take over is said again after this long, when nothing else happened in the conversation. */
+const TOLD_FOR_MS = 24 * 3_600_000;
+const MAX_HELPERS = 50;
 const RUNNING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 export type ReserveOwner = { slug: string; adopted?: boolean; mainThreadId?: string | null };
@@ -63,6 +78,7 @@ type Shell = {
   updatedAt?: string | null;
   archivedAt?: string | null;
   tags?: readonly string[] | null;
+  createdBy?: string | null;
   lineage?: { parentThreadId?: string | null; relationshipToParent?: string | null } | null;
 };
 type ShellEvent = {
@@ -139,10 +155,12 @@ export function createReserve(deps: ReserveDeps) {
   const changed = () => deps.changed?.();
   const threads = new Map<string, Shell>();
   let tasks: readonly ReserveTask[] = [];
+  let tasksSeen = false;
   /** Conversations a message of this file is being sent to: its own send isn't looked at again. */
   const sending = new Set<string>();
   const refreshed = new Map<string, number>();
-  const told = new Set<string>();
+  /** Conversations looked at once for the moved routine that may have opened them (`bornMoved`), by their run. */
+  const lookedAt = new Map<string, string>();
   let config: { at: number; value: readonly PlanProvider[] } | null = null;
 
   const queues = new Map<string, Promise<unknown>>();
@@ -178,20 +196,22 @@ export function createReserve(deps: ReserveDeps) {
     const problem = choiceProblem(find(from.instanceId), choice, all, deps.isolated());
     if (problem) return { ok: false, problem };
     if (!(await deps.verdict(bot, choice.model)).ok) return { ok: false, problem: "not-allowed" };
+    const plan = await reading(choice.model);
     if (paidByUse(find(choice.model.instanceId)!)) {
+      if (plan.out) return { ok: false, problem: "out" }; // the account itself refused a moment ago
       if (!choice.limit) return { ok: false, problem: "needs-limit" };
       const [used, limit] = [await deps.paidUse(choice.model.instanceId, choice.model.model), await deps.usd(choice)];
       if (used.unpriced) return { ok: false, problem: "no-price" };
       if (used.usd >= limit) return { ok: false, problem: "out" };
       return { ok: true };
     }
-    const plan = await reading(choice.model);
     // Another model of the same account shares what is left: worth it only when a window of its own is what ran out.
     const spent = choice.model.instanceId === from.instanceId ? nearEnd(plan, (await store.settings()).at) : plan.out;
     return spent ? { ok: false, problem: "out" } : { ok: true };
   }
 
   const busy = (thread: Shell) => !!thread.activeRunId || RUNNING.has(thread.status ?? "");
+  const recent = (thread: Shell) => now() - Date.parse(thread.updatedAt ?? "") < LEDGER_LAG_MS;
   const ownModel = (thread: Shell, move?: Move) => move?.from ?? parseModelSelection(thread.modelSelection);
   const event = (threadId: string, entry: ReserveEvent) =>
     store.change((state) => addEvent(state, threadId, entry)).then(changed);
@@ -213,13 +233,16 @@ export function createReserve(deps: ReserveDeps) {
     const known = threads.get(thread.id);
     if (known) threads.set(thread.id, { ...known, modelSelection: model });
   }
+  /** The model T3 holds for a conversation now; null when it can't be asked. */
+  const heldBy = async (threadId: string) =>
+    parseModelSelection((await deps.projection(threadId).catch(() => null))?.thread?.modelSelection);
 
   /** Puts an idle conversation on the reserve. The move is saved before T3 hears of it, and undone when T3 refuses. */
   async function go(
     thread: Shell,
     bot: string,
     from: ModelSelection,
-    to: ModelSelection,
+    { model: to, limit }: ReserveChoice,
     why: ReserveWhy,
     plan: PlanReading,
     runId?: string,
@@ -236,6 +259,7 @@ export function createReserve(deps: ReserveDeps) {
       renewsAt: plan.renewsAt,
       answers: 0,
       ...(pinned ? { pinned } : {}),
+      ...(limit ? { limit } : {}),
     };
     await store.change((state) => {
       state.moves[thread.id] = move;
@@ -244,12 +268,19 @@ export function createReserve(deps: ReserveDeps) {
     try {
       await setModel(thread, to);
     } catch (error) {
-      await store.change((state) => void delete state.moves[thread.id]);
+      // The answer may be all that was lost: T3 on the reserve with no record of it would never come back.
+      const held = await heldBy(thread.id);
+      if (sameModel(held, to)) return went(thread, move, why, runId);
       if (pinned) await deps.pins.release(pinned, from);
+      await store.change((state) => void delete state.moves[thread.id]);
       log(`reserve: ${thread.id} couldn't go to ${to.model}: ${(error as Error).message}`);
       await event(thread.id, { id: randomUUID(), at: since, kind: "failed", from, to, problem: "refused" });
       return false;
     }
+    return went(thread, move, why, runId);
+  }
+  async function went(thread: Shell, move: Move, why: ReserveWhy, runId?: string) {
+    const { from, to, since, renewsAt } = move;
     await store.change((state) => {
       move.step = "there";
       addEvent(state, thread.id, {
@@ -259,7 +290,7 @@ export function createReserve(deps: ReserveDeps) {
         from,
         to,
         why,
-        renewsAt: plan.renewsAt,
+        renewsAt,
         ...(runId ? { runId } : {}),
       });
     });
@@ -271,7 +302,15 @@ export function createReserve(deps: ReserveDeps) {
   /** Puts a conversation back on its own model, exactly as it was. */
   async function comeBack(thread: Shell, move: Move, why: BackWhy, silent = false) {
     await store.change(() => void (move.step = "returning"));
-    await setModel(thread, move.from);
+    try {
+      await setModel(thread, move.from);
+    } catch (error) {
+      if (!sameModel(await heldBy(thread.id), move.from)) {
+        await store.change(() => void (move.step = "there"));
+        throw error;
+      }
+    }
+    if (move.pinned) await deps.pins.release(move.pinned, move.from);
     await store.change((state) => {
       delete state.moves[thread.id];
       if (!silent)
@@ -285,15 +324,19 @@ export function createReserve(deps: ReserveDeps) {
           why,
         });
     });
-    if (move.pinned) await deps.pins.release(move.pinned, move.from);
     changed();
   }
 
-  /** Says once per move of the plan why its reserve didn't take over. */
+  /** Says once why the plan's reserve didn't take over. */
   async function tellProblem(threadId: string, from: ModelSelection, choice: ReserveChoice, problem: ReserveProblem) {
-    const key = `${threadId}\n${choice.model.instanceId}\n${problem}`;
-    if (told.has(key)) return;
-    told.add(key);
+    const last = (await store.state()).events[threadId]?.at(-1);
+    if (
+      last?.kind === "failed" &&
+      last.problem === problem &&
+      sameModel(last.to, choice.model) &&
+      now() - last.at < TOLD_FOR_MS
+    )
+      return;
     await event(threadId, { id: randomUUID(), at: now(), kind: "failed", from, to: choice.model, problem });
   }
 
@@ -329,12 +372,24 @@ export function createReserve(deps: ReserveDeps) {
         thread,
         owner.slug,
         from,
-        choice.model,
+        choice,
         plan.out ? { kind: "stopped" } : { kind: "percent", percent: plan.percent! },
         plan,
       );
     else if (can.problem !== "out" && can.problem !== "same-model")
       await tellProblem(thread.id, from, choice, can.problem);
+  }
+
+  /** A conversation made a moment ago gets its first message before T3's shell shows it here: T3's own record says what it is. */
+  async function justMade(threadId: string): Promise<Shell | null> {
+    if (!(await store.settings()).on) return null;
+    const made = await deps.projection(threadId).catch(() => null);
+    if (!made?.thread?.projectId || made.runs?.length || threads.has(threadId)) return threads.get(threadId) ?? null;
+    const { projectId, modelSelection, tags } = made.thread;
+    const thread: Shell = { id: threadId, projectId, modelSelection, tags };
+    threads.set(threadId, thread);
+    await bornBeside(thread);
+    return thread;
   }
 
   /** Has T3 not send its own "Continue where you left off." for this run. */
@@ -362,14 +417,16 @@ export function createReserve(deps: ReserveDeps) {
   async function sendOn({ threadId, bot, runId, confirmed }: Send) {
     const thread = threads.get(threadId);
     if (!thread) return;
-    const work = stoppedWork(await deps.projection(thread.id), runId);
+    const work = await workOf(thread.id, await deps.projection(thread.id), runId);
     const model = parseModelSelection(threads.get(thread.id)?.modelSelection ?? thread.modelSelection);
     const text = continueText(work, confirmed);
     const id = continueId(runId);
     sending.add(thread.id);
     try {
-      await deps.withAccess(bot, thread.id, () =>
-        deps.dispatch({
+      await deps.withAccess(bot, thread.id, async () => {
+        // Somebody wrote again, or took it back, while it waited for the bot's queue: it isn't sent after that.
+        if ((await store.state()).kept[threadId]?.runId !== runId) return;
+        await deps.dispatch({
           commandId: id,
           type: "message.dispatch",
           threadId: thread.id,
@@ -379,8 +436,8 @@ export function createReserve(deps: ReserveDeps) {
           createdBy: "agent",
           creationSource: "server",
           dispatchMode: { type: "queue_after_active" },
-        }),
-      );
+        });
+      });
     } finally {
       sending.delete(thread.id);
     }
@@ -388,6 +445,19 @@ export function createReserve(deps: ReserveDeps) {
       if (state.kept[threadId]?.runId === runId) delete state.kept[threadId];
     });
     changed();
+  }
+  /** What a stopped answer had done, its helpers' work included. */
+  async function workOf(threadId: string, projection: StoppedProjection | null, runId: string): Promise<StoppedWork> {
+    const helpers = new Map<string, HelperWork>();
+    const left = helpersOf(projection, runId);
+    for (let id = left.shift(); id !== undefined && helpers.size < MAX_HELPERS; id = left.shift()) {
+      if (helpers.has(id) || id === threadId) continue;
+      const shell = threads.get(id);
+      const seen = await deps.projection(id).catch(() => null);
+      helpers.set(id, { projection: seen, working: !!shell && busy(shell) });
+      left.push(...helpersIn(seen));
+    }
+    return stoppedWork(projection, runId, helpers);
   }
   /** `work` under the conversation's queue, then what it says to send. */
   const thenSend = async (threadId: string, work: () => Promise<Send | null | undefined | void>) => {
@@ -429,8 +499,9 @@ export function createReserve(deps: ReserveDeps) {
     if (!owner || !current || !from) return "none";
     const resetAt = Date.parse(thread.usageLimitResetAt ?? "");
     await store.change((now_) => {
+      // A time already past says nothing: believed, plan and reserve would hand the answer to each other without end.
       if (thread.lastErrorClass === "usage_limit")
-        now_.seen[seenKey(current)] = { at: now(), until: Number.isFinite(resetAt) ? resetAt : null };
+        now_.seen[seenKey(current)] = { at: now(), until: resetAt > now() ? resetAt : null };
       delete now_.held[thread.id];
     });
     const never = choiceFor(settings, owner.slug, from.instanceId) === "never";
@@ -440,18 +511,20 @@ export function createReserve(deps: ReserveDeps) {
     const routine = routineOf(projection, runId);
     if (routine && deps.personsRoutine?.(routine)) return "none";
     await takeOverFromT3(thread, runId);
-    const work = stoppedWork(projection, runId);
+    const work = await workOf(thread.id, projection, runId);
     const plan = await reading(from);
     const cut = work.unsure.length > 0; // nothing moves until a person says it goes on
     let place: "here" | "none" = "none";
     if (cut) place = "none";
     else if (move && !plan.out) {
-      await comeBack(thread, move, "reserve-out");
-      place = "here";
+      // T3 can refuse for a moment (work in the background): the message is kept, and `release` tries again.
+      place = await comeBack(thread, move, "reserve-out").then(
+        () => "here" as const,
+        (error) => (swallow(thread.id)(error), "none" as const),
+      );
     } else if (!move && choice) {
       const can = await usable(owner.slug, from, choice);
-      if (can.ok && (await go(thread, owner.slug, from, choice.model, { kind: "stopped" }, plan, runId)))
-        place = "here";
+      if (can.ok && (await go(thread, owner.slug, from, choice, { kind: "stopped" }, plan, runId))) place = "here";
       else if (!can.ok && can.problem !== "out" && can.problem !== "same-model")
         await tellProblem(thread.id, from, choice, can.problem);
     }
@@ -497,10 +570,7 @@ export function createReserve(deps: ReserveDeps) {
     } else {
       const choice = ruleFor(settings, kept.bot, from);
       if (!choice || !(await usable(kept.bot, from, choice)).ok) return;
-      if (
-        !move &&
-        !(await go(thread, kept.bot, from, choice.model, { kind: "stopped" }, await reading(from), kept.runId))
-      )
+      if (!move && !(await go(thread, kept.bot, from, choice, { kind: "stopped" }, await reading(from), kept.runId)))
         return;
     }
     return toSend(threadId, kept.bot, kept.runId);
@@ -548,8 +618,12 @@ export function createReserve(deps: ReserveDeps) {
     const plan = await reading(from);
     const can = choice ? await usable(owner.slug, from, choice) : null;
     if (move) {
-      if (can?.ok && sameChoice({ model: move.to }, choice!) && !renewed(plan, settings.at, move.renewsAt, now()))
-        return;
+      if (can?.ok && sameChoice({ model: move.to }, choice!) && !renewed(plan, settings.at, move.renewsAt, now())) {
+        if (move.step === "there") return;
+        await deps.setTaskModel(task.id, move.to); // T3 didn't answer, or the gateway stopped, half way
+        await store.change(() => void (move.step = "there"));
+        return changed();
+      }
       await store.change(() => void (move.step = "returning"));
       await deps.setTaskModel(task.id, move.from);
       if (move.adopted) await deps.pins.release(task.id, move.from);
@@ -567,6 +641,7 @@ export function createReserve(deps: ReserveDeps) {
         renewsAt: plan.renewsAt,
         percent: plan.percent,
         adopted,
+        ...(choice.limit ? { limit: choice.limit } : {}),
       };
     });
     await deps.setTaskModel(task.id, choice.model);
@@ -582,10 +657,15 @@ export function createReserve(deps: ReserveDeps) {
         })
       : serial(`task:${task.id}`, () => settleTask(task));
 
-  /** A conversation a moved routine just opened was born on the reserve: it has its own model to go back to. */
+  /**
+   * A conversation a moved routine just opened was born on the reserve: it has its own model to go back to. T3 may show it before
+   * its run, so it is looked at when the run shows too.
+   */
   async function bornMoved(thread: Shell) {
     const state = await store.state();
-    if (state.moves[thread.id] || !Object.keys(state.tasks).length) return;
+    if (state.moves[thread.id] || state.events[thread.id] || !Object.keys(state.tasks).length) return;
+    const looked = thread.latestRunId ?? "";
+    if (lookedAt.get(thread.id) === looked) return;
     const current = parseModelSelection(thread.modelSelection);
     const candidates = tasks.filter(
       (task) =>
@@ -593,25 +673,77 @@ export function createReserve(deps: ReserveDeps) {
     );
     if (!candidates.length) return;
     const runs = (await deps.projection(thread.id))?.runs ?? [];
-    const task = candidates.find((entry) =>
-      runs.some((run) => run.userMessageId?.startsWith(`scheduled-task-message:${entry.id}:`)),
+    if (runs.length) lookedAt.set(thread.id, looked);
+    const [born] = runs;
+    const task = candidates.find(
+      (entry) =>
+        born?.userMessageId?.startsWith(`scheduled-task-message:${entry.id}:`) &&
+        !(Date.parse(born.requestedAt ?? "") < state.tasks[entry.id]!.since), // an older one is on this model by hand
     );
     const owner = await ownerOf(thread);
     if (!task || !owner) return;
-    const { from, to, since, renewsAt } = state.tasks[task.id]!;
+    const { from, to, since, renewsAt, limit } = state.tasks[task.id]!;
     await store.change((saved) => {
-      saved.moves[thread.id] = { bot: owner.slug, from, to, step: "there", since, renewsAt, answers: 0 };
+      saved.moves[thread.id] = {
+        bot: owner.slug,
+        from,
+        to,
+        step: "there",
+        since,
+        renewsAt,
+        answers: 0,
+        ...(limit ? { limit } : {}),
+      };
     });
     changed();
+  }
+
+  /**
+   * A conversation made from one that is on its reserve (a side chat, one a bot opened) starts on that model. It belongs to the
+   * reserve too: without a record it would stay there for good, and on an account paid by use past its limit.
+   */
+  async function bornBeside(thread: Shell) {
+    const { moves, tasks: away } = await store.state();
+    if (moves[thread.id] || thread.lineage?.relationshipToParent === "subagent") return;
+    const current = parseModelSelection(thread.modelSelection);
+    // Without a parent T3 says only who made it: a person's choice of that same model stays, and what a moved routine may have
+    // opened is for `bornMoved`, which knows the routine's own model.
+    const routine = tasks.some(
+      (task) => task.projectId === thread.projectId && away[task.id] && sameModel(away[task.id]!.to, current),
+    );
+    const made = thread.createdBy === "agent" && !routine ? Object.values(moves) : [];
+    const beside = [moves[thread.lineage?.parentThreadId ?? ""], ...made].filter(
+      (move) => !!move && sameModel(move.to, current),
+    );
+    const owner = beside.length ? await ownerOf(thread) : null;
+    const from = beside.find((move) => move!.bot === owner?.slug);
+    if (!from) return;
+    const { pinned: _its, lastRun: _run, ...move } = from;
+    await store.change((saved) => void (saved.moves[thread.id] = { ...move, step: "there", answers: 0 }));
+    changed();
+  }
+
+  /** The same for a routine a bot made while it was on its reserve: T3 gives it the model of the conversation that made it. */
+  async function madeBeside(task: ReserveTask) {
+    const { moves, tasks: away } = await store.state();
+    const stored = parseModelSelection(task.modelSelection);
+    const beside = Object.values(moves).filter((move) => sameModel(move.to, stored));
+    if (!beside.length || away[task.id] || !task.projectId) return;
+    const owner = await deps.ownerOf(task.projectId);
+    const move = beside.find((entry) => entry.bot === owner?.slug);
+    if (move) await deps.setTaskModel(task.id, move.from);
   }
 
   async function noticeThread(thread: Shell, before: Shell | undefined, first: boolean): Promise<Send | void> {
     const state = await store.state();
     if (!(await store.settings()).on && !state.moves[thread.id]) return;
+    if (!before && !first) await bornBeside(thread);
     if (before) {
       const send = await chosenByHand(thread, parseModelSelection(before.modelSelection));
       if (send) return send;
-    } else if (!first) await bornMoved(thread);
+    }
+    // Its first run, or one that began while the gateway was away.
+    if (!before?.latestRunId || before.latestRunId === thread.latestRunId) await bornMoved(thread);
     const move = state.moves[thread.id];
     const run = thread.activeRunId;
     if (move && run && run !== move.lastRun && sameModel(parseModelSelection(thread.modelSelection), move.to)) {
@@ -629,8 +761,10 @@ export function createReserve(deps: ReserveDeps) {
     if (!(stoppedAt >= state.onSince)) return;
     // A helper reports to the bot that called it, and a room's turn waits for its own members (`goOn`).
     if (thread.lineage?.relationshipToParent === "subagent" || (await deps.inRoom(thread.id))) return;
-    if ((await handleStop(thread, stoppedRun, true)) === "go")
-      return toSend(thread.id, (await ownerOf(thread))!.slug, stoppedRun);
+    const outcome = await handleStop(thread, stoppedRun, true);
+    if (outcome === "go") return toSend(thread.id, (await ownerOf(thread))!.slug, stoppedRun);
+    // It stopped for good: a reserve chosen later never wakes it up.
+    if (outcome === "none") await store.change((saved) => void saved.stopped.push(stoppedRun));
   }
 
   /** A stop of the gateway in the middle of a move: what T3 holds says how far it got. */
@@ -641,11 +775,14 @@ export function createReserve(deps: ReserveDeps) {
     const current = parseModelSelection(thread.modelSelection);
     if (sameModel(current, move.to)) {
       if (move.step === "going") await store.change(() => void (move.step = "there"));
-      if (move.step === "returning" && !busy(thread)) await comeBack(thread, move, "renewed");
+      if (move.step === "returning") {
+        if (busy(thread)) await store.change(() => void (move.step = "there"));
+        else await comeBack(thread, move, "renewed");
+      }
     } else {
       // Never got there, was already back, or somebody chose another model while the gateway was away: the record is over.
-      await store.change((saved) => void delete saved.moves[thread.id]);
       if (move.pinned) await deps.pins.release(move.pinned, move.from);
+      await store.change((saved) => void delete saved.moves[thread.id]);
       changed();
     }
   }
@@ -657,10 +794,11 @@ export function createReserve(deps: ReserveDeps) {
     const used = new Set<string>(
       Object.values(state.moves).flatMap((move) => [move.from.instanceId, move.to.instanceId]),
     );
-    for (const id of Object.keys(settings.plans)) used.add(id);
+    for (const [id, choice] of Object.entries(settings.plans)) used.add(id).add(choice.model.instanceId);
+    for (const own of Object.values(settings.bots)) if (own.mode === "own") used.add(own.choice.model.instanceId);
     for (const thread of threads.values()) {
       const id = parseModelSelection(thread.modelSelection)?.instanceId;
-      if (id && busy(thread)) used.add(id);
+      if (id && (busy(thread) || recent(thread))) used.add(id);
     }
     const all = await providers();
     for (const id of used) {
@@ -681,6 +819,7 @@ export function createReserve(deps: ReserveDeps) {
   /** The money accepted for a reserve is a limit: an answer that reaches it stops there. */
   async function watchPaid() {
     const state = await store.state();
+    const { money } = state;
     const settings = await store.settings();
     const root = (thread: Shell): string => {
       let id = thread.id;
@@ -691,34 +830,40 @@ export function createReserve(deps: ReserveDeps) {
       }
       return id;
     };
-    const over = new Map<string, boolean>();
+    const costs = new Map<string, PaidUse>();
     for (const thread of threads.values()) {
       if (!busy(thread)) continue;
       const move = state.moves[root(thread)];
-      const choice = move && choiceFor(settings, move.bot, move.from.instanceId);
-      if (!move || !choice || choice === "never" || !choice.limit) continue;
+      if (!move) continue;
+      const choice = choiceFor(settings, move.bot, move.from.instanceId);
+      // A choice changed or taken away in the middle of an answer: the limit it went with still holds.
+      const same = choice && choice !== "never" && sameChoice(choice, { model: move.to });
+      const accepted = (same && choice.limit) || move.limit;
+      if (!accepted) continue;
       const { instanceId, model } = move.to;
       if (parseModelSelection(thread.modelSelection)?.instanceId !== instanceId) continue;
       const key = `${instanceId}/${model}`;
-      if (!over.has(key)) {
-        const [used, limit] = [await deps.paidUse(instanceId, model), await deps.usd(choice)];
-        over.set(key, used.unpriced || used.usd >= limit);
-      }
-      if (!over.get(key)) continue;
+      const used = costs.get(key) ?? (await deps.paidUse(instanceId, model));
+      costs.set(key, used);
+      if (!used.unpriced && used.usd < (await deps.usd({ model: move.to, limit: accepted }))) continue;
       const runId = thread.activeRunId ?? thread.latestRunId;
       log(`reserve: ${thread.id} reached the money accepted for ${key}; stopped`);
+      // Written down first: a gateway that stops here still knows the answer has to go on.
+      if (root(thread) === thread.id && runId && money[thread.id] !== runId)
+        await store.change((saved) => void (saved.money[thread.id] = runId));
       await deps.dispatch({ type: "thread.stop", threadId: thread.id, stopDelegatedTasks: true });
-      if (root(thread) === thread.id && runId) stoppedForMoney.set(thread.id, runId);
     }
   }
-  /** Answers stopped by `watchPaid`, which go on (or wait) once T3 says they ended. */
-  const stoppedForMoney = new Map<string, string>();
+  const moneyDone = (threadId: string) => store.change((saved) => void delete saved.money[threadId]);
+  /** Answers stopped by `watchPaid` go on (or wait) once T3 says they ended. */
   async function afterMoney() {
-    for (const [threadId, runId] of stoppedForMoney) {
+    for (const [threadId, runId] of Object.entries((await store.state()).money)) {
       const thread = threads.get(threadId);
       if (!thread || busy(thread)) continue;
-      stoppedForMoney.delete(threadId);
-      if (await deps.inRoom(threadId)) continue;
+      // A room's turn asks by itself (`goOn`); what it didn't ask about is over when another run came.
+      if ((await deps.inRoom(threadId)) && thread.latestRunId === runId) continue;
+      await moneyDone(threadId);
+      if (thread.latestRunId !== runId) continue;
       await thenSend(threadId, async () => {
         if ((await handleStop(thread, runId, true)) === "go")
           return toSend(threadId, (await ownerOf(thread))!.slug, runId);
@@ -732,7 +877,7 @@ export function createReserve(deps: ReserveDeps) {
     for (let tries = 0; tries < 10; tries++) {
       const thread = threads.get(threadId);
       if (thread?.latestRunId === runId && !busy(thread))
-        return thread.lastErrorClass === "usage_limit" || stoppedForMoney.get(threadId) === runId;
+        return thread.lastErrorClass === "usage_limit" || (await store.state()).money[threadId] === runId;
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     return false;
@@ -751,9 +896,10 @@ export function createReserve(deps: ReserveDeps) {
       if (shell.kind === "thread.removed" && shell.threadId) {
         const id = shell.threadId;
         threads.delete(id);
+        lookedAt.delete(id);
         void serial(id, () =>
           store.change((state) => {
-            for (const map of [state.moves, state.kept, state.held, state.events]) delete map[id];
+            for (const map of [state.moves, state.kept, state.held, state.money, state.events]) delete map[id];
           }),
         ).catch(swallow(id));
         return;
@@ -771,6 +917,10 @@ export function createReserve(deps: ReserveDeps) {
     noticeTasks(next: readonly ReserveTask[]) {
       const before = new Map(tasks.map((task) => [task.id, task.lastRunAt]));
       tasks = next;
+      const made = tasksSeen ? next.filter((task) => !before.has(task.id) && !task.threadId) : [];
+      tasksSeen = true;
+      for (const task of made)
+        void serial(`task:${task.id}`, () => madeBeside(task)).catch(swallow(`routine ${task.id}`));
       void (async () => {
         const state = await store.state();
         for (const task of next) {
@@ -792,7 +942,7 @@ export function createReserve(deps: ReserveDeps) {
     async beforeAnswer(threadId: string) {
       if (sending.has(threadId)) return;
       await serial(threadId, async () => {
-        const thread = threads.get(threadId);
+        const thread = threads.get(threadId) ?? (await justMade(threadId));
         if (thread) await settle(thread);
       }).catch(swallow(threadId));
     },
@@ -820,7 +970,7 @@ export function createReserve(deps: ReserveDeps) {
     ): Promise<Outcome> {
       let outcome: Outcome = "none";
       if (!(await shellSays(threadId, runId))) return outcome;
-      stoppedForMoney.delete(threadId);
+      await moneyDone(threadId);
       await thenSend(threadId, async () => {
         const thread = threads.get(threadId);
         if (!thread || (await store.state()).stopped.includes(runId)) return;
@@ -830,10 +980,11 @@ export function createReserve(deps: ReserveDeps) {
       });
       return outcome;
     },
-    /** The model a conversation or a routine is on for now, for the model guard to leave alone. */
-    async standIn(id: { threadId: string } | { taskId: string }): Promise<ModelSelection | null> {
+    /** The model a conversation or a routine is on for now, for the model guard to leave alone, and the one it left. */
+    async standIn(id: { threadId: string } | { taskId: string }): Promise<StandIn | null> {
       const state = await store.state();
-      return ("threadId" in id ? state.moves[id.threadId]?.to : state.tasks[id.taskId]?.to) ?? null;
+      const move = "threadId" in id ? state.moves[id.threadId] : state.tasks[id.taskId];
+      return move ? { on: move.to, from: move.from } : null;
     },
     /** "Go back now": the conversation is on its own model until the plan really stops. */
     goBack: (threadId: string) =>
@@ -897,17 +1048,21 @@ export function createReserve(deps: ReserveDeps) {
     async away(): Promise<ReadonlySet<string>> {
       return new Set(Object.keys((await store.state()).moves));
     },
-    /** The conversations answering now on an account. */
-    async runningOn(instanceId: string): Promise<string[]> {
-      const on = (thread: Shell) => parseModelSelection(thread.modelSelection)?.instanceId === instanceId;
-      return [...threads.values()].filter((thread) => busy(thread) && on(thread)).map((thread) => thread.id);
+    /** The conversations answering on an account now, or that did since the ledger last looked. */
+    async recentOn(instanceId: string): Promise<string[]> {
+      const { events } = await store.state();
+      const on = (thread: Shell) =>
+        parseModelSelection(thread.modelSelection)?.instanceId === instanceId ||
+        !!events[thread.id]?.some((entry) => entry.to.instanceId === instanceId);
+      return [...threads.values()]
+        .filter((thread) => (busy(thread) || recent(thread)) && on(thread))
+        .map((thread) => thread.id);
     },
     /** The owner changed something: it holds from the next answer. */
     async setSettings(next: ReserveSettings) {
       const before = await store.settings();
       if (next.on && !before.on) await store.change((state) => void (state.onSince = now()));
       await store.setSettings(next);
-      told.clear();
       changed();
     },
     async view(): Promise<ReserveView> {
@@ -953,7 +1108,7 @@ export function createReserve(deps: ReserveDeps) {
     },
     /** Every few seconds: the money. */
     async watch() {
-      if (!Object.keys((await store.state()).moves).length && !stoppedForMoney.size) return;
+      if (!Object.keys((await store.state()).moves).length && !Object.keys((await store.state()).money).length) return;
       await watchPaid().catch(swallow("money"));
       await afterMoney().catch(swallow("money"));
     },

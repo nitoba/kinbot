@@ -169,6 +169,8 @@ type ShellEvent = {
 };
 type RunRef = { id?: string; userMessageId?: string; requestedAt?: string; modelSelection?: unknown };
 export type Catalog = { providers: readonly ProviderLike[]; preferences: ModelPreferences };
+/** (#423) The reserve model something is on for now, and the model it left. */
+export type StandIn = { on: ModelSelection; from: ModelSelection };
 /** What the last run of a pinned routine ran on, read back from T3's own record of the run. */
 export type RunCheck = { at: string; ranOn: ModelSelection | null; pinned: ModelSelection; matches: boolean };
 
@@ -216,7 +218,7 @@ export function createModelGuard({
   /** (#306) Whether there are two organizations or more, so a bot's accounts are limited (no catalog needed to say so). */
   orgsLimited?: () => boolean;
   /** (#423) The reserve model a conversation or a routine is on for now (reserve.mts): it isn't drift while the bot may use it. */
-  standIn?: (id: { threadId: string } | { taskId: string }) => Promise<ModelSelection | null>;
+  standIn?: (id: { threadId: string } | { taskId: string }) => Promise<StandIn | null>;
 }) {
   const threads = new Map<string, ThreadRef>();
   const projects = new Map<string, ProjectRef>();
@@ -326,7 +328,8 @@ export function createModelGuard({
       !owner.adopted || routineThread || thread.id === owner.mainThreadId || !!thread.tags?.includes("kinbot:chat");
     if (!ours) return;
     const reserve = await standIn({ threadId: thread.id });
-    if (reserve && sameModel(current, reserve) && (await allowedFor(owner, current)).ok) return;
+    const away = reserve && sameModel(current, reserve.on) ? reserve : null;
+    if (away && (await allowedFor(owner, current)).ok) return;
     // A routine's own conversation (anything but the bot's main chat) runs on its model: the routine's pin is that model.
     const task =
       thread.id === owner.mainThreadId
@@ -341,11 +344,13 @@ export function createModelGuard({
     if (verdict.ok) return;
     const projectDefault = defaultOf(thread.projectId);
     const fallback =
-      projectDefault && (await allowedFor(owner, projectDefault)).ok
-        ? projectDefault
-        : verdict.reason === "provider-other-org"
-          ? await orgModel(owner)
-          : null;
+      away && (await allowedFor(owner, away.from)).ok
+        ? away.from // (#423) its reserve isn't one it may use any more: the model it left, not the bot's usual one
+        : projectDefault && (await allowedFor(owner, projectDefault)).ok
+          ? projectDefault
+          : verdict.reason === "provider-other-org"
+            ? await orgModel(owner)
+            : null;
     // (#306) Another organization's account is never used: a turn already running on it stops, whether or not there is
     // an account of the bot's own to move the thread to (T3's per-project switch refuses the next one before it starts).
     if (verdict.reason === "provider-other-org" && thread.activeRunId) {
@@ -388,7 +393,7 @@ export function createModelGuard({
     if (!run) return;
     const ranOn = parseModelSelection(run.modelSelection);
     const reserve = await standIn(task.threadId ? { threadId: task.threadId } : { taskId: task.id });
-    const matches = !!ranOn && (sameModel(ranOn, pin.modelSelection) || sameModel(ranOn, reserve));
+    const matches = !!ranOn && (sameModel(ranOn, pin.modelSelection) || sameModel(ranOn, reserve?.on ?? null));
     checks.set(task.id, {
       at: run.requestedAt ?? new Date(now()).toISOString(),
       ranOn,
@@ -432,7 +437,7 @@ export function createModelGuard({
     if (!pin) return;
     // (#306) A task stored on another organization's account is put on one of the bot's own (its pin when that is one),
     // so a routine that starts a new thread each run never launches there; with none, T3's per-project switch refuses it.
-    const onReserve = !!stored && sameModel(stored, await standIn({ taskId: task.id }));
+    const onReserve = !!stored && sameModel(stored, (await standIn({ taskId: task.id }))?.on ?? null);
     let target: ModelSelection | null =
       pin.by === "app" && !task.threadId && !onReserve && !sameModel(stored, pin.modelSelection)
         ? pin.modelSelection

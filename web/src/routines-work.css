@@ -2048,6 +2048,10 @@ a.work-card:focus-visible {
   background: var(--rw-fill);
   padding: 10px 14px;
 }
+.run-answer-body :is(ul, ol) {
+  padding-left: 18px;
+  list-style: revert;
+}
 .run-answer[open] > .run-answer-body {
   animation: run-answer-in 180ms ease-out;
 }

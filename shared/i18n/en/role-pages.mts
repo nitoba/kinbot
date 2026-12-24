@@ -43,6 +43,7 @@ export const EN_ROLE_PAGES = {
   "roleRoutines.owners.paused": "Paused by the server owner",
   "roleRoutines.owners.pausedBody": "Only they turn it on again. Change what it does and it becomes yours.",
   "roleRoutines.others.body": "It runs with what {name} may do. Change what it does and it becomes yours.",
+  "roleRoutines.placeholder": "List the invoices that are due this week, the most urgent first.",
   "roleRoutines.clock.zone": "In {zone}, Kinbot's time zone.",
   "roleRoutines.clock.server": "On Kinbot's clock, which keeps its own daylight saving.",
   "roleRoutines.zoneHint": "Times are in {zone}, Kinbot's time zone.",

@@ -43,6 +43,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleRoutines.owners.paused": "Pausada pelo dono do servidor",
   "roleRoutines.owners.pausedBody": "Só ele a liga de novo. Se você mudar o que ela faz, passa a ser sua.",
   "roleRoutines.others.body": "Ela executa com o que {name} pode fazer. Se você mudar o que ela faz, passa a ser sua.",
+  "roleRoutines.placeholder": "Liste as notas que vencem nesta semana, as mais urgentes primeiro.",
   "roleRoutines.clock.zone": "No fuso {zone}, o do Kinbot.",
   "roleRoutines.clock.server": "No relógio do Kinbot, que muda sozinho no horário de verão.",
   "roleRoutines.zoneHint": "Os horários estão no fuso {zone}, o do Kinbot.",

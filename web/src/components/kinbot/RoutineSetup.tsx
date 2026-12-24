@@ -246,7 +246,7 @@ export function RoutineSetup({
             onChange={(event) => set({ prompt: event.target.value })}
             disabled={disabled}
             rows={4}
-            placeholder={t("routines.field.promptPlaceholder")}
+            placeholder={t(role ? "roleRoutines.placeholder" : "routines.field.promptPlaceholder")}
             aria-invalid={errors.prompt ? true : undefined}
             className={clsx(field, "resize-y py-3 leading-[1.5]", caret(errors.prompt))}
           />

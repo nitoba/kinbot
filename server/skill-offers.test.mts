@@ -355,6 +355,14 @@ test("an offer is placed where T3 recorded its call, and its conversations are t
   assert.deepEqual(found.outside, []);
   assert.equal(found.since, "2026-12-10T10:00:00Z");
   assert.deepEqual(await look("atlas", ask(["a", "theirs-1"])), { refuse: "not-yours" });
+  const routine = {
+    items: [message("confere", { scheduledTaskId: "task" }), message("confere", { senderThreadId: "z" })],
+  };
+  assert.deepEqual(
+    await evidence({ a: routine, c: calling })("atlas", ask(["a"], 2)),
+    { refuse: "too-few", inRoom: false },
+    "a routine's run and another bot aren't the owner asking",
+  );
   assert.deepEqual(await look("atlas", ask(["a"])), { refuse: "too-few", inRoom: false });
 });
 

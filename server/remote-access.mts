@@ -16,6 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { run, type FetchBytes, type RunError } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { binary, findBinary } from "./binaries.mts"; // Never a program a bot planted on PATH
 
@@ -45,15 +46,15 @@ export type AccessStore = ReturnType<typeof createAccessStore>;
 export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?: () => void } = {}) {
   // beforeWrite
   let cache: AccessState | undefined;
-  const read = async (): Promise<AccessState> => {
-    if (cache) return cache;
+  const read = firstRead(() => cache, readStore);
+  async function readStore(): Promise<AccessState> {
     try {
       cache = JSON.parse(await fs.readFile(file, "utf8")) as AccessState;
     } catch {
       cache = {};
     }
     return cache;
-  };
+  }
   const write = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     beforeWrite?.(); // The gateway refuses to write into a keys' folder a bot swapped for a link

@@ -39,6 +39,7 @@ import { EMPTY_PRICES, priceTokens, tokenTotal, type PriceBook, type SpendDispla
 import { dayIn, type UsageEntry } from "./bot-usage.mts";
 import type { AttributionSource } from "./room-author.mts";
 import type { LiveTurn } from "./spend-live.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import { can } from "./permission-check.mts";
 import type { Held } from "../shared/permissions.mts";
@@ -244,7 +245,6 @@ export function createOrgSpend(deps: OrgSpendDeps) {
     return next;
   };
 
-  let loading: Promise<OrgSpendFile> | null = null;
   /**
    * The file, read once (one read at a time). Missing: no limits yet. Not JSON or not an org-spend file: kept aside under a name
    * of its own (never over an earlier one), the owner is told, and the limits are unknown (`unknown`, written at once so a
@@ -252,11 +252,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
    * again. Any other error (a disk that can't be read now) is thrown: nothing is decided on limits that couldn't be read, and
    * the next call tries again.
    */
-  function load(): Promise<OrgSpendFile> {
-    if (state) return Promise.resolve(state);
-    loading ??= readState().finally(() => (loading = null));
-    return loading;
-  }
+  const load = firstRead(() => state, readState);
   async function readState(): Promise<OrgSpendFile> {
     let text: string;
     try {

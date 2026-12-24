@@ -29,6 +29,7 @@ import {
 } from "../shared/plan-usage.mts";
 import { priceTokens, shiftDay, type PriceBook, type SpendDisplay } from "../shared/spend.mts";
 import { dayIn, type UsageEntry } from "./bot-usage.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { CapThresholds } from "./spend-cap.mts";
 
@@ -123,9 +124,8 @@ export function createRateSource({
   let loaded = false;
   let reading: Promise<void> | null = null;
 
-  const load = async () => {
-    if (loaded) return;
-    loaded = true;
+  const load = firstRead(() => loaded || null, readQuote);
+  async function readQuote(): Promise<boolean> {
     try {
       const value = JSON.parse(await fs.readFile(file, "utf8")) as Partial<Rate>;
       if (typeof value.usdBrl === "number" && value.usdBrl > 1 && value.usdBrl < 50 && typeof value.at === "string")
@@ -133,7 +133,8 @@ export function createRateSource({
     } catch {
       /* No quote yet, or a file that isn't one: the default stands in. */
     }
-  };
+    return (loaded = true);
+  }
 
   const refresh = async () => {
     try {
@@ -154,7 +155,7 @@ export function createRateSource({
       await load();
       const age = saved ? now() - Date.parse(saved.at) : Infinity;
       if (age > RATE_FRESH_MS && !reading && (await needed().catch(() => false))) {
-        reading = refresh().finally(() => (reading = null));
+        reading ??= refresh().finally(() => (reading = null)); // another caller may have begun one meanwhile
       }
       if (!saved) return DEFAULT_RATE;
       return age <= RATE_FRESH_MS && saved.source === "live" ? saved : { ...saved, source: "saved" };
@@ -189,8 +190,8 @@ export function createPlanUsage(deps: PlanUsageDeps) {
     return next;
   };
 
-  const load = async (): Promise<PlanSettings> => {
-    if (state) return state;
+  const load = firstRead(() => state, readStore);
+  async function readStore(): Promise<PlanSettings> {
     try {
       state = readPlanSettings(JSON.parse(await fs.readFile(deps.file, "utf8")));
     } catch (error) {
@@ -200,7 +201,7 @@ export function createPlanUsage(deps: PlanUsageDeps) {
       state = readPlanSettings(null);
     }
     return state;
-  };
+  }
 
   const save = async (next: PlanSettings) => {
     await fs.mkdir(path.dirname(deps.file), { recursive: true, mode: 0o700 });

@@ -16,6 +16,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import { callbackUrl, VIA_LABEL, type ReturnVia } from "./oauth-return.mts";
 import type { DiscoveredClient, OAuthDetails, Probe } from "./mcp-oauth-probe.mts";
@@ -169,8 +170,8 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
   const needsPerson = (record: SignInRecord) =>
     record.needsSignIn === true || (!record.refreshToken && record.expiresAt <= now());
 
-  async function load(): Promise<Record<string, SignInRecord>> {
-    if (records) return records;
+  const load = firstRead(() => records, readStore);
+  async function readStore(): Promise<Record<string, SignInRecord>> {
     try {
       const parsed: unknown = JSON.parse(await fs.readFile(deps.file, "utf8"));
       records =

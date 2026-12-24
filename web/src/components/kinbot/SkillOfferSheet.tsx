@@ -331,16 +331,19 @@ export function SkillOfferSheet({
               )}
             </Part>
           )}
-          {heard.length > 0 && (
-            <Note tone="warn" icon={<UsersIcon size={16} />} data-heard="">
-              {t("offer.heard", { bots: fmt.list(heard.map((one) => one.name)) })}
-            </Note>
-          )}
           {(error || (editing && problem)) && (
             <Note tone={error ? "danger" : "warn"}>{error ?? offerError({ code: problem })}</Note>
           )}
         </div>
 
+        {/* Over the buttons and not in what scrolls: it is on the screen whenever the yes is. */}
+        {heard.length > 0 && (
+          <div className="kin-learn-heard">
+            <Note tone="warn" icon={<UsersIcon size={16} />} data-heard="">
+              {t("offer.heard", { bots: fmt.list(heard.map((one) => one.name)) })}
+            </Note>
+          </div>
+        )}
         <footer className="kin-learn-foot">
           {edit}
           <Pill

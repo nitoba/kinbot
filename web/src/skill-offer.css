@@ -366,6 +366,10 @@
   .kin-learn-tick {
     color: var(--bot-text);
   }
+  .kin-learn-heard {
+    flex: none;
+    padding: 0 22px 14px;
+  }
   .kin-learn-foot {
     display: flex;
     flex: none;
@@ -448,7 +452,7 @@
       padding-bottom: 12px;
     }
     /* The main answer on its own row, the others side by side under it. */
-    .kin-learn:not(.kin-learn-done) .rich-foot-hint {
+    .kin-learn:not(.kin-learn-done, [data-may-be-heard]) .rich-foot-hint {
       display: none;
     }
     .kin-learn:not(.kin-learn-done) .rich-actions {
@@ -504,6 +508,9 @@
     }
     .kin-learn-words {
       font-size: 16px;
+    }
+    .kin-learn-heard {
+      padding: 0 16px 12px;
     }
     .kin-learn-foot {
       display: grid;

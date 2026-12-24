@@ -13,7 +13,7 @@ type Entry = { id: string; text: string; side?: string; status: string };
 
 test(
   "a bot's memory is split when somebody else reaches it, and nobody else is given the owner's part",
-  { timeout: 240_000, skip: process.platform !== "linux" && "bots serve people only on Linux" },
+  { timeout: 360_000, skip: process.platform !== "linux" && "bots serve people only on Linux" },
   async (t) => {
     process.env.FIXTURE_ACCOUNT = "setup";
     const fixture = await createFixture({ scenario: "rooms" }).finally(() => delete process.env.FIXTURE_ACCOUNT);
@@ -222,9 +222,13 @@ test(
       writeFileSync(path.join(alpha, "AGENTS.md"), other);
       await talk("anything else?");
       assert.doesNotMatch(agents(), /PELICAN/);
-      writeFileSync(path.join(alpha, "AGENTS.md"), other);
-      await until(() => !agents().includes("PELICAN"), "the file put right");
     }
+    // With no message, by the watcher: at once where the system tells of the change, within the minute anyway.
+    writeFileSync(
+      path.join(alpha, "AGENTS.md"),
+      plain.replace("- Reports go out", "- The PELICAN is back\n- Reports go out"),
+    );
+    await until(() => !agents().includes("PELICAN"), "the file put right", 75_000);
     const added = await owner.post("/api/bots/alpha/memory/entries", { text: "My flight is on the 28th" });
     assert.equal(added.status, 201);
     assert.equal(((await review()).entries as Entry[]).find((one) => one.id === added.body.entry.id)!.side, "mine");

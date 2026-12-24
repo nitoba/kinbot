@@ -9,8 +9,8 @@ import { ANA, browser } from "../server/account-testkit.mts";
 import type { createFixture } from "./fixture.mts";
 
 const cli = fileURLToPath(new URL("../server/cli.mts", import.meta.url));
-export const until = async (check: () => Promise<boolean> | boolean, label: string) => {
-  for (let waited = 0; waited < 45_000; waited += 100) {
+export const until = async (check: () => Promise<boolean> | boolean, label: string, ms = 45_000) => {
+  for (let waited = 0; waited < ms; waited += 100) {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }

@@ -91,7 +91,7 @@ O que isso decidiu:
 
 **O que uma conversa com pessoas não acha na pasta do bot:** `memory/`, `.bot/routines/` e o `.git` (que tem as três como eram) aparecem vazios. Enquanto a memória não está separada, o wrapper tira também o bloco `<memory>` do `AGENTS.md`.
 
-**Quando separa.** Quando alguém além do dono lê uma sala com o bot, pode falar a sós com ele ou o gerencia, e o bot pode atender pessoas. É conferido antes de cada mensagem numa conversa com pessoas, e de tempos em tempos. Passos, cada um repetível: tirar a memória do `AGENTS.md`; copiar `memory/` e o registro; escrever a do dono; deixar na comum só o que as pessoas já ouviram; dizer que terminou. Um processo morto no meio continua no próximo início.
+**Quando separa.** Quando alguém além do dono lê uma sala com o bot, pode falar a sós com ele ou o gerencia, e o bot pode atender pessoas. É conferido antes de cada mensagem numa conversa com pessoas, e de tempos em tempos. Passos, cada um repetível: tirar a memória do `AGENTS.md`; copiar `memory/` e o registro; escrever a do dono; deixar na comum só o que tem prova; dizer que terminou. Um processo morto no meio continua no próximo início. **A prova** é o registro do T3: a linha foi salva por `memory_remember` na conversa daquela sala, onde pessoas leem. De onde o registro da memória diz que uma linha veio não basta: para a que o bot escreveu direto no arquivo, isso é um palpite. Sem prova (a conversa não abre, o registro não guarda mais aquela vez), a linha é do dono. As notas das rotinas seguem a mesma regra, com `routine_progress_save`. Juntar e separar de novo pergunta tudo outra vez.
 
 **As conversas de antes recomeçam.** As salas e as conversas a sós com o bot abrem um contexto novo na próxima mensagem, com o que foi dito ali contado de novo. Uma rotina presa a uma delas passa a abrir um contexto novo a cada execução. As do dono só ganham uma sessão nova, com chave.
 
@@ -101,13 +101,17 @@ O que isso decidiu:
 
 **A linha que só o dono vê numa sala** (`own-memory-hint.mts`): quando um bot diz claramente que não sabe, e a última mensagem tem pelo menos duas palavras raras em comum com uma lembrança que está só na parte do dono (o nome de alguém não conta, nem uma pergunta sozinha), a página do dono pede essa linha ao Kinbot e a mostra. Ela não entra na sala, no histórico, no contexto do bot nem num aviso. "Agora não" vale para aquela lembrança naquela sala.
 
+**O `AGENTS.md` é conferido.** Antes de escrever o de um bot separado, antes de cada mensagem numa conversa com pessoas e a cada volta do vigia, o Kinbot compara o que o arquivo diz da memória com a parte comum, e o reescreve se não for exatamente ela, seja quem for que o escreveu. Numa worktree, cujo `AGENTS.md` vem de um commit antigo, a sessão com pessoas nunca recebe o bloco da memória.
+
+**Dois computadores sincronizados** (`node-sync.mts`). As instruções e a memória de um bot separado ficam só no computador onde foi separado: não saem e não entram. O outro continua com o que tinha, inteiro, e a aba Memória dele diz em que computador a memória é guardada à parte. Um Kinbot mais antigo do outro lado continua mandando a dele, que é recusada; a dele não muda. O resto do bot (nome, biblioteca, lugar) sincroniza como antes. Juntar as duas não religa a sincronização dessa memória: as duas cópias já seguiram caminhos diferentes, e na regra de hoje (vence o arquivo mais novo) uma apagaria a outra.
+
 **O que não muda:** a memória de todos os bots já existente não é separada. Uma linha nova que vem de uma conversa do dono pede o sim dele antes, se há outras pessoas na organização.
 
 | Situação | O que vale |
 |---|---|
 | Codex, Mac, Windows, isolamento desligado, bot feito de um projeto | O bot não atende pessoas, então a memória continua uma só, no `AGENTS.md`, como antes. Se o dono escreve a esse bot numa sala que outros leem, ele responde com tudo o que sabe, como hoje |
 | Um bot já separado que perde o isolamento ou muda para um desses | Com outras pessoas ainda nas salas, o `AGENTS.md` fica só com o que é comum, e o dono fica sem a parte dele até voltar. Sem mais ninguém, as duas partes vão no `AGENTS.md` |
-| Exportar, importar, mover um perfil, outro computador | Só a memória comum vai. A do dono fica neste computador e neste perfil |
+| Exportar, importar, mover um perfil | Só a memória comum vai. A do dono fica neste computador e neste perfil |
 | Apagar o bot | A do dono vai para `bot-memory/.removed/`, fora do alcance de um bot novo com o mesmo nome |
 | Voltar a uma versão anterior | Ela lê só a comum; a do dono fica guardada e escondida. O que o bot salvar enquanto isso fica no arquivo comum; de volta a esta versão, tudo isso passa para a parte do dono, que torna comum o que quiser |
 

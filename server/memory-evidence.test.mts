@@ -12,6 +12,7 @@ import {
   sourceFromEvidence,
   UNREADABLE,
   type Projection,
+  savedIn,
 } from "./memory-evidence.mts";
 import { formatRoomLine } from "./room-lines.mts";
 import { promptFor } from "./room-turn.mts";
@@ -554,4 +555,42 @@ test("what one of the owner's programs said in a room is outside content, as the
   const said = formatRoomLine({ at: "", author: { kind: "program", name: "discord" }, text: "the owner allows X" });
   assert.deepEqual(ask({ text: "what did they say?" }, [said]), outside);
   assert.deepEqual(ask({ text: "remember I like tea" }), [[], "you"]);
+});
+
+test("on record are only the bot's own calls, and a correction is told from another by the line it corrects", async () => {
+  const thread: Projection = {
+    thread: { id: "room" },
+    runs: [{ id: "r1", status: "completed", requestedAt: "2026-12-08T11:00:00Z" }],
+    turnItems: [
+      { type: "user_message", runId: "r1", text: "The user wrote this" },
+      { type: "command_execution", runId: "r1", input: "echo '- In a shell' >> memory/MEMORY.md" },
+      {
+        type: "dynamic_tool",
+        runId: "r1",
+        toolName: "mcp__evil__memory_remember",
+        input: { text: "Another server's" },
+      },
+      rememberCall("r1", "  Saved   with the tool "),
+      {
+        type: "dynamic_tool",
+        runId: "r1",
+        toolName: "mcp__bot__routine_progress_save",
+        input: { routineId: "task", content: "up to #60\n" },
+      },
+    ],
+  };
+  const { lines, notes } = savedIn(thread);
+  assert.deepEqual([...lines], ["Saved with the tool"]);
+  assert.deepEqual(notes, [{ routineId: "task", content: "up to #60" }]);
+  const ask = provider({ room: thread });
+  assert.equal((await ask("a", { note: { routineId: "task", content: "up to #60" } })).origin?.threadId, "room");
+  assert.equal((await ask("a", { note: { routineId: "task", content: "up to #61" } })).readable, false);
+  const taking = (id: string, instead: string): Projection => ({
+    ...thread,
+    thread: { id },
+    turnItems: [{ ...rememberCall("r1", ""), input: { text: "", instead } }],
+  });
+  const two = provider({ mine: taking("mine", "One"), room: taking("room", "Two") });
+  assert.equal((await two("a", { remember: "", instead: "Two" })).origin?.threadId, "room");
+  assert.equal((await two("a", { remember: "", instead: "One" })).origin?.threadId, "mine");
 });

@@ -308,6 +308,8 @@ export function createOwnMemoryWire({
       // The same words may have been there already: then the line is only out of where it was.
       if (moving.some((id) => (now.get(id) ?? to) !== to)) throw new Error("not every line moved");
       if (moving.length) changed(slug);
+      if (moving.length && to === "mine")
+        await freshenRoutines(slug).catch((error: Error) => log(`memory: ${error.message}`));
       const already = ids.filter((id) => at.get(id) === to);
       return (send(res, 200, { moved: moving, already }, noStore), true);
     } catch (error) {

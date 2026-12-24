@@ -37,6 +37,8 @@ const OTHERS = [".codex", ".pi", ".kiro"];
 const OPEN = [".bot/tmp", ".bot/cache"];
 /** Nothing in them: what the bot remembers, and where it was before. */
 const EMPTY = ["memory", ".bot/routines", ".git"];
+/** What the owner's conversation last said, for another computer (bot-placement.mts). */
+const LAST_CONTEXT = ".bot/last-context.md";
 /** The installs of these conversations: the owner's sessions have `.bot/tools/bin` first on their PATH, and Claude itself runs `git` from there. */
 export const PEOPLE_DIR = ".bot/people";
 
@@ -119,11 +121,11 @@ export const whoseStep = (list: string, apart: string, relay?: T3Relay) =>
   `fi;`;
 
 /**
- * Takes the answer into `R` (`relay`: 0 the owner's, 3 people's), and says so when there was none and the list doesn't know. A
+ * Takes the answer into `R` (`relay`: 0 the owner's, 5 the owner's with only what is common and so no key, 3 people's), and says so when there was none and the list doesn't know. A
  * conversation with people has no key.
  */
 export const whoseAnswer =
-  `[ -n "$R$RJ" ] && { ra=; [ -n "$RJ" ] && { wait "$RJ"; ra=$?; }; case "$ra" in 0) R= ;; 3) R=1 ;; *) [ -z "$R" ] || R=$RF; ` +
+  `[ -n "$R$RJ" ] && { ra=; [ -n "$RJ" ] && { wait "$RJ"; ra=$?; }; case "$ra" in 0) R= ;; 5) R=; rk= ;; 3) R=1 ;; *) [ -z "$R" ] || R=$RF; ` +
   `[ -z "$R" ] || echo "kinbot-claude: Kinbot didn't say whose this conversation is, so the bot's instructions are read-only in it." >&2 ;; esac; }; [ -z "$R" ] || rk=;`;
 
 /**
@@ -182,9 +184,10 @@ export function sameFiles(held: string, now: string): boolean {
  * and `-` with no folder of the bot's to hold. What can't be held in the bot's folder stops the session. `us`: the settings Claude
  * reads as the user's, the bot's own copy in the conversation's part of `bot-sessions` (`V`). Its own names start with `r`.
  *
+ * What the owner and the bot last said, kept for another computer to go on from (bot-placement.mts), reads as empty too.
  * `memory/`, the routines' notes and the history of the bot's folder (which has both, and `AGENTS.md`, as they were) are empty there: the
  * bot is told what it may say by `AGENTS.md` and by Kinbot's tools. While its memory isn't in two parts yet (`rs`), what it remembers is
- * taken out of `AGENTS.md` too, or the session doesn't start.
+ * taken out of `AGENTS.md` too, or the session doesn't start; and always out of a worktree's, which is as some old commit had it.
  */
 export const holdInstructions = (settings: string) =>
   `ri=; if [ -n "$R" ]; then ri=-; [ -n "$o" ] && { "$BWRAP" --die-with-parent --ro-bind / / --bind "$o" "$o" --chdir "$o" --setenv PATH /usr/bin:/bin -- /bin/sh -c ${quote(PREPARE)} >/dev/null 2>&1; ` +
@@ -193,7 +196,8 @@ export const holdInstructions = (settings: string) =>
   `ri=$(stat --printf=%i-%.9W_ -- ${FILES.map((name) => `"$o/${name}"`).join(" ")}) || ri=; ri=\${ri%_}; case "$ri" in "" | *[!0-9._-]*) ri=; for rn in ${FILES.join(" ")}; do rr=$(ls -di -- "$o/$rn" 2>/dev/null) || rr=; rr=\${rr#"\${rr%%[! ]*}"}; ri=\${ri:+\${ri}_}\${rr%% *}; done; case "$ri" in *[!0-9_]* | "" | _* | *_ | *__*) ri=unknown ;; esac ;; esac; }; ` +
   `rv=$v; [ "$rv" = "$o" ] && rv=; for rr in "$o" "$rv"; do [ -n "$rr" ] || continue; ` +
   `for rn in ${EMPTY.join(" ")}; do [ -d "$rr/$rn" ] && [ ! -L "\${rr}/\${rn%%/*}" ] && [ ! -L "$rr/$rn" ] && set -- --tmpfs "$rr/$rn" --remount-ro "$rr/$rn" "$@"; done; ` +
-  `[ -z "$rs" ] && [ -f "$rr/AGENTS.md" ] && [ ! -L "$rr/AGENTS.md" ] && grep -q '^<memory>' "$rr/AGENTS.md" && { rn=AGENTS.md; [ "$rr" = "$o" ] || rn=worktree.md; ` +
+  `[ ! -L "$rr/.bot" ] && [ -f "$rr/${LAST_CONTEXT}" ] && [ ! -L "$rr/${LAST_CONTEXT}" ] && set -- --dev-bind /dev/null "$rr/${LAST_CONTEXT}" "$@"; ` +
+  `{ [ -z "$rs" ] || [ "$rr" != "$o" ]; } && [ -f "$rr/AGENTS.md" ] && [ ! -L "$rr/AGENTS.md" ] && grep -q '^<memory>' "$rr/AGENTS.md" && { rn=AGENTS.md; [ "$rr" = "$o" ] || rn=worktree.md; ` +
   `[ -n "$V" ] && sed '/^<memory>/,/^<\\/memory>/d' "$rr/AGENTS.md" 2>/dev/null > "$V/$rn" && set -- --ro-bind "$V/$rn" "$rr/AGENTS.md" "$@" || fail "what the bot remembers couldn't be kept out of a conversation with people. Is the disk full?"; }; ` +
   `for rn in ${[...OPEN, PEOPLE_DIR].join(" ")}; do [ -d "$rr/$rn" ] && [ ! -L "$rr/.bot" ] && [ ! -L "$rr/$rn" ] && set -- --bind "$rr/$rn" "$rr/$rn" "$@"; done; ` +
   `for rn in ${[...FOLDERS, ...FILES, ...OTHERS].join(" ")}; do [ -e "$rr/$rn" ] && [ ! -L "$rr/$rn" ] && set -- --ro-bind "$rr/$rn" "$rr/$rn" "$@"; done; done; ` +

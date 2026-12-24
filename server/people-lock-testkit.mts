@@ -85,7 +85,7 @@ export async function install(
       asked.push({ bearer: req.headers.authorization, url: req.url, ...body });
       const owner = answers(body.threadId);
       res.writeHead(owner === undefined ? 503 : 200);
-      res.end(JSON.stringify({ owner }));
+      res.end(JSON.stringify(owner === "common" ? { owner: true, common: true } : { owner }));
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => (server.closeAllConnections(), server.close()));

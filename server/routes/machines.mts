@@ -439,7 +439,8 @@ export function createClusterPeerRoutes({
   router.get("/api/cluster/manifest", async ({ req, res }) => {
     if (!(await nodeSync.verifyBearer(req.headers.authorization)))
       return send(res, 401, { error: "invalid cluster token" });
-    return send(res, 200, { files: await nodeSync.manifest() }, { "cache-control": "no-store" });
+    const [files, apart] = [await nodeSync.manifest(), await nodeSync.apartHere()];
+    return send(res, 200, { files, ...(apart.length ? { apart } : {}) }, { "cache-control": "no-store" });
   });
 
   router.get("/api/cluster/file", async ({ req, res, url }) => {

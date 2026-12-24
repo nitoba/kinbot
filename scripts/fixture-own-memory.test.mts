@@ -1,37 +1,14 @@
 // A bot's memory in two parts through the real gateway (server/own-memory.mts): nothing changes while the bot is only the owner's; the
 // first person to reach it splits it; from then on no answer of the gateway's to anybody else has a word of the owner's part.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { ANA, browser } from "../server/account-testkit.mts";
 import { tokenForBot } from "../server/bot-token.mts";
 import { OWN_MEMORY_METHOD } from "../server/isolation-guard.mts";
 import { createFixture } from "./fixture.mts";
+import { OWNERS, servingAlpha, until } from "./fixture-own-memory-kit.mts";
 
-const cli = fileURLToPath(new URL("../server/cli.mts", import.meta.url));
-const until = async (check: () => Promise<boolean> | boolean, label: string) => {
-  for (let waited = 0; waited < 45_000; waited += 100) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.fail(`timed out waiting for ${label}`);
-};
-const OWNERS = "thread-alpha";
-const entry = (id: string, text: string, threadId: string | null) => ({
-  id,
-  text,
-  label: null,
-  group: null,
-  status: "active",
-  author: "bot",
-  source: { kind: "chat", label: "x", threadId },
-  createdAt: "2026-12-01T00:00:00Z",
-  updatedAt: "2026-12-01T00:00:00Z",
-  runId: null,
-});
 type Entry = { id: string; text: string; side?: string; status: string };
 
 test(
@@ -44,74 +21,9 @@ test(
       delete process.env.FIXTURE_CLAUDE_BINARY;
       await fixture.close();
     });
-    const home = path.join(fixture.root, "home");
-    const bots = path.join(fixture.root, "bots");
-    const bin = path.join(home, ".kinbot", "bin");
-    const alpha = path.join(bots, "alpha");
-    const link = spawnSync(process.execPath, [cli, "setup-link"], {
-      env: {
-        PATH: process.env.PATH!,
-        HOME: home,
-        USERPROFILE: home, // os.homedir() on Windows
-        BOTS_ROOT: bots,
-        PORT: new URL(fixture.url).port,
-        TMPDIR: process.env.TMPDIR ?? "/var/tmp",
-      },
-      encoding: "utf8",
-    });
-    assert.equal(link.status, 0, link.stderr);
-    const owner = browser(fixture.url);
-    const token = new URL(link.stdout.trim().split("\n")[0]!).hash.split("=")[1];
-    assert.equal((await owner.post("/api/account", { ...ANA, token })).status, 201);
-    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
-    const made = await owner.post("/api/rooms", { name: "obra", members: ["alpha", "beta"] });
-    assert.equal(made.status, 201, JSON.stringify(made.body));
-    const room = made.body.room.id as string;
-
-    mkdirSync(bin, { recursive: true });
-    const wrapper = path.join(bin, "kinbot-claude");
-    writeFileSync(wrapper, "#!/bin/sh\nBWRAP='/usr/bin/bwrap'\nSETUP='0123456789abcdef'\n");
-    writeFileSync(
-      path.join(bin, "isolation-state.json"),
-      JSON.stringify({
-        enabled: true,
-        previous: { claudeAgent: null, fixture: null },
-        // The fixture's bots run on an account of its own, which here is one of Claude's that Kinbot starts.
-        wrappers: { claudeAgent: { wrapper, claude: "/opt/claude" }, fixture: { wrapper, claude: "/opt/claude" } },
-      }),
-    );
-    const keys = path.dirname(
-      path.join(
-        home,
-        readdirSync(home, { recursive: true, encoding: "utf8" }).find((one) => one.endsWith("t3-tools.json"))!,
-      ),
-    );
-    const settings = path.join(keys, "bot-settings.json");
-    const saved = JSON.parse(readFileSync(settings, "utf8"));
-    writeFileSync(
-      settings,
-      JSON.stringify({ ...saved, alpha: { model: { instanceId: "claudeAgent", model: "opus" } } }),
-    );
-    process.env.FIXTURE_CLAUDE_BINARY = wrapper;
-
-    const commands = async () =>
-      (
-        (await (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/commands`)).json()) as {
-          commands: { type: string; threadId?: string; freshContext?: boolean; text?: string }[];
-        }
-      ).commands;
-    /** The message T3 was given for Alpha, for one more of the owner's in the room. */
-    const talk = async (text: string) => {
-      const before = (await commands()).length;
-      const sent = await owner.post(`/api/rooms/${room}/messages`, { text: `@Alpha ${text}` });
-      assert.equal(sent.status, 202, JSON.stringify(sent.body));
-      const now = async () => (await owner.get(`/api/rooms/${room}`)).body.room;
-      await until(async () => (await now()).turns.at(-1)?.status === "done", "the turn");
-      const thread = (await now()).members[0].threadId as string;
-      const given = (await commands()).slice(before).filter((one) => one.type === "message.dispatch");
-      return { thread, given: given.find((one) => one.threadId === thread)! };
-    };
-    const { thread } = await talk("the first thing said here");
+    const { owner, org, room, talk, remembers, join, agents, review, keys, alpha, bin, bots } =
+      await servingAlpha(fixture);
+    const { thread } = await talk("[saves] Reports go out as PDF.");
     // A room only the owner is in, before and after others come.
     const madeOwn = await owner.post("/api/rooms", { name: "so eu", members: ["alpha", "beta"] });
     const own = madeOwn.body.room.id as string;
@@ -124,29 +36,10 @@ test(
       ["mem_owner", "The PELICAN contract ends in March.", OWNERS],
       ["mem_room", "Reports go out as PDF.", thread],
       ["mem_old", "A PELICAN fact from who knows where.", null],
+      ["mem_guess", "The PELICAN lawyer is Dr. Reis.", thread], // written in the file, and only guessed to be the room's
     ] as const;
-    mkdirSync(path.join(keys, "memory-ledger"), { recursive: true });
-    writeFileSync(
-      path.join(keys, "memory-ledger", "alpha.json"),
-      JSON.stringify({
-        version: 1,
-        revision: 1,
-        entries: lines.map(([id, text, from]) => entry(id, text, from)),
-        blocks: ["heading:# Alpha memory"],
-        notes: [],
-        threads: {},
-      }),
-    );
-    mkdirSync(path.join(alpha, "memory", "notes"), { recursive: true });
-    writeFileSync(path.join(alpha, "memory", "log.md"), "# Work log\n\n- sold the PELICAN\n");
-    writeFileSync(path.join(alpha, "memory", "notes", "deal.md"), "# Deal\n\n- PELICAN price: 5\n");
-    writeFileSync(
-      path.join(alpha, "memory", "MEMORY.md"),
-      `# Alpha memory\n\n${lines.map(([, text]) => `- ${text}`).join("\n")}\n`,
-    );
-    const agents = () => readFileSync(path.join(alpha, "AGENTS.md"), "utf8");
+    remembers(lines);
     await until(() => agents().includes("PELICAN contract"), "the memory in AGENTS.md");
-    const review = async (page = owner) => (await page.get("/api/bots/alpha/memory/review")).body;
 
     // Only the owner's.
     const alone = await review();
@@ -155,28 +48,12 @@ test(
     assert.ok(!existsSync(path.join(keys, "bot-memory")) && !existsSync(path.join(bin, "kinbot-memory-apart")));
     assert.doesNotMatch(readFileSync(path.join(alpha, ".mcp.json"), "utf8"), /conversation/i);
 
-    const join = async (name: string, asked: object) => {
-      const terms = { ...asked, validityMs: 3_600_000, uses: 1 };
-      const invite = await owner.post(`/api/organizations/${org}/invites`, terms);
-      assert.equal(invite.status, 201, JSON.stringify(invite.body));
-      const password = `${name} has a password`;
-      const page = browser(fixture.url);
-      const joined = await page.post("/api/invites/accept", {
-        secret: (invite.body.link as string).split("#invite=")[1]!,
-        name,
-        email: `${name.toLowerCase()}@example.com`,
-        password,
-        password2: password,
-      });
-      assert.equal(joined.status, 201, JSON.stringify(joined.body));
-      return page;
-    };
     const carla = await join("Carla", { role: "visitor", rooms: [room] });
 
     // The first message after she came in: the memory is in two parts before it goes, and the room's context starts over.
     const { given } = await talk("and the second");
     assert.equal(given.freshContext, true, "what the conversation had loaded doesn't go on");
-    assert.match(given.text!, /the first thing said here/, "it is told what was said");
+    assert.match(given.text!, /Reports go out as PDF/, "it is told what was said");
     assert.doesNotMatch(agents(), /PELICAN/);
     assert.match(agents(), /Reports go out as PDF/);
     const inFolder = readdirSync(path.join(alpha, "memory"), { recursive: true, encoding: "utf8" })
@@ -188,13 +65,13 @@ test(
     const both = await review();
     assert.deepEqual(
       Object.fromEntries((both.entries as Entry[]).map((one) => [one.id, one.side])),
-      { mem_owner: "mine", mem_room: "common", mem_old: "mine" },
+      { mem_owner: "mine", mem_room: "common", mem_old: "mine", mem_guess: "mine" },
       JSON.stringify(both),
     );
     const { split } = both;
     assert.deepEqual(
       [split.phase, split.card, split.counts, split.alone],
-      ["separate", true, { mine: 2, common: 1 }, false],
+      ["separate", true, { mine: 3, common: 1 }, false],
     );
     assert.deepEqual(split.who, ["Carla"]);
     assert.deepEqual(
@@ -240,7 +117,7 @@ test(
     ])
       assert.equal(await start(key!, id!), null);
     // There only what is common is heard: no text, nothing to wait for and no word of another part.
-    assert.equal((await whose(ownThread, "d".repeat(64))).owner, true);
+    assert.deepEqual(await whose(ownThread, "d".repeat(64)), { owner: true, common: true });
     assert.equal(await start("d".repeat(64), ownThread), "");
     const call = async (name: string, args: object, key = "") =>
       JSON.stringify(await rpc("tools/call", { name, arguments: args }, key));
@@ -333,6 +210,21 @@ test(
     assert.deepEqual((await move(["mem_owner"], "common")).body, { moved: [], already: ["mem_owner"] });
     assert.equal((await move(["mem_owner"], "mine")).status, 200);
     await until(() => !agents().includes("PELICAN"), "the line out of AGENTS.md");
+    assert.equal((await talk("and now")).given.freshContext, true, "and out of what the room had loaded");
+
+    // Whoever wrote the file, what it says of the memory is what is common before a message goes, and soon anyway.
+    const plain = agents();
+    for (const other of [
+      plain.replace("- Reports go out", "- The PELICAN is back\n- Reports go out"),
+      `${plain}\n<memory>\n- The PELICAN is back\n</memory>\n`,
+    ]) {
+      assert.notEqual(other, plain);
+      writeFileSync(path.join(alpha, "AGENTS.md"), other);
+      await talk("anything else?");
+      assert.doesNotMatch(agents(), /PELICAN/);
+      writeFileSync(path.join(alpha, "AGENTS.md"), other);
+      await until(() => !agents().includes("PELICAN"), "the file put right");
+    }
     const added = await owner.post("/api/bots/alpha/memory/entries", { text: "My flight is on the 28th" });
     assert.equal(added.status, 201);
     assert.equal(((await review()).entries as Entry[]).find((one) => one.id === added.body.entry.id)!.side, "mine");

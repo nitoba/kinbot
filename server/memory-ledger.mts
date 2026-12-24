@@ -1031,20 +1031,26 @@ export function createMemoryLedger({
         await persist(bot, state, { file: `${withNewline(state.fileText)}\n${fresh}\n` });
       }),
 
-    /** Leaves in the file and in the ledger only these entries and this heading: the split of a bot's memory (`own-memory.mts`). */
-    keepOnly: (bot: LedgerBot, ids: ReadonlySet<string>, heading: string | null) =>
+    /**
+     * The split of a bot's memory (`own-memory.mts`): `leave` go, with their lines and the `blocks` said, and `stay` are for everybody. What
+     * came after the copy those are from is neither: it stays as it is, for `sweep` to find.
+     */
+    keepOnly: (
+      bot: LedgerBot,
+      { stay, leave, blocks }: { stay: ReadonlySet<string>; leave: ReadonlySet<string>; blocks: readonly string[] },
+      heading: string | null,
+    ) =>
       open(bot, async (state) => {
         const { ledger } = state;
         const leaves = ledger.entries.filter(
-          (entry) => (ownScope(entry) || entry.status !== "active") && !ids.has(entry.id),
+          (entry) => (ownScope(entry) || entry.status !== "active") && leave.has(entry.id),
         );
         ledger.entries = ledger.entries.filter((entry) => !leaves.includes(entry));
-        for (const entry of ledger.entries) if (ownScope(entry)) entry.common = true;
+        for (const entry of ledger.entries) if (ownScope(entry) && stay.has(entry.id)) entry.common = true;
         const kept = new Set(ledger.entries.filter(ownScope).map((entry) => lineKey(entry.text)));
-        const known = new Set(ledger.blocks);
         // What nobody judged yet stays in the file, for the next tick to take: this knows nothing of it.
         const drop = new Set(leaves.map((entry) => lineKey(entry.text)).filter((key) => !kept.has(key)));
-        for (const key of memoryBlocks(state.fileText)) if (known.has(key) && key !== heading) drop.add(key);
+        for (const key of blocks) if (key !== heading) drop.add(key);
         ledger.blocks = ledger.blocks.filter((key) => key === heading);
         ledger.notes = [];
         await persist(bot, state, { file: dropLines(state.fileText, drop) });

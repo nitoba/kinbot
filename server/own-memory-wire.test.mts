@@ -109,7 +109,7 @@ function world() {
       }),
       botOf: async (slug) => (slug === "atlas" ? { ...bot, name: "Atlas", folder: botDir } : null),
       isOwners: async () => state.side === "mine",
-      fromPeople: async () => false,
+      heard: async () => null,
       rewrite: async () => {},
       talks: async () => ({ people: ["t-room"], owners: ["t-open"] }),
     });
@@ -276,8 +276,45 @@ test("the bot corrects and takes out a line of its own on either side, and only 
   assert.deepEqual(await at(), [[old, "The price is 7", "My own words"], ["Reports go out as PDF"]]);
 
   assert.match(await remember(w, "", { instead: "The price is 7" }, KEY), /Taken out/);
-  assert.match(await remember(w, "", { instead: "Reports go out as PDF" }, KEY), /Taken out/);
+  const told = await remember(w, "Reports go out as slides", { instead: "Reports go out as PDF" }, KEY);
+  assert.match(told, /only your owner's now/, "the rooms knew the old one, and don't know the new");
+  assert.match(await remember(w, "", { instead: "Reports go out as slides" }, KEY), /Taken out/);
   assert.deepEqual(await at(), [[old, "My own words"], []]);
+});
+
+test("what a person confirmed or the owner wrote waits for a split that is on, and is lost to none", async () => {
+  const w = world();
+  w.state.readers = [ANA];
+  // The split stops half way: the memory is on neither side as far as anybody is told, and nothing is saved in one that would go.
+  const { fill } = w.own.mine;
+  w.own.mine.fill = async () => {
+    throw new Error("the disk is full");
+  };
+  await assert.rejects(w.wire.ensure("atlas"));
+  const confirm = () => w.review.rememberConfirmed("atlas", { text: "Ana prefers e-mail" }, { name: "Ana" });
+  const file = path.join(w.botDir, "memory", "MEMORY.md");
+  const editor = () =>
+    w.review.ownerSave({} as never, w.bot, async (input) => {
+      const before = readFileSync(file, "utf8");
+      const written = `${before}- Written by the owner\n`;
+      writeFileSync(file, written);
+      await input.adopt?.(written, before);
+      return { ok: true } as never;
+    });
+  await assert.rejects(confirm());
+  await assert.rejects(editor());
+  w.own.mine.fill = fill;
+  assert.equal((await confirm()).result, "saved");
+  await editor();
+  await w.review.reconcile(w.bot);
+  const { entries } = await w.review.ledger.snapshot(w.bot);
+  assert.deepEqual(
+    entries.map((entry) => [entry.text, entry.common]),
+    [
+      ["Ana prefers e-mail", true],
+      ["Written by the owner", true],
+    ],
+  );
 });
 
 test("a line forgotten while it changes sides is forgotten where it ends up", async () => {

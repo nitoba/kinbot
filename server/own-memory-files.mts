@@ -101,8 +101,13 @@ export async function filesIn(root: string, at = ""): Promise<string[]> {
   return found.toSorted();
 }
 
-/** What came in before (a move that was cut short too) takes its place among the owner's files. */
-export async function settleIncoming(ownDir: string) {
+/** What the bot knows of the owner's notes: whether it has seen one as it is now, and that it has just written one. */
+export type KnownNotes = { has: (name: string, text: string) => boolean; wrote: (name: string, text: string) => void };
+/**
+ * What came in before (a move that was cut short too) takes its place among the owner's files. A note written again whole takes the place of
+ * the one there only if the bot knew that one; if not, what it wrote is added, or what it had no idea of would go.
+ */
+export async function settleIncoming(ownDir: string, known?: KnownNotes) {
   const incoming = path.join(ownDir, INCOMING);
   for (const batch of ((await fs.readdir(incoming).catch(missing)) ?? []).toSorted()) {
     const from = path.join(incoming, batch);
@@ -110,10 +115,12 @@ export async function settleIncoming(ownDir: string) {
       const target = path.join(ownDir, "memory", name);
       const [had, next] = await Promise.all([readText(target), readText(path.join(from, name))]);
       if (had === null && !(await fs.lstat(target).catch(missing))) {
+        if (next !== null) known?.wrote(name, next);
         await move(path.join(from, name), target);
       } else if (had !== null && next !== null) {
-        const again = rewrites(name, had, next);
+        const again = known?.has(name, had) === true && rewrites(name, had, next);
         if (again && had !== next) await keepOlder(ownDir, name, had, batch);
+        if (again) known!.wrote(name, next);
         const both = again ? next : together(name, had, next);
         if (both !== had) await writeInside(ownDir, target, both, 0o600);
         await fs.unlink(path.join(from, name));
@@ -131,10 +138,15 @@ export async function settleIncoming(ownDir: string) {
  * the ledger follows. No conversation with people writes there, so it all comes from the owner's. The lines of a note `common` knows stay
  * (a tidy-up moves them there from `MEMORY.md`). Says whether anything moved.
  */
-export async function takeFiles(botDir: string, ownDir: string, common: (key: string) => boolean): Promise<boolean> {
+export async function takeFiles(
+  botDir: string,
+  ownDir: string,
+  common: (key: string) => boolean,
+  known?: KnownNotes,
+): Promise<boolean> {
   const memory = path.join(botDir, "memory");
   if (!(await folderInside(botDir, memory))) return false;
-  await settleIncoming(ownDir);
+  await settleIncoming(ownDir, known);
   let batch: string | null = null;
   const into = (name: string) => path.join(ownDir, INCOMING, (batch ??= `${Date.now()}-${randomUUID()}`), name);
   for (const name of await filesIn(memory)) {
@@ -157,7 +169,7 @@ export async function takeFiles(botDir: string, ownDir: string, common: (key: st
     }
     await move(file, into(name));
   }
-  if (batch) await settleIncoming(ownDir);
+  if (batch) await settleIncoming(ownDir, known);
   return batch !== null;
 }
 

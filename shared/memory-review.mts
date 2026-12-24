@@ -190,6 +190,8 @@ export type MemoryReview = {
   revision: number;
   /** Only to the server's owner, of a bot whose memory is in two parts: then each entry says its side. */
   split?: MemorySplit;
+  /** Only to the server's owner: the linked computers that keep this bot's memory to themselves, by name. */
+  elsewhere?: string[];
 };
 
 export type MemoryReviewEvent = {

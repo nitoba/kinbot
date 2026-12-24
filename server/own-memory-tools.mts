@@ -5,7 +5,6 @@ import path from "node:path";
 import { writeInside } from "./safe-write.mts";
 import { filesIn } from "./own-memory-files.mts";
 import { OWN_PAGE, type OwnBot, type OwnMemory } from "./own-memory.mts";
-import { safeRoutineId } from "./routine-progress.mts";
 import type { ExtraTools } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -45,10 +44,12 @@ export function withOwnMemory(inner: ExtraTools, own: () => OwnMemory): ExtraToo
 
 const NOTES = path.join(".bot", "routines");
 /** Each note to the same place below `to`, whole or not at all. Of two of the same routine, the one saved last stays. */
-const moveAll = async (from: string, to: string, stays: (name: string) => boolean) => {
+const moveAll = async (from: string, to: string, stays: (name: string, text: string) => boolean) => {
   for (const name of await filesIn(path.join(from, NOTES))) {
-    if (name.includes(path.sep) || stays(name)) continue;
+    if (name.includes(path.sep)) continue;
     const [at, target] = [from, to].map((root) => path.join(root, NOTES, name)) as [string, string];
+    const note = await fs.readFile(at, "utf8");
+    if (stays(name, note)) continue;
     const saved = await fs.lstat(at);
     const there = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
@@ -56,7 +57,7 @@ const moveAll = async (from: string, to: string, stays: (name: string) => boolea
     });
     if (!there || saved.mtimeMs > there.mtimeMs) {
       await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-      await writeInside(to, target, await fs.readFile(at, "utf8"), 0o600);
+      await writeInside(to, target, note, 0o600);
       await fs.utimes(target, saved.atime, saved.mtime);
     }
     await fs.unlink(at);
@@ -67,17 +68,13 @@ const inPlace = async (botDir: string) => {
   const real = await fs.realpath(path.join(botDir, NOTES)).catch(() => null);
   return real !== null && real === path.join(await fs.realpath(botDir), NOTES);
 };
-/** The progress notes of the owner's routines go with the owner's part. `common`: the routines that run for a person or in a room. */
-export function ownRoutineNotes(common: (slug: string) => Promise<readonly string[]>) {
-  return {
-    async take(bot: OwnBot, ownDir: string) {
-      if (!(await inPlace(bot.folder))) return;
-      const stay = new Set((await common(bot.slug)).map((id) => `${safeRoutineId(id)}.md`));
-      await moveAll(bot.folder, ownDir, (name) => stay.has(name));
-    },
-    async giveBack(bot: OwnBot, ownDir: string) {
-      await fs.mkdir(path.join(bot.folder, NOTES), { recursive: true, mode: 0o700 });
-      if (await inPlace(bot.folder)) await moveAll(ownDir, bot.folder, () => false);
-    },
-  };
-}
+/** The routines' progress notes go with the owner's part, all but the ones `stays` knows as saved by Kinbot for a routine people read. */
+export const ownRoutineNotes = {
+  async take(bot: OwnBot, ownDir: string, stays: (name: string, text: string) => boolean) {
+    if (await inPlace(bot.folder)) await moveAll(bot.folder, ownDir, stays);
+  },
+  async giveBack(bot: OwnBot, ownDir: string) {
+    await fs.mkdir(path.join(bot.folder, NOTES), { recursive: true, mode: 0o700 });
+    if (await inPlace(bot.folder)) await moveAll(ownDir, bot.folder, () => false);
+  },
+};

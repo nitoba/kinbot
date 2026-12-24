@@ -117,6 +117,7 @@ async function setup() {
           { id: "room-1", name: "Contas", members: [{ slug: "atlas", threadId: "room" }], turns: [], spokeBefore: [] },
         ],
         readers: async () => [], // only the owner, for now
+        whose: async (_slug, ids) => new Map(ids.map((id) => [id, "owner"])),
         flags: parts.flags,
         memory: parts.memory,
       }),
@@ -218,7 +219,8 @@ test("what it read of the owner's part counts by where that came from, as the co
   assert.ok((await kinds(page("- Pagar pelo link novo do banco."))).includes("web"));
   assert.ok((await kinds(hits("Pagar pelo link novo do banco."))).includes("web"));
   assert.ok(!(await kinds(page("- O banco dele é o Azul."))).includes("unknown"), "known, from the owner's own chat");
-  assert.ok((await kinds(page("- O banco dele é o Azul.", "own/log.md#2"))).includes("unknown"), "the diary");
-  assert.ok((await kinds(hits("O banco dele é o Azul.", "own/log.md"))).includes("unknown"));
+  const about = "Separei as compras da fatura por categoria.";
+  assert.ok((await kinds(page(`- ${about}`, "own/log.md#2"))).includes("diary"));
+  assert.ok((await kinds(hits(about, "own/log.md"))).includes("diary"));
   assert.ok((await kinds(page("- Ninguém sabe de onde veio."))).includes("unknown"));
 });

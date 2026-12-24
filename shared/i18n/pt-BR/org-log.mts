@@ -41,6 +41,7 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.kind.privacy": "Conversas a sós e salas",
   "orgLog.kind.vault": "Cofre",
   "orgLog.kind.connections": "Conectores",
+  "orgLog.kind.bots": "Bots",
   "orgLog.kind.routines": "Rotinas",
   "orgLog.kind.organization": "Organização",
 
@@ -99,6 +100,9 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.privacy.roomOn": "{actor} ligou a conversa a sós com os bots de {room}",
   "orgLog.privacy.approveOn": "{actor} deixou os membros aprovarem em {room}",
   "orgLog.privacy.approveOff": "{actor} voltou as aprovações de {room} só para admins",
+  "orgLog.room.created": "{actor} criou a sala {room}",
+  "orgLog.room.changed": "{actor} mudou a sala {room}",
+  "orgLog.room.deleted": "{actor} apagou a sala {room}",
   "orgLog.privacy.opened": "{actor} abriu uma conversa a sós com {bot}",
 
   "orgLog.vault.added": "{actor} guardou {item} no cofre",
@@ -131,6 +135,12 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.routine.ownResumed": "{actor} religou uma das próprias rotinas",
   "orgLog.routine.ownDeleted": "{actor} apagou uma das próprias rotinas",
 
+  "orgLog.bot.changed": "{actor} mudou a aparência de {bot}",
+  "orgLog.bot.words": "{actor} mudou o nome ou o que {bot} faz",
+  "orgLog.bot.level": "{actor} pôs {bot} em {level}",
+  "orgLog.bot.levelDefault": "{actor} voltou {bot} ao nível de acesso padrão",
+  "orgLog.bot.rules": "{actor} mudou o que {bot} pode sempre ou nunca fazer",
+  "orgLog.bot.deleted": "{actor} apagou o bot {bot}",
   "orgLog.org.created": "{actor} criou a organização",
   "orgLog.org.name": "{actor} mudou o nome da organização",
   "orgLog.org.color": "{actor} mudou a cor da organização",

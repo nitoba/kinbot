@@ -17,6 +17,7 @@ import {
 } from "../lib/kinbot/organizations";
 import { setPersonMode } from "../lib/kinbot/people/mode";
 import { whatChanged, type PersonSession, type SessionMembership } from "../lib/kinbot/people/model";
+import { onRoleLost } from "../lib/kinbot/people/roleRequest";
 import { currentMembership, personState, usePerson } from "../lib/kinbot/people/personStore";
 import { loadHome, fetchRoomRequests } from "../lib/kinbot/people/roomRequests";
 import { liveOpen, startRoomLive } from "../lib/kinbot/people/roomLive";
@@ -81,6 +82,7 @@ export function startPerson(person: Member) {
   void loadRooms().catch(() => {});
   void loadHome(); // Início's unread and Needs you, as the gateway counts them for this person
   void loadPrivate(); // their private chats (a Visitor has none: the gateway says so and the list stays empty)
+  onRoleLost(refreshPerson); // a page the role opened answered "not found": the session says why
   startPersonEvents();
 }
 

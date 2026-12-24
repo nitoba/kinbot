@@ -1,8 +1,14 @@
 // Which Vault logins ask before each use (server/vault-asks.mts).
 import type { VaultAsksAnswer } from "../../../../shared/vault-asks.mts";
 import { apiRequest } from "../api";
+import { inPersonMode } from "./people/mode";
+import { orgInView } from "./people/roleRequest";
 
-export const getVaultAsks = () => apiRequest<VaultAsksAnswer>("/api/vault-asks", { cache: "no-store" });
+/** Somebody whose role has the Vault asks about the organization in view: the gatekeeper lets them in for no other. */
+export const getVaultAsks = () =>
+  apiRequest<VaultAsksAnswer>(inPersonMode() ? `/api/vault-asks?org=${orgInView()}` : "/api/vault-asks", {
+    cache: "no-store",
+  });
 export const setVaultAsk = (id: string, ask: boolean) =>
   apiRequest<{ ask: boolean }>(`/api/vault/${encodeURIComponent(id)}/ask`, {
     method: "PUT",

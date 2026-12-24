@@ -2,7 +2,7 @@
 // hold, and the paused import. T3 is a fake client; nothing here needs a gateway.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exportBotArchive, readBotArchive, validateBotArchive } from "./bot-archive.mts";
+import { exportBotArchive, readBotArchive, validateBotArchive, writeBotArchive } from "./bot-archive.mts";
 import {
   archivedSchedule,
   exportedRoutines,
@@ -247,6 +247,18 @@ test("a ZIP round trip keeps the routines, redacts a secret in a prompt, and the
       ],
       bot,
     );
+    // Whose its words are goes with them; an archive that doesn't say has somebody's.
+    const saysWho = async (writers?: { name: string | null; label: string | null }) =>
+      (await validateBotArchive((await exportBotArchive(full, undefined, writers)).bytes)).writers;
+    assert.deepEqual(await saysWho({ name: null, label: "Ana" }), { name: null, label: "Ana" });
+    assert.deepEqual(await saysWho(), { name: null, label: null }, "the owner's");
+    const old = await readBotArchive((await exportBotArchive(full)).bytes);
+    const { writers: _none, ...manifest } = JSON.parse(old.get("kinbot-export.json")!.toString());
+    old.set("kinbot-export.json", Buffer.from(JSON.stringify(manifest)));
+    assert.deepEqual((await validateBotArchive(await writeBotArchive(old))).writers, {
+      name: "somebody",
+      label: "somebody",
+    });
     const { bytes, report } = await exportBotArchive(full, portable);
     assert.ok(report.included.includes(ROUTINES_FILE));
     assert.ok(

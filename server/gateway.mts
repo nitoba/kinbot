@@ -318,6 +318,7 @@ import {
   threadRoomIn,
   threadRoomsOf,
   readsRoom,
+  askedByPerson,
   type GateScope,
   type GateVerdict,
   type ThreadClaims,
@@ -333,6 +334,15 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import type { LogAccess } from "../shared/action-log.mts";
+import { createPersonMarks, SOMEBODY } from "./person-marks.mts";
+import type { BotWriters } from "./person-words.mts";
+import { createRoleBots } from "./role-bots.mts";
+import type { ExecutorApp } from "./executor-client.mts";
+import { accountRefusal as appAccountRefusal, appForPeople, createRoleConnectors } from "./role-connectors.mts";
+import { createRoleVault } from "./role-vault.mts";
+import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
+import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
 import {
@@ -394,7 +404,7 @@ import { createMasker } from "./secret-mask.mts";
 import { createSecretRoutes } from "./secret-routes.mts";
 import { createBotSessionRoutes, createBotSessions, type SessionBot, type SessionThread } from "./bot-sessions.mts";
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
-import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
+import { type VaultGrant, createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes, itemName } from "./routes/vault.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
@@ -538,7 +548,7 @@ import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } 
 import { createExpiryWarner } from "./approval-expiry.mts";
 import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./approval-enforcer.mts";
 import { hasNever, hasNeverOnCommands } from "../shared/approval-rules.mts";
-import { botsOnDefault, effectiveAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
+import { botsOnDefault, effectiveAccessLevel, parseAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
 import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts";
 import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
@@ -1367,6 +1377,7 @@ const vault = {
   ...vaultStore,
   create: maskAfter(syncAfter(vaultStore.create)),
   update: maskAfter(syncAfter(vaultStore.update)),
+  settleEarlier: maskAfter(syncAfter(vaultStore.settleEarlier)),
   remove: maskAfter(syncAfter(vaultStore.remove)),
   importItems: maskAfter(syncAfter(vaultStore.importItems)),
   adoptItems: maskAfter(syncAfter(vaultStore.adoptItems)),
@@ -1612,6 +1623,31 @@ const actionLogWire = createActionLogWire({
         .catch((error) => console.error("routine authors:", (error as Error).message));
   },
 });
+/** (custom roles) An app of the organization's got an account to work with, or lost one. */
+const noteApp = (req: IncomingMessage, app: { id: string; name: string }, connected: boolean) =>
+  actionLogWire.note(req, requestOrganization(req), {
+    kind: connected ? "connection.connected" : "connection.disconnected",
+    subject: { id: app.id, name: app.name },
+    details: { connection: "app" },
+  });
+/** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
+const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
+const writersOfBot = ({ slug, name, label }: Pick<Bot, "slug" | "name" | "label">): BotWriters => ({
+  name: personMarks.writer(`bot:${slug}:name`, name),
+  label: personMarks.writer(`bot:${slug}:label`, label ?? ""),
+});
+/** (custom roles) What somebody changed of a bot, in its organization's log. */
+function noteBot(
+  req: IncomingMessage,
+  slug: string,
+  kind: "bot.level" | "bot.rules",
+  details: { access?: LogAccess } = {},
+) {
+  actionLogWire.note(req, organizationsLink.store()?.botOrganization(slug), {
+    kind,
+    details: { bot: botNames.get(slug) ?? slug, ...details },
+  });
+}
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
 if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
@@ -1803,7 +1839,16 @@ writeOver(
     keep: savesDir,
   }),
 );
+/** (custom roles) Who wrote a room's own words, where it wasn't the server's owner. */
+const roomWriters = (room: Room) =>
+  Object.fromEntries(
+    (["name", "description", "guidance"] as const).map((what) => [
+      what,
+      personMarks.writer(`room:${room.id}:${what}`, room[what] ?? ""),
+    ]),
+  );
 const roomEngine = createRoomEngine({
+  writersOf: roomWriters,
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   router: roomRouter,
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
@@ -1982,6 +2027,7 @@ const keepAwake = createKeepAwake({
   // The fixture's: a computer that can be kept awake, with nothing really held (the developer's own computer sleeps as usual).
   dry: process.env.KINBOT_KEEP_AWAKE_DRY === "1",
 });
+let routineZoneNow: string | null = null;
 let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
 const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
   const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));
@@ -2003,7 +2049,17 @@ const routineGate = createRoutineGate({
 });
 // (custom roles) Whose each routine is, and what a person started that is still going: a bot's tools ask before each call.
 const botProject = async (slug: string) => (await getBot(slug))?.projectId ?? null;
+/** The private chats' conversations, each with the person whose it is. */
+const privateThreads = async () =>
+  new Map(
+    ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
+      [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) =>
+        threadId && chat.privateChat ? [[threadId, chat.privateChat.personId] as const] : [],
+      ),
+    ),
+  );
 const routineAuthors = createRoutineAuthors({
+  privateThreads,
   file: path.join(appDir, "routine-authors.json"),
   rights: (personId, slug) => botRights(personId, slug),
   orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -2236,6 +2292,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   onLink: (up) => awakeJournal.link(up),
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
+    routineZoneNow = zone ?? null;
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
@@ -3120,6 +3177,7 @@ const vaultAccess = createVaultAccess({
     // The folder's birth time: a bot can't set it back (bot.json's createdAt is the bot's to write).
     return folder ? (await fs.stat(folder.dir)).birthtimeMs || null : null;
   },
+  everyItem: async () => (await vaultStore.list()).map((item) => item.id),
   beforeWrite: checkKeys,
   log: (line) => console.warn(line),
 });
@@ -3809,6 +3867,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     instructions,
     isolation: await botIsolation(bot),
     heldWithPeople: withInstructionsHeld(),
+    writers: writersOfBot(bot),
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -3984,6 +4043,7 @@ async function createBotUnlocked(
   input: NewBot,
   seed?: (bot: Bot) => Promise<void>,
   origin?: { createdBy: string; brief?: string },
+  writers: BotWriters = { name: null, label: null },
 ) {
   input = objectAvatarPatch(colorPatch(input));
   // Validate before the folder exists: a too-long seed must not leave an orphan Bot behind.
@@ -4009,6 +4069,10 @@ async function createBotUnlocked(
     await createFileOnce(mem, `# ${input.name} memory\n\n`);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
+    // Whose its words are, before they are there: the owner's, or whoever's an import says.
+    await personMarks.forgetBot(slug);
+    await personMarks.made(`bot:${slug}:name`, input.name ?? "", writers.name);
+    await personMarks.made(`bot:${slug}:label`, input.label ?? "", writers.label);
     freshBotDirs.add(path.resolve(dir)); // a running session may have written its .claude already
     const bot = await mainBots.save(
       slug,
@@ -4843,10 +4907,14 @@ const fineAccess = createFineAccess({
   recordReset: (req, kind) => {
     for (const { id } of organizationsLink.store()?.list() ?? []) actionLogWire.note(req, id, { kind });
   },
-  vaultVisible: (req) =>
-    vaultOrganizations.inScope(
+  vaultVisible: async (req) => {
+    const inScope = vaultOrganizations.inScope(
       vaultOrganizations.ownerScope(new URL(req.url ?? "/", "http://gateway").searchParams.get("org")),
-    ),
+    );
+    // (custom roles) Of what a person isn't told of, nor whether it asks.
+    const theirs = await roleVault.forRequest(req)?.only((await vault.list()).filter((item) => inScope(item.id)));
+    return theirs ? (id) => theirs.some((item) => item.id === id) : inScope;
+  },
   send,
   readBody,
   requireJson,
@@ -4901,7 +4969,10 @@ const t3Tools = createT3ToolsProxy({
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
-  routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
+  routineCall: async (slug, name, args, turns) =>
+    routineAuthors.calling(name, args, callingPerson(slug, turns), {
+      alone: turns.some(({ privateChat }) => privateChat),
+    }),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
@@ -5067,6 +5138,11 @@ const botTools = createBotTools({
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
+  savingFor: async (auth) => {
+    const people = peopleOf(await turnsOf(auth));
+    if (people.length > 1) throw new Error("more than one person is being answered");
+    return people[0]?.personId ?? null;
+  },
   askUse: fineAccess.askUse, // ("Acesso fino") a login that asks before each use
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
@@ -5113,8 +5189,15 @@ const vaultRoutes = createVaultRoutes({
   requireJson,
   organizations: vaultOrganizations,
   note: actionLogWire.vaultNote, // (stage 4)
+  people: (req) => roleVault.forRequest(req), // (custom roles) what somebody whose role has the Vault may do of each item
+  ownersAlone: () => roleVault.ownersAlone(),
+  nameOf: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
 });
 const organizationRoutes = createOrganizationRoutes({
+  mayLook: (req, id) => {
+    const who = gatePrincipalOf(req);
+    return who?.kind !== "person" || can(peopleWire?.people.store.rights(who.personId, id) ?? null, "org.settings");
+  },
   store: organizationsLink.store,
   opening: organizationsLink.opening,
   send,
@@ -5171,6 +5254,13 @@ const profileMove = createProfileMove({
       fineAccess.vaultAsks,
       ids,
     ),
+  // (custom roles) Whose the profile's words were, they still are.
+  carryWords: async (id, words) => {
+    const theirs = createPersonMarks({
+      file: path.join(profilePlaces(profileRoot, homedir(), id).appDir, "person-marks.json"),
+    });
+    for (const { from, to, was, now } of words) await personMarks.made(to, now, theirs.writer(from, was));
+  },
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
     const { keysDir: theirKeys, appDir: theirData } = profilePlaces(profileRoot, homedir(), id);
@@ -5482,6 +5572,7 @@ async function rejudgeApprovals() {
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }
 const approvalRuleRoutes = createApprovalRuleRoutes({
+  told: (req, slug) => noteBot(req, slug, "bot.rules"),
   store: approvalRules,
   decisions: approvalDecisions,
   send,
@@ -5625,6 +5716,9 @@ const accessRoutes = createAccessRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
+  told: (req, slug, level) => noteBot(req, slug, "bot.level", { access: level ?? "default" }),
+  marks: personMarks,
+  levelOf: async (slug) => parseAccessLevel((await getBot(slug))?.accessLevel) ?? null,
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
   // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
   privateThread: async (threadId) =>
@@ -6472,6 +6566,20 @@ const accessViewRoutes = createAccessViewRoutes({
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
 });
+/** Which items a bot may use was changed: its audit, and its organization's log. */
+function vaultGranted(botSlug: string, grant: VaultGrant, req: IncomingMessage) {
+  recordAudit({
+    botSlug,
+    action: "vault.access",
+    target: grant === "all" ? "all" : `${grant.length} items`,
+  });
+  // (stage 4) which bot, and how many items: never which
+  actionLogWire.note(req, organizationsLink.store()?.botOrganization(botSlug), {
+    kind: "vault.granted",
+    subject: { id: botSlug, name: botNames.get(botSlug) ?? botSlug },
+    details: grant === "all" ? { all: true } : { count: grant.length },
+  });
+}
 const vaultAccessRoutes = createVaultAccessRoutes({
   access: vaultAccess,
   send,
@@ -6480,18 +6588,12 @@ const vaultAccessRoutes = createVaultAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   itemIds: async () => (await vaultStore.list()).map((item) => item.id),
-  audit: (botSlug, grant, req) => {
-    recordAudit({
-      botSlug,
-      action: "vault.access",
-      target: grant === "all" ? "all" : `${grant.length} items`,
-    });
-    // (stage 4) which bot, and how many items: never which
-    actionLogWire.note(req, organizationsLink.store()?.botOrganization(botSlug), {
-      kind: "vault.granted",
-      subject: { id: botSlug, name: botNames.get(botSlug) ?? botSlug },
-      details: grant === "all" ? { all: true } : { count: grant.length },
-    });
+  audit: vaultGranted,
+  people: async (req) => {
+    const person = roleVault.forRequest(req);
+    if (!person) return null;
+    const items = await person.only(await vault.list());
+    return new Set(items.map((item) => item.id));
   },
 });
 const containerAccessRoutes = createContainerAccessRoutes({
@@ -6542,9 +6644,25 @@ const roomRoutines = createRoomRoutines({
   },
   nameOf: async (slug) => (await getBot(slug).catch(() => null))?.name ?? slug,
   isPersons: (id) => routineAuthors.authorOf(id) !== null,
+  keepAlone: (id, personId) => routineAuthors.keepAlone(id, personId),
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
+  writes: async (req, id, words, save) =>
+    personMarks.writing(
+      words.map(({ what, ...text }) => ({ what: `room:${id}:${what}`, ...text })),
+      askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
+      async (key) => {
+        const room = await rooms.get(id);
+        return room && (room[key.slice(`room:${id}:`.length) as "name" | "description" | "guidance"] ?? "");
+      },
+      save,
+    ),
+  told: (req, what, room) => {
+    // A discussion hangs from a message: only the rooms themselves are the organization's.
+    const org = room.parentId ? null : organizationsLink.store()?.roomOrganization(room.id);
+    return () => actionLogWire.note(req, org, { kind: `room.${what}`, subject: { id: room.id, name: room.name } });
+  },
   mask: masker.maskValue, // (#180) what a bot wrote in a room's record
   rooms,
   engine: roomEngine,
@@ -6580,6 +6698,7 @@ const roomRoutes = createRoomRoutes({
   spend: teamSpend, // (stage 3) a person's message past a limit is refused: 429 spend-limit
   removed: (id) => {
     forgetInRoles({ room: id });
+    void personMarks.forgetRoom(id).catch(() => {});
     void routineTriggers.roomGone(id).catch((error: Error) => console.error("routine triggers:", error.message));
   },
   moveRoutines: (threads) => roomRoutines.moveOut(threads),
@@ -7013,6 +7132,7 @@ async function removeBotWithLevel(slug: string) {
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
   void fineAccess.forget(slug).catch(() => {}); // nor its tool levels
+  void personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
@@ -7047,6 +7167,19 @@ const botRoutes = () =>
   (cachedBotRoutes ??= createBotRoutes({
     maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
     restore: masker.restore, // (#180) a save never writes a mark over the secret
+    orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+    told: (req, _slug, what, name, org, words) =>
+      actionLogWire.note(req, org, {
+        kind: `bot.${what}`,
+        details: { bot: name, ...(words ? { field: "name" } : {}) },
+      }),
+    writes: async (req, slug, words, save) =>
+      personMarks.writing(
+        words.map(({ what, ...text }) => ({ what: `bot:${slug}:${what}`, ...text })),
+        askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
+        async (what) => (await getBot(slug))?.[what.endsWith(":name") ? "name" : "label"] ?? null,
+        save,
+      ),
     appDir,
     listBots,
     getBot,
@@ -7627,7 +7760,7 @@ async function deletePrivateChat(chat: Room) {
   const threads = [...chat.members, ...chat.formerMembers].flatMap(({ threadId, slug }) =>
     threadId ? [{ threadId, slug }] : [],
   );
-  await roomRoutines.moveOut(threads, { personal: true });
+  await roomRoutines.moveOut(threads, { personal: chat.privateChat!.personId });
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
@@ -7777,6 +7910,93 @@ const dmRoutes = createDmRoutes({
   readBody,
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+// (custom roles) The pages a role opens in a person's app: what each reaches, and the routines.
+const roleReach = createRoleReach({
+  rights: (personId, orgId) => peopleWire?.people.store.rights(personId, orgId) ?? null,
+  bots: async () => (await listBots()) as Awaited<ReturnType<Parameters<typeof createRoleReach>[0]["bots"]>>,
+  rooms: () => rooms.list(),
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+});
+const roleVault = createRoleVault({
+  reach: roleReach,
+  items: () => vault.list(),
+  typedBy: (id) => vault.typedBy(id),
+  madeBy: (id) => vault.madeBy(id),
+  holdsEarlier: async (id) => (await vault.earlier()).has(id),
+  itemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
+  grant: async (slug) => vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug)),
+  setGrant: async (slug, id, on) => void (await (on ? vaultAccess.add(slug, id) : vaultAccess.take(slug, [id]))),
+  granted: (req, slug, grant) => vaultGranted(slug, grant, req),
+  send,
+  readBody,
+  requireJson,
+});
+const roleConnectors = createRoleConnectors({
+  reach: roleReach,
+  own: (orgId) => connectionsLink.ownsExecutor(orgId),
+  apps: async (orgId) => {
+    const config = connectionsLink.executorOfOrg(orgId);
+    const { configured, hasToken } = publicExecutorConfiguration(config);
+    return configured && hasToken ? executorClient(config.active, config).apps() : null;
+  },
+  uses: (slug) => connectorBots.executorFor(slug) && Boolean(connectionsLink.executorFor(slug).profile),
+  mask: masker.maskValue,
+  send,
+});
+const roleBots = createRoleBots({
+  reach: roleReach,
+  facts: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return (
+      bot && {
+        label: bot.label ?? "",
+        accessLevel: parseAccessLevel(bot.accessLevel) ?? null,
+        ownersLevel: personMarks.ownersLevel(slug, parseAccessLevel(bot.accessLevel) ?? null),
+        primary: bot.primary === true,
+      }
+    );
+  },
+  defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
+  mask: masker.maskValue,
+  send,
+});
+const roleRoutines = createRoleRoutines({
+  reach: roleReach,
+  authors: routineAuthors,
+  tasks: () => routineTasks as unknown as T3Task[],
+  freshTasks: async () => (await listScheduledTasks(await t3rpc())) as unknown as T3Task[],
+  zone: () => routineZoneNow,
+  botOf: async (task) => (await routineOwnerOf(task as unknown as (typeof routineTasks)[number]))?.slug ?? null,
+  dashboards: (id) => dashboard.owns(id),
+  privateThreads,
+  blockers: botGuestBlockers,
+  runsAs: async (slug) => {
+    const bot = await getBot(slug);
+    if (!bot) throw new Error("the bot is gone");
+    const settings = await settingsOrDefaults();
+    return {
+      modelSelection: await modelGuard.launchModelOf(slug, bot.model ?? settings.defaultModel),
+      runtimeMode: runtimeModeFor(bot, settings),
+    };
+  },
+  call: async (tag, input) => (await t3rpc()).call(tag, input, { timeoutMs: 15_000 }),
+  // The owner isn't told of each run of somebody else's routine.
+  made: (id, slug) => routinePrefs.set(id, { bot: slug, alerts: { finished: false } }),
+  runs: (id) => routineHistoryRoutes.runsOf(id),
+  dots: (ids) => routineHistoryRoutes.dotsOf(ids),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  mayRun: async (id) => (await spendGuard.mayRun(id)).ok,
+  restore: masker.restore,
+  spend: teamSpend,
+  nameOf: async (req) => (await viewerOf(req))?.name ?? null,
+  mask: masker.maskValue,
+  send,
+  readBody,
+  requireJson,
   log: (line) => console.log(line),
 });
 await Promise.all([privateRules.load(), privateChats.start()]).catch((error) =>
@@ -8207,17 +8427,32 @@ const server = http.createServer(async (req, res) => {
         adds ? connectionsLink.executorOfOrg(requestOrganization(req)).profile : null,
       );
       if (!ready) return send(res, 503, { error: tr("tools.notReady.apps"), code: "not-ready" });
+      // (custom roles) The first app of an Executor with no limit is the server owner's to give.
+      if (adds && askedByPerson(req))
+        await fineAccess.limitFirst(connectionsLink.executorOfOrg(requestOrganization(req)).profile);
       res.once("finish", () => (fineAccess.access.invalidate(), appsChanged())); // and what there is after it is read again
     }
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
-    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
+    // (custom roles) A person is told of the accounts in use alone (role-connectors.mts).
+    const shownApp = (app: ExecutorApp) => (askedByPerson(req) ? appForPeople(app) : app);
+    if (p === "/api/executor" && req.method === "GET") {
+      const status = await executorStatus(orgExecutor!);
+      return send(res, 200, {
+        ...status,
+        // Where the server owner's token opens is theirs.
+        ...(askedByPerson(req) ? { url: null, organization: null } : {}),
+        connections: (status.connections as ExecutorApp[]).map(shownApp),
+      });
+    }
     // ("Acesso fino") The bots that connecting this app would limit, said before it is connected.
-    if (p === "/api/executor/programs" && req.method === "GET")
-      return send(
-        res,
-        200,
-        await fineAccess.connecting(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5)),
-      );
+    if (p === "/api/executor/programs" && req.method === "GET") {
+      const means = await fineAccess.connecting(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5));
+      if (!askedByPerson(req)) return send(res, 200, means);
+      return send(res, 200, {
+        bots: await roleConnectors.named(req, requestOrganization(req), means.bots),
+        free: [],
+      });
+    }
     // The first app of an Executor with none is limited for the bots there are only when asked for here.
     if (p === "/api/executor/programs" && req.method === "POST") {
       await fineAccess.limitFirst(orgExecutor!.profile);
@@ -8229,14 +8464,16 @@ const server = http.createServer(async (req, res) => {
         200,
         await executorClient(orgExecutor!.active, orgExecutor!).catalog(url.searchParams.get("search") ?? ""),
       );
-    if (p === "/api/executor/install" && req.method === "POST")
-      return send(res, 200, await executorClient(orgExecutor!.active, orgExecutor!).install(await readBody(req)));
-    if (p === "/api/executor/resolve-link" && req.method === "POST")
-      return send(
-        res,
-        200,
-        await executorClient(orgExecutor!.active, orgExecutor!).resolveLink((await readBody(req)).url),
-      );
+    if (p === "/api/executor/install" && req.method === "POST") {
+      const { app } = await executorClient(orgExecutor!.active, orgExecutor!).install(await readBody(req));
+      // One that takes no account works from now on; the others are written down once their sign-in is done.
+      if (app.status === "ready") noteApp(req, app, true);
+      return send(res, 200, { app: shownApp(app) });
+    }
+    if (p === "/api/executor/resolve-link" && req.method === "POST") {
+      const link = await executorClient(orgExecutor!.active, orgExecutor!).resolveLink((await readBody(req)).url);
+      return send(res, 200, link.kind === "app" ? { ...link, app: shownApp(link.app) } : link);
+    }
     const executorAppRoute = p.match(/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/);
     if (executorAppRoute) {
       let id;
@@ -8246,11 +8483,19 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: "Invalid app identifier" });
       }
       const client = executorClient(orgExecutor!.active, orgExecutor!);
-      if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: await client.app(id) });
-      if (executorAppRoute[2] === "accounts" && req.method === "POST")
-        return send(res, 200, await client.link(id, await readBody(req)));
+      if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: shownApp(await client.app(id)) });
+      const asked = req.method === "POST" ? await readBody(req) : null;
+      if (askedByPerson(req) && req.method === "POST") {
+        const refused = appAccountRefusal(await client.app(id), asked, executorAppRoute[2] === "connections");
+        if (refused) return send(res, refused.status, refused.body);
+      }
+      if (executorAppRoute[2] === "accounts" && req.method === "POST") {
+        const { app } = await client.link(id, asked);
+        noteApp(req, app, asked?.linked === true);
+        return send(res, 200, { app: shownApp(app) });
+      }
       if (executorAppRoute[2] === "connections" && req.method === "POST") {
-        const started = await client.connect(id, await readBody(req));
+        const started = await client.connect(id, asked);
         // (stage 4) in the action log once its sign-in is done
         await actionLogWire.appConnection(
           req,
@@ -8545,6 +8790,10 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleVault.handle(req, res, url)) return; // (custom roles) its logins, for whoever's role has the Vault
+      if (await roleConnectors.handle(req, res, url)) return; // (custom roles) its apps
+      if (await roleBots.handle(req, res, url)) return; // (custom roles) the bots a role manages
+      if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;
@@ -8800,7 +9049,7 @@ const server = http.createServer(async (req, res) => {
               }),
             )
           : undefined;
-      const archive = await exportBotArchive(bot, routines);
+      const archive = await exportBotArchive(bot, routines, writersOfBot(bot));
       return send(res, 200, archive.bytes, {
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${bot.slug}.zip"`,
@@ -8810,7 +9059,7 @@ const server = http.createServer(async (req, res) => {
     if ((p === "/api/bots/import/preview" || p === "/api/bots/import") && req.method === "POST") {
       if (!/^application\/zip\b/i.test(String(req.headers["content-type"] ?? "")))
         return send(res, 415, { error: "Choose a ZIP file." });
-      const { preview, files } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
+      const { preview, files, writers } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
       const suggest = async (requested: string) => {
         const taken = new Set((await listBots()).map((bot) => bot.name.toLocaleLowerCase()));
         let name = requested,
@@ -8853,6 +9102,9 @@ const server = http.createServer(async (req, res) => {
               if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
                 await install(name, data);
           },
+          undefined,
+          // A name typed now is the owner's; the archive's, whoever's it says.
+          { name: requested === preview.name ? writers.name : null, label: writers.label },
         ),
       );
       events.emit("bots", { action: "created", slug: created.slug });

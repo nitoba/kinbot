@@ -721,9 +721,9 @@ test("a conversation that can't be read says so and offers Try again; one that i
   assert.ok(document.querySelector("[data-testid=not-found]"));
 });
 
-test("an admin's Settings › People has the switches: private chats per bot and per room, and Members approve in a room; the gateway keeps them", async () => {
+test("an admin's Settings › Organization has the switches: private chats per bot and per room, and Members approve in a room; the gateway keeps them", async () => {
   role = "admin";
-  window.happyDOM.setURL("https://kinbot.example/?page=settings&section=people");
+  window.happyDOM.setURL("https://kinbot.example/?page=settings&section=organization");
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

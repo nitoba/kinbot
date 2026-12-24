@@ -269,6 +269,31 @@ const LOGIN = {
   updatedAt: "",
 };
 
+test("Vault: a login somebody else wrote over says who did, and the earlier one is brought back or let go", async () => {
+  const changed = { ...LOGIN, earlier: { at: "2026-12-23T12:00:00Z", by: "Ana" } };
+  routes["GET /api/vault"] = () => ({ items: [changed] });
+  routes["POST /api/vault/v1/earlier"] = () => ({ ...LOGIN, username: "back" });
+  for (const [label, back] of [
+    ["Bring it back", true],
+    ["Keep the new one", false],
+  ] as const) {
+    calls = [];
+    await section("VaultSection");
+    assert.match(text(), /Changed by Ana/);
+    await click(buttonNamed("GitHub"));
+    await settle();
+    assert.match($("[data-testid=vault-earlier]")!.textContent!, /Ana changed this login on .*its password too/);
+    await click(buttonNamed(label));
+    await settle();
+    assert.deepEqual(
+      sent("POST", "/api/vault/v1/earlier").map((call) => call.body),
+      [{ back }],
+    );
+    assert.ok(!$("[data-testid=vault-earlier]"), "settled");
+    await unmount();
+  }
+});
+
 test("Vault: a revealed password is announced, scrolled to, hidden at 30 s, cleared with its item and with the page", async () => {
   routes["GET /api/vault"] = () => ({ items: [LOGIN] });
   routes["GET /api/vault/v1?reveal=1"] = () => ({ ...LOGIN, password: "gh-secret" });

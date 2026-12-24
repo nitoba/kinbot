@@ -1,4 +1,6 @@
 // Bot routes: /api/bots*, /api/bot-identities, /api/adoptable-projects, /api/main-bot, /api/memory*, /api/instructions, /api/bot-map.
+import { isDeepStrictEqual } from "node:util";
+import { plainName } from "../person-words.mts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { createRouter, type SendFn } from "./router.mts";
@@ -48,14 +50,24 @@ export const PERSON_BOT_FIELDS: ReadonlySet<string> = new Set([
   "pinned",
   "hidden",
   "notifications",
-  "codingWork",
   "executorApproval",
 ]);
+/** A bot as somebody who manages it is told it: what they may change, and never where it works on this machine. */
+const forPeople = (bot: Bot) =>
+  Object.fromEntries(
+    Object.entries(bot).filter(([key]) => PERSON_BOT_FIELDS.has(key) || SHOWN_TO_PEOPLE.has(key)),
+  ) as Partial<Bot>;
+const SHOWN_TO_PEOPLE: ReadonlySet<string> = new Set(["slug", "primary", "accessLevel", "accessPending"]);
 /** The fields of a person's bot change that aren't theirs to change. */
 export const fieldsNotForPeople = (patch: unknown): string[] =>
   patch && typeof patch === "object" && !Array.isArray(patch)
     ? Object.keys(patch).filter((key) => !PERSON_BOT_FIELDS.has(key))
     : [];
+
+/** What only says how the bot sits in a list, or whether it notifies. */
+const LIST_ONLY: ReadonlySet<string> = new Set(["section", "pinned", "hidden", "notifications"]);
+/** What the page lets a person write of what a bot does. */
+const MAX_LABEL = 100;
 
 export function createBotRoutes({
   appDir,
@@ -97,7 +109,28 @@ export function createBotRoutes({
   requireJson,
   maskValue = (value) => value,
   restore = (value) => value,
+  told = () => {},
+  writes = (_req, _slug, _words, save) => save(),
+  orgOf = () => null,
 }: {
+  /** (custom roles) A bot was changed or deleted, for the action log. `name`: as it was called before. `words`: its name or job line. */
+  told?: (
+    req: IncomingMessage,
+    slug: string,
+    what: "changed" | "deleted",
+    name: string,
+    org: string | null,
+    words?: boolean,
+  ) => void;
+  /** (custom roles) Saves a bot whose words, which it reads in its instructions, somebody is changing: whose they are is kept with them. */
+  writes?: <T>(
+    req: IncomingMessage,
+    slug: string,
+    words: readonly { what: "name" | "label"; text: string; was: string }[],
+    save: () => Promise<T>,
+  ) => Promise<T>;
+  /** (custom roles) The organization a bot is in, read before it goes. */
+  orgOf?: (slug: string) => string | null;
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
   maskValue?: <T>(value: T) => T;
   /** (#180) A save puts back each mark the tab was shown as the value the file holds there, never the mark over it. */
@@ -388,9 +421,11 @@ export function createBotRoutes({
     return bot ? await sendBotImage(res, botBadgePng(bot)) : send(res, 404, { error: "not found" });
   });
 
-  router.get(/^\/api\/bots\/([^/]+)$/, async ({ res, match }) => {
+  router.get(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
     const b = await getBot(match![1]);
-    return b ? send(res, 200, b) : send(res, 404, { error: "not found" });
+    return b
+      ? send(res, 200, gatePrincipalOf(req)?.kind === "person" ? forPeople(b) : b)
+      : send(res, 404, { error: "not found" });
   });
 
   router.put(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
@@ -410,20 +445,47 @@ export function createBotRoutes({
         (await getBot(match![1]))?.executorApproval !== "automatic"
       )
         return send(res, 403, MORE_ACCESS_REFUSED);
+      const words = (patch ?? {}) as { name?: unknown; label?: unknown };
+      if (words.name !== undefined && !plainName(words.name))
+        return send(res, 400, { error: "A name takes letters, numbers and simple punctuation.", code: "plain-name" });
+      if (words.label !== undefined && (typeof words.label !== "string" || words.label.length > MAX_LABEL))
+        return send(res, 400, { error: `Say what it does in up to ${MAX_LABEL} characters.`, code: "bad-label" });
     }
+    const before = await getBot(match![1]);
+    const words = (["name", "label"] as const).flatMap((what) => {
+      const text: unknown = (patch as Record<string, unknown> | null)?.[what];
+      return before && typeof text === "string" ? [{ what, text, was: before[what] ?? "" }] : [];
+    });
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);
     // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.
-    const updated = await saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch);
+    const updated = await writes(req, match![1], words, () =>
+      saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch),
+    );
     events.emit("bots", { action: "updated", slug: match![1] });
-    return send(res, 200, updated);
+    // Where it sits in a list, and whether it notifies, isn't the organization's to be told.
+    const changes = Object.keys(patch ?? {}).filter(
+      (key) => !LIST_ONLY.has(key) && !isDeepStrictEqual(before?.[key as keyof Bot], updated[key as keyof Bot]),
+    );
+    if (changes.length)
+      told(
+        req,
+        match![1],
+        "changed",
+        updated.name,
+        orgOf(match![1]),
+        changes.includes("name") || changes.includes("label"),
+      );
+    return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? forPeople(updated) : updated);
   });
 
   router.delete(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
     // (#306) The Main Bot is the whole server's: only its owner deletes it.
     if (gatePrincipalOf(req)?.kind === "person" && (await getBot(match![1]))?.primary)
       return send(res, 400, { error: "Only the server's owner deletes the Main Bot.", code: "bot-field-not-yours" });
+    const gone = { name: (await getBot(match![1]).catch(() => null))?.name ?? match![1], org: orgOf(match![1]) };
     const bots = await removeBot(match![1]);
+    told(req, match![1], "deleted", gone.name, gone.org);
     events.emit("bots", { action: "deleted", slug: match![1] });
     // The list is every bot of the server: a person is told only that theirs is gone.
     return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? { ok: true } : { ok: true, bots });

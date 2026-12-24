@@ -93,7 +93,7 @@ export const EN_PRIVATE = {
   "private.rules.title": "Private conversations and approvals",
   "private.rules.sub": "What Members may do alone with the bots, and who approves what a room's bots ask.",
   "private.rules.talk": "Talk alone with bots",
-  "private.rules.talk.text": "Members can, with all the bots of their rooms. You turn it off wherever you want.",
+  "private.rules.talk.text": "Members can, with all the bots of their rooms. Turn it off here where you don't want it.",
   "private.rules.bots": "Bots",
   "private.rules.rooms": "Rooms",
   "private.rules.bot.on": "Private conversations with {name}",

@@ -56,7 +56,7 @@ export function createGuestReads({
   /** A thread and those it was started from, up to the first; empty when T3 has none. */
   chain: (threadId: string) => Promise<readonly ReadThread[]>;
   projection: (threadId: string) => Promise<ReadProjection>;
-  routines: Pick<RoutineAuthors, "whoseRun" | "authorOf">;
+  routines: Pick<RoutineAuthors, "whoseRun" | "authorOf" | "aloneOf">;
 }) {
   /**
    * What the bot may read now for these turns (`guestToolGuard.working`), called from `caller` (null: a tool server that isn't told); null
@@ -170,6 +170,8 @@ export function createGuestReads({
         return room ? Math.min(...room.turns.map(({ at }) => Date.parse(at)).filter(Number.isFinite)) : null;
       },
       async routine({ id, threadId }) {
+        const alone = routines.aloneOf(id);
+        if (alone !== null && !everyones([alone])) return false;
         if (threadId === null || (await conversation(threadId)) !== null) return true;
         const author = routines.authorOf(id);
         return threadId.startsWith(ROUTINE_THREAD_PREFIX) && author !== null && everyones([author.personId]);

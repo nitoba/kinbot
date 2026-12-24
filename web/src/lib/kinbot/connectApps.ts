@@ -1,6 +1,7 @@
 // What an app card says (delivery 8, frame "07 · Modal · Connect apps"): who it is signed in as when it is connected,
 // that its sign-in has run out when it has, and the one button that goes with each. The status is Executor's; nothing
 // is asked of it beyond what the apps list already carries.
+import { inPersonMode } from "./people/mode.ts";
 import { t } from "../i18n.ts";
 import type { ExecutorApp } from "../executor";
 
@@ -10,7 +11,8 @@ const accounts = (app: ExecutorApp) => app.requirements.flatMap((requirement) =>
 
 /** Connected, an account that needs signing in again, or neither. */
 export function appTone(app: ExecutorApp): AppTone {
-  if (app.status === "connected") return "connected";
+  // One that asks for no sign-in works as soon as it is there.
+  if (app.status === "connected" || (app.status === "ready" && !app.requirements.length)) return "connected";
   return accounts(app).some((account) => account.signIn === "reconnect") ? "reconnect" : "idle";
 }
 
@@ -40,6 +42,8 @@ export function appAction(app: ExecutorApp): "Manage" | "Reconnect" | "Connect" 
 
 /** Where sign-ins are kept, as the footer says it. */
 export function loginsNote(backend: "cloud" | "self-hosted"): string {
+  // For somebody invited, "this computer" is not where Kinbot is.
+  if (backend === "self-hosted" && inPersonMode()) return t("roleConnectors.loginsThere");
   return t(backend === "self-hosted" ? "apps.loginsHere" : "apps.loginsExecutor");
 }
 

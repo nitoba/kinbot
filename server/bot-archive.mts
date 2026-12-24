@@ -8,6 +8,8 @@ import * as yazl from "yazl";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { avatarMaterial } from "../shared/avatar-material.mts";
 import { readAvatarImage, decodeAvatarImage } from "./avatar-images.mts";
+import { SOMEBODY } from "./person-marks.mts";
+import type { BotWriters } from "./person-words.mts";
 import { MANAGED_START, splitManaged } from "./bot-template.mts";
 import { sanitizeInstructions } from "./instructions.mts";
 import type { Bot } from "./main-bot.mts";
@@ -267,6 +269,7 @@ async function readLocalFile(root: string, relative: string): Promise<Buffer | n
 export async function exportBotArchive(
   bot: Bot,
   routines?: { routines: ArchivedRoutine[]; skipped: string[]; warning?: string },
+  writers: BotWriters = { name: null, label: null },
 ) {
   const files = new Map<string, Buffer>();
   const report: Report = {
@@ -413,7 +416,7 @@ export async function exportBotArchive(
   report.included = ["kinbot-export.json", ...files.keys()];
   files.set(
     "kinbot-export.json",
-    Buffer.from(JSON.stringify({ format: "kinbot-bot-export", version: 1, report }, null, 2)),
+    Buffer.from(JSON.stringify({ format: "kinbot-bot-export", version: 1, writers, report }, null, 2)),
   );
   const bytes = await writeBotArchive(files);
   if (bytes.length > ARCHIVE_MAX_UPLOAD_BYTES) throw bad("The ZIP exceeds the 20 MB import limit.");
@@ -422,7 +425,7 @@ export async function exportBotArchive(
 
 export async function validateBotArchive(
   bytes: Buffer,
-): Promise<{ preview: ArchivePreview; files: Map<string, Buffer> }> {
+): Promise<{ preview: ArchivePreview; files: Map<string, Buffer>; writers: BotWriters }> {
   let files: Map<string, Buffer>;
   try {
     files = await readBotArchive(bytes);
@@ -526,8 +529,12 @@ export async function validateBotArchive(
       report,
     },
     files,
+    writers: { name: writerIn(manifest.writers?.name), label: writerIn(manifest.writers?.label) },
   };
 }
+/** Who an archive says wrote a word of its bot: null, the server's owner. One that doesn't say (made before it was kept) is somebody's. */
+const writerIn = (value: unknown): string | null =>
+  value === null ? null : typeof value === "string" && value.trim() ? value.trim().slice(0, 60) : SOMEBODY;
 
 /** Retry transient Windows sharing violations when installing an imported file. */
 export async function archiveRename(from: string, to: string) {

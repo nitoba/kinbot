@@ -1525,7 +1525,7 @@
   background: var(--fill-1);
   font-size: 13.5px;
 }
-.private-rules-list > li > span {
+.private-rules-list > li > span:not(.private-rule-row) {
   display: grid;
   gap: 1px;
 }
@@ -1544,6 +1544,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+.private-rule-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .private-rule-row > span {
   display: grid;
@@ -1974,4 +1979,30 @@
   .org-log-time {
     grid-column: 2;
   }
+}
+
+/* Settings › Organization of somebody whose role has Settings (people/RoleOrganization.tsx) */
+.role-org {
+  gap: 0;
+}
+.role-org .private-rules {
+  margin-top: 0;
+}
+.role-org-rooms {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.role-org-rooms form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-subtle);
+}
+.role-org-rooms input {
+  flex: 1;
+  min-width: 0;
+  max-width: 360px;
 }

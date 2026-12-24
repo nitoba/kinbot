@@ -1,0 +1,49 @@
+{
+  "important": true,
+  "date": "2026-12-24",
+  "items": [
+    {
+      "icon": "folder-lock",
+      "title": {
+        "en": "A bot's memory in two parts",
+        "pt-BR": "A memória do bot em duas partes"
+      },
+      "text": {
+        "en": "When other people start talking to one of your bots, its memory is split: “Only you” is used only in your own chats, and “Common” is what the bot may use with everybody. Nothing is deleted.",
+        "pt-BR": "Quando outras pessoas passam a falar com um bot seu, a memória dele é separada: “Só você” vale só nas suas conversas, e “Comum” é o que ele pode usar com todos. Nada é apagado."
+      }
+    },
+    {
+      "icon": "book-open",
+      "title": {
+        "en": "You choose what the others may know",
+        "pt-BR": "Você escolhe o que os outros podem saber"
+      },
+      "text": {
+        "en": "In the Memory tab, mark what the team also needs and make it common, or keep it only for you. What has no clear origin stays only with you.",
+        "pt-BR": "Na aba Memória, marque o que a equipe também precisa e torne comum, ou deixe só para você. O que não tem origem clara fica só com você."
+      }
+    },
+    {
+      "icon": "lightbulb",
+      "title": {
+        "en": "In a room, a hint only you see",
+        "pt-BR": "Numa sala, um aviso que só você vê"
+      },
+      "text": {
+        "en": "When a bot knows something only with you that would help in the room, a line only you see lets you make it common.",
+        "pt-BR": "Quando um bot sabe só com você algo que ajudaria na sala, uma linha que só você vê deixa você tornar comum."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "A memory search that couldn't be made says so, instead of saying there is nothing.",
+      "pt-BR": "Uma busca na memória que não deu para fazer diz isso, em vez de dizer que não há nada."
+    },
+    {
+      "en": "If you alone talk to your bots, their memory stays as it was.",
+      "pt-BR": "Se só você fala com os seus bots, a memória deles continua como era."
+    }
+  ]
+}

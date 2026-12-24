@@ -325,7 +325,15 @@ test("an app call nobody knows the end of is never gone past alone", async (t) =
   await w.stops();
   for (let i = 0; i < 4; i++) await w.tick(2 * HOUR);
   assert.equal(w.t3.sent.size, 0);
-  assert.deepEqual((await w.reserve.view()).threads.t1?.waiting?.unsure, ["gmail.send"]);
+  const view = await w.reserve.view();
+  assert.deepEqual(view.threads.t1?.waiting?.unsure, ["gmail.send"]);
+  assert.deepEqual(
+    view.names.map((one) => [one.instanceId, one.displayName, one.models?.map((model) => model.slug)]),
+    [
+      ["claude", "Claude", ["opus"]],
+      ["codex", "Codex", ["gpt"]],
+    ],
+  );
   assert.deepEqual(w.t3.threads.get("t1")!.modelSelection, OPUS, "and nothing moved meanwhile");
   w.plan("claude", 100, START + 90 * HOUR);
   await w.reserve.resume("t1");

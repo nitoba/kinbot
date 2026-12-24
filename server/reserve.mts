@@ -481,7 +481,7 @@ export function createReserve(deps: ReserveDeps) {
     if (send) await sendOn(send);
   };
 
-  async function keep(thread: Shell, kept: Kept, from: ModelSelection, to: ModelSelection) {
+  async function keep(thread: Shell, kept: Kept, from: ModelSelection, to: ModelSelection, stopped: ModelSelection) {
     await store.change((state) => {
       state.stopped.push(kept.runId);
       state.kept[thread.id] = kept;
@@ -493,6 +493,7 @@ export function createReserve(deps: ReserveDeps) {
         to,
         until: kept.until,
         runId: kept.runId,
+        stopped,
         ...(kept.unsure ? { unsure: kept.unsure } : {}),
       });
     });
@@ -562,6 +563,7 @@ export function createReserve(deps: ReserveDeps) {
       },
       from,
       choice?.model ?? from,
+      current,
     );
     return "wait";
   }
@@ -1124,7 +1126,16 @@ export function createReserve(deps: ReserveDeps) {
             : {}),
         };
       }
-      return { settings, covered: deps.covered(), threads: out, runs: state.runs };
+      const told = [...Object.values(out).flatMap((thread) => thread.events), ...state.runs];
+      const names = (await providers()).flatMap(({ instanceId, displayName, models }) => {
+        const said = new Set(
+          told
+            .flatMap(({ from, to }) => [from, to])
+            .flatMap((one) => (one.instanceId === instanceId ? [one.model] : [])),
+        );
+        return said.size ? [{ instanceId, displayName, models: models?.filter((model) => said.has(model.slug)) }] : [];
+      });
+      return { settings, covered: deps.covered(), threads: out, runs: state.runs, names };
     },
     /** Every half minute: plans read again, routines near their time moved, kept messages sent. */
     async tick() {

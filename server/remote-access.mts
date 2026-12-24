@@ -16,7 +16,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { run, type FetchBytes, type RunError } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
-import { firstRead } from "./first-read.mts";
+import { DamagedFile, firstRead, readObject } from "./first-read.mts";
+import { copyAside } from "./set-aside.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { binary, findBinary } from "./binaries.mts"; // Never a program a bot planted on PATH
 
@@ -43,26 +44,52 @@ export interface AccessState {
 }
 export type AccessStore = ReturnType<typeof createAccessStore>;
 
+/** A password nobody knows: what is behind it stays closed until another is set. */
+export const lockedPassword = () => hashPassword(randomBytes(32).toString("hex"));
+
 export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?: () => void } = {}) {
   // beforeWrite
   let cache: AccessState | undefined;
+  /** The file on disk isn't one: whether it had a password can't be known, so it reads as one with a password nobody knows. */
+  let damaged = false;
   const read = firstRead(() => cache, readStore);
+  /** Only reads: a command that asks how things are leaves a damaged file where it is. */
   async function readStore(): Promise<AccessState> {
     try {
-      cache = JSON.parse(await fs.readFile(file, "utf8")) as AccessState;
-    } catch {
-      cache = {};
+      cache = (await readObject(file)) ?? {};
+    } catch (error) {
+      if (!(error instanceof DamagedFile)) throw error;
+      cache = { password: await lockedPassword() };
+      damaged = true;
     }
     return cache;
   }
   const write = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     beforeWrite?.(); // The gateway refuses to write into a keys' folder a bot swapped for a link
+    if (damaged) {
+      // A copy, never a move: with no file at all the next start would find no password.
+      const kept = copyAside(file);
+      console.warn(`${path.basename(file)} is damaged; kept as ${kept}`);
+    }
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
+    damaged = false;
     cache = next;
     return next;
   };
-  return { read, write, update: async (patch: Partial<AccessState>) => write({ ...(await read()), ...patch }) };
+  return {
+    read,
+    write,
+    update: async (patch: Partial<AccessState>) => write({ ...(await read()), ...patch }),
+    /** At the gateway's start: a damaged file is kept aside and the locked one takes its place. Whether it was. */
+    async repair(): Promise<boolean> {
+      const now = await read();
+      if (!damaged) return false;
+      await write(now);
+      return true;
+    },
+    damaged: () => damaged,
+  };
 }
 
 export const MIN_PASSWORD = 8;

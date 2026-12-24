@@ -197,6 +197,12 @@ export function createRoutineAuthors({
     serverOwner: false,
     role: held(author)?.role ?? null,
   });
+  /** Who had the routine at a moment, by T3's clock: the one after a change of hands only from it on. */
+  const authorAt = (taskId: string, at = now()): RoutineAuthor | null => {
+    const entry = state.tasks[taskId];
+    if (entry && entry.at <= at) return entry.author;
+    return state.former[taskId]?.findLast((one) => one.from <= at && at < one.until)?.author ?? null;
+  };
   const pendingFor = (taskId: string, slug: string) =>
     Object.values(state.pending).filter((one) => !one.known.includes(taskId) && one.author.bot === slug);
 
@@ -545,6 +551,14 @@ export function createRoutineAuthors({
       usable();
       const entry = state.tasks[taskId];
       return !entry || entry.owners === true;
+    },
+    /** Whether a routine was the server owner's at `at` (now, when that isn't known), for sure. */
+    isOwners: (taskId: string, slug: string, at?: number) =>
+      !broken && !authorAt(taskId, at) && !pendingFor(taskId, slug).length,
+    /** Whose spend a run of a routine that was asked for at `at` is; null, the server owner's. */
+    spender: (taskId: string, at?: number): { personId: string; orgId: string } | null => {
+      const author = broken ? null : authorAt(taskId, at);
+      return author && { personId: author.personId, orgId: author.orgId };
     },
     /** Everyone a check that runs now, before a routine, may have been started for. */
     whoseCheck: (taskId: string): RoutineAuthor[] => {

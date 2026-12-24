@@ -194,7 +194,7 @@ export function runAuthors(
 }
 
 /** What the ledger says about a turn, to find whose it was: the run T3 gave it and the thread it ran in. */
-export type TurnKey = { run?: string; thread?: string };
+export type TurnKey = { run?: string; thread?: string; task?: string; at?: number };
 /**
  * Whose a turn was, or null when this source knows nothing of it. `org-spend.mts` asks each source in turn and keeps what one
  * found, unless it is `provisional`: a guess from the thread alone (a room's member thread before the room recorded the run),
@@ -259,6 +259,24 @@ export function roomAttributions(
   }
   return ({ run, thread }) =>
     (run ? byRun.get(run) : undefined) ?? (thread ? (byChild.get(thread) ?? byThread.get(thread)) : undefined) ?? null;
+}
+
+/**
+ * A routine's runs are its author's, who had a bot schedule them (custom roles, `routine-authors.mts`): they count for that person, and for
+ * the room when the routine posts in one. A run a room or a private chat has on record is that turn's; the owner's routines are nobody's here.
+ */
+export function routineAttributions(
+  spender: (taskId: string, at?: number) => { personId: string; orgId: string } | null,
+  talks: readonly AttributionSource[],
+): AttributionSource {
+  return (turn) => {
+    const author = turn.task ? spender(turn.task, turn.at) : null;
+    if (!author) return null;
+    const where = talks.map((source) => source(turn)).find(Boolean);
+    if (where && !where.provisional) return where;
+    const roomId = where?.orgId === author.orgId ? where.roomId : null;
+    return { orgId: author.orgId, roomId, personId: author.personId, privateChat: false };
+  };
 }
 
 type AttributedChat = {

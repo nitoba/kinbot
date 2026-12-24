@@ -72,6 +72,7 @@ const bundle = await buildOnce({
              export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};
              export { useWhatsNew, openedFor } from ${JSON.stringify(`${src}lib/kinbot/whatsNewStore.ts`)};
              export { useOnboardingStore } from ${JSON.stringify(`${src}lib/kinbot/onboarding.ts`)};
+             export { useAccount } from ${JSON.stringify(`${src}lib/kinbot/account/accountStore.ts`)};
              export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};
              export * as lib from ${JSON.stringify(`${src}lib/kinbot/whatsNew.ts`)};`
           : undefined,
@@ -108,6 +109,7 @@ const {
   useWaitingCards,
   watchSystem,
   useOnboardingStore,
+  useAccount,
   setLocale,
   lib,
 } = await import(pathToFileURL(testEntry).href);
@@ -313,6 +315,24 @@ test("a row with Try it goes there and leaves the dialog; the label is the file'
   assert.equal(state.page, "settings");
   assert.equal(state.settingsSection, "general");
   assert.equal(state.dialog, null);
+});
+
+test("with no account made yet, a row about people's pages keeps its words and has no button; the others keep theirs", async (t) => {
+  t.after(() => useAccount.setState({ state: null }));
+  const rolesRow = {
+    icon: "key-round",
+    title: { en: "Make your own roles" },
+    text: { en: "Choose what each role may do." },
+    try: { go: "settings/roles", label: { en: "See roles" } },
+  };
+  const logRow = { ...rolesRow, title: { en: "A log" }, try: { go: "settings/log", label: { en: "Open the log" } } };
+  whatsNew.versions[0].file = { ...file(), items: [...file().items, rolesRow, logRow] };
+  useAccount.setState({ state: { status: "none" } });
+  await render();
+  assert.ok(rows().includes("Make your own roles"));
+  assert.deepEqual([!!button("See roles"), !!button("Open the log"), !!button("Try it")], [false, false, true]);
+  await act(async () => useAccount.setState({ state: { status: "ready" } }));
+  assert.deepEqual([!!button("See roles"), !!button("Open the log")], [true, true]);
 });
 
 test("several versions: the newest is open, the others one line, each opens and closes; the list ends at GitHub", async () => {

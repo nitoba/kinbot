@@ -28,6 +28,8 @@ export type HealthActionId =
   | "backup-kinbot"
   | "trim-kinbot"
   | "restart-service"
+  /** Stops and deletes the conversations a deleted room left working. */
+  | "clear-left"
   | "guide"
   /** Asks the gateway about this row again. */
   | "recheck";
@@ -35,7 +37,7 @@ export type HealthActionId =
 export type HealthAction = {
   id: HealthActionId;
   label: string;
-  /** A provider's id (sign-in, install) or the folder `fix-path` adds. */
+  /** A provider's id (sign-in, install) or the folder `fix-path` adds, or what `clear-left` was shown for. */
   param?: string;
   /** Asked before the action runs: what it will do, in a sentence. Only an action that changes something has one. */
   confirm?: string;

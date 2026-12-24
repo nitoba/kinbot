@@ -768,11 +768,19 @@ test(
       for (const stream of streams.splice(0)) stream.cancel();
       rpc?.close();
     };
+    // A few seconds after each start the gateway keeps its bots' threads active, which T3 dates: the seed is whole only after that.
+    const kept = (watch: ReturnType<typeof watchThread>) =>
+      watch.wait((projection) => projection.thread.autoSettleDisabledAt !== null);
+    /** The thread as the seed has it, once that one write is checked and its time (each start's own) taken out. */
+    const seeded = ({ thread, ...rest }: Json) => {
+      assert.equal(thread.updatedAt, thread.autoSettleDisabledAt, "nothing else was written to it");
+      return { ...rest, thread: { ...thread, updatedAt: "kept active", autoSettleDisabledAt: "kept active" } };
+    };
     const pid = fixture.gatewayPid;
     const t3Port = fixture.t3Port;
     try {
       const watched = await connect();
-      const alpha = await watched.alpha.wait();
+      const alpha = await kept(watched.alpha);
       const beta = await watched.beta.wait();
       const gamma = await watched.gamma.wait();
       for (const projection of [alpha, beta, gamma])
@@ -1113,8 +1121,12 @@ test(
       await fixture.reset();
       assert.equal(fixture.t3Port, t3Port);
       const reset = await connect();
-      const resetAlpha = await reset.alpha.wait();
-      assert.deepEqual(resetAlpha, alpha, "reset restores the exact seed including timestamps and pending records");
+      const resetAlpha = await kept(reset.alpha);
+      assert.deepEqual(
+        seeded(resetAlpha),
+        seeded(alpha),
+        "reset restores the exact seed including timestamps and pending records",
+      );
       assert.ok(
         (await inspect()).targets.every(
           ({ attempts, accepted, failOnce }: Json) => attempts === 0 && accepted === 0 && !failOnce,

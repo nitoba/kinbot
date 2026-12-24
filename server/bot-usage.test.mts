@@ -505,6 +505,28 @@ test("usage buckets for the same Windows profile casing share an account", () =>
   );
 });
 
+test("a routine's turn says when its run was asked for, not when it ended, and the ledger keeps it", async () => {
+  const requestedAt = "2026-11-16T09:15:00.000Z";
+  const runs = [{ id: "r1", userMessageId: "msg1", requestedAt }];
+  const messages = [{ id: "msg1", scheduledTaskId: "task-1" }];
+  const turns = turnsFromProjection(projection({ runs, messages }), { bot: "scout", timeZone: "UTC" });
+  assert.equal(turns[0]!.at, Date.parse(requestedAt));
+  assert.equal(
+    turnsFromProjection(projection({ runs }), { bot: "scout" })[0]!.at,
+    undefined,
+    "only a routine's needs it",
+  );
+  const h = await ledgerHarness();
+  try {
+    await h.ledger.add(turns);
+    await h.ledger.save();
+    const reopened = createUsageLedger({ file: h.file, now: () => NOW });
+    assert.equal((await reopened.entries())[0]!.at, Date.parse(requestedAt));
+  } finally {
+    await h.cleanup();
+  }
+});
+
 // Spend per chat and per routine run needs each entry to say where it came from.
 test("an entry names its chat, and a routine turn its task and run", () => {
   const [you] = turnsFromProjection(projection(), { bot: "scout", timeZone: "UTC" });

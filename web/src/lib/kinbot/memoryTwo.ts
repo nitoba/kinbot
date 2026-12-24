@@ -6,6 +6,13 @@ import { fmt, t } from "../i18n.ts";
 import { memoryRequest } from "./memoryReview.ts";
 
 export type { MemoryReader, MemorySide, MemorySplit };
+/** What a bot didn't know in a room and knows with the owner alone; only the owner's page is ever told. */
+export type MemoryHint = {
+  slug: string;
+  turnId: string;
+  entry: Pick<MemoryEntry, "id" | "text">;
+  readers: MemoryReader[];
+};
 export type SideFilter = "all" | MemorySide;
 
 const at = (slug: string, what: string) => `/api/own-memory/${encodeURIComponent(slug)}/${what}`;
@@ -16,6 +23,17 @@ export const memoryTwoApi = {
     memoryRequest<{ moved: string[]; already: string[] }>(at(slug, "sides"), post({ ids, to })),
   split: (slug: string, what: "seen" | "keep" | "again" | "join") =>
     memoryRequest<{ split: MemorySplit | null }>(at(slug, "split"), post({ do: what })),
+  missed: (slug: string, thread: string) =>
+    memoryRequest<{ missed: boolean }>(`${at(slug, "start")}?thread=${encodeURIComponent(thread)}`).then(
+      (answer) => answer.missed,
+    ),
+  hint: (room: string) =>
+    memoryRequest<{ hint: MemoryHint | null }>(`/api/own-memory-hints/${encodeURIComponent(room)}`).then(
+      (answer) => answer.hint,
+    ),
+  notNow: (room: string, { slug, entry }: MemoryHint) =>
+    memoryRequest<{ ok: true }>(`/api/own-memory-hints/${encodeURIComponent(room)}`, post({ slug, id: entry.id })),
+  readAgain: (slug: string, thread: string) => memoryRequest<{ ok: true }>(at(slug, "start"), post({ thread })),
 };
 
 /** Where a memory came from, in one line. `room`: the room of its conversation, by name, when it is one. */

@@ -99,6 +99,8 @@ O que isso decidiu:
 
 **Ninguém fica sabendo.** Uma recusa numa sala usa as palavras de sempre. Algo que o dono esqueceu na parte dele e que volta numa sala espera o sim do dono, como o que vem de uma página. Quem gerencia o bot vê só a memória comum, sem etiqueta.
 
+**A linha que só o dono vê numa sala** (`own-memory-hint.mts`): quando um bot diz que não sabe, ou pergunta, e a última mensagem fala de algo raro que está só na parte do dono, a página do dono pede essa linha ao Kinbot e a mostra. Ela não entra na sala, no histórico, no contexto do bot nem num aviso. "Agora não" vale para aquela lembrança naquela sala.
+
 **O que não muda:** a memória de todos os bots já existente não é separada. Uma linha nova que vem de uma conversa do dono pede o sim dele antes, se há outras pessoas na organização.
 
 | Situação | O que vale |

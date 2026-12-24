@@ -293,6 +293,21 @@ test(
     assert.doesNotMatch(JSON.stringify((await owner.get(`/api/organizations/${org}/log`)).body), /PELICAN|surprise/);
     assert.doesNotMatch(fixture.logs, /PELICAN|surprise/);
 
+    // In the room, only the owner's page is told what the bot knows with them alone, and the room is as it was.
+    const asked = await talk("[unsure] who has the PELICAN contract?");
+    const hint = (await owner.get(`/api/own-memory-hints/${room}`)).body.hint;
+    assert.deepEqual([hint.slug, hint.entry.id], ["alpha", "mem_owner"], JSON.stringify(hint));
+    for (const page of [maria, carla]) {
+      const none = await page.get(`/api/own-memory-hintsx/${room}`);
+      const refusal = await page.get(`/api/own-memory-hints/${room}`);
+      assert.deepEqual([refusal.status, refusal.body], [none.status, none.body]);
+    }
+    for (const at of [`/api/rooms/${room}`, "/api/rooms", "/api/needs-dismissed"])
+      assert.doesNotMatch(JSON.stringify((await owner.get(at)).body ?? ""), /ends in March/, at);
+    assert.equal(asked.given.freshContext, undefined);
+    assert.equal((await owner.post(`/api/own-memory-hints/${room}`, { slug: "alpha", id: "mem_owner" })).status, 200);
+    assert.notEqual((await owner.get(`/api/own-memory-hints/${room}`)).body.hint?.entry.id, "mem_owner", "not now");
+
     // The owner makes a line common, and takes that back.
     const move = (ids: string[], to: string) => owner.post("/api/own-memory/alpha/sides", { ids, to });
     assert.deepEqual((await move(["mem_owner"], "common")).body, { moved: ["mem_owner"], already: [] });

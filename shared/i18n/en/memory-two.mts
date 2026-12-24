@@ -118,4 +118,10 @@ export const EN_MEMORY_TWO = {
   "memTwo.alone.body": "The memory is still separated. Put it together if you won't share this bot any more.",
   "memTwo.alone.join": "Put them together",
   "memTwo.alone.keep": "Leave it separated",
+  "memTwo.hint": "{name} knows this only with you",
+  "memTwo.hint.notNow": "Not now",
+  "memTwo.missed": "{name} started without the memories that are only yours",
+  "memTwo.missed.body": "It says so in the chat. Nothing was lost, and it can try to read them again.",
+  "memTwo.missed.again": "Read again",
+  "memTwo.missed.ready": "{name} reads them again with your next message.",
 } as const;

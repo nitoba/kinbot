@@ -2022,7 +2022,9 @@ export async function startFakeT3(
                     item(thread.id, entries.length + 1, "assistant_message", {
                       text: showcase
                         ? showcaseRoomReply(name, payload.text)
-                        : `${name} here. A scripted reply from the local fixture; no model runs.`,
+                        : payload.text.includes("[unsure]")
+                          ? "I don't know who that is."
+                          : `${name} here. A scripted reply from the local fixture; no model runs.`,
                       runId: answered.id,
                       startedAt: done,
                       completedAt: done,

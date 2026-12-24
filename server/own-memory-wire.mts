@@ -2,15 +2,20 @@
 // knows of people, rooms, sessions and routines. Only the server's owner reaches these routes (route-classes.mts):
 //   POST /api/own-memory/:slug/sides   { ids, to: "mine" | "common" } -> { moved, already }   already: another device moved those first
 //   POST /api/own-memory/:slug/split   { do: "seen" | "keep" | "join" | "again" } -> { split }
+//   GET  /api/own-memory-hints/:room -> { hint: { slug, turnId, entry, readers } | null }   what a bot knows only with the owner (own-memory-hint.mts)
+//   POST /api/own-memory-hints/:room { slug, id } -> { ok }           not now
 //   GET  /api/own-memory/:slug/start?thread= -> { missed }            a conversation of the owner's that started without their part
 //   POST /api/own-memory/:slug/start   { thread } -> { ok }           it starts again at the next message
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { MemoryReader, MemorySide, MemorySplit } from "../shared/memory-review.mts";
+import type { MemoryEntry, MemoryReader, MemorySide, MemorySplit } from "../shared/memory-review.mts";
 import type { WhoseConversation } from "./late-work.mts";
+import { hintFor } from "./own-memory-hint.mts";
 import type { OwnMemory } from "./own-memory.mts";
 import { routineSave, type BoundTask } from "./room-routines.mts";
 
 const ROUTE = /^\/api\/own-memory\/([^/]+)\/(sides|split|start)$/u;
+const HINTS = /^\/api\/own-memory-hints\/([^/]+)$/u;
+const MAX_NOT_NOW = 500;
 const MAX_MOVED = 1000;
 
 /**
@@ -79,6 +84,9 @@ export type OwnMemoryWorld = {
 export function createOwnMemoryWire({
   own,
   world,
+  exchange = async () => null,
+  commonOf = async () => [],
+  mask = (value) => value,
   changed = () => {},
   send,
   readBody,
@@ -88,6 +96,16 @@ export function createOwnMemoryWire({
 }: {
   own: OwnMemory;
   world: OwnMemoryWorld;
+  /** The last message of a room and what the bots said to it. */
+  exchange?: (roomId: string) => Promise<{
+    room: { members: readonly { slug: string; name?: string }[] };
+    turnId: string;
+    message: string;
+    replies: readonly { slug: string; text: string }[];
+  } | null>;
+  /** The common part of a bot's memory. */
+  commonOf?: (slug: string) => Promise<readonly MemoryEntry[]>;
+  mask?: <T>(value: T) => T;
   /** The bot's memory changed sides: its instructions are written again soon. */
   changed?: (slug: string) => void;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -193,7 +211,41 @@ export function createOwnMemoryWire({
     };
   }
 
+  /** For the owner's page alone: a line of their part that a bot was missing in the last thing said in the room. */
+  async function hint(roomId: string) {
+    const last = own.slugs().length ? await exchange(roomId) : null;
+    for (const { slug, text } of last?.replies.toReversed() ?? []) {
+      const state = own.state(slug);
+      if (state?.phase !== "separate") continue;
+      const { entries } = await own.mine.snapshot(own.ownBot(slug));
+      const left = entries.filter((entry) => !state.notNow?.includes(`${roomId}/${entry.id}`));
+      const names = last!.room.members.map((member) => member.name ?? member.slug);
+      const found = hintFor({ message: last!.message, reply: text, names }, left, await commonOf(slug));
+      if (!found) continue;
+      const entry = { id: found.id, text: found.text };
+      return { slug, turnId: last!.turnId, entry, readers: (await world.readers(slug)) ?? [] };
+    }
+    return null;
+  }
+  async function handleHints(req: IncomingMessage, res: ServerResponse, roomId: string) {
+    if (req.method === "GET") {
+      const found = await hint(roomId).catch((error: Error) => (log(`memory: a room's line: ${error.message}`), null));
+      return send(res, 200, mask({ hint: found }), noStore);
+    }
+    if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
+    if (!checkOrigin(req)) return send(res, 403, { error: "forbidden origin" });
+    requireJson(req);
+    const { slug, id } = (await readBody(req, 4 << 10)) ?? {};
+    if (typeof slug !== "string" || typeof id !== "string" || !own.apart(slug))
+      return send(res, 400, { error: "slug and id are required." }, noStore);
+    const said = [...(own.state(slug)?.notNow ?? []), `${roomId}/${id}`].slice(-MAX_NOT_NOW);
+    await own.patch(slug, { notNow: said });
+    return send(res, 200, { ok: true }, noStore);
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+    const room = HINTS.exec(url.pathname)?.[1];
+    if (room) return (await handleHints(req, res, decodeURIComponent(room)), true);
     const match = ROUTE.exec(url.pathname);
     if (!match) return false;
     const slug = decodeURIComponent(match[1]!);

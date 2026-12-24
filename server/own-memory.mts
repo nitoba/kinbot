@@ -41,6 +41,8 @@ export type OwnState = {
   keep: boolean;
   /** Conversations with people whose context may have the memory as it was: they start over before anything else is said in them. */
   renew: string[];
+  /** What the owner said "not now" to in a room: `<room>/<entry>` (own-memory-hint.mts). */
+  notNow?: string[];
   /** The owner's own that were open: their sessions don't have a key yet. */
   stale: string[];
 };
@@ -399,7 +401,7 @@ export function createOwnMemory({
         if (at === "unreadable") throw new Error(`${slug}'s memory can't be read`);
         if (at !== null && at !== "separate") await finish(slug);
       }),
-    patch: (slug: string, patch: Partial<Pick<OwnState, "card" | "keep" | "stale" | "renew">>) =>
+    patch: (slug: string, patch: Partial<Pick<OwnState, "card" | "keep" | "stale" | "renew" | "notNow">>) =>
       inTurn(slug, async () => {
         if (stateOf(slug)) await save(slug, patch);
       }),

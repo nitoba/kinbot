@@ -54,6 +54,7 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { MemoryView } from ${from("components/kinbot/MemoryView.tsx")};
+      export { OwnMemoryHint, OwnMemoryMissed } from ${from("components/kinbot/OwnMemoryLines.tsx")};
       export { useApp } from ${from("store.ts")};`
           : undefined,
     },
@@ -64,7 +65,15 @@ const bundle = await buildOnce({
 const testDir = await mkdtemp(join(tmpdir(), "bot-memory-two-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, MemoryView, useApp } = await import(pathToFileURL(testEntry).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  MemoryView,
+  OwnMemoryHint,
+  OwnMemoryMissed,
+  useApp,
+} = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -134,6 +143,14 @@ beforeEach(() => {
       if (body.do === "join") split = null;
       return json({ split });
     }
+    if (path.includes("/start?")) return json({ missed: true });
+    if (path.endsWith("/start")) return json({ ok: true });
+    if (path.includes("/own-memory-hints/"))
+      return json(
+        init.method === "POST"
+          ? { ok: true }
+          : { hint: { slug: "alpha", turnId: "turn", entry: lines[0], readers: [ANA] } },
+      );
     return json({});
   }) as typeof fetch;
   const rooms = { r: { id: "r", name: "Financeiro", members: [], threadIds: ["t-room"] } };
@@ -270,4 +287,27 @@ test("on its way, stopped, and with nobody else left, it says what to do", async
   await click(button("Put them together"));
   assert.equal(calls.at(-1), 'POST /api/own-memory/alpha/split {"do":"join"}');
   assert.ok(!host.querySelector(".mem2"), "one list again");
+});
+
+test("in a room, the owner's line offers to make it common, or not now", async () => {
+  await render(h(OwnMemoryHint, { roomId: "r", turnId: "other" }));
+  assert.equal(words(), "", "of another message, it says nothing");
+  await render(h(OwnMemoryHint, { roomId: "r", turnId: "turn" }));
+  assert.match(words(), /Atlas knows this only with you ?“The accountant is Paulo\.”/);
+  await click(button("Make common"));
+  assert.match(dialog()!.textContent!, /Who will be able to know/);
+  await click(button("Make common", dialog()!));
+  assert.match(words(), /It is common now/);
+  await click(button("Undo"));
+  await click(button("Not now"));
+  assert.equal(calls.at(-1), 'POST /api/own-memory-hints/r {"slug":"alpha","id":"a"}');
+  assert.equal(words(), "");
+});
+
+test("a chat that started without the owner's part can read it again", async () => {
+  await render(h(OwnMemoryMissed, { bot, threadId: "t-1" }));
+  assert.match(words(), /Atlas started without the memories that are only yours/);
+  await click(button("Read again"));
+  assert.equal(calls.at(-1), 'POST /api/own-memory/alpha/start {"thread":"t-1"}');
+  assert.equal(words(), "");
 });

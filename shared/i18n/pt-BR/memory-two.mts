@@ -120,4 +120,10 @@ export const PT_MEMORY_TWO: Record<keyof typeof EN_MEMORY_TWO, string> = {
   "memTwo.alone.body": "A memória continua separada. Junte se não for mais dividir este bot.",
   "memTwo.alone.join": "Juntar as duas",
   "memTwo.alone.keep": "Deixar separada",
+  "memTwo.hint": "{name} sabe isto só com você",
+  "memTwo.hint.notNow": "Agora não",
+  "memTwo.missed": "{name} começou sem as lembranças que são só suas",
+  "memTwo.missed.body": "Ele avisa na conversa. Nada se perdeu, e ele pode tentar ler de novo.",
+  "memTwo.missed.again": "Ler de novo",
+  "memTwo.missed.ready": "{name} lê de novo com a sua próxima mensagem.",
 };

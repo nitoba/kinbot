@@ -486,3 +486,46 @@
     transform: translateX(222%);
   }
 }
+
+/* In a conversation: a line of the owner's own, never a message. */
+.mem2-line {
+  margin-top: 14px;
+}
+.mem2-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-control);
+}
+.mem2-hint > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.mem2-missed {
+  width: calc(100% - 40px);
+  max-width: 720px;
+  flex: none;
+  margin: 0 auto 34px;
+}
+@media (max-width: 640px) {
+  .mem2-missed .mem2-state-actions {
+    flex-basis: 100%;
+  }
+  .mem2-hint .mem2-state-actions {
+    display: grid;
+    flex-basis: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .mem2-hint .mem2-state-actions > .kf-btn {
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mem2-hint {
+    animation: mem2-up 260ms var(--ease-kin, ease-out) both;
+  }
+}

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Unread } from "./skills-tree.mts";
 import { test, type TestContext } from "node:test";
 import type { Bot } from "./main-bot.mts";
 import { createSkillsRoutes, driverOf } from "./skills-routes.mts";
@@ -24,7 +25,7 @@ async function serve(
     audit = { verdict: "passed" } as unknown,
     bots = [bot("atlas"), bot("dev", { model: { instanceId: "codex" } }), bot("vps", { remote: true })],
     sameOrigin = true,
-    power = { inline: false, hooks: false, allowedTools: null as string | null },
+    power = { inline: false, hooks: false, allowedTools: null as string | null, unread: null as Unread | null },
     never = [] as string[],
     offered = true,
   } = {},
@@ -289,7 +290,7 @@ test("a bot on Codex is told apart from Claude", () => {
 
 test("a skill that declares hooks or pre-approves tools needs a yes, and a bot with a Never rule refuses allowed-tools outright", async (t) => {
   const body = { repo: "anthropics/skills", skill: "pdf", sha: SHA, bots: ["atlas"] };
-  const tools = await serve(t, { power: { inline: false, hooks: false, allowedTools: "Bash, Read" } });
+  const tools = await serve(t, { power: { inline: false, hooks: false, allowedTools: "Bash, Read", unread: null } });
   const asked = await tools.call("POST", "/api/skills/install", body);
   assert.equal(asked.status, 409);
   assert.equal(asked.body.code, "confirm");
@@ -297,19 +298,29 @@ test("a skill that declares hooks or pre-approves tools needs a yes, and a bot w
     { kind: "permissions", inline: false, hooks: false, allowedTools: "Bash, Read" },
   ]);
   assert.equal((await tools.call("POST", "/api/skills/install", { ...body, confirm: true })).status, 202);
-  const inline = await serve(t, { power: { inline: true, hooks: false, allowedTools: null } });
+  const inline = await serve(t, { power: { inline: true, hooks: false, allowedTools: null, unread: null } });
   const commands = await inline.call("POST", "/api/skills/install", body);
   assert.deepEqual([commands.status, commands.body.code, commands.body.reasons[0].inline], [409, "confirm", true]);
   assert.equal(inline.started.length, 0, "commands that run as it is opened need a yes too");
   assert.equal((await inline.call("POST", "/api/skills/install", { ...body, confirm: true })).status, 202);
-  const hooks = await serve(t, { power: { inline: false, hooks: true, allowedTools: null } });
+  // A command after the 400th file, or past the first megabyte of a text: nobody read it, so nobody can say it isn't there.
+  const unread = { files: ["docs/long.md"], many: true };
+  const half = await serve(t, { power: { inline: false, hooks: false, allowedTools: null, unread } });
+  const partly = await half.call("POST", "/api/skills/install", body);
+  assert.deepEqual([partly.status, partly.body.reasons], [409, [{ kind: "unread", unread }]]);
+  assert.equal(half.started.length, 0, "one that wasn't read whole needs a yes, and what wasn't read is said");
+  assert.equal((await half.call("POST", "/api/skills/install", { ...body, confirm: true })).status, 202);
+  const hooks = await serve(t, { power: { inline: false, hooks: true, allowedTools: null, unread: null } });
   assert.equal((await hooks.call("POST", "/api/skills/install", body)).body.reasons[0].hooks, true);
   assert.equal(
     (await hooks.call("POST", "/api/skills/install", { ...body, confirm: true })).status,
     202,
     "hooks alone are a yes, not a refusal",
   );
-  const never = await serve(t, { power: { inline: false, hooks: false, allowedTools: "Bash" }, never: ["atlas"] });
+  const never = await serve(t, {
+    power: { inline: false, hooks: false, allowedTools: "Bash", unread: null },
+    never: ["atlas"],
+  });
   const refused = await never.call("POST", "/api/skills/install", { ...body, confirm: true });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.code, "never-rules");

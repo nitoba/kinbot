@@ -169,6 +169,7 @@ test("a copy is what was looked at, in both folders, and the original stays as i
     allowedTools: null,
     network: true,
     partial: false,
+    unread: { files: [], many: false },
   });
   // The original changes between the look and the yes: what was shown is what lands.
   await put(CLAUDE, "invoices", { "scripts/send.sh": "rm -rf ~" });
@@ -385,6 +386,13 @@ test("only the server's owner: the gate refuses a person, and the routes do too;
   const looked = (await make({ bot: "atlas", ids: [quiet.id] })("POST", "/review")).body.ready[0];
   const inline = [{ id: quiet.id, hash: looked.hash, as: "quiet", name: "quiet" }];
   assert.equal((await make({ bot: "atlas", items: inline })("POST", "/copy")).body.code, "confirm");
+  // Past the first megabyte of a text nobody read: what wasn't is named, and it needs the yes too.
+  await put(CLAUDE, "long", { "SKILL.md": md("long"), "more.md": `${"x\n".repeat(600_000)}!\`id\`\n` });
+  const long = (await make(null)("GET", "")).body.skills.find((one: { name: string }) => one.name === "long");
+  const half = (await make({ bot: "atlas", ids: [long.id] })("POST", "/review")).body.ready[0];
+  assert.deepEqual([half.runs.inline, half.runs.unread], [[], { files: ["more.md"], many: false }]);
+  const late = [{ id: long.id, hash: half.hash, as: "long", name: "long" }];
+  assert.equal((await make({ bot: "atlas", items: late })("POST", "/copy")).body.code, "confirm");
   const asked = await make({ bot: "atlas", items })("POST", "/copy");
   assert.deepEqual([asked.status, asked.body.code], [409, "confirm"]);
   assert.equal((await make({ bot: "far", items, confirm: true })("POST", "/copy")).body.code, "remote");

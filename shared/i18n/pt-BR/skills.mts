@@ -238,15 +238,20 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.detail.risk.medium": "As verificações de segurança do skills.sh dão risco médio a ela.",
   "skills.detail.scriptsNoteInline":
     "Os programas são executados com as permissões de {name}, e os comandos do texto, assim que {name} abre a habilidade.",
+  "skills.detail.scriptsNotePartial": "Os programas são executados com as permissões de {name}.",
   "skills.can.scriptsTextInline": "Com as permissões de {name}",
   "skills.can.scriptsTextHooks": "Com as permissões de {name}. Os gatilhos dela também podem começar coisas",
   "skills.can.noNetworkPlain": "Nenhum uso da internet encontrado",
   "skills.can.noNetworkPlainText": "Ela não traz programas para olhar.",
   "skills.can.maybeNetwork": "Pode usar a internet",
   "skills.can.maybeNetworkText": "O Kinbot não viu nada na parte que conseguiu conferir.",
-  "skills.can.partial": "O Kinbot não conseguiu conferir tudo",
-  "skills.can.partialText":
-    "Esta habilidade é grande demais para ler inteira: ela pode fazer mais do que está nesta lista.",
+  "skills.can.partial": "Não foi lida por inteiro",
+  "skills.can.partialText": "Ela pode fazer mais do que está nesta lista. O que não foi lido:",
   "skills.add.partial":
-    "O Kinbot não conseguiu conferir esta habilidade inteira: ela é grande demais. Adicione só se confiar em quem a fez.",
+    "Ela não foi lida por inteiro: {what}. Pode haver mais programas ou comandos ali. Adicione só se confiar em quem fez.",
+  "skills.update.partial":
+    "A versão nova não foi lida por inteiro: {what}. Pode haver mais programas ou comandos ali. Atualize só se confiar em quem fez.",
+  "skills.unread.many": "os arquivos depois dos primeiros 400",
+  "skills.unread.more": "mais {count}",
+  "skills.unread.some": "uma parte dela",
 };

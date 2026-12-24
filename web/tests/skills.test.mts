@@ -434,6 +434,57 @@ test("an update that starts to run commands as it is opened says so, and needs a
   assert.equal(requests.find((r) => r.path === "/api/skills/install")!.body.confirm, true);
 });
 
+test("an update to a version that wasn't read whole says what wasn't, and needs a yes that says it", async () => {
+  const unread = { files: ["docs/a.md", "b.md", "c.md", "d.md"], many: true };
+  const runs = { ...(detail().runs as object), hooks: false, allowedTools: null, partial: true, unread };
+  installedSkills = [
+    {
+      name: "xlsx",
+      description: "",
+      origin: "store",
+      modified: false,
+      repo: "anthropics/skills",
+      commit: "b".repeat(40),
+      folders: [".claude/skills/xlsx"],
+    },
+  ];
+  answers = (path) => {
+    if (path.endsWith("/skills/updates")) return { body: { updates: [{ name: "xlsx", to: SHA, toShort: "aaaaaaa" }] } };
+    if (/\/xlsx\/diff/.test(path))
+      return { body: { from: null, to: SHA, shortFrom: "b", shortTo: "a", audit: null, files: [], notes: [] } };
+    return path.startsWith("/api/skills/detail") ? { body: detail({ skill: "xlsx", runs }) } : undefined;
+  };
+  await open();
+  await settle();
+  await click(buttonNamed("Update", document.querySelector('[data-skill="xlsx"]')!));
+  await settle();
+  const sheet = document.querySelector(".skills-add-sheet")!;
+  assert.match(
+    sheet.textContent!,
+    /wasn't read whole: docs\/a\.md, b\.md, c\.md, 1 more,? and the files after the first 400\./,
+  );
+  assert.equal(buttonNamed("Update", sheet), undefined);
+  await click(buttonNamed("Update anyway", sheet));
+  assert.equal(requests.find((r) => r.path === "/api/skills/install")!.body.confirm, true);
+});
+
+test("a skill that wasn't read whole says so on its page and before it is added", async () => {
+  const unread = { files: ["docs/a.md"], many: false };
+  const runs = { ...(detail().runs as object), hooks: false, allowedTools: null, partial: true, unread };
+  answers = (path) => (path.startsWith("/api/skills/detail") ? { body: detail({ runs }) } : undefined);
+  await open();
+  await goStore();
+  await until(() => cards().length > 0, "the store's cards");
+  await click(cards()[0]!.querySelector(".kin-skill-card-open"));
+  await settle(40);
+  assert.match(document.querySelector('[data-ability="partial"]')!.textContent!, /It wasn't read whole.*docs\/a\.md/);
+  assert.doesNotMatch(document.body.textContent!, /Only when Atlas uses|Programs run only when/);
+  await click(document.querySelector(".kin-skill-detail-add"));
+  await settle(40);
+  assert.match(addSheet().textContent!, /It wasn't read whole: docs\/a\.md\./);
+  assert.ok(buttonNamed("Add anyway", addSheet()));
+});
+
 test("a skill's page and the add say that it runs commands as it is opened", async () => {
   const runs = { ...(detail().runs as object), inline: ["SKILL.md", "docs/a.md"] };
   answers = (path) => (path.startsWith("/api/skills/detail") ? { body: detail({ runs }) } : undefined);

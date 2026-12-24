@@ -47,7 +47,7 @@ export const EN_COMPUTER_SKILLS = {
   "comp.review.hooks": "Can run things on its own, without being asked",
   "comp.review.inline": "Runs commands as soon as it is opened, without asking",
   "comp.review.tools": "Lets {bot} use without asking: {tools}",
-  "comp.review.partial": "Some of it wasn't checked",
+  "comp.review.partial": "It wasn't read whole: {what}",
   "comp.review.big": "Couldn't be checked whole",
   "comp.review.bigText": "“{name}” has {count} files. Copy it only if you trust who made it.",
   "comp.review.seeFiles": "See files",

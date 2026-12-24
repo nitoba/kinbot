@@ -233,13 +233,20 @@ export const EN_SKILLS = {
   "skills.detail.risk.medium": "The security checks on skills.sh call it medium risk.",
   "skills.detail.scriptsNoteInline":
     "Its programs run with {name}'s permissions, and the commands in its text run as soon as {name} opens it.",
+  "skills.detail.scriptsNotePartial": "Its programs run with {name}'s permissions.",
   "skills.can.scriptsTextInline": "With {name}'s permissions",
   "skills.can.scriptsTextHooks": "With {name}'s permissions. Its hooks can start things too",
   "skills.can.noNetworkPlain": "No internet use found",
   "skills.can.noNetworkPlainText": "It brings no programs to look into.",
   "skills.can.maybeNetwork": "It may use the internet",
   "skills.can.maybeNetworkText": "Kinbot saw nothing in the part it could check.",
-  "skills.can.partial": "Kinbot couldn't check everything",
-  "skills.can.partialText": "This skill is too big to read whole: it may do more than what is listed here.",
-  "skills.add.partial": "Kinbot couldn't check all of this skill: it is too big. Add it only if you trust who made it.",
+  "skills.can.partial": "It wasn't read whole",
+  "skills.can.partialText": "It may do more than what is listed here. Not read:",
+  "skills.add.partial":
+    "It wasn't read whole: {what}. More programs or commands may be there. Add it only if you trust who made it.",
+  "skills.update.partial":
+    "The new version wasn't read whole: {what}. More programs or commands may be there. Update only if you trust who made it.",
+  "skills.unread.many": "the files after the first 400",
+  "skills.unread.more": "{count} more",
+  "skills.unread.some": "part of it",
 } as const;

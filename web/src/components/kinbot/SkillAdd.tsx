@@ -8,6 +8,7 @@ import {
   getWhere,
   powersOf,
   reportUrl,
+  unreadOf,
   type Confirmation,
   type Detail,
   type Job,
@@ -71,7 +72,8 @@ export function SkillAdd({
       : null;
   const scripts = detail?.runs.scripts.count ?? 0;
   const power = detail ? powersOf(detail.runs) : [];
-  const strong = codex.length > 0 || risk !== null || power.length > 0;
+  const unread = detail ? unreadOf(detail.runs) : null;
+  const strong = codex.length > 0 || risk !== null || power.length > 0 || unread !== null;
   const first = bots[chosen[0]?.slug ?? currentSlug];
 
   const toggle = (slug: string) =>
@@ -222,9 +224,9 @@ export function SkillAdd({
               {t("skills.add.scripts", { count: scripts })}
             </Note>
           )}
-          {detail?.runs.partial && (
-            <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
-              {t("skills.add.partial")}
+          {unread && (
+            <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
+              {t("skills.add.partial", { what: unread })}
             </Note>
           )}
           {extra.length > 0 && (

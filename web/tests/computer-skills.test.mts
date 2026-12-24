@@ -35,6 +35,7 @@ const quiet = {
   allowedTools: null,
   network: false,
   partial: false,
+  unread: { files: [], many: false },
 };
 const reviewed = (id: string, has: ReviewedSkill["has"] = null): ReviewedSkill => ({
   id,
@@ -96,5 +97,6 @@ test("programs are said to run only when the bot uses the skill when that is tru
   const program = { ...quiet, programs: 2 };
   assert.deepEqual(bringPrograms([quiet, program, { ...quiet, partial: true }]), { count: 1, whenUsed: true });
   assert.deepEqual(bringPrograms([program, { ...quiet, inline: ["SKILL.md"] }]), { count: 2, whenUsed: false });
+  assert.deepEqual(bringPrograms([{ ...program, partial: true }]), { count: 1, whenUsed: false });
   assert.deepEqual(bringPrograms([{ ...program, hooks: true }]), { count: 1, whenUsed: false });
 });

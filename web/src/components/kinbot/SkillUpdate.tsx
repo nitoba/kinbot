@@ -8,6 +8,7 @@ import {
   getDetail,
   getDiff,
   powersOf,
+  unreadOf,
   verdictWords,
   type Detail,
   type Diff,
@@ -99,6 +100,8 @@ export function SkillUpdate({
   const files = diff?.files ?? [];
   const audit = diff?.audit;
   const power = to && detail ? powersOf(detail.runs) : [];
+  const unread = to && detail ? unreadOf(detail.runs) : null;
+  const strong = power.length > 0 || unread !== null;
   return (
     <Modal
       onClose={onClose}
@@ -139,6 +142,11 @@ export function SkillUpdate({
             {t("skills.update.power", { what: fmt.list(power) })}
           </Note>
         )}
+        {unread && (
+          <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
+            {t("skills.update.partial", { what: unread })}
+          </Note>
+        )}
         {problem && (
           <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
             {problem}
@@ -155,7 +163,7 @@ export function SkillUpdate({
           </Pill>
           {to && (
             <Pill
-              variant={power.length > 0 ? "soft" : "primary"}
+              variant={strong ? "soft" : "primary"}
               disabled={!detail || !diff || install.phase === "starting"}
               onClick={() =>
                 detail &&
@@ -167,13 +175,13 @@ export function SkillUpdate({
                   bots: [slug],
                   confirm:
                     (bot as { model?: { instanceId?: string } } | undefined)?.model?.instanceId?.includes("codex") ||
-                    power.length > 0 ||
+                    strong ||
                     audit?.verdict === "medium" ||
                     audit?.verdict === "high",
                 })
               }
             >
-              {t(power.length > 0 ? "skills.update.anyway" : "skills.update")}
+              {t(strong ? "skills.update.anyway" : "skills.update")}
             </Pill>
           )}
         </div>

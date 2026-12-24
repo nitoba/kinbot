@@ -36,8 +36,9 @@ export type ComputerRuns = {
   hooks: boolean;
   allowedTools: string | null;
   network: boolean;
-  /** Some of it wasn't looked at. */
+  /** Some of it wasn't read: these files (the first of them), and with `many` whatever comes after the first 400. */
   partial: boolean;
+  unread: { files: string[]; many: boolean };
 };
 
 /** One skill read and set aside, as it will be copied. */

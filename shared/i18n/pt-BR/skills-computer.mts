@@ -49,7 +49,7 @@ export const PT_COMPUTER_SKILLS: Record<keyof typeof EN_COMPUTER_SKILLS, string>
   "comp.review.hooks": "Pode executar coisas sozinha, sem você pedir",
   "comp.review.inline": "Executa comandos assim que é aberta, sem perguntar",
   "comp.review.tools": "Deixa {bot} usar sem perguntar: {tools}",
-  "comp.review.partial": "Uma parte não foi conferida",
+  "comp.review.partial": "Não foi lida por inteiro: {what}",
   "comp.review.big": "Não deu para conferir inteira",
   "comp.review.bigText": "“{name}” tem {count} arquivos. Copie só se confiar em quem fez.",
   "comp.review.seeFiles": "Ver arquivos",

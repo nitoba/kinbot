@@ -170,6 +170,9 @@ export function parseFrontmatter(source: string): { meta: Frontmatter; body: str
   return { meta, body };
 }
 
+/** What of a skill wasn't read: these files, whole or their end, and with `many` whatever comes after the first MAX_FILES. */
+export type Unread = { files: string[]; many: boolean };
+
 export type Runs = {
   scripts: { count: number; language: string | null; examples: string[]; names: string[] };
   /** Texts that run a command as the agent opens them, before anything is asked. */
@@ -178,8 +181,9 @@ export type Runs = {
   allowedTools: string | null;
   /** True when a script mentions the network; false when none does (it was looked for, not proven absent). */
   network: boolean;
-  /** True when some of it wasn't read (too many files, or a long program): a finding of "none" doesn't cover everything. */
+  /** True when some of it wasn't read (too many files, or a long one): a finding of "none" doesn't cover everything, and it needs a yes. */
   partial: boolean;
+  unread: Unread;
 };
 
 const MAX_SCRIPTS = 40;
@@ -200,21 +204,21 @@ export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
   const known = new Set(scriptFiles(files.map((file) => file.path)));
   const inline: string[] = [];
   const programs: string[] = [];
-  let partial = false;
+  const unread: string[] = [];
   for (const { path: file, size } of files) {
     const isText = TEXT.test(file);
     const text = await readText(dir, file, isText ? LOOKED : 2);
     if (text === null) {
-      partial = true;
+      unread.push(file);
       continue;
     }
     if (isText) {
       if (runsWhenOpened(text)) inline.push(file);
-      partial ||= size > LOOKED;
+      if (size > LOOKED) unread.push(file);
     }
     if (text.startsWith("#!") && !known.has(file)) programs.push(file);
   }
-  return { inline, programs, partial };
+  return { inline, programs, unread };
 }
 
 /** A folder's files with its SKILL.md among them: past MAX_FILES it may not have been listed, and it is the one that is always opened. */
@@ -227,14 +231,12 @@ export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatt
   const scripts = [...scriptFiles(tree.files.map((file) => file.path)), ...hidden.programs];
   const sizes = new Map(tree.files.map((file) => [file.path, file.size]));
   let network = false;
-  let partial =
-    tree.truncated ||
-    hidden.partial ||
-    scripts.length > MAX_SCRIPTS ||
-    scripts.some((file) => (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES);
+  const unread = new Set([
+    ...hidden.unread,
+    ...scripts.filter((file, index) => index >= MAX_SCRIPTS || (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES),
+  ]);
   for (const file of scripts.slice(0, MAX_SCRIPTS)) {
     const text = await readText(dir, file, MAX_SCRIPT_BYTES);
-    if (text === null) partial = true;
     if (text !== null && usesNetwork(text)) {
       network = true;
       break;
@@ -251,7 +253,8 @@ export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatt
     hooks: meta.hooks,
     allowedTools: meta.allowedTools ?? null,
     network,
-    partial,
+    partial: tree.truncated || unread.size > 0,
+    unread: { files: [...unread], many: tree.truncated },
   };
 }
 

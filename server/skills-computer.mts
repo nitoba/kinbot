@@ -361,6 +361,7 @@ export function createComputerSkills({
       allowedTools: runs.allowedTools,
       network: runs.network,
       partial: runs.partial,
+      unread: { ...runs.unread, files: runs.unread.files.slice(0, SHOWN) },
     };
   }
 

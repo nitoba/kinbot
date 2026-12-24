@@ -26,6 +26,7 @@ import {
   getDetail,
   getWhere,
   iconKey,
+  unreadOf,
   verdictWords,
   type Detail,
   type Hit,
@@ -212,7 +213,9 @@ export function SkillDetail({
                     ? t("skills.detail.scriptsNoteHooks", { name: botName })
                     : runs.inline?.length
                       ? t("skills.detail.scriptsNoteInline", { name: botName })
-                      : t("skills.detail.scriptsNote", { name: botName })}
+                      : runs.partial
+                        ? t("skills.detail.scriptsNotePartial", { name: botName })
+                        : t("skills.detail.scriptsNote", { name: botName })}
                 </Note>
               )}
             </>
@@ -360,7 +363,8 @@ type Ability = { id: string; tone: "warn" | "calm"; icon: ReactNode; title: stri
  */
 function abilities(runs: Runs, botName: string): Ability[] {
   const programs = runs.scripts.count;
-  const partial = runs.partial === true;
+  const unread = unreadOf(runs);
+  const partial = unread !== null;
   const network = (): Pick<Ability, "tone" | "title" | "text"> => {
     if (runs.network) return { tone: "warn", title: t("skills.can.network"), text: t("skills.can.networkText") };
     if (partial) return { tone: "warn", title: t("skills.can.maybeNetwork"), text: t("skills.can.maybeNetworkText") };
@@ -377,7 +381,7 @@ function abilities(runs: Runs, botName: string): Ability[] {
       text: programs
         ? runs.hooks
           ? t("skills.can.scriptsTextHooks", { name: botName })
-          : runs.inline?.length
+          : runs.inline?.length || partial
             ? t("skills.can.scriptsTextInline", { name: botName })
             : t("skills.can.scriptsText", { name: botName })
         : t("skills.can.noScriptsText"),
@@ -417,6 +421,7 @@ function abilities(runs: Runs, botName: string): Ability[] {
       icon: <SearchXIcon size={20} />,
       title: t("skills.can.partial"),
       text: t("skills.can.partialText"),
+      more: unread,
     });
   return list;
 }

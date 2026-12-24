@@ -18,6 +18,7 @@ import type { SkillsCatalog } from "./skills-catalog.mts";
 import { isCommitSha, isSkillName, parseGithubSource } from "./skills-source.mts";
 import type { ComputerSkillsStore } from "./skills-computer.mts";
 import type { SkillsStore } from "./skills-store.mts";
+import type { Unread } from "./skills-tree.mts";
 
 const SKILLS_ROUTE = /^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/;
 const BOT_ROUTE = /^\/api\/bots\/([^/]+)\/skills(?:\/(updates)|\/([^/]+)(?:\/(diff))?)?$/;
@@ -123,12 +124,13 @@ export function createSkillsRoutes({
     }
     // The same confirmations the app asks for, enforced here too so another client can't skip them.
     const reasons: {
-      kind: "codex" | "risk" | "permissions";
+      kind: "codex" | "risk" | "permissions" | "unread";
       slug?: string;
       verdict?: string;
       inline?: boolean;
       hooks?: boolean;
       allowedTools?: string | null;
+      unread?: Unread;
     }[] = [];
     for (const bot of chosen) if (driverOf(bot) === "codex") reasons.push({ kind: "codex", slug: bot.slug });
     const audit = await catalog.audit(repo, body.skill);
@@ -136,6 +138,8 @@ export function createSkillsRoutes({
       reasons.push({ kind: "risk", verdict: audit.verdict });
     if (power.inline || power.hooks || power.allowedTools)
       reasons.push({ kind: "permissions", inline: power.inline, hooks: power.hooks, allowedTools: power.allowedTools });
+    // Whatever it does may be in what wasn't read: a command after the 400th file, or past the first megabyte of a text.
+    if (power.unread) reasons.push({ kind: "unread", unread: power.unread });
     if (reasons.length && body?.confirm !== true)
       throw fail(409, "This one needs a yes first.", { code: "confirm", reasons });
     const job = jobs.start({

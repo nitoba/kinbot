@@ -1,7 +1,7 @@
 // (#120) The skills store as the app sees it: the gateway's routes (server/skills-routes.mts), their shapes,
 // and the few words the screens share ("48k installs", "4 days ago", the five steps of an add).
 import { plainText } from "../../../../shared/plain-text.mts";
-import { getLocale, t } from "../i18n.ts";
+import { fmt, getLocale, t } from "../i18n.ts";
 
 export type Hit = {
   repo: string;
@@ -22,7 +22,12 @@ export type Audit = {
 };
 
 export type Runs = {
-  scripts: { count: number; language: string | null; examples: string[]; names: string[] };
+  scripts: {
+    count: number;
+    language: string | null;
+    examples: string[];
+    names: string[];
+  };
   /** Texts that run a command as they are opened; a gateway from before this says nothing. */
   inline?: string[];
   hooks: boolean;
@@ -30,6 +35,8 @@ export type Runs = {
   network: boolean;
   /** Kinbot couldn't read all of it; a gateway from before this says nothing. */
   partial?: boolean;
+  /** What wasn't read; a gateway from before this only says that something wasn't. */
+  unread?: { files: string[]; many: boolean };
 };
 
 export type Detail = {
@@ -110,7 +117,7 @@ export type Diff = {
   audit: Audit | null;
 };
 
-export type Confirmation = { kind: "codex" | "risk" | "permissions"; slug?: string; verdict?: string };
+export type Confirmation = { kind: "codex" | "risk" | "permissions" | "unread"; slug?: string; verdict?: string };
 export class StoreError extends Error {
   status: number;
   code: string | null;
@@ -261,6 +268,19 @@ export const powersOf = (runs: Runs): string[] => [
   ...(runs.hooks ? [t("skills.add.power.hooks")] : []),
   ...(runs.allowedTools ? [t("skills.add.power.tools", { tools: runs.allowedTools })] : []),
 ];
+
+/** What of a skill nobody read, in words, or null when all of it was: a command may be there, so it needs a yes of its own. */
+export function unreadOf({ partial, unread }: Pick<Runs, "partial" | "unread">): string | null {
+  if (!partial) return null;
+  const files = (unread?.files ?? []).map(plainText);
+  const more = files.length - 3;
+  const said = [
+    ...files.slice(0, 3),
+    ...(more > 0 ? [t("skills.unread.more", { count: more })] : []),
+    ...(unread?.many ? [t("skills.unread.many")] : []),
+  ];
+  return said.length ? fmt.list(said) : t("skills.unread.some");
+}
 
 /** A skill's name as an icon: the few the design shows, then a plain puzzle piece. */
 export function iconKey(

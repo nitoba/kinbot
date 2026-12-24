@@ -51,10 +51,16 @@ export const matching = (skills: readonly ComputerSkill[], app: AppFilter, query
 export const runsAnything = ({ programs, inline, hooks, allowedTools, partial }: ComputerRuns) =>
   programs > 0 || inline.length > 0 || hooks || allowedTools !== null || partial;
 
-/** How many bring something that runs, and whether all of it only runs when the bot decides to: a hook and an opening command don't. */
+/**
+ * How many bring something that runs, and whether all of it only runs when the bot decides to: a hook and an opening command don't, and
+ * nobody can say it of one that wasn't read whole.
+ */
 export function bringPrograms(all: readonly ComputerRuns[]) {
   const bring = all.filter(({ programs, inline, hooks }) => programs > 0 || inline.length > 0 || hooks);
-  return { count: bring.length, whenUsed: bring.every(({ inline, hooks }) => !inline.length && !hooks) };
+  return {
+    count: bring.length,
+    whenUsed: bring.every(({ inline, hooks, partial }) => !inline.length && !hooks && !partial),
+  };
 }
 
 /** What was decided about each skill that was checked: left out, or kept under another name beside the bot's. */

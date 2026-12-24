@@ -24,6 +24,7 @@ import {
   type Choice,
   type FilesDiff,
 } from "../../lib/kinbot/computerSkills";
+import { unreadOf } from "../../lib/kinbot/skillsStore";
 import type { Bot } from "../../lib/types";
 import { Modal, Pill } from "../ui";
 import { ErrorNote } from "./finish";
@@ -35,7 +36,8 @@ type BotName = Pick<Bot, "slug" | "name">;
 
 /** What it can do on the computer, a line for each thing, the plainest first. */
 export function RunsLines({ skill, bot }: { skill: Pick<ReviewedSkill, "runs">; bot: string }) {
-  const { programs, inline, hooks, allowedTools, network, partial } = skill.runs;
+  const { programs, inline, hooks, allowedTools, network } = skill.runs;
+  const unread = unreadOf(skill.runs);
   const lines: { icon: ReactNode; text: string; tone?: "warn" | "danger" }[] = [
     ...(programs
       ? [
@@ -58,8 +60,14 @@ export function RunsLines({ skill, bot }: { skill: Pick<ReviewedSkill, "runs">; 
           },
         ]
       : []),
-    ...(partial
-      ? [{ icon: <CircleAlertIcon size={14} />, text: t("comp.review.partial"), tone: "warn" as const }]
+    ...(unread
+      ? [
+          {
+            icon: <CircleAlertIcon size={14} />,
+            text: t("comp.review.partial", { what: unread }),
+            tone: "danger" as const,
+          },
+        ]
       : []),
   ];
   if (!lines.length)

@@ -917,3 +917,23 @@ test(
     assert.deepEqual(asked, []);
   },
 );
+
+test("a conversation isn't missing because T3 didn't answer: it is asked again at once", async () => {
+  let up = false;
+  const ownership = createT3Ownership({
+    bots: async () => [],
+    shell: async () => {
+      if (!up) throw new Error("T3 is starting");
+      return { threads: [{ id: "a-room" }] } as never;
+    },
+    routines: async () => [],
+    instances: () => [],
+  });
+  await assert.rejects(ownership.chain("a-room"));
+  await assert.rejects(ownership.chain("a-room"), "still not an answer");
+  up = true;
+  assert.deepEqual(
+    (await ownership.chain("a-room")).map(({ id }) => id),
+    ["a-room"],
+  );
+});

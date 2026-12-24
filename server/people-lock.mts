@@ -16,6 +16,15 @@ import { replaceFile } from "./safe-write.mts";
 /** The owner's conversations as the gateway last knew them, one a line, for when it doesn't answer; `EVERY` when nobody else has an account. */
 export const OWNER_CONVERSATIONS_NAME = "kinbot-owner-conversations";
 export const EVERY = "*";
+/**
+ * The bots whose memory is in two parts (`own-memory.mts`), by folder, one a line: what is in their `AGENTS.md` is what everybody may
+ * know. Any other bot's is taken out of it for a conversation with people.
+ */
+export const APART_NAME = "kinbot-memory-apart";
+/** Claude's user settings in the owner's own conversations with such a bot. `BOT` stands for its folder. */
+export const OWN_SETTINGS_NAME = "kinbot-own-settings.json";
+/** What proves to the gateway that a call comes from one conversation of the owner's: made by the wrapper, new for each session. */
+export const CONVERSATION_KEY = "KINBOT_CONVERSATION";
 /** Claude's user settings in such a session: only what tells the bot why a write was refused. `BOT` stands for its folder. */
 export const PEOPLE_SETTINGS_NAME = "kinbot-people-settings.json";
 const BOT = "@BOT@";
@@ -26,6 +35,10 @@ const FILES = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"];
 const OTHERS = [".codex", ".pi", ".kiro"];
 /** What programs put in `.bot`, and nobody's conversation reads as instructions. */
 const OPEN = [".bot/tmp", ".bot/cache"];
+/** Nothing in them: what the bot remembers, and where it was before. */
+const EMPTY = ["memory", ".bot/routines", ".git"];
+/** What the owner's conversation last said, for another computer (bot-placement.mts). */
+const LAST_CONTEXT = ".bot/last-context.md";
 /** The installs of these conversations: the owner's sessions have `.bot/tools/bin` first on their PATH, and Claude itself runs `git` from there. */
 export const PEOPLE_DIR = ".bot/people";
 
@@ -74,23 +87,54 @@ export function peopleSettings(botsRoot: string): string {
   )}\n`;
 }
 
+/** The settings file of the owner's own conversations: `command` gives them the part of the memory only they hear. */
+export const ownSettings = (botsRoot: string, command: (mcpFile: string) => string) =>
+  `${JSON.stringify(
+    {
+      hooks: {
+        // With no matcher: also when a conversation is resumed, cleared or compacted.
+        SessionStart: [
+          {
+            hooks: [{ type: "command", command: command(path.join(botsRoot, BOT, ".mcp.json")), timeout: 12 }],
+          },
+        ],
+      },
+    },
+    null,
+    2,
+  )}\n`;
+
 /**
  * Asks the gateway whose the conversation is, while the wrapper goes on: `R` is set when it may be people's, `RJ` is the question, and
- * `RF` what the list says without an answer. No question where nobody else has an account. After `k` and `w`.
+ * `RF` what the list says without an answer. No question where nobody else has an account. After `k`, `w` and `o`. `rs`: the bot's memory
+ * is in two parts, and then `rk` is the conversation's key, which the gateway takes with the question and keeps if it is the owner's.
  */
-export const whoseStep = (list: string, relay?: T3Relay) =>
-  `R=; RJ=; RF=1; if [ -n "$k" ]; then R=1; ` +
+export const whoseStep = (list: string, apart: string, relay?: T3Relay) =>
+  `R=; RJ=; RF=1; rs=; rk=; if [ -n "$k" ]; then R=1; ` +
+  `[ -n "$o" ] && [ -f ${quote(apart)} ] && while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "$o" ] && rs=1; done < ${quote(apart)}; ` +
+  `[ -n "$rs" ] && rk=$(head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \\n'); ` +
   `case "\${T3CODE_THREAD_ID:-}" in "" | .* | *[!A-Za-z0-9%:._-]*) rt= ;; *) rt=$T3CODE_THREAD_ID ;; esac; ` +
   `[ -f ${quote(list)} ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in ${quote(EVERY)}) R= ;; "$rt") [ -n "$rt" ] && RF= ;; esac; done < ${quote(list)}; ` +
   (relay
-    ? `[ -n "$R" ] && [ -n "$rt" ] && { ( cd / && exec timeout 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(relay.runtime)} ${quote(relay.script)} --whose ${quote(relay.info)} "$w" "$rt" ) </dev/null >/dev/null 2>&1 & RJ=$!; }; `
+    ? `[ -n "$R$rs" ] && [ -n "$rt" ] && { ( cd / && exec timeout 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(relay.runtime)} ${quote(relay.script)} --whose ${quote(relay.info)} "$w" "$rt" "$rk" ) </dev/null >/dev/null 2>&1 & RJ=$!; }; `
     : "") +
   `fi;`;
 
-/** Takes the answer into `R` (`relay`: 0 the owner's, 3 people's), and says so when there was none and the list doesn't know. */
+/**
+ * Takes the answer into `R` (`relay`: 0 the owner's, 5 the owner's with only what is common and so no key, 3 people's), and says so when there was none and the list doesn't know. A
+ * conversation with people has no key.
+ */
 export const whoseAnswer =
-  `[ -n "$R" ] && { ra=; [ -n "$RJ" ] && { wait "$RJ"; ra=$?; }; case "$ra" in 0) R= ;; 3) ;; *) R=$RF; ` +
-  `[ -z "$R" ] || echo "kinbot-claude: Kinbot didn't say whose this conversation is, so the bot's instructions are read-only in it." >&2 ;; esac; };`;
+  `[ -n "$R$RJ" ] && { ra=; [ -n "$RJ" ] && { wait "$RJ"; ra=$?; }; case "$ra" in 0) R= ;; 5) R=; rk= ;; 3) R=1 ;; *) [ -z "$R" ] || R=$RF; ` +
+  `[ -z "$R" ] || echo "kinbot-claude: Kinbot didn't say whose this conversation is, so the bot's instructions are read-only in it." >&2 ;; esac; }; [ -z "$R" ] || rk=;`;
+
+/**
+ * In the owner's own conversation with a bot whose memory is in two parts: the key, and the settings that ask for the owner's part. Any
+ * other session of a bot has neither. After `whoseAnswer`, with `us` and `V` as in `holdInstructions`.
+ */
+export const ownStep = (settings: string) =>
+  `[ -n "$k" ] && if [ -n "$rk" ]; then set -- --setenv ${CONVERSATION_KEY} "$rk" "$@"; rn=\${o##*/}; case "$rn" in "" | *[!A-Za-z0-9._-]*) ;; *) ` +
+  `[ -n "$V" ] && [ -f ${quote(settings)} ] && sed "s/${BOT}/$rn/g" ${quote(settings)} 2>/dev/null > "$V/settings.json" && us=$V/settings.json ;; esac; else set -- --unsetenv ${CONVERSATION_KEY} "$@"; fi;`;
 
 /** Made as the owner, but where only the bot's folder can be written: a link swapped in on the way makes nothing elsewhere. */
 const PREPARE = [
@@ -98,6 +142,8 @@ const PREPARE = [
   `set -C`,
   `[ -e AGENTS.md ] || [ -L AGENTS.md ] || printf "" > AGENTS.md`,
   `[ -e CLAUDE.local.md ] || [ -L CLAUDE.local.md ] || printf "" > CLAUDE.local.md`,
+  // There before it is ever written, so the session has something to hide; as old as can be, so another computer's is still the newer.
+  `[ -e ${LAST_CONTEXT} ] || [ -L ${LAST_CONTEXT} ] || { printf "" > ${LAST_CONTEXT} && touch -t 197001020000 ${LAST_CONTEXT}; }`,
   // Whole beside it, and then in its place: on a full disk what was there stays, never an empty file, which would be the owner's
   // instructions gone from every conversation. An empty one is as none.
   `c=; if [ -L CLAUDE.md ]; then case "$(readlink CLAUDE.md)" in AGENTS.md | ./AGENTS.md | "$PWD/AGENTS.md") c=1 ;; esac; elif [ ! -e CLAUDE.md ]; then c=1; elif [ -f CLAUDE.md ] && [ ! -s CLAUDE.md ]; then c=1; fi`,
@@ -139,6 +185,11 @@ export function sameFiles(held: string, now: string): boolean {
  * files are held, for the mark (`filesMark`): by the number alone where `stat` fails, `unknown` where nothing tells (never taken as held),
  * and `-` with no folder of the bot's to hold. What can't be held in the bot's folder stops the session. `us`: the settings Claude
  * reads as the user's, the bot's own copy in the conversation's part of `bot-sessions` (`V`). Its own names start with `r`.
+ *
+ * What the owner and the bot last said, kept for another computer to go on from (bot-placement.mts), reads as empty too.
+ * `memory/`, the routines' notes and the history of the bot's folder (which has both, and `AGENTS.md`, as they were) are empty there: the
+ * bot is told what it may say by `AGENTS.md` and by Kinbot's tools. While its memory isn't in two parts yet (`rs`), what it remembers is
+ * taken out of `AGENTS.md` too, or the session doesn't start; and always out of a worktree's, which is as some old commit had it.
  */
 export const holdInstructions = (settings: string) =>
   `ri=; if [ -n "$R" ]; then ri=-; [ -n "$o" ] && { "$BWRAP" --die-with-parent --ro-bind / / --bind "$o" "$o" --chdir "$o" --setenv PATH /usr/bin:/bin -- /bin/sh -c ${quote(PREPARE)} >/dev/null 2>&1; ` +
@@ -146,6 +197,10 @@ export const holdInstructions = (settings: string) =>
   `[ -s "$o/CLAUDE.md" ] || fail "$o/CLAUDE.md is empty and couldn't be written, so the bot would start without its instructions. Is the disk full?"; ` +
   `ri=$(stat --printf=%i-%.9W_ -- ${FILES.map((name) => `"$o/${name}"`).join(" ")}) || ri=; ri=\${ri%_}; case "$ri" in "" | *[!0-9._-]*) ri=; for rn in ${FILES.join(" ")}; do rr=$(ls -di -- "$o/$rn" 2>/dev/null) || rr=; rr=\${rr#"\${rr%%[! ]*}"}; ri=\${ri:+\${ri}_}\${rr%% *}; done; case "$ri" in *[!0-9_]* | "" | _* | *_ | *__*) ri=unknown ;; esac ;; esac; }; ` +
   `rv=$v; [ "$rv" = "$o" ] && rv=; for rr in "$o" "$rv"; do [ -n "$rr" ] || continue; ` +
+  `for rn in ${EMPTY.join(" ")}; do [ -d "$rr/$rn" ] && [ ! -L "\${rr}/\${rn%%/*}" ] && [ ! -L "$rr/$rn" ] && set -- --tmpfs "$rr/$rn" --remount-ro "$rr/$rn" "$@"; done; ` +
+  `[ ! -L "$rr/.bot" ] && [ -f "$rr/${LAST_CONTEXT}" ] && [ ! -L "$rr/${LAST_CONTEXT}" ] && set -- --dev-bind /dev/null "$rr/${LAST_CONTEXT}" "$@"; ` +
+  `{ [ -z "$rs" ] || [ "$rr" != "$o" ]; } && [ -f "$rr/AGENTS.md" ] && [ ! -L "$rr/AGENTS.md" ] && grep -q '^<memory>' "$rr/AGENTS.md" && { rn=AGENTS.md; [ "$rr" = "$o" ] || rn=worktree.md; ` +
+  `[ -n "$V" ] && sed '/^<memory>/,/^<\\/memory>/d' "$rr/AGENTS.md" 2>/dev/null > "$V/$rn" && set -- --ro-bind "$V/$rn" "$rr/AGENTS.md" "$@" || fail "what the bot remembers couldn't be kept out of a conversation with people. Is the disk full?"; }; ` +
   `for rn in ${[...OPEN, PEOPLE_DIR].join(" ")}; do [ -d "$rr/$rn" ] && [ ! -L "$rr/.bot" ] && [ ! -L "$rr/$rn" ] && set -- --bind "$rr/$rn" "$rr/$rn" "$@"; done; ` +
   `for rn in ${[...FOLDERS, ...FILES, ...OTHERS].join(" ")}; do [ -e "$rr/$rn" ] && [ ! -L "$rr/$rn" ] && set -- --ro-bind "$rr/$rn" "$rr/$rn" "$@"; done; done; ` +
   `rn=\${o##*/}; case "$rn" in "" | *[!A-Za-z0-9._-]*) ;; *) [ -n "$V" ] && [ -f ${quote(settings)} ] && sed "s/${BOT}/$rn/g" ${quote(settings)} 2>/dev/null > "$V/settings.json" && us=$V/settings.json ;; esac; fi;`;

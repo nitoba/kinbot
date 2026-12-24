@@ -23,6 +23,8 @@ export type UsageEntry = {
   thread?: string;
   task?: string;
   run?: string;
+  /** When the run was asked for (ms): whose a routine's run is goes by it. */
+  at?: number;
 };
 export type UsageRow = {
   day: string;
@@ -45,7 +47,9 @@ export type UsageProjection = {
   providerTurns?: { id?: unknown; runAttemptId?: unknown; completedAt?: unknown; turnTokenUsage?: unknown }[] | null;
   messages?: { id?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[] | null;
   attempts?: { id?: unknown; runId?: unknown }[] | null;
-  runs?: { id?: unknown; userMessageId?: unknown; modelSelection?: { model?: unknown } | null }[] | null;
+  runs?:
+    | { id?: unknown; userMessageId?: unknown; requestedAt?: unknown; modelSelection?: { model?: unknown } | null }[]
+    | null;
 };
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
@@ -149,6 +153,7 @@ export function turnsFromProjection(
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
     const taskId = source === "routine" ? text(message?.scheduledTaskId, 200) : null;
     const runId = run ? text(run.id, 200) : null;
+    const at = taskId ? Date.parse(String(run?.requestedAt ?? "")) : NaN;
     entries.push({
       key: `${threadId}:${id}`,
       day: dayIn(timeZone, Date.parse(completedAt)),
@@ -158,6 +163,7 @@ export function turnsFromProjection(
       thread: threadId,
       ...(taskId ? { task: taskId } : {}),
       ...(runId ? { run: runId } : {}),
+      ...(Number.isFinite(at) ? { at } : {}),
       // T3's inputTokens already include cache reads and writes; `input` is the uncached part, as in T3's usage summary.
       input:
         Math.max(0, count(u.inputTokens) - count(u.cachedInputTokens) - count(u.cacheCreationTokens)) +
@@ -205,6 +211,7 @@ const validEntry = (value: unknown): value is UsageEntry => {
     count(e.cached) === e.cached &&
     count(e.cacheWrite) === e.cacheWrite &&
     count(e.output) === e.output &&
+    (e.at === undefined || count(e.at) === e.at) &&
     [e.thread, e.task, e.run].every(
       (id) => id === undefined || (typeof id === "string" && id.length > 0 && id.length <= 200),
     )

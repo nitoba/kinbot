@@ -792,6 +792,42 @@ test("GET report, GET one check, and POST actions refuse what they should", asyn
   }
 });
 
+test("Stop and delete runs from any device for what its button named, and says what came of it", async () => {
+  let outcome: "deleted" | "kept" | "failed" | "changed" = "failed";
+  const asked: unknown[] = [];
+  const served = await serve(
+    createHealthRoutes({
+      health: { forget: () => {} } as never,
+      data: {} as never,
+      service: control(temp()).service,
+      clearLeft: async (shown) => (asked.push(shown), outcome),
+      send,
+      readBody,
+      requireJson: () => {},
+      checkOrigin: () => true,
+      isRemote: () => true,
+    }),
+  );
+  const ask = async () => {
+    const body = JSON.stringify({ param: "mark" });
+    const answer = await fetch(`${served.base}/api/health/actions/clear-left`, { method: "POST", body });
+    const said = (await answer.json()) as { message?: string; error?: string };
+    return [answer.status, said.message ?? said.error];
+  };
+  try {
+    assert.deepEqual(await ask(), [409, "It couldn’t be stopped and deleted now. Try again in a moment."]);
+    outcome = "changed";
+    assert.deepEqual(await ask(), [409, "This changed since you opened it, so nothing was deleted. Look again."]);
+    outcome = "kept";
+    assert.match(String((await ask())[1]), /left alone/);
+    outcome = "deleted";
+    assert.deepEqual(await ask(), [200, "Stopped and deleted."]);
+    assert.deepEqual(new Set(asked), new Set(["mark"]));
+  } finally {
+    await served.close();
+  }
+});
+
 test("everything that changes the service or the data is for this computer only: the checkpoint, the copy, the cleanup, the PATH fix", async () => {
   const home = temp();
   const calls: string[] = [];

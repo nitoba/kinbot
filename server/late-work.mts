@@ -10,7 +10,7 @@
 //   told, which refuses, and never the owner's.
 import type { GuestTurn } from "./guest-turn-tools.mts";
 import { isGuest, readAuthor, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
-import type { LeftThreads } from "./left-threads.mts";
+import { LeftWork, type LeftThreads } from "./left-threads.mts";
 import { CLOCKS_MS, type RoutineAuthors } from "./routine-authors.mts";
 import { didNothing } from "../shared/turn.mts";
 
@@ -35,6 +35,7 @@ export type LateRoom = {
 type Lineage = { parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean };
 export type LateThread = {
   id: string;
+  title?: string | null;
   projectId?: string | null;
   status?: string;
   activityRunStatus?: string | null;
@@ -145,7 +146,7 @@ export function createLateWork({
   /** Whether nobody but the server owner ever had an account here: then a room with nobody on record had nobody else. */
   onlyOwner?: () => boolean;
   /** The conversations T3 kept of rooms that are gone: nobody knows any more who they were for. */
-  left?: Pick<LeftThreads, "has" | "of" | "lost">;
+  left?: Pick<LeftThreads, "has" | "of" | "lost" | "state">;
   /** The bot's main conversation: the owner's, whatever is on record of the others. */
   mainOf?: (slug: string) => Promise<string | null>;
 }) {
@@ -383,7 +384,7 @@ export function createLateWork({
 
   /**
    * Every person whose work this bot may be doing now, besides the rooms' running turns, and the conversations that only wait for an
-   * answer. Throws when it can't be told.
+   * answer. Throws when it can't be told: a `LeftWork`, with the conversation's name, when one a deleted room left is all that is in the way.
    */
   async function working(slug: string): Promise<{ turns: GuestTurn[]; parked: ReadonlySet<string> }> {
     const turns = checking().flatMap((id) =>
@@ -393,15 +394,23 @@ export function createLateWork({
         .map((author) => ofRoutine(author, null)),
     );
     const waiting = new Set<string>();
+    const leftGoing: LeftWork[] = [];
     const now = await lookUp(slug);
     await Promise.all(
       (now?.all ?? [])
         .filter((thread) => isLive(thread) && now!.isBots(thread))
         .map(async (thread) => {
           if (thread.pendingRuntimeRequest && parked(thread, await now!.seenOf(thread.id))) waiting.add(thread.id);
-          else turns.push(...peopleIn(await now!.ofThread(thread)));
+          else {
+            const whose = await now!.ofThread(thread);
+            const from = whose === UNKNOWN && chainOf(thread, now!.byId).find(now!.orphan);
+            if (from) leftGoing.push(new LeftWork(now!.byId.get(from)?.title ?? thread.title, left!.state(from)));
+            else turns.push(...peopleIn(whose));
+          }
         }),
     );
+    // Its name is for the owner: with a person's work going on too, the bot may be answering them.
+    if (leftGoing.length) throw turns.length ? new Error("Kinbot can't tell whose this work is.") : leftGoing[0]!;
     return { turns, parked: waiting };
   }
 

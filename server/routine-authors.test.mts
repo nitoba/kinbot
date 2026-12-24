@@ -6,7 +6,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { effectivePermissions, type Held } from "../shared/permissions.mts";
 import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed, peopleOf } from "./guest-turn-tools.mts";
-import { createLeftThreads } from "./left-threads.mts";
+import { createLeftThreads, FINISH_MS } from "./left-threads.mts";
 import { createLateWork, type LateProjection, type LateRoom, type LateThread } from "./late-work.mts";
 import type { MessageAuthor } from "./room-author.mts";
 import { createRooms } from "./rooms.mts";
@@ -806,6 +806,70 @@ const chatOf = (turns: LateRoom["turns"], mark: object = { personId: "rita", per
   ...room(turns),
   privateChat: mark,
 });
+test("a deleted room's conversation that goes on is named to the owner's bot, and only where nobody else reads it", async (t) => {
+  const k = kit(t);
+  const file = path.join(testDir("left-threads-"), "left-threads.json");
+  let clock = 1_000_000;
+  k.world.left = createLeftThreads(file, undefined, () => clock);
+  await k.world.left.add([{ threadId: "room-thread", slug: "ops" }]);
+  woke(k, "room-thread");
+  k.world.threads[0]!.title = 'Finance\n"Ops"';
+  const vault = async () => {
+    const guard = createGuestToolGuard(async () => k.world.rooms as never);
+    guard.readsLateWork(k.late());
+    return (await guard("ops", guestToolNeed("vault_list"), "vault_list")) ?? "allowed";
+  };
+  assert.match(
+    await vault(),
+    /, "Finance Ops", belonged to a room or private chat that was deleted.*Kinbot is stopping/,
+  );
+  assert.doesNotMatch(await vault(), /few seconds|T3/);
+  clock += FINISH_MS;
+  assert.match(await vault(), /Needs you shows it with "Stop and delete"/);
+  await k.world.left.settle("room-thread", "kept");
+  assert.match(await vault(), /Kinbot leaves it alone/);
+  k.world.threads.push({ ...live("helper"), title: "A helper", lineage: { parentThreadId: "room-thread" } });
+  k.world.threads.shift();
+  k.world.threads.push({ ...live("room-thread", { status: "idle" }), title: "Finance" });
+  assert.match(await vault(), /"Finance"/, "a helper it started: the conversation is the one to stop");
+  const inRoom = (author: MessageAuthor) => {
+    k.world.rooms = [
+      { ...room([{ status: "running", author }]), members: [{ slug: "ops", threadId: "other" }], spokeBefore: [] },
+    ];
+  };
+  inRoom(OWNER);
+  assert.match(await vault(), /Another conversation of yours belonged/, "in a room others may read the answer");
+  assert.doesNotMatch(await vault(), /Finance/);
+  inRoom(person("rita"));
+  assert.match(await vault(), /few seconds/);
+  assert.doesNotMatch(await vault(), /Finance/);
+  k.world.rooms = [];
+  k.world.down = "threads";
+  assert.match(await vault(), /few seconds/, "T3 not answering is still a moment's");
+});
+
+test("a run's spend is of who had the routine when it was asked for, however the routine changes hands meanwhile", async (t) => {
+  const k = kit(t);
+  const start = k.world.now;
+  const at = (minutes: number) => start + minutes * 60_000;
+  const turn = async (minutes: number, who: string | null, args: object, answer?: object) => {
+    k.world.now = at(minutes);
+    await k.call("schedule_task", { ...args }, who, answer);
+  };
+  await turn(0, "rita", { prompt: "x" }, { structuredContent: { scheduledTaskId: "r1" } });
+  await turn(10, null, { scheduledTaskId: "r1", prompt: "y" });
+  await turn(20, "ada", { scheduledTaskId: "r1", prompt: "z" });
+  k.world.now = at(30);
+  await k.call("delete_scheduled_task", { scheduledTaskId: "r1" }, "ada");
+  k.restart();
+  const whose = (minutes: number) => k.authors.spender("r1", at(minutes))?.personId ?? null;
+  assert.deepEqual([-1, 0, 9, 10, 19, 20, 40].map(whose), [null, "rita", "rita", null, null, "ada", "ada"]);
+  assert.deepEqual(
+    [-1, 5, 15, 25].map((minutes) => k.authors.isOwners("r1", "ops", at(minutes))),
+    [true, false, true, false],
+  );
+});
+
 test("a room is gone and T3 kept its conversation: what that one does later is nobody's, never the owner's", async (t) => {
   const k = kit(t);
   const file = path.join(testDir("left-threads-"), "left-threads.json");
@@ -1030,11 +1094,8 @@ test("the gateway hands every door the same answer", () => {
     ["a chat's name", /theirs: async \(auth\) => \{[\s\S]{0,300}turn\.threadId === threadId/],
     ["who ever had an account", /function onlyOwner\(\) \{\s*const accounts = account\?\.store\.users\(\)\.length;/],
     ["the conversations T3 kept of a room that is gone", /createLateWork\(\{\s*left: leftThreads,/],
-    ["writing those down", /leftThreads: \(left\) => leftThreads\.add\(left\)/],
-    [
-      "a private chat's too",
-      /type: "thread\.delete", threadId: member\.threadId \}\)\.catch\([\s\S]{0,250}leftThreads\s*\.add\(/,
-    ],
+    ["writing those down", /leftThreads: keepLeft,/],
+    ["a private chat's too", /type: "thread\.delete", threadId: member\.threadId \}\)\.catch\([\s\S]{0,250}keepLeft\(/],
     [
       "whose words go as typed",
       /ownerOnly: async \(room\) => onlyOwner\(\) \|\| \(await roomReaders\(room\)\)\?\.length === 0/,
@@ -1044,6 +1105,15 @@ test("the gateway hands every door the same answer", () => {
       "T3's tools, by the conversation that calls",
       /working: \(slug, threadId\) => guestToolGuard\.working\(slug, threadId\)/,
     ],
+    ["ending those", /\.then\(\(placed\) => \{[\s\S]{0,140}leftCleanup\.start\(\);/],
+    ["whose it stays", /ownersRoutine: routineAuthors\.isOwners,/],
+    [
+      "the machine each is on",
+      /leftThreads\.add\(threads\.map\(\(one\) => \(\{ \.\.\.one, machine: machineOf\(one\.slug\) \}\)\)\)/,
+    ],
+    ["whose a routine's spend is", /routineAttributions\(routineAuthors\.spender, talks\), \.\.\.talks/],
+    ["a call that only turns a routine off", /name, undefined, undefined, async \(\) => turns, args\)/],
+    ["the first question about organizations", /opening: organizationsLink\.opening,/],
     ["a room's name", /homeOf: \(room\) => organizationsLink\.roomHome\(room\)/],
     ["the audit", /db\.recordAudit\(toolAudit\(line, botSlug\)\)/],
   ] as const)

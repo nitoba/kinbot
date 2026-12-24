@@ -1100,8 +1100,22 @@ test("P3: no account named for a moment isn't a reserve that is gone", async (t)
   assert.deepEqual(await w.ask(), GPT);
   await w.restart();
   assert.deepEqual(await w.ask(), GPT, "nor right after a start");
+  await w.add("t2");
+  await w.stops("r1", null, "t2");
+  assert.deepEqual(await kinds(w, "t2"), []);
   Object.assign(w.plans, plans);
-  assert.deepEqual(await kinds(w), ["switched"]);
+  w.pass(10_000);
+  await w.tick();
+  assert.deepEqual([await kinds(w), await kinds(w, "t2")], [["switched"], ["switched"]]);
+
+  const k = await world(t);
+  k.plan("claude", 95);
+  await k.ask();
+  await k.add("t2");
+  for (const id of Object.keys(k.plans)) delete k.plans[id];
+  k.pass(10_000);
+  await k.stops("r1", null, "t2");
+  assert.deepEqual(await kinds(k, "t2"), ["switched"], "what it knew a moment ago still holds");
 });
 
 test("P3: coming back says the true reason", async (t) => {

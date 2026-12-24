@@ -230,6 +230,7 @@ export function createReserve(deps: ReserveDeps) {
   async function usable(bot: string, from: ModelSelection, choice: ReserveChoice, threadId?: string): Promise<Usable> {
     if (sameModel(from, choice.model)) return { ok: false, problem: "same-model" };
     const all = await providers();
+    if (!all.length) throw new Error("no account can be read now"); // asked again, never taken for one that is gone
     const find = (id: string) => all.find((entry) => entry.instanceId === id);
     const problem = choiceProblem(find(from.instanceId), choice, all, deps.covered());
     if (problem) return { ok: false, problem };
@@ -325,8 +326,7 @@ export function createReserve(deps: ReserveDeps) {
         if (owes) delete state.owed[thread.id];
       });
       log(`reserve: ${thread.id} couldn't go to ${to.model}: ${(error as Error).message}`);
-      // A message that waits says so already, and is tried again every half minute.
-      if (!(await store.state()).kept[thread.id]) await tellProblem(thread.id, from, to, "refused");
+      await tellProblem(thread.id, from, to, "refused");
       return false;
     }
     return went(thread, move, why, runId);
@@ -464,7 +464,6 @@ export function createReserve(deps: ReserveDeps) {
     const owner = await ownerOf(thread);
     const from = ownModel(thread, move);
     if (!owner || !from) return;
-    if (!(await providers()).length) throw new Error("no account can be read now");
     const choice = ruleFor(settings, owner.slug, from);
     const plan = await reading(from);
     if (move) {

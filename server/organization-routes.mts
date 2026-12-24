@@ -123,8 +123,12 @@ export function createOrganizationRoutes({
     if (error instanceof OrganizationError) return send(res, error.status, { error: error.message });
     throw error;
   };
-  /** The store, or a 503 when it couldn't be opened (the gateway runs without it then). */
-  const open = (res: Parameters<SendFn>[0]) => {
+  /**
+   * The store, or a 503 when it couldn't be opened (the gateway runs without it then). Right after the start a page asks before the bots
+   * and rooms are placed: a 503 would leave it without its organizations, so whatever is asked waits for that.
+   */
+  const open = async (res: Parameters<SendFn>[0]) => {
+    await opening();
     const opened = store();
     if (!opened) send(res, 503, { error: "The organizations can't be read right now." });
     return opened;
@@ -132,9 +136,7 @@ export function createOrganizationRoutes({
   const forbidden = (res: Parameters<SendFn>[0]) => send(res, 403, { error: "You can't do that here." });
 
   router.get("/api/organizations", async ({ res }) => {
-    // Right after the start the page asks before the bots and rooms are placed: a 503 would leave it without its organizations.
-    await opening();
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     if (!can(serverOwner(organizations), "organization.list", { kind: "server" })) return forbidden(res);
     const counts = contents ? held(organizations, await contents()) : organizations.counts();
@@ -159,7 +161,7 @@ export function createOrganizationRoutes({
   router.post("/api/organizations", async ({ req, res }) => {
     requireJson(req);
     const body = await readBody(req, 4096);
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     if (!can(serverOwner(organizations), "organization.create", { kind: "server" })) return forbidden(res);
     try {
@@ -186,7 +188,7 @@ export function createOrganizationRoutes({
   const restyle = async ({ req, res, match }: RouteContext) => {
     requireJson(req);
     const body = await readBody(req, 4096);
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     const id = match![1];
     // An organization the asker doesn't reach is "not found", never "not yours".
@@ -218,7 +220,7 @@ export function createOrganizationRoutes({
   router.put("/api/organizations/current", async ({ req, res }) => {
     requireJson(req);
     const body = await readBody(req, 4096);
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     const id = typeof body.id === "string" ? body.id : "";
     if (!can(serverOwner(organizations), "organization.switch", { kind: "organization", org: id }))
@@ -233,7 +235,7 @@ export function createOrganizationRoutes({
   });
 
   router.delete(ONE, async ({ res, match }) => {
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     const id = match![1];
     if (!can(serverOwner(organizations), "organization.delete", { kind: "organization", org: id }))
@@ -254,7 +256,7 @@ export function createOrganizationRoutes({
   });
 
   router.get(LOGO_ROUTE, async ({ res, match }) => {
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     const id = match![1];
     const logo = organizations.find(id) && organizations.look(id).logo;
@@ -274,7 +276,7 @@ export function createOrganizationRoutes({
     // Only an image type: a cross-site form can't send one, and the bytes are checked again below.
     if (!/^image\/(png|jpeg|svg\+xml)\b/i.test(String(req.headers["content-type"] ?? "")))
       return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations || !logoDir) return organizations && send(res, 503, { error: "not available" });
     const id = match![1];
     if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }))
@@ -305,7 +307,7 @@ export function createOrganizationRoutes({
   router.put(ROLE_LOOK_LOGO, putLogo);
 
   const dropLogo = async ({ req, res, match }: RouteContext) => {
-    const organizations = open(res);
+    const organizations = await open(res);
     if (!organizations) return;
     const id = match![1];
     if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }) || !mayLook(req, id))

@@ -110,15 +110,15 @@ export function createHealthRoutes({
   health,
   data,
   service,
-  clearLeft = async () => true,
+  clearLeft = async () => "changed",
   send,
   readBody,
   requireJson,
   checkOrigin,
   isRemote,
 }: {
-  /** Stops and deletes what deleted rooms left working: whether nothing is left (left-cleanup.mts). */
-  clearLeft?: () => Promise<boolean>;
+  /** Stops and deletes what the button named (left-cleanup.mts). */
+  clearLeft?: (shown: unknown) => Promise<"deleted" | "kept" | "failed" | "changed">;
   health: Health;
   data: DataWatch;
   service: ServiceControl;
@@ -156,8 +156,10 @@ export function createHealthRoutes({
       };
     }
     if (name === "clear-left") {
-      if (!(await clearLeft())) throw fail(409, tr("hd.leftStill", { product: PRODUCT_NAME }));
-      return { message: tr("hd.leftCleared") };
+      const outcome = await clearLeft(param);
+      if (outcome === "failed") throw fail(409, tr("hd.leftStill"));
+      if (outcome === "changed") throw fail(409, tr("hd.leftChanged"));
+      return { message: tr(outcome === "kept" ? "hd.leftKept" : "hd.leftCleared") };
     }
     if (name === "fix-path") {
       const edit = await addFolderToService(param, service);

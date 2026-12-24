@@ -8,7 +8,16 @@ import { readFileSync } from "node:fs";
 import { replaceFile } from "./safe-write.mts";
 import { lastSetAside, setAside } from "./set-aside.mts";
 
-export type LeftThread = { threadId: string; slug: string };
+/** `name`: what Kinbot called the conversation. `machine`: the one it is on ("local": this one), when known. */
+export type LeftThread = { threadId: string; slug: string; name?: string; machine?: string };
+/** `at`: when the person deleted the room. An entry of an older version has none, nor a name or a machine. */
+export type LeftEntry = LeftThread & { at?: number; settled?: Settled };
+/** `deleted`: its machine deleted it. `kept`: something in it may be the owner's, so Kinbot leaves it alone for good. */
+export type Settled = "deleted" | "kept";
+/** What Kinbot does about one: still ends it by itself, waits for the button, or leaves it alone. */
+export type LeftState = "ending" | "waiting" | "kept";
+/** How long Kinbot finishes, by itself, a deletion the person asked for. */
+export const FINISH_MS = 15 * 60_000;
 
 /** The name of a deleted room's conversation, to show; null for a private chat's, whose name is only a code. */
 export function leftTitle(title: string | null | undefined): string | null {
@@ -22,16 +31,34 @@ export function leftTitle(title: string | null | undefined): string | null {
 /** One of them is still working and is all that keeps Kinbot from telling whose the bot's work is: it can be named. */
 export class LeftWork extends Error {
   readonly title: string | null;
-  constructor(title: string | null | undefined) {
+  readonly state: LeftState;
+  constructor(title: string | null | undefined, state: LeftState) {
     super("A conversation of a room that is gone is still working.");
     this.title = leftTitle(title);
+    this.state = state;
   }
 }
 
-export function createLeftThreads(file: string, log: (line: string) => void = console.warn) {
+type Known = Pick<LeftEntry, "name" | "machine" | "at" | "settled">;
+function readKnown(raw: unknown): Record<string, Known> {
+  const known: Record<string, Known> = {};
+  if (!raw || typeof raw !== "object") return known;
+  for (const [id, value] of Object.entries(raw as Record<string, Partial<Known> | null>))
+    if (value && typeof value === "object")
+      known[id] = {
+        ...(typeof value.name === "string" ? { name: value.name } : {}),
+        ...(typeof value.machine === "string" && value.machine ? { machine: value.machine } : {}),
+        ...(typeof value.at === "number" && Number.isFinite(value.at) ? { at: value.at } : {}),
+        // A word this version doesn't know is one more reason to leave it alone.
+        ...(value.settled ? { settled: value.settled === "deleted" ? "deleted" : "kept" } : {}),
+      };
+  return known;
+}
+
+export function createLeftThreads(file: string, log: (line: string) => void = console.warn, now = Date.now) {
   let threads: Record<string, string> = {};
-  /** The ones T3 deleted since: still a deleted room's to whatever they started. */
-  const deleted = new Set<string>();
+  /** The rest of what is known of each. Beside `threads`, which older versions read. */
+  let known: Record<string, Known> = {};
   /** The file is there, can't be read and can't be moved: nothing is written over it. */
   let stuck = false;
   try {
@@ -39,7 +66,7 @@ export function createLeftThreads(file: string, log: (line: string) => void = co
     const read = saved?.threads;
     if (!read || typeof read !== "object" || Array.isArray(read)) throw new Error("not a list of threads");
     threads = read;
-    if (Array.isArray(saved.deleted)) for (const id of saved.deleted) if (typeof id === "string") deleted.add(id);
+    known = readKnown(saved.known);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       const why = (error as Error).message;
@@ -54,7 +81,7 @@ export function createLeftThreads(file: string, log: (line: string) => void = co
   const lost = stuck || lastSetAside(file) !== null;
   let writes: Promise<void> = Promise.resolve();
   const save = () => {
-    const text = `${JSON.stringify({ version: 1, threads, deleted: [...deleted] }, null, 2)}\n`;
+    const text = `${JSON.stringify({ version: 1, threads, known }, null, 2)}\n`;
     return (writes = writes.catch(() => {}).then(() => replaceFile(file, text, 0o600)));
   };
   return {
@@ -62,15 +89,24 @@ export function createLeftThreads(file: string, log: (line: string) => void = co
     add(left: readonly LeftThread[]): Promise<void> {
       if (!left.length) return writes;
       if (stuck) return Promise.reject(new Error("Kinbot can't read which conversations T3 kept."));
-      for (const { threadId, slug } of left) threads[threadId] = slug;
+      for (const { threadId, slug, name, machine } of left) {
+        threads[threadId] = slug;
+        known[threadId] = { at: now(), ...(name ? { name } : {}), ...(machine ? { machine } : {}) };
+      }
       return save();
     },
-    list: () => Object.entries(threads).map(([threadId, slug]) => ({ threadId, slug, gone: deleted.has(threadId) })),
-    /** T3 has it no more. */
-    async gone(threadId: string): Promise<void> {
-      if (stuck || deleted.has(threadId)) return;
-      deleted.add(threadId);
+    list: (): LeftEntry[] =>
+      Object.entries(threads).map(([threadId, slug]) => ({ threadId, slug, ...known[threadId] })),
+    /** What became of it, for good. */
+    async settle(threadId: string, settled: Settled): Promise<void> {
+      if (stuck) throw new Error("Kinbot can't write which conversations T3 kept.");
+      known[threadId] = { ...known[threadId], settled };
       await save();
+    },
+    state(threadId: string): LeftState {
+      const { at, settled } = known[threadId] ?? {};
+      if (settled) return "kept";
+      return at !== undefined && at <= now() && now() - at < FINISH_MS ? "ending" : "waiting";
     },
     has: (threadId: string) => Object.hasOwn(threads, threadId),
     /** Whether a bot left any, or may have. */

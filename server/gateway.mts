@@ -608,8 +608,8 @@ import {
 } from "./isolation-control.mts";
 import { helperSandbox } from "./isolation-macos.mts";
 import { onCodex, quiet } from "../shared/prompt-words.mts";
-import { createLeftThreads } from "./left-threads.mts";
-import { createLeftCleanup } from "./left-cleanup.mts";
+import { createLeftThreads, type LeftThread } from "./left-threads.mts";
+import { createLeftCleanup, type FoundThread } from "./left-cleanup.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
 type NewBot = {
@@ -2034,16 +2034,47 @@ const routineAuthors = createRoutineAuthors({
 /** A routine changed hands: a conversation of the owner's may be a person's now (`peopleLock`, made below). */
 let sweepSoon = () => {};
 const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
+/** Writes them down with the machine each is on, while the room is there to say it, and has them deleted. */
+async function keepLeft(threads: LeftThread[]) {
+  if (!threads.length) return;
+  const all = await listBots().catch(() => []);
+  const machineOf = (slug: string) => {
+    const bot = all.find((one) => one.slug === slug);
+    return bot && (bot.activeEnvironmentId ?? bot.environmentId ?? "local");
+  };
+  await leftThreads.add(threads.map((one) => ({ ...one, machine: machineOf(one.slug) })));
+  leftCleanup.soon();
+}
 const leftCleanup = createLeftCleanup({
   left: leftThreads,
-  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
-  held: async () => {
+  machines: async () => [...new Set([...(remoteOnly ? [] : ["local"]), ...(await botsByEnvironment()).keys()])],
+  threads: async (machine) => {
+    const [now, archived] = await Promise.all([
+      shellThreads(false, machine),
+      environmentPool.call<{ threads?: FoundThread[] }>(machine, "orchestration.getArchivedShellSnapshot", {}),
+    ]);
+    return [...(now as FoundThread[]), ...(archived?.threads ?? [])];
+  },
+  projection: (machine, threadId) =>
+    withTimeout(
+      environmentPool.call(machine, "orchestration.getThreadProjection", { threadId }),
+      15_000,
+      "T3 timed out",
+    ),
+  rooms: async () => {
     if (!privateChatsRef.current) throw new Error("the private chats aren't open yet");
     const all = (await threadRooms()).flatMap((room) => [...room.members, ...room.formerMembers]);
     return new Set(all.flatMap(({ threadId }) => (threadId ? [threadId] : [])));
   },
-  moveRoutines: (thread) => roomRoutines.moveOut([thread], { personal: true }),
-  dispatch: async (command) => (await t3rpc()).dispatch({ commandId: randomUUID(), ...command }),
+  bots: async () =>
+    new Set(
+      [...(await listBots()), ...(await archivedBotIdentities(path.join(appDir, "trash")))].flatMap(
+        ({ mainThreadId }) => (mainThreadId ? [mainThreadId] : []),
+      ),
+    ),
+  routines: async (machine) => (await usageRoutines(machine)).map((task) => task.threadId),
+  moveRoutines: (threads, personal) => roomRoutines.moveOut(threads, { personal }),
+  dispatch: (machine, command) => environmentPool.dispatch(machine, { commandId: randomUUID(), ...command }),
 });
 const lateWork = createLateWork({
   left: leftThreads,
@@ -5922,6 +5953,7 @@ const orgSpend = createOrgSpend({
     ];
     return [routineAttributions(routineAuthors.spender, talks), ...talks]; // a routine's runs are its author's
   },
+  ownersRoutine: routineAuthors.isOwners,
   // A plan with a price is a subscription: what a turn on it "cost" is what the same use would cost by the API, so an estimate.
   subscriptionMakers: async () =>
     new Set(Object.keys((await planUsage.settings()).plans).map((id) => makerOfProvider(id, ""))),
@@ -6520,7 +6552,7 @@ const roomRoutes = createRoomRoutes({
   launch: launchDefaults,
   // Feature-detected: a T3 without fresh sessions gets new threads on Start over instead.
   freshContext: async () => (await localDescriptor().catch(() => null))?.capabilities?.freshContext === true,
-  leftThreads: (left) => leftThreads.add(left).then(() => (left.length ? leftCleanup.soon() : undefined)),
+  leftThreads: keepLeft,
   send,
   readBody,
   requireJson,
@@ -7584,10 +7616,9 @@ async function deletePrivateChat(chat: Room) {
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
         console.warn(`[private-chats] a thread wasn't deleted: ${error.message}`);
-        await leftThreads
-          .add([{ threadId: member.threadId!, slug: member.slug }])
-          .then(() => leftCleanup.soon())
-          .catch((failed: Error) => console.warn(`[private-chats] ${failed.message}`));
+        await keepLeft([{ threadId: member.threadId!, slug: member.slug, name: `#${chat.name}` }]).catch(
+          (failed: Error) => console.warn(`[private-chats] ${failed.message}`),
+        );
       });
   await roomFiles.forget(chat.id).catch(() => {});
   await privateMemoryRef.current?.forget(chat.id).catch(() => {});

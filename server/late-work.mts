@@ -146,7 +146,7 @@ export function createLateWork({
   /** Whether nobody but the server owner ever had an account here: then a room with nobody on record had nobody else. */
   onlyOwner?: () => boolean;
   /** The conversations T3 kept of rooms that are gone: nobody knows any more who they were for. */
-  left?: Pick<LeftThreads, "has" | "of" | "lost">;
+  left?: Pick<LeftThreads, "has" | "of" | "lost" | "state">;
   /** The bot's main conversation: the owner's, whatever is on record of the others. */
   mainOf?: (slug: string) => Promise<string | null>;
 }) {
@@ -394,7 +394,7 @@ export function createLateWork({
         .map((author) => ofRoutine(author, null)),
     );
     const waiting = new Set<string>();
-    const leftGoing: string[] = [];
+    const leftGoing: LeftWork[] = [];
     const now = await lookUp(slug);
     await Promise.all(
       (now?.all ?? [])
@@ -404,14 +404,13 @@ export function createLateWork({
           else {
             const whose = await now!.ofThread(thread);
             const from = whose === UNKNOWN && chainOf(thread, now!.byId).find(now!.orphan);
-            if (from) leftGoing.push(now!.byId.get(from)?.title ?? thread.title ?? "");
+            if (from) leftGoing.push(new LeftWork(now!.byId.get(from)?.title ?? thread.title, left!.state(from)));
             else turns.push(...peopleIn(whose));
           }
         }),
     );
     // Its name is for the owner: with a person's work going on too, the bot may be answering them.
-    if (leftGoing.length)
-      throw turns.length ? new Error("Kinbot can't tell whose this work is.") : new LeftWork(leftGoing[0]!);
+    if (leftGoing.length) throw turns.length ? new Error("Kinbot can't tell whose this work is.") : leftGoing[0]!;
     return { turns, parked: waiting };
   }
 

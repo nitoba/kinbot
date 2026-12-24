@@ -57,7 +57,10 @@ type OrgSpendFile = {
   version: 1;
   limits: Record<string, OrgLimits>;
   /** What the sources said of a turn, by ledger key, for the turns whose room or person the sources may forget. */
-  attributed: Record<string, TurnAttribution>;
+  /** Whose each counted turn is; null, a routine's turn that was the server owner's when it was counted. */
+  attributed: Record<string, TurnAttribution | null>;
+  /** Set once the routines' turns from before they were counted for people are marked as the owner's. */
+  routines?: true;
   /** The warnings already sent, by month: `org:<org>`, `room:<org>:<room>`, `person:<org>:<person>`, each with `:limit` for the stop. */
   warned: Record<string, string[]>;
   /**
@@ -88,6 +91,8 @@ export type OrgSpendDeps = {
   zone: () => Promise<string>;
   /** Whose a turn was: tried in order, and the first that knows wins. */
   sources: () => Promise<readonly AttributionSource[]>;
+  /** Whether a routine is the server owner's now, for sure: one a person is just having made isn't. */
+  ownersRoutine?: (taskId: string, bot: string) => boolean;
   /** The makers whose AI account is a subscription (a plan with a price): what they cost here is an estimate. */
   subscriptionMakers?: () => Promise<ReadonlySet<Maker>>;
   /** Where a limit warns, 0 to 1. */
@@ -176,9 +181,10 @@ function readFile(raw: unknown): OrgSpendFile | null {
       for (const [id, limit] of Object.entries(given?.[field] ?? {})) if (validLimit(limit)) one[field][id] = limit;
     limits[orgId] = one;
   }
-  const attributed: Record<string, TurnAttribution> = {};
+  const attributed: Record<string, TurnAttribution | null> = {};
   for (const [key, value] of Object.entries(file.attributed ?? {})) {
     const one = value as Partial<TurnAttribution> | null;
+    if (value === null) attributed[key] = null;
     if (!one || typeof one.orgId !== "string") continue;
     attributed[key] = {
       orgId: one.orgId,
@@ -196,6 +202,7 @@ function readFile(raw: unknown): OrgSpendFile | null {
     limits,
     attributed,
     warned,
+    ...(file.routines === true ? { routines: true as const } : {}),
     ...(unknown && typeof unknown === "object" && typeof unknown.broken === "string"
       ? {
           unknown: {
@@ -333,7 +340,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
     for (const entry of entries) {
       live.add(entry.key);
       let attribution: TurnAttribution | null = s.attributed[entry.key] ?? null;
-      if (!attribution) {
+      if (!attribution && s.attributed[entry.key] === undefined) {
         const key = {
           day: entry.day,
           ...(entry.run ? { run: entry.run } : {}),
@@ -346,6 +353,14 @@ export function createOrgSpend(deps: OrgSpendDeps) {
           if (found) break;
         }
         // A turn no source knows is the server owner's own (their chats, a bot's helpers, a routine of theirs): no organization counts it.
+        // A routine's turn stays whose it was when it ran, whoever changes the routine later. One from before this was kept is the owner's.
+        const owners =
+          entry.task !== undefined && (!s.routines || deps.ownersRoutine?.(entry.task, entry.bot) === true);
+        if (owners && (!found || found.personId !== null)) {
+          s.attributed[entry.key] = null;
+          changed = true;
+          continue;
+        }
         if (!found) continue;
         attribution = {
           orgId: found.orgId,
@@ -354,11 +369,12 @@ export function createOrgSpend(deps: OrgSpendDeps) {
           privateChat: found.privateChat,
         };
         // A guess from the thread alone counts for this read only: the next one may know the run, and whose it was.
-        if (!found.provisional) {
+        if (!found.provisional || owners) {
           s.attributed[entry.key] = attribution;
           changed = true;
         }
       }
+      if (!attribution) continue; // a routine's turn that was the owner's
       const tokens = { input: entry.input, cached: entry.cached, cacheWrite: entry.cacheWrite, output: entry.output };
       const total = tokenTotal(tokens);
       const usd = priceTokens(tokens, prices[entry.model]);
@@ -381,6 +397,10 @@ export function createOrgSpend(deps: OrgSpendDeps) {
           delete s.attributed[key];
           changed = true;
         }
+    }
+    if (!s.routines) {
+      s.routines = true;
+      changed = true;
     }
     rows = next;
     ledgerKeys = live;
@@ -744,7 +764,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
           settle(s);
         }
         for (const [entry, attribution] of Object.entries(s.attributed))
-          if (attribution.orgId === orgId) delete s.attributed[entry];
+          if (attribution?.orgId === orgId) delete s.attributed[entry];
         const its = (key: string) =>
           key === `org:${orgId}` ||
           key === `org:${orgId}:limit` ||

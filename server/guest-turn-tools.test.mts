@@ -160,6 +160,13 @@ test("(stage 3) a routine a bot starts for a person stops at a limit: their turn
   assert.match((await schedule({ scheduledTaskId: "r1", prompt: "x" })) ?? "", /reached their limit/);
   assert.match((await schedule({ scheduledTaskId: "r1", enabled: true })) ?? "", /reached their limit/);
   assert.equal(await schedule({ scheduledTaskId: "r1", enabled: false, title: "Old" }), null);
+  const use = (tool: string, args: Record<string, unknown> = {}) =>
+    guard("ops", "admin", tool, undefined, undefined, undefined, args);
+  for (const tool of ["routine_check_set", "routine_check_clear", "watch_pull_request"])
+    assert.match((await use(tool)) ?? "", /reached their limit/, tool);
+  for (const action of ["edit", "reorder", "promote_to_steer", undefined])
+    assert.match((await use("t3_queue", { action })) ?? "", /reached their limit/, String(action));
+  for (const action of ["list", "read", "cancel"]) assert.equal(await use("t3_queue", { action }), null, action);
   // The server owner's own turn asks nothing: the bot answers nobody but them.
   asked.length = 0;
   stopped = "person-limit";

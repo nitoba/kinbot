@@ -1,116 +1,326 @@
-// What a deleted room left in T3 is stopped and deleted by Kinbot (left-cleanup.mts), and shown with a button when it won't go.
+// What a deleted room left in T3 (left-cleanup.mts): Kinbot finishes a deletion just asked for, a button does the rest, and nothing that
+// may be the owner's is ever stopped, moved or deleted.
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { healthNeeds } from "../shared/health.mts";
-import type { LateThread } from "./late-work.mts";
-import { createLeftCleanup } from "./left-cleanup.mts";
-import { createLeftThreads } from "./left-threads.mts";
+import type { LateProjection } from "./late-work.mts";
+import { createLeftCleanup, type FoundThread } from "./left-cleanup.mts";
+import { createLeftThreads, FINISH_MS } from "./left-threads.mts";
 import { testDir } from "./testdirs.mts";
 
-async function setup(ids = ["room-thread"]) {
-  const file = path.join(testDir("left-cleanup-"), "left-threads.json");
-  const left = createLeftThreads(file);
-  await left.add(ids.map((threadId) => ({ threadId, slug: "ops" })));
-  const world = {
-    threads: [] as LateThread[],
-    held: new Set<string>(),
-    /** What T3 refuses. */
-    refuse: new Set<string>(),
-    down: false,
-    bound: false,
-    sent: [] as string[],
-  };
-  const cleanup = createLeftCleanup({
-    left,
-    threads: async () => {
-      if (world.down) throw new Error("T3 timed out");
-      return world.threads.map((thread) => ({ ...thread }));
-    },
-    held: async () => world.held,
-    moveRoutines: async () => {
-      if (world.bound) throw new Error("a routine is still bound");
-    },
-    dispatch: async ({ type, threadId }) => {
-      world.sent.push(`${type} ${threadId}`);
-      const thread = world.threads.find(({ id }) => id === threadId);
-      if (!thread || world.refuse.has(type)) throw new Error("T3 refused");
-      if (type === "run.interrupt") thread.status = "idle";
-      else world.threads = world.threads.filter((one) => one !== thread);
-    },
-    pauseMs: 0,
-    log: () => {},
-  });
-  return { world, left, cleanup, file };
-}
-const live = (id: string, more: Partial<LateThread> = {}): LateThread => ({
+const START = Date.parse("2026-12-24T12:00:00Z");
+const ROOM = { threadId: "room-thread", slug: "ops", name: "#Finance", machine: "local" };
+/** What the room said in it, before it was deleted. */
+const said = { id: "m1", createdBy: "agent", creationSource: "server", createdAt: "2026-12-24T11:00:00Z" };
+const typed = (createdAt?: string) => ({ id: "m2", createdBy: "user", creationSource: "web", createdAt });
+const live = (id: string, more: Partial<FoundThread> = {}): FoundThread => ({
   id,
   title: "#Finance",
   status: "running",
   activeRunId: `run-${id}`,
   ...more,
 });
+const under = (parentThreadId: string, relationshipToParent = "subagent") => ({
+  title: "Helper",
+  lineage: { parentThreadId, relationshipToParent },
+});
 
-test("what still runs is stopped with its helpers, then deleted; it stays on record, over a restart too", async () => {
-  const { world, left, cleanup, file } = await setup();
-  world.threads = [
-    live("room-thread"),
-    live("helper", { lineage: { parentThreadId: "room-thread" } }),
+async function setup({ entry = ROOM as Partial<typeof ROOM> & { threadId: string; slug: string }, old = false } = {}) {
+  const file = path.join(testDir("left-cleanup-"), "left-threads.json");
+  const world = {
+    now: START,
+    machines: { local: [live("room-thread")] } as Record<string, FoundThread[]>,
+    projections: { "room-thread": { messages: [said] } } as Record<string, LateProjection | Error>,
+    rooms: new Set<string>(),
+    bots: new Set(["ops-main"]),
+    /** Which conversations a routine posts in, and whether it can be moved. */
+    bound: new Set<string>(),
+    stuckRoutines: false,
+    /** What a machine refuses, and the ones that don't answer. */
+    refuse: new Set<string>(),
+    down: new Set<string>(),
+    sent: [] as string[],
+    moved: [] as string[],
+    /** Something happens while T3 ends the runs. */
+    meanwhile: () => {},
+  };
+  if (old) writeFileSync(file, JSON.stringify({ version: 1, threads: { [entry.threadId]: entry.slug } }));
+  const open = () =>
+    createLeftThreads(
+      file,
+      () => {},
+      () => world.now,
+    );
+  let left = open();
+  if (!old) await left.add([entry]);
+  const make = () =>
+    createLeftCleanup({
+      left,
+      machines: async () => Object.keys(world.machines),
+      threads: async (machine) => {
+        if (world.down.has(machine)) throw new Error("T3 timed out");
+        return world.machines[machine]!.map((thread) => ({ ...thread }));
+      },
+      projection: async (_machine, id) => {
+        const seen = world.projections[id] ?? { messages: [{ createdBy: "agent" }] };
+        if (seen instanceof Error) throw seen;
+        return seen;
+      },
+      rooms: async () => {
+        if (world.down.has("rooms")) throw new Error("rooms.json can't be read");
+        return world.rooms;
+      },
+      bots: async () => world.bots,
+      routines: async () => [...world.bound],
+      moveRoutines: async (threads) => {
+        world.moved.push(...threads.map(({ threadId }) => threadId));
+        if (!world.stuckRoutines) for (const { threadId } of threads) world.bound.delete(threadId);
+      },
+      dispatch: async (machine, { type, threadId }) => {
+        world.sent.push(`${type} ${threadId} on ${machine}`);
+        const all = world.machines[machine]!;
+        const thread = all.find(({ id }) => id === threadId);
+        if (!thread || world.refuse.has(type)) throw new Error("T3 refused");
+        if (type === "thread.delete") return void (world.machines[machine] = all.filter((one) => one !== thread));
+        thread.status = "idle";
+        world.meanwhile();
+      },
+      pauseMs: 0,
+      now: () => world.now,
+      log: () => {},
+    });
+  let cleanup = make();
+  return {
+    world,
+    file,
+    get left() {
+      return left;
+    },
+    get cleanup() {
+      return cleanup;
+    },
+    restart() {
+      left = open();
+      cleanup = make();
+    },
+    /** What the button is shown for now. */
+    shown: () => cleanup.checks()[0]?.action?.param,
+    settled: () => left.list()[0]!.settled,
+  };
+}
+const DELETE = "thread.delete room-thread on local";
+
+test("a deletion just asked for is finished: what runs is stopped at any depth, routines move out, then it is deleted", async () => {
+  const k = await setup();
+  k.world.machines.local!.push(
+    live("helper", under("room-thread")),
+    live("deeper", under("helper")),
     live("owners", { title: "Mine" }),
-  ];
-  await cleanup.pass();
-  assert.deepEqual(world.sent, ["run.interrupt room-thread", "run.interrupt helper", "thread.delete room-thread"]);
-  assert.equal(world.threads.find(({ id }) => id === "owners")!.status, "running", "nothing else is touched");
-  assert.deepEqual(cleanup.checks(), []);
-  for (const one of [left, createLeftThreads(file)])
-    assert.deepEqual([one.has("room-thread"), one.list()[0]!.gone], [true, true]);
-  world.sent = [];
-  await cleanup.pass();
-  assert.deepEqual(world.sent, [], "deleted once");
-});
-
-test("a thread a room still has is never touched, nor any while T3 or the rooms can't be read", async () => {
-  const { world, cleanup } = await setup();
-  world.threads = [live("room-thread")];
-  world.held.add("room-thread");
-  await cleanup.pass();
-  world.held.clear();
-  world.down = true;
-  await cleanup.pass();
-  assert.deepEqual(world.sent, []);
-});
-
-test("one that won't go waits in Needs you, named, with a button that ends it once T3 lets it", async () => {
-  const { world, cleanup } = await setup();
-  world.threads = [live("room-thread")];
-  world.refuse = new Set(["run.interrupt", "thread.delete"]);
-  assert.equal(await cleanup.clear(), false);
-  const [need] = healthNeeds({ checks: cleanup.checks() });
-  assert.match(need!.message, /“#Finance”/);
-  assert.doesNotMatch(JSON.stringify(need), /T3/);
-  assert.deepEqual(need!.action, { id: "clear-left", label: "Stop and delete" });
-  world.down = true;
-  await cleanup.pass();
-  assert.equal(cleanup.checks().length, 1, "not known to be gone");
-  world.down = false;
-  world.refuse.clear();
-  assert.equal(await cleanup.clear(), true);
-  assert.deepEqual(cleanup.checks(), []);
-});
-
-test("a routine that can't be moved out keeps the conversation; a private chat's name is never shown; one T3 lacks is done", async () => {
-  const { world, left, cleanup } = await setup(["dm", "nowhere"]);
-  world.threads = [live("dm", { title: "#a-sos-0123456789ab" })];
-  world.bound = true;
-  world.refuse.add("run.interrupt");
-  await cleanup.pass();
-  assert.deepEqual(world.sent, ["run.interrupt dm"]);
-  assert.match(cleanup.checks()[0]!.message, /^a private chat /);
-  assert.deepEqual(
-    left.list().map(({ gone }) => gone),
-    [false, true],
   );
-  world.refuse.clear();
-  assert.equal(await cleanup.clear(), false, "stopped, not deleted yet");
-  assert.deepEqual(cleanup.checks(), [], "but in nobody's way");
+  k.world.bound = new Set(["deeper", "owners"]);
+  await k.cleanup.pass();
+  assert.deepEqual(k.world.sent, [
+    "run.interrupt room-thread on local",
+    "run.interrupt helper on local",
+    "run.interrupt deeper on local",
+    DELETE,
+  ]);
+  assert.deepEqual([...new Set(k.world.moved)], ["room-thread", "helper", "deeper"]);
+  assert.deepEqual([...k.world.bound], ["owners"]);
+  assert.equal(k.settled(), "deleted");
+  assert.equal(k.left.has("room-thread"), true, "still on record for what it started");
+  k.restart();
+  await k.cleanup.pass();
+  assert.equal(k.world.sent.length, 4, "once");
+});
+
+test("by itself only for a while after it was asked, over a restart too; later, only with the button", async () => {
+  assert.equal(FINISH_MS, 15 * 60_000);
+  const k = await setup();
+  k.world.refuse.add("thread.delete");
+  await k.cleanup.pass();
+  assert.deepEqual([k.world.sent.pop(), k.cleanup.checks()], [DELETE, []]);
+  k.world.now += FINISH_MS - 1;
+  k.restart();
+  await k.cleanup.pass();
+  assert.equal(k.world.sent.pop(), DELETE, "the time runs from the deletion, not from the start");
+  k.world.refuse.clear();
+  k.world.now += 1;
+  k.world.machines.local![0]!.status = "running";
+  k.world.sent = [];
+  for (let start = 0; start < 2; start++) {
+    k.restart();
+    await k.cleanup.pass();
+  }
+  assert.deepEqual(k.world.sent, []);
+  assert.equal(healthNeeds({ checks: k.cleanup.checks() }).length, 1);
+  assert.equal(await k.cleanup.clear(k.shown()), "deleted");
+  assert.deepEqual([k.world.sent.at(-1), k.cleanup.checks()], [DELETE, []]);
+});
+
+test("what an older version wrote down is never deleted without the button, idle, archived or running", async () => {
+  const k = await setup({ old: true });
+  k.world.machines.local![0] = live("room-thread", { status: "idle" });
+  await k.cleanup.pass();
+  assert.deepEqual([k.world.sent, k.cleanup.checks()], [[], []], "idle: in nobody's way");
+  k.world.machines.local![0] = live("room-thread");
+  k.world.machines.local!.push(live("helper", under("room-thread")));
+  await k.cleanup.pass();
+  assert.deepEqual(k.world.sent, []);
+  const [row] = k.cleanup.checks();
+  assert.match(row!.action!.confirm!, /deletes for good.*“#Finance” and 1 helper conversation it started/);
+  assert.doesNotMatch(JSON.stringify(row), /T3/);
+  assert.equal(await k.cleanup.clear(k.shown()), "deleted");
+  assert.equal(k.world.sent.at(-1), DELETE);
+});
+
+test("the button does only what it named", async () => {
+  const k = await setup({ old: true });
+  await k.cleanup.pass();
+  const before = k.shown();
+  k.world.machines.local!.push(live("helper", under("room-thread")));
+  await k.cleanup.pass();
+  for (const shown of [before, undefined, ""]) assert.equal(await k.cleanup.clear(shown), "changed");
+  assert.deepEqual(k.world.sent, []);
+  k.world.refuse.add("thread.delete");
+  assert.equal(await k.cleanup.clear(k.shown()), "failed");
+  k.world.down.add("rooms");
+  assert.equal(await k.cleanup.clear(k.shown()), "failed", "nothing is said to be done when the rooms can't be read");
+  assert.equal(k.settled(), undefined);
+});
+
+type Kit = Awaited<ReturnType<typeof setup>>;
+const OWNERS: [string, (k: Kit) => void][] = [
+  [
+    "the owner wrote in it after",
+    (k) => (k.world.projections["room-thread"] = { messages: [said, typed("2026-12-24T12:00:01Z")] }),
+  ],
+  ["a message nobody knows when", (k) => (k.world.projections["room-thread"] = { messages: [said, typed()] })],
+  ["it was renamed", (k) => (k.world.machines.local![0]!.title = "My plan")],
+  ["it was pinned", (k) => (k.world.machines.local![0]!.pinnedAt = "2026-12-24T12:00:01Z")],
+  ["it isn't Kinbot's", (k) => (k.world.projections["room-thread"] = { messages: [{ createdBy: "agent" }] })],
+  ["it can't be read", (k) => (k.world.projections["room-thread"] = new Error("no projection"))],
+  ["its messages aren't there", (k) => (k.world.projections["room-thread"] = {})],
+  [
+    "a helper's helper has the owner's words",
+    (k) => {
+      k.world.machines.local!.push(live("helper", under("room-thread")), live("deeper", under("helper")));
+      k.world.projections.deeper = { messages: [typed("2026-12-24T12:05:00Z")] };
+    },
+  ],
+  [
+    "a helper can't be read",
+    (k) => {
+      k.world.machines.local!.push(live("helper", under("room-thread")));
+      k.world.projections.helper = new Error("no projection");
+    },
+  ],
+  [
+    "a helper is pinned",
+    (k) => k.world.machines.local!.push(live("helper", { ...under("room-thread"), pinnedAt: "x" })),
+  ],
+  [
+    "a side conversation hangs from it",
+    (k) => k.world.machines.local!.push(live("side", under("room-thread", "fork"))),
+  ],
+  [
+    "a side chat hangs from a helper",
+    (k) =>
+      k.world.machines.local!.push(
+        live("helper", under("room-thread")),
+        live("side", { lineage: { parentThreadId: "helper", relationshipToParent: "subagent", sideChat: true } }),
+      ),
+  ],
+  [
+    "a room has a helper",
+    (k) => {
+      k.world.machines.local!.push(live("helper", under("room-thread")));
+      k.world.rooms.add("helper");
+    },
+  ],
+  ["it is a bot's own chat", (k) => k.world.bots.add("room-thread")],
+];
+for (const [what, change] of OWNERS)
+  for (const old of [false, true])
+    test(`left alone for good, ${old ? "with the button" : "by itself"}: ${what}`, async () => {
+      const k = await setup({ old });
+      if (old) await k.cleanup.pass();
+      const shown = k.shown();
+      change(k);
+      if (old) assert.equal(await k.cleanup.clear(shown), "kept");
+      else await k.cleanup.pass();
+      assert.deepEqual([k.world.sent, k.world.moved], [[], []]);
+      assert.equal(k.settled(), "kept");
+      k.restart();
+      k.world.now += FINISH_MS;
+      await k.cleanup.pass();
+      assert.deepEqual([k.world.sent, k.cleanup.checks()], [[], []]);
+    });
+
+test("what the owner wrote before deleting the room doesn't keep it, when that is known", async () => {
+  const known = await setup();
+  known.world.projections["room-thread"] = { messages: [said, typed("2026-12-24T11:30:00Z")] };
+  await known.cleanup.pass();
+  assert.equal(known.settled(), "deleted");
+  const old = await setup({ old: true });
+  old.world.projections["room-thread"] = { messages: [said, typed("2026-12-24T11:30:00Z")] };
+  await old.cleanup.pass();
+  assert.equal(old.settled(), "kept", "an older version never wrote when");
+});
+
+test("a word written while the runs end is seen before the deletion", async () => {
+  const k = await setup();
+  k.world.meanwhile = () => (k.world.projections["room-thread"] = { messages: [said, typed("2026-12-24T12:00:02Z")] });
+  await k.cleanup.pass();
+  assert.deepEqual(k.world.sent, ["run.interrupt room-thread on local"]);
+  assert.equal(k.settled(), "kept");
+});
+
+test("a room that still has it, rooms that can't be read and a routine that stays leave it whole, to be tried again", async () => {
+  const k = await setup();
+  k.world.rooms.add("room-thread");
+  await k.cleanup.pass();
+  k.world.rooms.clear();
+  k.world.down.add("rooms");
+  await k.cleanup.pass();
+  assert.deepEqual(k.world.sent, []);
+  k.world.down.clear();
+  k.world.machines.local!.push(live("helper", under("room-thread")));
+  k.world.bound.add("helper");
+  k.world.stuckRoutines = true;
+  await k.cleanup.pass();
+  assert.equal(k.world.sent.join().includes(DELETE), false);
+  assert.equal(k.settled(), undefined);
+  k.world.stuckRoutines = false;
+  await k.cleanup.pass();
+  assert.equal(k.settled(), "deleted");
+});
+
+test("each is deleted on its own machine, and only that machine's word says it is gone", async () => {
+  const k = await setup({ entry: { ...ROOM, machine: "nas" } });
+  k.world.machines = { local: [], nas: [live("room-thread")] };
+  k.world.down.add("nas");
+  await k.cleanup.pass();
+  assert.deepEqual([k.world.sent, k.settled()], [[], undefined], "away: nobody said it is gone");
+  k.world.down.clear();
+  await k.cleanup.pass();
+  assert.equal(k.world.sent.at(-1), "thread.delete room-thread on nas");
+  assert.equal(k.settled(), "deleted");
+  const lost = await setup({ entry: { threadId: "room-thread", slug: "ops" } });
+  lost.world.machines = { local: [], nas: [] };
+  await lost.cleanup.pass();
+  assert.equal(lost.settled(), undefined, "with no machine on record, none can say so");
+});
+
+test("a private chat's code is never shown, and an older version still reads the file", async () => {
+  const k = await setup({ old: true });
+  k.world.machines.local![0]!.title = "#a-sos-0123456789ab";
+  await k.cleanup.pass();
+  const [row] = k.cleanup.checks();
+  assert.match(row!.message, /deleted: a private chat\./);
+  assert.doesNotMatch(JSON.stringify(row), /a-sos/);
+  await k.cleanup.clear(k.shown());
+  assert.deepEqual(JSON.parse(readFileSync(k.file, "utf8")).threads, { "room-thread": "ops" });
 });

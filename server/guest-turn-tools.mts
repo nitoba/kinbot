@@ -16,7 +16,7 @@
 import { isGuest, spendRoomOf, turnAuthor, type MessageAuthor } from "./room-author.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { effectivePermissions, isAll, type Held, type Perm } from "../shared/permissions.mts";
-import { LeftWork } from "./left-threads.mts";
+import { LeftWork, type LeftState } from "./left-threads.mts";
 import { can } from "./permission-check.mts";
 
 type OrgRole = NonNullable<MessageAuthor["role"]>;
@@ -349,10 +349,20 @@ export function createGuestToolGuard(
    */
   const working = async (slug: string, caller: string | null = null): Promise<GuestTurn[]> => {
     if (caller && lateWork) return lateWork.calling(slug, caller);
-    const running = guestTurns(await rooms(), slug);
+    const all = await rooms();
+    const running = guestTurns(all, slug);
     const late = await lateWork?.working(slug).catch((error: unknown) => {
       // The name of a conversation is for the owner alone.
-      throw error instanceof LeftWork && running.length ? new Error(error.message) : error;
+      if (!(error instanceof LeftWork)) throw error;
+      if (running.length) throw new Error(error.message);
+      // Asked in a room, the answer is read by whoever else is in it.
+      const inRoom = all.some(
+        (room) =>
+          !room.privateChat &&
+          room.members.some((member) => member.slug === slug) &&
+          room.turns.some((turn) => turn.status === "running"),
+      );
+      throw inRoom ? new LeftWork(null, error.state) : error;
     });
     return [...running.filter(({ threadId }) => !(threadId && late?.parked.has(threadId))), ...(late?.turns ?? [])];
   };
@@ -369,15 +379,14 @@ export function createGuestToolGuard(
     asked: () => Promise<readonly GuestTurn[]> = () => working(slug),
     args: Readonly<Record<string, unknown>> = {},
   ): Promise<string | null> => {
-    const starts = tool !== undefined && STARTS_WORK.has(tool) && !stopsRoutine(tool, args) && spend !== undefined;
+    const starts = tool !== undefined && STARTS_WORK.has(tool) && !startsNothing(tool, args) && spend !== undefined;
     if ((!need || need === "anyone") && !starts) return null;
     let turns: GuestTurn[];
     try {
       const held = tool !== undefined && PRIVATE_CHAT_OK.has(tool);
       turns = (await asked()).filter((turn) => !(held && turn.privateChat));
     } catch (error) {
-      if (error instanceof LeftWork)
-        return `Another conversation of yours, ${error.title ? `"${error.title}"` : "a private chat"}, belonged to a room or private chat that was deleted and is still finishing. Kinbot is stopping and deleting it by itself, and until then this stays out. Tell the person which one it is and to ask you again in a minute; if it is still there, "Stop and delete" in Kinbot's Needs you ends it.`;
+      if (error instanceof LeftWork) return leftWords(error);
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
     // Every person the bot is answering must be allowed: the tool server can't tell which of them it is calling for.
@@ -414,25 +423,40 @@ export function createGuestToolGuard(
   });
 }
 
+const LEFT_WORDS: Record<LeftState, string> = {
+  ending: "Kinbot is stopping and deleting it by itself. Tell the person to ask you again in a few minutes.",
+  waiting: `Tell the person they can end it in Kinbot: Needs you shows it with "Stop and delete".`,
+  kept: "Kinbot leaves it alone, because the person may have gone on with it. Tell them to ask you again once it has finished.",
+};
+/** What a bot is told while a deleted room's conversation is in the way. */
+const leftWords = ({ title, state }: LeftWork) =>
+  `Another conversation of yours${title ? `, "${title}",` : ""} belonged to a room or private chat that was deleted and is still working. Until it ends, this stays out. ${LEFT_WORDS[state]}`;
+
 /**
- * The tools that start a bot's work, now or later: a routine and its run, a delegated task, a message that wakes another thread. Past a limit
+ * The tools that start a bot's work, now or later: a routine, its run and its check, a delegated task, a message that wakes another thread. Past a limit
  * they don't, for the person whose turn it is. A delegated task's thread is the person's turn's (room-turn.mts records it).
  */
 export const STARTS_WORK: ReadonlySet<string> = new Set([
   "schedule_task",
   "run_scheduled_task_now",
+  "routine_check_set",
+  "routine_check_clear", // without its check a routine runs every time
+  "t3_queue",
+  "watch_pull_request",
   "delegate_task",
   "t3_thread_send",
   "t3_thread_launch",
 ]);
-/** Turning a routine off, or only renaming it, starts nothing: a person past their limit may still do it. */
-const stopsRoutine = (tool: string, args: Readonly<Record<string, unknown>>) =>
-  tool === "schedule_task" &&
-  typeof args.scheduledTaskId === "string" &&
-  Object.keys(args).every(
-    (key) =>
-      ["scheduledTaskId", "title", "clientRequestId"].includes(key) || (key === "enabled" && args[key] === false),
-  );
+/** A call of one of those that starts nothing (a routine turned off or renamed, a queue read or emptied): past a limit it still goes. */
+const startsNothing = (tool: string, args: Readonly<Record<string, unknown>>) =>
+  tool === "t3_queue"
+    ? ["list", "read", "cancel"].includes(String(args.action))
+    : tool === "schedule_task" &&
+      typeof args.scheduledTaskId === "string" &&
+      Object.keys(args).every(
+        (key) =>
+          ["scheduledTaskId", "title", "clientRequestId"].includes(key) || (key === "enabled" && args[key] === false),
+      );
 const LIMIT_WORDS = {
   "person-limit":
     "You are answering a person who has reached their limit for this month, so no new work (a routine, a task, another thread) starts for them.",

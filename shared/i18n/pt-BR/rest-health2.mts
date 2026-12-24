@@ -108,9 +108,15 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "hd.walTitle": "O registro do banco de dados do Kinbot",
   "hd.leftTitle": "Uma sala apagada ainda está trabalhando",
   "hd.leftText":
-    "{names} era de uma sala ou conversa privada que foi apagada e ainda está em execução. Até terminar, o bot dela não usa o Cofre nem outras ferramentas protegidas. O {product} continua tentando encerrar.",
+    "Ainda em execução, de uma sala ou conversa privada que foi apagada: {names}. Até terminar, o bot dela não usa o Cofre nem outras ferramentas protegidas.",
+  "hd.leftWith":
+    "{name} e {count, plural, one {# conversa auxiliar que ela abriu} other {# conversas auxiliares que ela abriu}}",
   "hd.leftPrivate": "uma conversa privada",
   "hd.leftClear": "Parar e apagar",
+  "hd.leftConfirm":
+    "O {product} para e apaga de vez, com tudo o que foi escrito ali: {names}. As rotinas que respondem ali saem antes. Se você escreveu em alguma depois de apagar a sala, ela fica.",
   "hd.leftCleared": "Parada e apagada.",
-  "hd.leftStill": "Ainda está lá. O {product} tenta de novo a cada minuto.",
+  "hd.leftKept": "Nem tudo foi apagado: algo ali pode ser seu, então ficou como estava.",
+  "hd.leftStill": "Não deu para parar e apagar agora. Tente de novo daqui a pouco.",
+  "hd.leftChanged": "Isto mudou desde que você abriu, então nada foi apagado. Confira de novo.",
 };

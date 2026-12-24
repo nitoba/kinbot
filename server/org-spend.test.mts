@@ -55,7 +55,9 @@ const rooms = [
   },
 ];
 
-async function harness(options: { sources?: AttributionSource[]; subscription?: boolean } = {}) {
+async function harness(
+  options: { sources?: AttributionSource[]; subscription?: boolean; ownersRoutine?: (task: string) => boolean } = {},
+) {
   const dir = await mkdtemp(path.join(tmpdir(), "org-spend-"));
   const world = {
     entries: [] as UsageEntry[],
@@ -69,6 +71,7 @@ async function harness(options: { sources?: AttributionSource[]; subscription?: 
     prices: async () => PRICES,
     zone: async () => world.zone,
     sources: async () => options.sources ?? [roomAttributions(rooms, (id) => (id === "fin" ? ORG : null))],
+    ownersRoutine: options.ownersRoutine,
     ...(options.subscription ? { subscriptionMakers: async () => new Set(["claude" as const]) } : {}),
     rooms: async (orgId) =>
       orgId === ORG
@@ -144,6 +147,8 @@ test("a routine's runs count for the person who had it scheduled, and for the ro
   const talks = [roomAttributions(rooms, (id) => (id === "fin" ? ORG : null)), privateChats];
   const h = await harness({ sources: [routineAttributions(anasRoutine, talks), ...talks] });
   try {
+    await h.spend.refresh({ fresh: true });
+    h.world.now += 60_000;
     h.world.entries.push(
       turn(1, { task: "anas", thread: "its-own", run: "x1" }),
       turn(2, { task: "anas", run: "x2" }), // it posts in the room's conversation
@@ -154,6 +159,31 @@ test("a routine's runs count for the person who had it scheduled, and for the ro
     const person = (id: string) => view.people.find((one) => one.personId === id)!.usd;
     assert.deepEqual([view.org.usd, person(ANA), person(BEA)], [7, 3, 4]);
     assert.equal(view.rooms.find((one) => one.roomId === "fin")!.usd, 6);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("a routine's turn stays the owner's when a person changes the routine later, over a restart; so does every one from before", async () => {
+  let theirs = false;
+  const talks = [roomAttributions(rooms, (id) => (id === "fin" ? ORG : null))];
+  const spender = () => (theirs ? { personId: ANA, orgId: ORG } : null);
+  const sources = [routineAttributions(spender, talks), ...talks];
+  const h = await harness({ sources, ownersRoutine: () => !theirs });
+  try {
+    const morning = [turn(5, { task: "r", thread: "x", run: "m1" }), turn(2, { task: "r", run: "m2" })]; // the second in the room
+    h.world.entries.push(...morning);
+    await h.spend.refresh({ fresh: true });
+    theirs = true; // 15:00: Ana changes what it does
+    h.world.entries.push(turn(1, { task: "r", thread: "x", run: "a1" }));
+    await h.spend.refresh({ fresh: true });
+    const view = await h.spend.view(ORG, null);
+    assert.equal(view.people.find((one) => one.personId === ANA)!.usd, 1);
+    assert.equal(view.rooms.find((one) => one.roomId === "fin")!.usd, 2, "the room's, with nobody behind it");
+    const late = await harness({ sources, ownersRoutine: () => false });
+    late.world.entries.push(...morning);
+    assert.equal((await late.spend.view(ORG, null)).people.find((one) => one.personId === ANA)!.usd, 0, "from before");
+    await late.cleanup();
   } finally {
     await h.cleanup();
   }

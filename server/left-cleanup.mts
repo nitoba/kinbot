@@ -1,127 +1,234 @@
-// Finishes what a deleted room or private chat left in T3 (left-threads.mts): stops what such a conversation, or a helper it started,
-// still runs, and deletes it. Tried when T3 refused, at the start and every minute. One that still won't go is a row of the Health page
-// and of Needs you, with "Stop and delete". What is on record stays so after the deletion: a helper of one may still answer for it.
+// Finishes the deletion of a room or private chat when T3 refused to delete its conversation (left-threads.mts).
+//
+// - On its own, Kinbot only finishes a deletion the person asked for just now (`FINISH_MS` from when it was asked, over a restart too).
+//   After that, and for what older versions wrote down, only the "Stop and delete" button does, for exactly what it named.
+// - Nothing of the owner's may be lost. T3 deletes with a conversation the side conversations and the helpers under it, at any depth, so
+//   all of them are read before anything is stopped and again right before the deletion. Whatever isn't plainly Kinbot's own
+//   (`ownersOwn`), or can't be read, is left alone and never looked at again.
+// - The conversations a room, a private chat or a bot has are never touched. When those can't be told, nothing is done.
+// - Each conversation is on one machine, and is deleted only when that machine said so.
+// What is on record stays so after the deletion: what one of them started may still answer for it (`late-work.mts`).
+import { createHash } from "node:crypto";
 import type { HealthCheck } from "../shared/health.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
-import { chainOf, isLive, type LateThread } from "./late-work.mts";
-import { leftTitle, type LeftThreads } from "./left-threads.mts";
+import { isLive, type LateProjection, type LateThread } from "./late-work.mts";
+import { FINISH_MS, leftTitle, type LeftEntry, type LeftThreads } from "./left-threads.mts";
 import { tr } from "./owner-language.mts";
+import { CLOCKS_MS } from "./routine-authors.mts";
 
 const EVERY_MS = 60_000;
 export const LEFT_CHECK = "left-chats";
 
+export type FoundThread = LateThread & { pinnedAt?: string | null };
+type Message = { createdBy?: unknown; creationSource?: unknown; scheduledTaskId?: unknown; createdAt?: unknown };
+
+/** Whether one conversation has something of the owner's: anything that isn't plainly a room's or its helper's counts. */
+function ownersOwn(thread: FoundThread, entry: LeftEntry, seen: LateProjection): boolean {
+  const root = thread.id === entry.threadId;
+  if (thread.pinnedAt || !seen || !Array.isArray(seen.messages)) return true;
+  // Only a person opens a side conversation or a copy.
+  if (!root && (thread.lineage?.sideChat || thread.lineage?.relationshipToParent !== "subagent")) return true;
+  const messages = seen.messages as readonly Message[];
+  if (root) {
+    const named = entry.name === undefined ? (thread.title ?? "").startsWith("#") : thread.title === entry.name;
+    if (!named || !messages.some((one) => one?.creationSource === "server")) return true;
+  }
+  // What a room or a routine says carries who sent it. Anyone else's is the owner's, unless it is known to be from before the deletion.
+  return messages.some(
+    (one) =>
+      one?.createdBy !== "agent" &&
+      one?.creationSource !== "server" &&
+      !one?.scheduledTaskId &&
+      !(entry.at !== undefined && Date.parse(String(one?.createdAt ?? "")) < entry.at - CLOCKS_MS),
+  );
+}
+
 export function createLeftCleanup({
   left,
+  machines,
   threads,
-  held,
+  projection,
+  rooms,
+  bots,
+  routines,
   moveRoutines,
   dispatch,
   pauseMs = 1_000,
+  now = Date.now,
   log = (line) => console.warn(line),
 }: {
-  left: Pick<LeftThreads, "list" | "gone">;
-  /** Every thread T3 has now. */
-  threads: () => Promise<readonly LateThread[]>;
-  /** The threads of the rooms and private chats there are: never touched. Throws when that can't be told. */
-  held: () => Promise<ReadonlySet<string>>;
-  /** Moves the routines bound to a thread to conversations of their own: they would go with it. Throws when one can't be. */
-  moveRoutines: (thread: { threadId: string; slug: string }) => Promise<unknown>;
-  dispatch: (command: {
-    type: "run.interrupt" | "thread.delete";
-    threadId: string;
-    runId?: string;
-  }) => Promise<unknown>;
+  left: Pick<LeftThreads, "list" | "settle">;
+  /** The machines the bots work on, for one written down without its own. */
+  machines: () => Promise<readonly string[]>;
+  /** Every conversation a machine has now, helpers and archived ones too. */
+  threads: (machine: string) => Promise<readonly FoundThread[]>;
+  projection: (machine: string, threadId: string) => Promise<LateProjection>;
+  /** The conversations of the rooms and private chats there are. This and `bots` throw when it can't be told. */
+  rooms: () => Promise<ReadonlySet<string>>;
+  /** The bots' own chats, the removed bots' too. */
+  bots: () => Promise<ReadonlySet<string>>;
+  /** The conversations a machine's routines post in. */
+  routines: (machine: string) => Promise<readonly (string | null | undefined)[]>;
+  /** Moves the routines bound to these conversations out: they would go with them. Throws when one can't be. */
+  moveRoutines: (threads: { threadId: string; slug: string }[], personal: boolean) => Promise<unknown>;
+  dispatch: (
+    machine: string,
+    command: { type: "run.interrupt" | "thread.delete"; threadId: string; runId?: string },
+  ) => Promise<unknown>;
   /** T3 takes a moment to end a run it was told to stop. */
   pauseMs?: number;
+  now?: () => number;
   log?: (line: string) => void;
 }) {
-  /** What still runs after the last pass, by thread; its name, null for a private chat's. */
-  let stuck = new Map<string, string | null>();
-  /** How many T3 still has, running or not. */
-  let undeleted = 0;
-  let running: Promise<void> | null = null;
+  type Offer = { entry: LeftEntry; title: string | null; helpers: number };
+  /** What the button offers to delete: still running, past the time Kinbot finishes it by itself, with nothing of the owner's. */
+  let offers: Offer[] = [];
+  let queue: Promise<unknown> = Promise.resolve();
   let timers: ReturnType<typeof setTimeout>[] = [];
+  const serial = <T,>(job: () => Promise<T>): Promise<T> => {
+    const next = queue.then(job);
+    queue = next.catch(() => {});
+    return next;
+  };
 
-  function refused(what: string, error: unknown) {
-    log(`left threads: ${what} (${(error as Error).message})`);
+  /** The conversation where it is now, with all that would be deleted with it. */
+  type Found = { machine: string; root: FoundThread; family: FoundThread[] };
+  async function find(entry: LeftEntry): Promise<Found | "gone" | "unknown"> {
+    for (const machine of entry.machine ? [entry.machine] : await machines()) {
+      const all = await threads(machine);
+      const root = all.find(({ id }) => id === entry.threadId);
+      if (!root) continue;
+      const family = [root];
+      const ids = new Set([root.id]);
+      for (let at = 0; at < family.length; at++)
+        for (const one of all)
+          if (one.lineage?.parentThreadId === family[at]!.id && !ids.has(one.id)) {
+            ids.add(one.id);
+            family.push(one);
+          }
+      return { machine, root, family };
+    }
+    return entry.machine ? "gone" : "unknown";
+  }
+
+  /** `mine`: all of it is Kinbot's to delete. `held`: a room still has it. `owners`: something in it may be the owner's. */
+  async function judge(entry: LeftEntry, { machine, root, family }: Found): Promise<"mine" | "held" | "owners"> {
+    const [inRooms, ofBots] = await Promise.all([rooms(), bots()]);
+    if (inRooms.has(root.id)) return "held";
+    if (family.some(({ id }) => inRooms.has(id) || ofBots.has(id))) return "owners";
+    for (const thread of family) {
+      const seen = await projection(machine, thread.id).catch(() => null);
+      if (ownersOwn(thread, entry, seen)) return "owners";
+    }
+    return "mine";
+  }
+
+  /** Stops and deletes one, if it still is Kinbot's to delete. Throws when T3 or a routine is in the way. */
+  async function finish(entry: LeftEntry): Promise<"deleted" | "kept" | "held"> {
+    /** Looks again; a settled answer, or where it is. */
+    const look = async () => {
+      const found = await find(entry);
+      if (found === "unknown") throw new Error("no machine has it");
+      if (found === "gone") return (await left.settle(entry.threadId, "deleted"), "deleted" as const);
+      const whose = await judge(entry, found);
+      if (whose === "held") return "held" as const;
+      if (whose === "owners") return (await left.settle(entry.threadId, "kept"), "kept" as const);
+      return found;
+    };
+    const first = await look();
+    if (typeof first === "string") return first;
+    const going = first.family.filter((thread) => isLive(thread) && thread.activeRunId);
+    for (const { id: threadId, activeRunId } of going)
+      await dispatch(first.machine, { type: "run.interrupt", threadId, runId: activeRunId! }).catch((error: Error) =>
+        log(`left threads: ${threadId} not stopped (${error.message})`),
+      );
+    if (going.length) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    await moveRoutines(
+      first.family.map(({ id }) => ({ threadId: id, slug: entry.slug })),
+      leftTitle(first.root.title) === null,
+    );
+    const last = await look();
+    if (typeof last === "string") return last;
+    const bound = new Set(await routines(last.machine));
+    if (last.family.some(({ id }) => bound.has(id))) throw new Error("a routine still posts in it");
+    await dispatch(last.machine, { type: "thread.delete", threadId: entry.threadId });
+    await left.settle(entry.threadId, "deleted");
+    return "deleted";
   }
 
   async function once() {
-    const listed = left.list();
-    if (!listed.length) return;
-    const kept = await held();
-    const ours = listed.filter(({ threadId }) => !kept.has(threadId));
-    if (!ours.length) return void ((stuck = new Map()), (undeleted = 0));
-    const ids = new Set(ours.map(({ threadId }) => threadId));
-    const look = async () => {
-      const all = await threads();
-      const byId = new Map(all.map((thread) => [thread.id, thread]));
-      return { byId, going: all.filter((one) => isLive(one) && chainOf(one, byId).some((id) => ids.has(id))) };
-    };
-    const before = await look();
-    for (const { id: threadId, activeRunId: runId } of before.going)
-      if (runId)
-        await dispatch({ type: "run.interrupt", threadId, runId }).catch((error) =>
-          refused(`${threadId} not stopped`, error),
-        );
-    if (before.going.length) await new Promise((resolve) => setTimeout(resolve, pauseMs));
-    const done = new Set<string>();
-    for (const { threadId, slug, gone } of ours) {
-      if (gone && !before.byId.has(threadId)) continue;
+    const next: Offer[] = [];
+    for (const entry of left.list().filter((one) => !one.settled))
       try {
-        await moveRoutines({ threadId, slug });
-        await dispatch({ type: "thread.delete", threadId });
-        done.add(threadId);
-        await left.gone(threadId);
+        if (entry.at !== undefined && entry.at <= now() && now() - entry.at < FINISH_MS) {
+          await finish(entry);
+          continue;
+        }
+        const found = await find(entry);
+        // One that does nothing any more is in nobody's way.
+        if (typeof found === "string" || !found.family.some(isLive)) continue;
+        const whose = await judge(entry, found);
+        if (whose === "owners") await left.settle(entry.threadId, "kept");
+        if (whose === "mine")
+          next.push({ entry, title: leftTitle(found.root.title), helpers: found.family.length - 1 });
       } catch (error) {
-        refused(`${threadId} not deleted`, error);
+        log(`left threads: ${entry.threadId} (${(error as Error).message})`);
+        const known = offers.find((offer) => offer.entry.threadId === entry.threadId);
+        if (known) next.push(known);
       }
-    }
-    const { byId, going } = await look();
-    let remaining = 0;
-    for (const { threadId } of ours)
-      if (!byId.has(threadId))
-        await left.gone(threadId); // T3 refused because it has none
-      else if (!done.has(threadId)) remaining += 1;
-    // One that does nothing any more is in nobody's way: it is only tried again.
-    stuck = new Map();
-    for (const thread of going) {
-      const from = chainOf(thread, byId).find((id) => ids.has(id))!;
-      if (thread.id !== from || !done.has(from)) stuck.set(from, leftTitle((byId.get(from) ?? thread).title));
-    }
-    undeleted = remaining;
+    offers = next;
   }
-  /** One pass; a call while one runs waits for it. Never throws: with T3 away, what was known stays. */
-  function pass(): Promise<void> {
-    return (running ??= once()
-      .catch((error: Error) => log(`left threads: couldn't look (${error.message})`))
-      .finally(() => (running = null)));
-  }
+  const pass = () => serial(once);
+  /** What the button was shown for: another offer is another button. */
+  const mark = () =>
+    createHash("sha256")
+      .update(JSON.stringify(offers.map(({ entry, title, helpers }) => [entry.threadId, title, helpers])))
+      .digest("hex")
+      .slice(0, 16);
 
   return {
     pass,
-    /** "Stop and delete": whether nothing is left. */
-    async clear(): Promise<boolean> {
-      await running;
-      await pass();
-      return stuck.size === 0 && undeleted === 0;
-    },
+    /** "Stop and delete": exactly what the button named. `changed`: that isn't what there is any more, and nothing was done. */
+    clear: (shown: unknown): Promise<"deleted" | "kept" | "failed" | "changed"> =>
+      serial(async () => {
+        if (!offers.length || shown !== mark()) return "changed";
+        const outcomes: string[] = [];
+        for (const { entry } of offers)
+          outcomes.push(
+            await finish(entry).catch((error: Error) => {
+              log(`left threads: ${entry.threadId} (${error.message})`);
+              return "failed";
+            }),
+          );
+        offers = offers.filter((_offer, at) => outcomes[at] === "failed");
+        return outcomes.includes("failed") ? "failed" : outcomes.some((one) => one !== "deleted") ? "kept" : "deleted";
+      }),
     checks(): HealthCheck[] {
-      if (!stuck.size) return [];
-      const names = [...new Set([...stuck.values()].map((title) => (title ? `“${title}”` : tr("hd.leftPrivate"))))];
+      if (!offers.length) return [];
+      const names = offers
+        .map(({ title, helpers }) => {
+          const name = title ? `“${title}”` : tr("hd.leftPrivate");
+          return helpers ? tr("hd.leftWith", { name, count: helpers }) : name;
+        })
+        .join(", ");
       return [
         {
           id: LEFT_CHECK,
           group: "kinbot",
           title: tr("hd.leftTitle"),
           state: "warn",
-          message: tr("hd.leftText", { names: names.join(", "), product: PRODUCT_NAME }),
-          action: { id: "clear-left", label: tr("hd.leftClear") },
+          message: tr("hd.leftText", { names }),
+          action: {
+            id: "clear-left",
+            label: tr("hd.leftClear"),
+            param: mark(),
+            confirm: tr("hd.leftConfirm", { names, product: PRODUCT_NAME }),
+          },
           needsYou: true,
         },
       ];
     },
-    /** A room was just deleted, with a thread T3 refused. */
+    /** A room was just deleted, with a conversation T3 refused. */
     soon: () => void timers.push(unref(setTimeout(() => void pass(), 5_000))),
     start() {
       void pass();

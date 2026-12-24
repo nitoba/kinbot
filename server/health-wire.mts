@@ -131,7 +131,10 @@ export function createGatewayHealth({
   /** (#299) This computer usually sleeps when routines are due, or couldn't be kept awake: a notice, else no row. */
   routineSleep?: () => Promise<HealthCheck[]>;
   /** What deleted rooms left working and Kinbot couldn't end: a row, else none (left-cleanup.mts). */
-  leftChats?: { checks: () => HealthCheck[]; clear: () => Promise<boolean> };
+  leftChats?: {
+    checks: () => HealthCheck[];
+    clear: (shown: unknown) => Promise<"deleted" | "kept" | "failed" | "changed">;
+  };
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;

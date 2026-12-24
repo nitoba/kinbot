@@ -500,6 +500,8 @@ export function createRoutineAuthors({
       usable();
       return state.tasks[taskId]?.author ?? null;
     },
+    /** Whether a routine is the server owner's now, for sure. */
+    isOwners: (taskId: string, slug: string) => !broken && !state.tasks[taskId] && !pendingFor(taskId, slug).length,
     /**
      * Whose spend a routine's turn on `day` (YYYY-MM-DD) is; null, the server owner's. A turn is counted moments after it ends and stays
      * whose it was, so one from before the routine was this person's is only met when old turns are first counted: it is nobody's.

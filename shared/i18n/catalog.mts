@@ -72,6 +72,8 @@ import { PT_REPLY_VOICES } from "./pt-BR/reply-voices.mts";
 import { PT_ACCOUNT } from "./pt-BR/account.mts";
 import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
+import { EN_MEMORY_TWO } from "./en/memory-two.mts";
+import { PT_MEMORY_TWO } from "./pt-BR/memory-two.mts";
 import { EN_UI } from "./en/ui.mts";
 import { EN_CHANGES } from "./en/self-changes.mts";
 import { PT_CHANGES } from "./pt-BR/self-changes.mts";
@@ -200,6 +202,7 @@ export const EN = {
   ...EN_WHATS_NEW,
   ...EN_ACCOUNT,
   ...EN_MEMORY,
+  ...EN_MEMORY_TWO,
   ...EN_UI,
   ...EN_CHANGES,
   ...EN_CHATS,
@@ -283,6 +286,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_WHATS_NEW,
   ...PT_ACCOUNT,
   ...PT_MEMORY,
+  ...PT_MEMORY_TWO,
   ...PT_UI,
   ...PT_CHANGES,
   ...PT_CHATS,

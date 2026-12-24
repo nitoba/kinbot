@@ -15,7 +15,7 @@ export function useMemoryCount(slug: string): number | null {
     void memoryApi
       .get(slug)
       .then((files) => {
-        if (live) setCount({ slug, value: countFacts(files.bot.text) });
+        if (live) setCount({ slug, value: countFacts(files.bot.text) + (files.own ?? 0) });
       })
       .catch(() => {
         if (live) setCount(null);

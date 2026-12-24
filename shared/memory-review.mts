@@ -99,6 +99,7 @@ export type MemorySide = "mine" | "common";
 export type MemoryReader = {
   id: string;
   name: string;
+  color: string | null;
   /** The rooms they read it in, by name; whether they may talk to it alone; whether they manage it (and see what is common). */
   rooms: string[];
   alone: boolean;

@@ -20,6 +20,7 @@ import {
   dismissMemoryToast,
   MemoryChangeError,
   memoryReviewApi,
+  type MemoryReviewState,
   useMemoryReview,
   withEntry,
   withoutEntry,
@@ -31,6 +32,7 @@ import { Skeleton } from "./Shimmer";
 import { AboutYou, HowItWorks, KeepButton, KeepCard, MemoryHero, WaitingList } from "./MemoryCards";
 import { MemoryRecent, type Ghost, type RowOps } from "./MemoryRecent";
 import { MemorySettingsSheet } from "./MemorySettingsSheet";
+import { MemoryTwo, type Toolbar } from "./MemoryTwo";
 import { t } from "../../lib/i18n";
 
 const NARROW_PX = 640;
@@ -100,16 +102,38 @@ export function MemoryView({
   toolbarStart,
 }: {
   bot: Bot;
-  /** On the page: the breadcrumb, on the toolbar's row. */ toolbarStart?: React.ReactNode;
+  /** On the page: the breadcrumb, on the toolbar's row (told how many there are, where the page says it). */
+  toolbarStart?: Toolbar;
 }) {
-  return <MemoryViewFor key={bot.slug} bot={bot} toolbarStart={toolbarStart} />;
+  return <MemoryOf key={bot.slug} bot={bot} toolbarStart={toolbarStart} />;
+}
+
+/** One list for a bot that is only the owner's; two parts once somebody else reaches it (MemoryTwo.tsx). */
+function MemoryOf({ bot, toolbarStart }: { bot: Bot; toolbarStart?: Toolbar }) {
+  const state = useMemoryReview(bot.slug);
+  return state.review?.split ? (
+    <MemoryTwo bot={bot} review={state.review} split={state.review.split} state={state} toolbarStart={toolbarStart} />
+  ) : (
+    <MemoryViewFor
+      bot={bot}
+      state={state}
+      toolbarStart={typeof toolbarStart === "function" ? toolbarStart("") : toolbarStart}
+    />
+  );
 }
 
 const fail = (cause: unknown, fallback: string) =>
   toast(cause instanceof Error && cause.message ? cause.message : fallback);
 
-function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.ReactNode }) {
-  const { review, error, stale, refresh, patch } = useMemoryReview(bot.slug);
+function MemoryViewFor({
+  bot,
+  state: { review, error, stale, refresh, patch },
+  toolbarStart,
+}: {
+  bot: Bot;
+  state: MemoryReviewState;
+  toolbarStart?: React.ReactNode;
+}) {
   const storeDown = useStoreDown();
   const root = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);

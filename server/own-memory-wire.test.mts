@@ -55,7 +55,7 @@ test("only a conversation of the owner's outside every room has the owner's part
   await assert.rejects(sideOf({ threads: async () => Promise.reject(new Error("T3 is away")) })("atlas", "main"));
 });
 
-const ANA: MemoryReader = { id: "ana", name: "Ana", rooms: ["Financeiro"], alone: true, manages: false };
+const ANA: MemoryReader = { id: "ana", name: "Ana", color: null, rooms: ["Financeiro"], alone: true, manages: false };
 function world() {
   const root = testDir("own-wire-");
   const keysDir = path.join(root, "keys");

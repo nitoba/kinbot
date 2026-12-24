@@ -8,7 +8,8 @@ export type MemoryScope = "bot" | "shared";
 
 export type MemoryFile = { path: string; text: string; revision: string; unjudged?: string[] }; // (#66) Shared lines no one checked yet
 
-export type MemoryFiles = { bot: MemoryFile; shared: MemoryFile; tidyPrompt: string };
+/** `own`: how many the bot remembers only with the owner, where its memory is in two parts (memoryTwo.ts). */
+export type MemoryFiles = { bot: MemoryFile; shared: MemoryFile; tidyPrompt: string; own?: number };
 
 export type TidyFrequency = "off" | "weekly" | "nightly";
 export type TidyResult = {

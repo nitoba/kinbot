@@ -413,7 +413,7 @@ export function createOwnMemory({
         const moving = (await mine.snapshot(ownBot(slug))).entries.filter((entry) => ids.has(entry.id));
         await common.give(
           bot,
-          moving.map((entry) => ({ ...entry, common: true as const })),
+          moving.map((entry) => ({ ...entry, common: true as const, updatedAt: now().toISOString() })),
         );
         await mine.take(ownBot(slug), new Set(moving.map((entry) => entry.id)));
       }),
@@ -427,7 +427,7 @@ export function createOwnMemory({
         );
         await mine.give(
           ownBot(slug),
-          moving.map(({ common: _common, ...entry }) => entry),
+          moving.map(({ common: _common, ...entry }) => ({ ...entry, updatedAt: now().toISOString() })),
         );
         await common.take(bot, new Set(moving.map((entry) => entry.id)));
       }),

@@ -11,6 +11,7 @@ import type {
   MemoryReview,
   MemoryReviewEvent,
   MemorySettings,
+  MemorySide,
   MemoryTurnSummary,
 } from "../../../../shared/memory-review.mts";
 
@@ -37,7 +38,7 @@ export class MemoryChangeError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function memoryRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     ...init,
     cache: "no-store",
@@ -56,6 +57,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+const request = memoryRequest;
 const base = (slug: string) => `/api/bots/${encodeURIComponent(slug)}/memory`;
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
@@ -65,7 +67,7 @@ export const memoryReviewApi = {
     request<{ settings: MemorySettings }>(`${base(slug)}/settings`, json("PUT", patch)).then(
       (answer) => answer.settings,
     ),
-  add: (slug: string, input: { text: string; label?: string; group?: MemoryGroup }) =>
+  add: (slug: string, input: { text: string; label?: string; group?: MemoryGroup; side?: MemorySide }) =>
     request<{ entry: MemoryEntry }>(`${base(slug)}/entries`, json("POST", input)).then((answer) => answer.entry),
   edit: (slug: string, id: string, input: { text: string; expectedUpdatedAt?: string }) =>
     request<{ entry: MemoryEntry }>(`${base(slug)}/entries/${encodeURIComponent(id)}`, json("PATCH", input)).then(
@@ -214,8 +216,8 @@ let toastKey = 0;
 const toastListeners = new Set<() => void>();
 const toastChanged = () => toastListeners.forEach((listener) => listener());
 
-export const showMemoryToast = (slug: string, id: string, text: string) => {
-  toastState = { key: ++toastKey, slug, id, text, phase: "offer" };
+export const showMemoryToast = (slug: string, id: string, text: string, phase: "offer" | "undone" = "offer") => {
+  toastState = { key: ++toastKey, slug, id, text, phase };
   toastChanged();
 };
 export const undoneMemoryToast = () => {

@@ -173,6 +173,9 @@ Para o dono conferir. Escolhi o primeiro de cada linha.
 | All chats filters: State / Period / Sort | Situação / Período / Ordem | "Estado" lembraria o estado de um programa. |
 | Spending / cap | Gastos / limite | A tela é "Gastos"; o teto de um bot ou rotina é "limite" ("por mês", "por execução"). |
 | Dictation / Listen | ditado / Ouvir | Falar para escrever; "Ouvir" lê a resposta em voz alta. |
+| A memory (one line a bot knows) | lembrança | "Memória" é o todo; "lembrança", cada linha. |
+| Only you / Common (memory) | Só você / Comum | O que só as conversas do dono ouvem, e o que qualquer pessoa que fala com o bot pode ouvir. |
+| Make common / Keep only for me | Tornar comum / Deixar só para mim | Os botões que mudam uma lembrança de lado. |
 | Profile | perfil | Um perfil separado neste computador. |
 | Server refusals (gateway) | frases curtas, sem sigla | Uma recusa do gateway que não tem tradução vira "Algo deu errado. Tente de novo.", e o texto técnico em inglês fica à parte (campo `detail`). |
 

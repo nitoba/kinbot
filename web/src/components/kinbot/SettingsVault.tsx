@@ -26,6 +26,7 @@ import {
   type VaultItem,
   type VaultLogin,
 } from "../../lib/vault";
+import { useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
 import { toast, useApp } from "../../store";
 import { EditDialog, ImportDialog, ItemDialog, ItemIcon, copy } from "../Vault";
 import { Pill } from "../ui";
@@ -48,6 +49,7 @@ import {
 } from "./finish";
 import { t } from "../../lib/i18n";
 import { foldIncludes } from "../../../../shared/fold.mts";
+import { LoginBots } from "./people/RoleVault";
 import { useVaultAsks, VaultAskChip, VaultAskPanel, VaultAskProblem, VaultAskToggle } from "./VaultAsk";
 
 type Sheet =
@@ -82,6 +84,8 @@ function VaultArt() {
 }
 
 function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) {
+  // (custom roles) Somebody whose role has the Vault adds logins: contacts and importing are the server owner's.
+  const role = useServerOwnerOnly();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const items: MenuItem[] = [
@@ -102,6 +106,12 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
       onSelect: () => onPick({ kind: "import" }),
     },
   ];
+  if (role)
+    return (
+      <Pill className="max-md:h-11" onClick={() => onPick({ kind: "new", type: "login" })}>
+        <PlusIcon size={14} aria-hidden="true" /> {t("roleVault.add")}
+      </Pill>
+    );
   return (
     <>
       <Pill
@@ -192,6 +202,9 @@ async function copyPassword(item: VaultLogin) {
 
 export function VaultSection() {
   const items = useApp((state) => state.vault);
+  const role = useServerOwnerOnly();
+  /** A password is shown to the server's owner, and to who typed it. */
+  const shows = (item: VaultLogin) => item.hasPassword && (!role || item.mine === true);
   // ("Acesso fino") Which logins ask before each use, and the one whose panel is open.
   const asks = useVaultAsks();
   const [askOpen, setAskOpen] = useState<string | null>(null);
@@ -326,7 +339,7 @@ export function VaultSection() {
       {none && (
         <Card tint="var(--bot)" role="status">
           <Empty art={<VaultArt />} title={t("vault.emptyTitle")}>
-            {t("vault.empty")}
+            {t(role ? "roleVault.empty" : "vault.empty")}
           </Empty>
         </Card>
       )}
@@ -366,7 +379,7 @@ export function VaultSection() {
                         open={askOpen === item.id}
                         onToggle={() => setAskOpen(askOpen === item.id ? null : item.id)}
                       />
-                      {item.hasPassword && (
+                      {shows(item) && (
                         <button
                           type="button"
                           data-reveal
@@ -390,7 +403,7 @@ export function VaultSection() {
                                 },
                               ]
                             : []),
-                          ...(item.hasPassword
+                          ...(shows(item)
                             ? [{ label: t("vault.copyPassword"), onSelect: () => void copyPassword(item) }]
                             : []),
                         ]}
@@ -398,7 +411,12 @@ export function VaultSection() {
                     </>
                   }
                 />
-                {askOpen === item.id && <VaultAskPanel id={item.id} asks={asks} />}
+                {askOpen === item.id && (
+                  <>
+                    <VaultAskPanel id={item.id} asks={asks} />
+                    {role && <LoginBots item={item} />}
+                  </>
+                )}
               </Fragment>
             ))}
           </div>
@@ -441,7 +459,7 @@ export function VaultSection() {
           </div>
         </Section>
       )}
-      {items !== null && total > 0 && (
+      {items !== null && total > 0 && !role && (
         <div>
           <div className="-ml-2 flex flex-wrap gap-1">
             <Pill

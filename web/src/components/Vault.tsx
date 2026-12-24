@@ -32,6 +32,8 @@ import {
 } from "../lib/vault";
 import { parseVaultCsv, type CsvImport } from "../lib/vaultCsv";
 import { siteIconUrl } from "../lib/siteIcons";
+import { useServerOwnerOnly } from "../lib/kinbot/people/serverOwnerOnly";
+import { BotChoices } from "./kinbot/people/RoleVault";
 import { TicketImg } from "./TicketImg";
 import { t } from "../lib/i18n";
 import { foldIncludes } from "../../../shared/fold.mts";
@@ -410,7 +412,11 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
   const [reveal, setReveal] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
+  // (custom roles) A password is shown to who typed it, and deleting it follows the role.
+  const role = useServerOwnerOnly();
   if (!item) return null;
+  const shows = item.type === "login" && item.hasPassword && (!role || item.mine === true);
+  const deletes = !role || (item.type === "login" && item.mayDelete === true);
 
   const fetchPassword = async () => {
     if (password !== null) return password;
@@ -439,14 +445,16 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
       onClose={onClose}
       footer={
         <>
-          <Pill
-            variant={confirmRemove ? "danger" : "ghost"}
-            onClick={remove}
-            disabled={busy}
-            className={confirmRemove ? "" : "!text-danger"}
-          >
-            {confirmRemove ? t("vaultUi.removeForGood") : t("words.remove")}
-          </Pill>
+          {deletes && (
+            <Pill
+              variant={confirmRemove ? "danger" : "ghost"}
+              onClick={remove}
+              disabled={busy}
+              className={confirmRemove ? "" : "!text-danger"}
+            >
+              {confirmRemove ? t("vaultUi.removeForGood") : t("words.remove")}
+            </Pill>
+          )}
           <span className="flex-1" />
           <Pill variant="soft" onClick={onEdit}>
             {t("words.edit")}
@@ -492,7 +500,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
           <ViewRow
             label={t("words.password")}
             action={
-              item.hasPassword ? (
+              shows ? (
                 <>
                   <IconButton
                     className="size-7"
@@ -525,7 +533,10 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
             ) : reveal && password !== null ? (
               <span className="font-mono text-[13px] break-all">{password}</span>
             ) : (
-              <span className="tracking-[0.2em] text-muted">••••••••••</span>
+              <>
+                <span className="tracking-[0.2em] text-muted">••••••••••</span>
+                {!shows && <span className="block text-[12.5px] text-muted">{t("roleVault.notTyped")}</span>}
+              </>
             )}
           </ViewRow>
           <ViewRow label={t("words.hints")}>
@@ -863,6 +874,9 @@ export function EditDialog({
     return rest;
   });
   const [busy, setBusy] = useState(false);
+  // (custom roles) The bots in reach that use a new login.
+  const role = useServerOwnerOnly();
+  const [bots, setBots] = useState<readonly string[]>([]);
   const websites = repeated(login.websites, login.website);
   const domain = siteDomain(websites.find((value) => value.trim()));
   const wasDomainTitle = item?.type === "login" && (item.title === item.domain || !item.title);
@@ -884,7 +898,7 @@ export function EditDialog({
         const title = !login.title?.trim() || wasDomainTitle ? domain || login.title : login.title;
         const body: LoginInput = { ...login, title };
         if (!item || password) body.password = password;
-        saved = item ? await vaultApi.update(item.id, body) : await vaultApi.create({ type: "login", ...body });
+        saved = item ? await vaultApi.update(item.id, body) : await vaultApi.create({ type: "login", ...body }, bots);
       } else {
         const title = contact.label || contact.name || contact.email || t("words.contactInfo");
         saved = item
@@ -971,6 +985,9 @@ export function EditDialog({
                   />
                 </Field>
               </div>
+              {role && item?.type === "login" && item.mine !== true && (
+                <p className="vault-hints-helper">{t("roleVault.newSite")}</p>
+              )}
               <Field label={t("words.hints")}>
                 <textarea
                   value={login.hints ?? ""}
@@ -991,6 +1008,18 @@ export function EditDialog({
                   label={t("vaultUi.apiToken")}
                 />
               </div>
+              {role && !item && (
+                <div className="kf-inset">
+                  <span className="block text-[14px] leading-5 font-medium">{t("roleVault.who")}</span>
+                  <span className="mb-1 block text-[12.5px] leading-[18px] text-muted">{t("roleVault.whoMine")}</span>
+                  <BotChoices
+                    value={bots}
+                    onChange={(bot, on) =>
+                      setBots((now) => (on ? [...now, bot.slug] : now.filter((slug) => slug !== bot.slug)))
+                    }
+                  />
+                </div>
+              )}
             </>
           ) : (
             <>

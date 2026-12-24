@@ -14,6 +14,7 @@
 //                                      dialog listed; an item the bot may use that it didn't list (one it saved meanwhile) stays
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MORE_ACCESS_REFUSED } from "./gate.mts";
 import { replaceFile } from "./safe-write.mts";
 
 /** Every item, or the ids of the ones the bot may use. */
@@ -177,6 +178,7 @@ export function createVaultAccessRoutes({
   checkOrigin,
   getBot,
   itemIds,
+  people = async () => null,
   audit = () => {},
 }: {
   access: VaultAccess;
@@ -187,6 +189,8 @@ export function createVaultAccessRoutes({
   getBot: (slug: string) => Promise<{ slug: string } | null>;
   /** Every Vault item's id. */
   itemIds?: () => Promise<readonly string[]>;
+  /** (custom roles) The items somebody invited is told of; null for the server's owner. */
+  people?: (req: IncomingMessage) => Promise<ReadonlySet<string> | null>;
   audit?: (slug: string, grant: VaultGrant, req: IncomingMessage) => void;
 }) {
   const noStore = { "cache-control": "no-store" };
@@ -196,7 +200,14 @@ export function createVaultAccessRoutes({
       if (!slug) return false;
       if (req.method !== "GET" && req.method !== "PUT") return (send(res, 405, { error: "Method not allowed" }), true);
       if (!(await getBot(slug))) return (send(res, 404, { error: "Bot not found" }), true);
-      if (req.method === "GET") return (send(res, 200, { items: await access.itemsFor(slug) }, noStore), true);
+      /** The bot's list as the one asking is told it. */
+      const told = async (grant: VaultGrant, theirs: ReadonlySet<string> | null): Promise<VaultGrant> => {
+        if (!theirs) return grant;
+        const all = grant === "all" ? ((await itemIds?.()) ?? []) : grant;
+        return all.filter((id) => theirs.has(id));
+      };
+      if (req.method === "GET")
+        return (send(res, 200, { items: await told(await access.itemsFor(slug), await people(req)) }, noStore), true);
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       requireJson(req);
       const body = await readBody(req);
@@ -204,9 +215,19 @@ export function createVaultAccessRoutes({
       const shown = body?.shown === undefined ? undefined : parseGrant(body.shown);
       if (!grant || shown === null || shown === "all")
         return (send(res, 400, { error: 'Send items: "all" or a list of Vault item ids.' }), true);
-      const saved = await access.set(slug, grant, { ...(shown ? { shown } : {}), itemIds });
+      // Somebody invited takes logins away from a bot. Giving one is the server owner's, or whose who typed it (role-vault.mts).
+      const theirs = await people(req);
+      if (theirs) {
+        const had = await told(await access.itemsFor(slug), theirs);
+        if (grant === "all" || grant.some((id) => !had.includes(id)))
+          return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
+      }
+      const saved = await access.set(slug, grant, {
+        ...(theirs ? { shown: [...theirs] } : shown ? { shown } : {}),
+        itemIds,
+      });
       audit(slug, saved, req);
-      return (send(res, 200, { items: saved }, noStore), true);
+      return (send(res, 200, { items: await told(saved, theirs) }, noStore), true);
     },
   };
 }

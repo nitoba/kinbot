@@ -7,7 +7,7 @@
 // Writes are atomic (temp file + fsync + rename) and serialized.
 //
 // Never log or return passwords from here except through get(id, {reveal:true}) and exportCsv().
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, promises as fs, statSync } from "node:fs";
 import path from "node:path";
 
@@ -53,6 +53,8 @@ export interface VaultItem {
   password?: string;
   hints?: string;
   botCanRead?: boolean;
+  /** (custom roles) The person who typed the password `of` says: never told, and nobody's once the password is another. */
+  typed?: { by: string; of: string };
   // contact
   label?: string;
   name?: string;
@@ -321,10 +323,22 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   return out;
 }
 
+/** Which password somebody typed, inside the encrypted file: any other way of changing it leaves a mark that no longer matches. */
+const markOf = (item: VaultItem) =>
+  createHash("sha256")
+    .update(`${item.id}\n${item.password ?? ""}`)
+    .digest("base64");
+/** (custom roles) The item with who typed its password, when this change brought one. */
+function signed(item: VaultItem, input: VaultInput, by: string | undefined): VaultItem {
+  return by && item.type === "login" && typeof input.password === "string" && input.password
+    ? { ...item, typed: { by, of: markOf(item) } }
+    : item;
+}
+
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, ...rest } = item;
+  const { password, typed: _typed, ...rest } = item;
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -473,20 +487,35 @@ export function createVault({
     async get(id: string, { reveal = false }: { reveal?: boolean } = {}): Promise<VaultItem | null> {
       const item = await find(id);
       if (!item) return null;
-      return reveal ? { ...item } : redact(item);
+      if (!reveal) return redact(item);
+      const { typed: _typed, ...rest } = item;
+      return rest;
     },
-    create(input?: VaultInput | null, { place }: { place?: Place } = {}) {
+    /** (custom roles) The person who typed the password an item has now; null when it was the server's owner, a bot or an import. */
+    async typedBy(id: string): Promise<string | null> {
+      const item = await find(id);
+      return item?.typed && item.password && item.typed.of === markOf(item) ? item.typed.by : null;
+    },
+    /** `by`: the person typing it, when it isn't the server's owner. */
+    create(input?: VaultInput | null, { place, by }: { place?: Place; by?: string } = {}) {
       return mutate((all) => {
-        const item = normalize(input ?? {});
+        const item = signed(normalize(input ?? {}), input ?? {}, by);
         return { next: [...all, item], result: redact(item) };
       }, place);
     },
-    update(id: string, patch?: VaultInput | null) {
+    /** `onlyTypedBy`: refused when the password isn't the one this person typed any more (it changed since that was looked at). */
+    update(
+      id: string,
+      patch?: VaultInput | null,
+      { by, onlyTypedBy }: { by?: string; onlyTypedBy?: string | null } = {},
+    ) {
       return mutate((all) => {
         const i = all.findIndex((x) => x.id === id);
         if (i === -1) throw httpError(404, "Not found");
+        if (onlyTypedBy && !(all[i].typed?.by === onlyTypedBy && all[i].typed.of === markOf(all[i])))
+          throw httpError(409, "Somebody changed this login. Open it again.");
         const { id: _i, type: _t, createdAt: _c, ...rest } = patch ?? {};
-        all[i] = normalize(rest, all[i]);
+        all[i] = signed(normalize(rest, all[i]), rest, by);
         return { next: all, result: redact(all[i]) };
       });
     },

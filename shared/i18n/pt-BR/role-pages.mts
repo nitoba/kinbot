@@ -14,6 +14,12 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "rolePage.error.not-found": "Isto não está mais aqui, ou seu cargo não alcança mais.",
   "rolePage.error.not-shareable": "Este bot ainda não pode trabalhar para outras pessoas. Fale com um admin.",
   "rolePage.error.spend-limit": "Você chegou ao limite deste mês. Um admin pode aumentar.",
+  "rolePage.error.not-typed": "Só quem digitou esta senha pode vê-la. Digite uma nova para trocar.",
+  "rolePage.error.site-needs-password": "Para usar este login em outro site, digite a senha de novo.",
+  "rolePage.error.read-needs-password": "Para deixar os bots lerem, digite a senha de novo.",
+  "rolePage.error.empty-password": "Digite a senha nova.",
+  "rolePage.error.delete-not-yours": "Só quem digitou este login, um admin ou o dono do servidor pode apagar.",
+  "rolePage.error.give-not-yours": "Só quem digitou este login pode dar a outro bot.",
 
   // ---------- routines ----------
   "rolePage.error.room-read-only": "Esta rotina responde em uma sala que você só lê.",
@@ -104,4 +110,21 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleConnectors.more":
     "{count, plural, one {E mais # bot que seu cargo não alcança.} other {E mais # bots que seu cargo não alcança.}}",
   "roleConnectors.noBots": "Nenhum bot que você alcança usa.",
+
+  // ---------- vault ----------
+  "roleVault.sub": "Os logins que os bots que você alcança usam. Você só vê uma senha se foi você quem digitou.",
+  "roleVault.add": "Adicionar login",
+  "roleVault.empty":
+    "Os bots que você alcança ainda não usam nenhum login. Adicione um e escolha quem usa: eles digitam, sem nunca ver a senha.",
+  "roleVault.hidden":
+    "{count, plural, one {Há mais # item que seu cargo não alcança.} other {Há mais # itens que seu cargo não alcança.}}",
+  "roleVault.who": "Quem usa",
+  "roleVault.whoMine": "Só os bots que você ligar aqui usam este login.",
+  "roleVault.whoOthers": "Você pode tirar de um bot. Só quem digitou pode dar de novo.",
+  "roleVault.othersToo": "Bots que seu cargo não alcança também usam.",
+  "roleVault.uses": "{bot} usa",
+  "roleVault.noBots": "Nenhum bot que você alcança usa.",
+  "roleVault.notTyped": "Outra pessoa digitou, por isso ela não aparece para você.",
+  "roleVault.newSite": "Outra pessoa digitou esta senha. Para mudar o site, digite uma senha nova também.",
+  "roleVault.askLocked": "O bot pergunta antes de cada uso. Só o dono do servidor desliga isto.",
 };

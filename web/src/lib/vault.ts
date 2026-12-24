@@ -1,6 +1,8 @@
 // The Vault as the app sees it. Passwords never come with the list; the item dialog
 // asks for one only when the user reveals or copies it.
 // (#306) The list, what is made or imported and the export are one organization's: this tab's, unless another is named.
+import { inPersonMode } from "./kinbot/people/mode";
+import { createRoleLogin, loadRoleVault, roleVaultItem, savedRoleLogin, setLoginBots } from "./kinbot/people/roleVault";
 import { manyOrganizations, useOrganizations } from "./kinbot/organizations";
 
 /** `?org=<id>` for an organization (this tab's by default), or nothing while there is only one. */
@@ -20,6 +22,11 @@ export type VaultLogin = {
   hasPassword: boolean;
   /** An API token or key the Bots may read; other passwords are only filled into pages. */
   botCanRead?: boolean;
+  /** (custom roles) For somebody whose role has the Vault: they typed this password; they may delete it; the bots in reach that use it. */
+  mine?: boolean;
+  mayDelete?: boolean;
+  bots?: string[];
+  others?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -73,14 +80,32 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+const ownersCreate = (item: ImportItem) =>
+  req<VaultItem>(`/api/vault${orgQuery()}`, { method: "POST", body: JSON.stringify(item) });
+
 export const vaultApi = {
-  list: (org?: string | null) => req<{ items: VaultItem[] }>(`/api/vault${orgQuery(org)}`).then((r) => r.items),
-  reveal: (id: string) => req<VaultLogin & { password?: string }>(`/api/vault/${id}?reveal=1`),
-  create: (item: ImportItem) =>
-    req<VaultItem>(`/api/vault${orgQuery()}`, { method: "POST", body: JSON.stringify(item) }),
-  update: (id: string, patch: LoginInput | ContactInput) =>
-    req<VaultItem>(`/api/vault/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
-  remove: (id: string) => req<{ ok: true }>(`/api/vault/${id}`, { method: "DELETE" }),
+  list: (org?: string | null) =>
+    inPersonMode() ? loadRoleVault() : req<{ items: VaultItem[] }>(`/api/vault${orgQuery(org)}`).then((r) => r.items),
+  reveal: (id: string) =>
+    inPersonMode()
+      ? roleVaultItem<VaultLogin & { password?: string }>(id, { query: "?reveal=1" })
+      : req<VaultLogin & { password?: string }>(`/api/vault/${id}?reveal=1`),
+  /** `bots`: for somebody whose role has the Vault, the bots in reach that use the new login. */
+  create: async (item: ImportItem, bots: readonly string[] = []): Promise<VaultItem> => {
+    if (!inPersonMode()) return ownersCreate(item);
+    const { id } = await createRoleLogin(item);
+    if (bots.length) await setLoginBots(id, bots);
+    return savedRoleLogin(id);
+  },
+  update: async (id: string, patch: LoginInput | ContactInput): Promise<VaultItem> => {
+    if (!inPersonMode()) return req<VaultItem>(`/api/vault/${id}`, { method: "PUT", body: JSON.stringify(patch) });
+    await roleVaultItem(id, { method: "PUT", body: patch });
+    return savedRoleLogin(id);
+  },
+  remove: (id: string) =>
+    inPersonMode()
+      ? roleVaultItem<{ ok: true }>(id, { method: "DELETE" })
+      : req<{ ok: true }>(`/api/vault/${id}`, { method: "DELETE" }),
   import: (items: ImportItem[]) =>
     req<{ added: number; updated: number; skipped: number }>(`/api/vault/import${orgQuery()}`, {
       method: "POST",

@@ -6,6 +6,8 @@ import { ChevronDownIcon, ChevronRightIcon, ShieldAlertIcon, ShieldIcon } from "
 import { fmt, t } from "../../lib/i18n";
 import { useCallApprovals } from "../../lib/kinbot/callApprovals";
 import { getVaultAsks, resetVaultAsks, setVaultAsk } from "../../lib/kinbot/vaultAsks";
+import { useMayOpenSection } from "../../lib/kinbot/people/personStore";
+import { useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
 import { openSettings, toast } from "../../store";
 import { Pill, Switch } from "../ui";
 import { Chip, ErrorNote, Note } from "./finish";
@@ -105,23 +107,26 @@ export function VaultAskPanel({ id, asks }: { id: string; asks: VaultAsks }) {
   const textId = `${titleId}-text`;
   const last = asks.answer?.items[id]?.last;
   const on = asks.asks(id);
+  // Only the server's owner stops a login from asking: for anyone else, on stays on.
+  const locked = useServerOwnerOnly() && on;
+  const maySeeRoles = useMayOpenSection("roles");
   return (
     <div className="kin-vault-ask kin-swap" id={`panel-${titleId}`}>
       <div className="kin-vault-ask-row">
         <div>
           <strong id={titleId}>{t("vaultAsk.title")}</strong>
-          <span id={textId}>{t("vaultAsk.text")}</span>
+          <span id={textId}>{t(locked ? "roleVault.askLocked" : "vaultAsk.text")}</span>
         </div>
         <Switch
           checked={on}
           busy={asks.busy === id}
-          disabled={!asks.answer || asks.answer.unreadable || asks.busy === id}
+          disabled={!asks.answer || asks.answer.unreadable || asks.busy === id || locked}
           onChange={(next) => asks.set(id, next)}
           labelledBy={titleId}
           describedBy={textId}
         />
       </div>
-      {on && (
+      {on && maySeeRoles && (
         <button type="button" className="kin-vault-ask-row" onClick={() => openSettings("roles")}>
           <div>
             <strong>{t("vaultAsk.who")}</strong>
@@ -139,6 +144,7 @@ export function VaultAskPanel({ id, asks }: { id: string; asks: VaultAsks }) {
 
 /** Over the list when which logins ask can't be read. */
 export function VaultAskProblem({ asks }: { asks: VaultAsks }) {
+  const ownerOnly = useServerOwnerOnly();
   if (asks.failed)
     return (
       <ErrorNote onRetry={asks.reload} title={t("vaultAsk.loadFailed")}>
@@ -152,16 +158,18 @@ export function VaultAskProblem({ asks }: { asks: VaultAsks }) {
       icon={<ShieldAlertIcon size={16} />}
       title={t(asks.answer.missing ? "vaultAsk.missing.title" : "vaultAsk.unreadable.title")}
       action={
-        <Pill
-          variant="soft"
-          onClick={() =>
-            resetVaultAsks()
-              .then(asks.reload)
-              .catch(() => toast(t("vaultAsk.failed")))
-          }
-        >
-          {t("vaultAsk.unreadable.reset")}
-        </Pill>
+        ownerOnly ? undefined : (
+          <Pill
+            variant="soft"
+            onClick={() =>
+              resetVaultAsks()
+                .then(asks.reload)
+                .catch(() => toast(t("vaultAsk.failed")))
+            }
+          >
+            {t("vaultAsk.unreadable.reset")}
+          </Pill>
+        )
       }
     >
       {t(asks.answer.missing ? "vaultAsk.missing.text" : "vaultAsk.unreadable.text")}

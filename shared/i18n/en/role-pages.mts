@@ -15,6 +15,12 @@ export const EN_ROLE_PAGES = {
   "rolePage.error.not-found": "It isn't here any more, or your role no longer reaches it.",
   "rolePage.error.not-shareable": "This bot can't work for people yet. Talk to an admin.",
   "rolePage.error.spend-limit": "You've reached this month's limit. An admin can raise it.",
+  "rolePage.error.not-typed": "Only who typed this password sees it. Type a new one to change it.",
+  "rolePage.error.site-needs-password": "To use this login on another site, type its password again.",
+  "rolePage.error.read-needs-password": "To let the bots read it, type the password again.",
+  "rolePage.error.empty-password": "Type the new password.",
+  "rolePage.error.delete-not-yours": "Only who typed this login, an admin or the server owner deletes it.",
+  "rolePage.error.give-not-yours": "Only who typed this login gives it to another bot.",
 
   // ---------- routines ----------
   "rolePage.error.room-read-only": "This routine answers in a room you only read.",
@@ -103,4 +109,21 @@ export const EN_ROLE_PAGES = {
   "roleConnectors.more":
     "{count, plural, one {And # more bot your role doesn't reach.} other {And # more bots your role doesn't reach.}}",
   "roleConnectors.noBots": "No bot you reach uses them.",
+
+  // ---------- vault ----------
+  "roleVault.sub": "The logins the bots you reach use. You see a password only if you typed it.",
+  "roleVault.add": "Add login",
+  "roleVault.empty":
+    "The bots you reach use no login yet. Add one and choose who uses it: they type it, and never see the password.",
+  "roleVault.hidden":
+    "{count, plural, one {There is # more item your role doesn't reach.} other {There are # more items your role doesn't reach.}}",
+  "roleVault.who": "Who uses it",
+  "roleVault.whoMine": "Only the bots you turn on here use this login.",
+  "roleVault.whoOthers": "You can take it away from a bot. Only who typed it gives it back.",
+  "roleVault.othersToo": "Bots your role doesn't reach use it too.",
+  "roleVault.uses": "{bot} uses it",
+  "roleVault.noBots": "No bot you reach uses it.",
+  "roleVault.notTyped": "Someone else typed it, so it isn't shown to you.",
+  "roleVault.newSite": "Someone else typed this password. To change the site, type a new one too.",
+  "roleVault.askLocked": "The bot asks before each use. Only the server owner turns this off.",
 } as const;

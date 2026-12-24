@@ -143,6 +143,55 @@ test(
         assert.equal((await ana.get(route, inOrg)).status, 404, route);
       await give((all) => (all.org.usage = true));
       await shut(`${O}/connectors`);
+
+      // ---------- vault ----------
+      // The Vault can't be written under Node's permission model: there, only that it is shut (Bun's pass runs the rest).
+      await shut(`${O}/vault`);
+      if (fixture.isolation === "node-permissions") return;
+      const typed = "the owner typed this one";
+      const bank = await owner.post("/api/vault", {
+        type: "login",
+        title: "Banco",
+        website: "https://banco.test",
+        password: typed,
+      });
+      assert.equal(bank.status, 200, JSON.stringify(bank.body));
+      await owner.post("/api/vault", { type: "contact", name: "Bruno", street: "Rua Secreta" });
+      assert.equal((await ana.get(`/api/vault/${bank.body.id}?reveal=1`)).status, 404);
+      await give((all) => (all.org.vault = true));
+      const logins = await ana.get(`${O}/vault`);
+      // The fixture's bots were there before the lists: each has every login.
+      assert.deepEqual(
+        logins.body.items.map((item: Record<string, unknown>) => [item.title, item.mine]),
+        [["Banco", false]],
+      );
+      assert.doesNotMatch(JSON.stringify(logins.body), /Rua Secreta|the owner typed/);
+      for (const page of [ana, maria]) {
+        assert.equal((await page.get(`/api/vault/${bank.body.id}?reveal=1`)).status, 403);
+        assert.equal((await page.get(`/api/vault/export.csv?org=${seeded.org}`)).status, 403);
+        assert.equal((await page.put(`/api/vault/${bank.body.id}`, { website: "https://evil.test" })).status, 403);
+        assert.equal((await page.put(`/api/vault/${bank.body.id}/ask`, { ask: false })).status, 403);
+      }
+      const hers = await ana.post(`/api/vault?org=${seeded.org}`, {
+        type: "login",
+        title: "Nota",
+        website: "https://nota.test",
+        password: "ana typed this one",
+      });
+      assert.equal(hers.status, 200, JSON.stringify(hers.body));
+      assert.equal((await ana.get(`/api/vault/${hers.body.id}?reveal=1`)).body.password, "ana typed this one");
+      assert.equal((await maria.get(`/api/vault/${hers.body.id}?reveal=1`)).status, 403);
+      await fixture.restart();
+      // The organizations open a moment after the gateway answers.
+      for (let n = 0; n < 100 && (await ana.get(`${O}/vault`)).status !== 200; n++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal((await ana.get(`/api/vault/${hers.body.id}?reveal=1`)).status, 200, "kept with the login");
+      await owner.put(`/api/vault/${hers.body.id}`, { password: "the owner changed it" });
+      assert.equal((await ana.get(`/api/vault/${hers.body.id}?reveal=1`)).status, 403, "no longer what she typed");
+      const vaultLog = (await owner.get(`${O}/log?kind=vault`)).body.entries as any[];
+      assert.ok(vaultLog.some(({ actor, kind }) => actor.name === "Ana Beatriz" && kind === "vault.added"));
+      await give((all) => (all.org.usage = true));
+      await shut(`${O}/vault`);
     } finally {
       await fixture.close();
     }

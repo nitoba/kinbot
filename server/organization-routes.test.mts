@@ -121,3 +121,18 @@ test("a page that asks while the registry is being opened, right after the start
   assert.equal(listed.status, 200);
   assert.equal(listed.body.organizations.length, 1);
 });
+
+test("an organization made in that same moment is made, not refused", async (t) => {
+  const organizations = store(t);
+  let opened: typeof organizations | null = null;
+  const ask = await serve(
+    t,
+    () => opened,
+    undefined,
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      opened = organizations;
+    },
+  );
+  assert.equal((await ask("POST", "/api/organizations", { name: "Empresa" })).status, 201);
+});

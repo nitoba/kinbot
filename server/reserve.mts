@@ -1369,6 +1369,7 @@ export function createReserve(deps: ReserveDeps) {
         ...Object.keys(state.moves),
         ...Object.keys(state.kept),
         ...Object.keys(state.events),
+        ...Object.keys(state.owed),
       ])) {
         const move = state.moves[id];
         const kept = state.kept[id];
@@ -1379,6 +1380,7 @@ export function createReserve(deps: ReserveDeps) {
           bot,
           events: state.events[id] ?? [],
           ...(state.took[id] ? { took: state.took[id] } : {}),
+          ...(state.owed[id] ? { owes: true as const } : {}),
           ...(move
             ? {
                 on: {

@@ -289,6 +289,8 @@ export type ReserveThread = {
   waiting?: { until: number | null; runId: string; unsure?: string[] };
   /** The last answer a plan stopped that went on or waits: what else says "the plan ran out" stays quiet about it. */
   took?: string;
+  /** It changed provider, and its next message waits for the note of what was done before. */
+  owes?: true;
   events: ReserveEvent[];
 };
 /** A run of a routine that used the reserve. */

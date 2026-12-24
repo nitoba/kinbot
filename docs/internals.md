@@ -253,6 +253,25 @@ A role is a set of permissions per resource. The four built-in ones are fixed se
 - **The app.** Settings › Roles (`RolesSettings.tsx`, `RoleEditor.tsx`, `ScopePicker.tsx`, words and editor rules in `lib/kinbot/people/roles.ts`) for the server's owner and whoever has `org.people`; the role menus of People and the invite sheet; a person's screens follow `memberships[].permissions`; "Your role changed" (`RoleChanged.tsx`) compares with what this device last saw.
 - **Tests.** `server/gate-roles.test.mts`, `people-roles.test.mts`, `custom-roles-rules.test.mts`, `routine-authors.test.mts` and `scripts/fixture-routine-authors.test.mts` (work that outlives the turn), `roles-gateway.test.mts` (a "Financeiro júnior" through the real gateway, and the pruning wiring), `roles-hardening.test.mts` (the security reviews' ceiling, links, older rows, hidden ids, the log), `web/tests/roles-screens.test.mts`.
 
+## The pages a role opens
+
+A custom role's switches for the organization's work (Routines, Manage and Delete bots, Connectors, Vault, Settings) open a page in that person's app: the owner's page of the same name, drawn over what the role reaches. The editor's `COMING_SOON` (`web/src/lib/kinbot/people/roles.ts`) names the switches that still have none; one leaves it with its page.
+
+- **The routes** are rows of `server/role-route-classes.mts`, about the organization the path names, each asking its switch of the gatekeeper. The server's owner has their own routes (and T3) for the same things, and gets 404 on these. An access key reaches none of them.
+- **What a role reaches** (`server/role-reach.mts`): a ready-made admin, every bot and room of the organization; a custom role, the bots it manages, talks alone with, or meets in a room it reads. It is read after everything else a request waits for and again right before a change, so a right taken away on the way stops the change. What isn't reached is counted, never named, and asking for it by its id is the same 404 as for nothing.
+- **In the app** (`components/kinbot/people/RolePages.tsx`, `lib/kinbot/people/roleRequest.ts`): the owner's components with the owner's data swapped (`inPersonMode()` in the few functions that ask T3). A page whose switch is taken away while it is open is replaced by "Your role no longer has this" (`RightGone`), once the session said so: the gateway ends a person's streams at each change of a role, and any 403 or 404 of these routes asks the session again. A page never held is "Not found".
+- **T3 is never named** on these pages, and no conversation of T3's is linked.
+- **Tests.** `server/fake-roles.mts` is the door the server tests share (the real gate, people of each kind of role, two organizations), `web/tests/role-app.mts` the whole app as a role holder, `scripts/fixture-role-pages.test.mts` the real gateway.
+
+### Routines
+
+`server/role-routines.mts`, `shared/role-routines.mts`, `web/src/lib/kinbot/people/roleRoutines.ts`. The gateway reads and changes T3's routines for the person.
+
+- **Seen:** the person's own; other people's of the organization, unless it runs in somebody's private chat; the server owner's only when it answers in a room the role reads. Never a dashboard card's, nor one that something other than the clock starts (the owner's mail or calendar, another program's address). The rest is a count.
+- **Whose it is** stays with `routine-authors.mts` (`calling`, as for a bot's own tool): one made or changed here is the person's and each run is judged by what they hold then; a new name or the switch leaves it whose it was. The server owner's routine is not deleted here, and one they paused is turned on again only by them, unless what it does is changed (it is then the person's, and its runs have the bot's level now, not the one it was saved with).
+- **Made:** on the clock, every 15 minutes at most, for a bot that can work for people (`shareBlockers`), in a conversation of its own each run (the bot's chat is the owner's), within the person's limit. The answer is read in the routine's history (`answers`), which leaves out the owner's runs from before and what the owner's computer was doing.
+- **One that answers in a room** is changed, run or switched only by who writes there.
+
 ## People in rooms
 
 Organizations stage 2, PRs 2.4, 2.5, 2.7, 2.8, 2.9, the server half of 2.6 and the server part of 2.11 (the screens are `feat/org-web`). Types the app reads are in `shared/room-people.mts`; the rules are in `server/room-author.mts`, `room-requests.mts`, `room-requests-routes.mts`, `request-answers.mts`, `person-seen.mts` and `push.mts`. Everything below is `server/`; "the owner" is the server owner, whose behaviour does not change.

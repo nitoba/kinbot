@@ -16,9 +16,10 @@ import {
   personRouteOf,
   personSettingsSections,
   isPersonPage,
+  mayOpenPage,
 } from "../../../lib/kinbot/people/model";
 import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
-import { openHome, openSettings, selectRoom, useApp } from "../../../store";
+import { openHome, openRoutines, openSettings, selectRoom, useApp } from "../../../store";
 import type { Settings } from "../../../lib/types";
 import { ColumnDivider } from "../../ColumnDivider";
 import { Pill, Spinner } from "../../ui";
@@ -39,6 +40,7 @@ import { PersonRoom } from "./PersonRoom";
 import { PrivateChat } from "./PrivateChat";
 import { isPrivateId } from "../../../lib/kinbot/people/privateChats";
 import { PersonSidebar } from "./PersonSidebar";
+import { RightGone, RoleRoutinesPage } from "./RolePages";
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -60,6 +62,13 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
   }
 }
 
+/** Whether what `key` names was theirs a moment ago, on this screen: a right taken away is said, one never held is "Not found". */
+function useHad(key: string, has: boolean): boolean {
+  const [had, setHad] = useState<string | null>(null);
+  if (has && had !== key) setHad(key);
+  return !has && had === key;
+}
+
 export function PersonShell({ narrow }: { narrow: boolean }) {
   const page = useApp((state) => state.page);
   const selectedRoom = useApp((state) => state.selectedRoom);
@@ -79,6 +88,7 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
     if (route.room) selectRoom(route.room);
     else if (route.page === "settings") openSettings(new URLSearchParams(location.search).get("section"));
     else if (route.page === "needs") useApp.setState({ page: "needs" });
+    else if (route.page === "routines") openRoutines();
   }, []);
   // Without a page the desktop opens Início (a phone shows the menu).
   useEffect(() => {
@@ -91,10 +101,20 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
     if (selectedRoom && person && membership) markWelcomed(person.id, membership.orgId);
   }, [selectedRoom, person, membership]);
 
+  const mayOpen = !page || !isPersonPage(page) || mayOpenPage(page, membership && permissionsOf(membership));
+  const hadPage = useHad(`${membership?.orgId}:${page}`, mayOpen);
   const back = narrow ? () => history.back() : undefined;
   const leave = narrow ? () => history.back() : () => useApp.setState({ page: null });
   const body = lost ? (
     <NotFoundPage narrow={narrow} {...(back ? { onBack: back } : {})} />
+  ) : !mayOpen ? (
+    hadPage ? (
+      <RightGone />
+    ) : (
+      <NotFoundPage narrow={narrow} {...(back ? { onBack: back } : {})} />
+    )
+  ) : page === "routines" ? (
+    <RoleRoutinesPage key={membership?.orgId} narrow={narrow} onBack={leave} />
   ) : page === "home" ? (
     <OrgSwitching>
       <PersonHome narrow={narrow} {...(back ? { onBack: back } : {})} />
@@ -213,8 +233,9 @@ export function PersonSettingsPage({ narrow, onBack }: { narrow: boolean; onBack
   const picked = useApp((state) => state.settingsSection);
   const sections = PERSON_SECTIONS(membership);
   // An address for a section that isn't theirs (the organization's, the vault, a bot's) is as good as none.
-  if (picked && !sections.some((section) => section.id === picked))
-    return <NotFoundPage narrow={narrow} onBack={onBack} />;
+  const theirs = !picked || sections.some((section) => section.id === picked);
+  const had = useHad(`${membership?.orgId}:${picked}`, theirs);
+  if (!theirs) return had ? <RightGone /> : <NotFoundPage narrow={narrow} onBack={onBack} />;
   const open = sectionOf(picked);
   const shown = narrow ? open : (open ?? sections[0] ?? null);
   const body = shown ? <SectionView key={shown.id} id={shown.id} narrow={narrow} /> : null;

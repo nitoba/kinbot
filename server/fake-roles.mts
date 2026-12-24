@@ -81,12 +81,18 @@ export function roleKit() {
   installActionLog({ record: (event: LogEvent) => void logged.push(event) } as unknown as ActionLog);
 
   /** One request, by `who`: a person's name above, `server-owner`, `nobody`, or `bot:<slug>`. */
-  async function call(handler: Handler, who: string, method: string, path: string, body?: unknown): Promise<RoleAnswer> {
+  async function call(
+    handler: Handler,
+    who: string,
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<RoleAnswer> {
     const text = body === undefined ? "" : JSON.stringify(body);
     const req = Object.assign(Readable.from(text ? [Buffer.from(text)] : []), {
       method,
       url: path,
-      headers: { ...(text ? { "content-type": "application/json", "content-length": String(text.length) } : {}) },
+      headers: text ? { "content-type": "application/json", "content-length": String(text.length) } : {},
     }) as unknown as IncomingMessage;
     const principal: Principal =
       who === "server-owner"

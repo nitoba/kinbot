@@ -127,10 +127,15 @@ export function personSettingsSections(of: Role | Permissions | null | undefined
 }
 
 /** The pages a person's app has. Anything else, said at its address, is "Not found". */
-export const PERSON_PAGES = ["home", "needs", "room", "settings"] as const;
+export const PERSON_PAGES = ["home", "needs", "room", "settings", "routines"] as const;
 export type PersonPage = (typeof PERSON_PAGES)[number];
 export const isPersonPage = (page: string | null | undefined): page is PersonPage =>
   PERSON_PAGES.includes(page as PersonPage);
+
+/** The pages a role opens, and the switch each takes. Without it the page is "Not found", as anything that isn't theirs. */
+const PAGE_NEEDS: Partial<Record<PersonPage, keyof Permissions["org"]>> = { routines: "routines" };
+export const mayOpenPage = (page: PersonPage, permissions: Permissions | null | undefined): boolean =>
+  PAGE_NEEDS[page] === undefined || permissions?.org[PAGE_NEEDS[page]] === true;
 
 /** The query parameters of the owner's app a person's address may carry: a room, and the page. Everything else is the owner's. */
 export function personRouteOf(search: string): { page: PersonPage | null; room: string | null; known: boolean } {

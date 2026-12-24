@@ -36,6 +36,8 @@ import { RoutineCheckBlock } from "./RoutineCheck";
 import { takeOverRoutine } from "../../lib/kinbot/routineAuthors";
 import { checkTrigger, useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
 import { fetchRoom, updateRoom } from "../../lib/rooms";
+import { useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
+import { useRoleRoutine } from "../../lib/kinbot/people/roleRoutines";
 import { saveCheckOn, useRoutineChecks } from "../../lib/kinbot/routineChecks";
 
 const TABS = ["setup", "history"] as const;
@@ -104,6 +106,9 @@ export function RoutineEditor({
 }) {
   const records = useApp((s) => s.routineAlerts);
   const task = view?.task ?? null;
+  // (custom roles) Somebody whose role manages routines: no model, limit, check, notice or conversation of the owner's here.
+  const role = useServerOwnerOnly();
+  const own = useRoleRoutine(role ? task?.id : undefined);
   const [slug, setSlug] = useState(() => creating?.bot ?? bots[0]?.slug ?? "");
   // A routine deleted elsewhere saves as new: on its own bot while that bot is still here, else on one that is.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -268,7 +273,8 @@ export function RoutineEditor({
   const takeOver = () => {
     if (!task) return;
     void act("pause", t("routines.access.failed", { title: task.title }), async () => {
-      await takeOverRoutine(task.id);
+      if (role) await setPaused(task, false);
+      else await takeOverRoutine(task.id);
       toast(t("routines.access.done", { title: task.title }));
     });
   };
@@ -291,6 +297,7 @@ export function RoutineEditor({
           : t("routines.where.own"),
     open: live?.threadId && place === "own" ? () => selectThread(bot, live.threadId as string) : null,
   };
+  const roleWhere = own?.room ? t("roleRoutines.where.room", { room: own.room.name }) : t("roleRoutines.where.history");
   const answersIn = kept?.answer?.type === "room" ? kept.answer.id : null;
   const placeWords = answersIn
     ? t(
@@ -329,7 +336,9 @@ export function RoutineEditor({
       : null;
   const status = view?.status;
   const running = status === "running" || task?.lastRunStatus === "running";
-  const locked = offline || pending !== null;
+  const locked = offline || pending !== null || own?.mayChange === false;
+  /** The server owner's routine is not somebody else's to delete. */
+  const mayDelete = !role || own?.author != null;
 
   return (
     <section
@@ -366,9 +375,13 @@ export function RoutineEditor({
             {view
               ? narrow
                 ? upperFirst(view.when)
-                : t("routines.sub", { when: upperFirst(view.when), where: placeWords })
+                : t("routines.sub", {
+                    when: upperFirst(view.when),
+                    where: role ? roleWhere.charAt(0).toLocaleLowerCase() + roleWhere.slice(1) : placeWords,
+                  })
               : t("routines.forBot", { bot: bot.name })}
-            {view?.author && ` · ${t("routines.access.runsFor", { name: view.author.name })}`}
+            {view?.author &&
+              ` · ${own?.author?.you ? t("roleRoutines.runsForYou") : t("routines.access.runsFor", { name: view.author.name })}`}
           </p>
         </div>
         {task && !deleted && canRun(task, triggers) && (
@@ -450,6 +463,7 @@ export function RoutineEditor({
                   onTakeOver={takeOver}
                   bot={bot}
                   limit={limited}
+                  role={own}
                 />
               )
             )}
@@ -471,7 +485,8 @@ export function RoutineEditor({
               onPause={task?.enabled && !deleted ? () => pause(true) : null}
               onJoin={join}
               zoneNote={zoneNote}
-              where={where}
+              where={role ? { text: roleWhere, open: null } : where}
+              role={role}
               model={{
                 own: canPick,
                 note: modelNote,
@@ -483,7 +498,7 @@ export function RoutineEditor({
               notifications={bot.notifications !== false}
               disabled={locked}
               spend={
-                deleted
+                deleted || role
                   ? null
                   : {
                       taskId: task?.id ?? null,
@@ -497,7 +512,10 @@ export function RoutineEditor({
               more={more}
               onMore={setMore}
               check={
-                task && !deleted && (task.schedule.type === "fixed_time" || task.schedule.type === "interval") ? (
+                task &&
+                !deleted &&
+                !role &&
+                (task.schedule.type === "fixed_time" || task.schedule.type === "interval") ? (
                   <RoutineCheckBlock
                     check={check}
                     on={checkOn ?? check?.on ?? false}
@@ -508,7 +526,7 @@ export function RoutineEditor({
                 ) : null
               }
             />
-            {narrow && task && !deleted && !confirmDelete && (
+            {narrow && task && mayDelete && !deleted && !confirmDelete && (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
@@ -525,7 +543,7 @@ export function RoutineEditor({
 
       {(!deleted || pending === "delete") && !(narrow && tab === "history" && !confirmDelete) && (
         <footer className="routine-editor-foot">
-          {task && !confirmDelete && !narrow && (
+          {task && mayDelete && !confirmDelete && !narrow && (
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}

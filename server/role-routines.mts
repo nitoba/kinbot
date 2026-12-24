@@ -23,6 +23,7 @@ import { ROLE_ROUTINE, ROLE_ROUTINES } from "./role-route-classes.mts";
 import { routineSave, type BoundTask } from "./room-routines.mts";
 import type { RoutineAuthors } from "./routine-authors.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
+import type { RunMeta } from "../shared/routine-run-state.mts";
 import { spendRefusal } from "./spend-refusal.mts";
 import {
   MAX_ROUTINE_PROMPT,
@@ -55,7 +56,10 @@ type Projection = {
   messages?: { id?: unknown; runId?: unknown; scheduledTaskId?: unknown }[] | null;
   turnItems?: { type?: unknown; runId?: unknown; text?: unknown }[] | null;
 } | null;
-type Runs = { rows: ReadonlyArray<{ threadId: string | null; runId: string | null }> } & Record<string, unknown>;
+type Runs = { rows: ReadonlyArray<{ threadId: string | null; runId: string | null; meta?: RunMeta | null }> } & Record<
+  string,
+  unknown
+>;
 
 export type RoleRoutinesDeps = {
   reach: RoleReach;
@@ -111,39 +115,48 @@ export const roleBot = (bot: ReachBot): RoleBot => ({
   avatarImage: bot.avatarImage ?? null,
 });
 
+const badSchedule = () => new Refusal(400, "bad-schedule", "Pick when it runs.");
 /** A schedule on the clock, or why it is refused. What another program or an app starts has none here. */
 export function roleSchedule(value: unknown): RoleSchedule {
-  const bad = () => new Refusal(400, "bad-schedule", "Pick when it runs.");
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw bad();
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw badSchedule();
   const given = value as Record<string, unknown>;
   if (given.type === "fixed_time") {
     const { timeOfDay, weekdays } = given;
-    if (typeof timeOfDay !== "string" || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(timeOfDay)) throw bad();
+    if (typeof timeOfDay !== "string" || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(timeOfDay)) throw badSchedule();
     if (weekdays === undefined) return { type: "fixed_time", timeOfDay };
     if (!Array.isArray(weekdays) || !weekdays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6))
-      throw bad();
+      throw badSchedule();
     return { type: "fixed_time", timeOfDay, weekdays: [...new Set(weekdays as number[])].toSorted((a, b) => a - b) };
   }
   if (given.type === "interval") {
     const { everyMs } = given;
-    if (!Number.isSafeInteger(everyMs)) throw bad();
+    if (!Number.isSafeInteger(everyMs)) throw badSchedule();
     if ((everyMs as number) < MIN_ROUTINE_EVERY_MS)
       throw new Refusal(400, "too-often", "A routine runs every 15 minutes at most.");
     return { type: "interval", everyMs: everyMs as number };
   }
   if (given.type === "once") {
     const { runAt } = given;
-    if (typeof runAt !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(runAt) || !(Date.parse(runAt) > 0)) throw bad();
+    if (typeof runAt !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(runAt) || !(Date.parse(runAt) > 0))
+      throw badSchedule();
     return { type: "once", runAt };
   }
-  throw bad();
+  throw badSchedule();
 }
 function words(value: unknown, most: number, what: string): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text || text.length > most) throw new Refusal(400, `bad-${what}`, `Write a ${what} of up to ${most} characters.`);
+  if (!text || text.length > most)
+    throw new Refusal(400, `bad-${what}`, `Write a ${what} of up to ${most} characters.`);
   return text;
 }
 const onClock = (task: T3Task) => ["fixed_time", "interval", "once"].includes(String(task.schedule?.type));
+
+const taskIn = (value: unknown): T3Task => {
+  const task = (value as { task?: T3Task } | null)?.task;
+  if (!task || typeof task.id !== "string") throw new Error("T3 didn't say what it saved");
+  return task;
+};
+const saved = (value: unknown) => ({ structuredContent: { task: { id: taskIn(value).id } } });
 
 export function createRoleRoutines(deps: RoleRoutinesDeps) {
   const log = deps.log ?? (() => {});
@@ -267,22 +280,16 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       throw error;
     }
   }
-  const taskIn = (value: unknown): T3Task => {
-    const task = (value as { task?: T3Task } | null)?.task;
-    if (!task || typeof task.id !== "string") throw new Error("T3 didn't say what it saved");
-    return task;
-  };
-  const saved = (value: unknown) => ({ structuredContent: { task: { id: taskIn(value).id } } });
 
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
-    const list_ = ROLE_ROUTINES.exec(url.pathname);
-    const each = list_ ? null : ROLE_ROUTINE.exec(url.pathname);
-    if (!list_ && !each) return false;
+    const whole = ROLE_ROUTINES.exec(url.pathname);
+    const each = whole ? null : ROLE_ROUTINE.exec(url.pathname);
+    if (!whole && !each) return false;
     const reply = (status: number, body: unknown) => (deps.send(res, status, body, NO_STORE), true);
     const principal = gatePrincipalOf(req);
     // The server's owner has T3 for this.
     if (principal?.kind !== "person") return reply(404, { error: "not found" });
-    const orgId = (list_ ?? each)![1]!;
+    const orgId = (whole ?? each)![1]!;
     const asker: Asker = { personId: principal.personId, orgId };
     const method = req.method ?? "GET";
     const body = async () => {
@@ -307,7 +314,7 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       return reply(status, { routine: shown(one, asker, reach) });
     };
     try {
-      if (list_) {
+      if (whole) {
         if (method === "GET") return reply(200, await list(asker));
         if (method !== "POST") return reply(405, { error: "Use GET or POST" });
         const given = await body();
@@ -404,22 +411,22 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       if (!Object.keys(asked).length && enabled === undefined) return await answer(200, id);
       const author = await authorFor(one.bot.slug);
       await through(
-          "schedule_task",
-          { scheduledTaskId: id, ...asked, ...(enabled === undefined ? {} : { enabled }) },
-          author,
-          async () => {
-            if (!Object.keys(asked).length) return deps.call("scheduledTasks.setEnabled", { id, enabled });
-            return deps.call(
-              "scheduledTasks.upsert",
-              routineSave(one.task, {
-                ...asked,
-                // What it may do is the bot's level now, not what whoever made it gave it.
-                ...(runsAs ? { runtimeMode: runsAs.runtimeMode } : {}),
-                ...(enabled === undefined ? {} : { enabled }),
-              }),
-            );
-          },
-        );
+        "schedule_task",
+        { scheduledTaskId: id, ...asked, ...(enabled === undefined ? {} : { enabled }) },
+        author,
+        async () => {
+          if (!Object.keys(asked).length) return deps.call("scheduledTasks.setEnabled", { id, enabled });
+          return deps.call(
+            "scheduledTasks.upsert",
+            routineSave(one.task, {
+              ...asked,
+              // What it may do is the bot's level now, not what whoever made it gave it.
+              ...(runsAs ? { runtimeMode: runsAs.runtimeMode } : {}),
+              ...(enabled === undefined ? {} : { enabled }),
+            }),
+          );
+        },
+      );
       note("routine.changed", one.bot, Object.keys(asked).length ? undefined : enabled);
       return await answer(200, id);
     } catch (error) {
@@ -454,8 +461,13 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
         if (said) answers[run.id] = (said.text as string).slice(0, MAX_ANSWER);
       }
     }
-    // Which conversation it ran in is T3's business: nothing here opens one.
-    return { ...found, rows: found.rows.map((row) => ({ ...row, threadId: null })), answers: deps.mask(answers) };
+    // Which conversation it ran in is T3's business: nothing here opens one. What the owner's computer was doing then (off, asleep,
+    // offline) is the owner's.
+    const rows = found.rows.map(({ meta, ...row }) => {
+      const { why: _why, late: _late, ...rest } = meta ?? {};
+      return { ...row, threadId: null, ...(meta ? { meta: rest } : {}) };
+    });
+    return { ...found, rows, answers: deps.mask(answers) };
   }
   return { handle, list };
 }

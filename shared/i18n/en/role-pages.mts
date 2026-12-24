@@ -1,0 +1,51 @@
+// English, the source of the words of the pages a custom role opens in a person's app (docs/internals.md, "The pages a role opens"):
+// what differs from the owner's page of the same name, a right taken away while a page is open, and the refusals.
+export const EN_ROLE_PAGES = {
+  // ---------- a right taken away ----------
+  "rolePage.gone.title": "Your role no longer has this",
+  "rolePage.gone.text":
+    "Someone changed your role in {org} while this page was open. What you hadn't saved wasn't kept.",
+  "rolePage.gone.home": "Go to Home",
+  "rolePage.loadFailed.title": "Couldn't load this page",
+  "rolePage.loadFailed.text": "Kinbot didn't answer. Nothing was changed.",
+  "rolePage.tryAgain": "Try again",
+
+  // ---------- refusals ----------
+  "rolePage.error.other": "Kinbot couldn't do that just now. Try again.",
+  "rolePage.error.not-found": "It isn't here any more, or your role no longer reaches it.",
+  "rolePage.error.not-shareable": "This bot can't work for people yet. Talk to an admin.",
+  "rolePage.error.spend-limit": "You've reached this month's limit. An admin can raise it.",
+
+  // ---------- routines ----------
+  "rolePage.error.room-read-only": "This routine answers in a room you only read.",
+  "rolePage.error.owners": "The server owner made this routine. Only they delete it.",
+  "rolePage.error.owner-paused": "The server owner paused this routine. Only they turn it on again.",
+  "rolePage.error.limit": "A spending limit of the bot's is holding this routine.",
+  "rolePage.error.paused": "This routine is paused: the person it runs for lost their access.",
+  "rolePage.error.too-often": "A routine runs every 15 minutes at most.",
+  "rolePage.error.bad-schedule": "Pick when it runs.",
+  "rolePage.error.bad-title": "Give it a name of up to 120 characters.",
+  "rolePage.error.bad-prompt": "Write instructions of up to 8,000 characters.",
+  "roleRoutines.hidden":
+    "{count, plural, one {There is # more routine your role doesn't reach.} other {There are # more routines your role doesn't reach.}}",
+  "roleRoutines.first.title": "Let a bot take care of it",
+  "roleRoutines.first.body":
+    "Routines run on their own, every day or every week, with what you may do. You read each answer in the routine's history.",
+  "roleRoutines.first.noBots": "No bot you reach can work for people yet. Talk to an admin.",
+  "roleRoutines.where.history": "In this routine's history",
+  "roleRoutines.where.historyHint": "Open History to read what the bot answered each time.",
+  "roleRoutines.where.room": "In the room {room}",
+  "roleRoutines.runsForYou": "runs with what you may do",
+  "roleRoutines.readOnly.title": "You can only look at this one",
+  "roleRoutines.readOnly.body": "It answers in {room}, a room you read but don't write in.",
+  "roleRoutines.owners.title": "The server owner's routine",
+  "roleRoutines.owners.body": "Change what it does and it becomes yours: it then runs with what you may do.",
+  "roleRoutines.owners.paused": "Paused by the server owner",
+  "roleRoutines.owners.pausedBody": "Only they turn it on again. Change what it does and it becomes yours.",
+  "roleRoutines.others.body": "It runs with what {name} may do. Change what it does and it becomes yours.",
+  "roleRoutines.clock.zone": "In {zone}, Kinbot's time zone.",
+  "roleRoutines.clock.server": "On Kinbot's clock, which keeps its own daylight saving.",
+  "roleRoutines.zoneHint": "Times are in {zone}, Kinbot's time zone.",
+  "roleRoutines.answer": "What it answered",
+  "roleRoutines.noAnswer": "Its answer isn't kept here.",
+} as const;

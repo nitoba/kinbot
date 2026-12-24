@@ -104,7 +104,7 @@ export function RoutineWeek({
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** Opens the week, full screen. */
-  onOpen: () => void;
+  onOpen: (() => void) | null;
 }) {
   const health = useRoutineHealth((state) => state.tasks);
   const dots = useMemo(
@@ -121,10 +121,12 @@ export function RoutineWeek({
             {t("routines.week.title")}
           </h2>
           <span className="ml-auto text-[12.5px] text-muted">{weekRange(week)}</span>
-          <button type="button" onClick={onOpen} className="week-open">
-            <CalendarDaysIcon size={15} aria-hidden="true" />
-            {t("routines.week.see")}
-          </button>
+          {onOpen && (
+            <button type="button" onClick={onOpen} className="week-open">
+              <CalendarDaysIcon size={15} aria-hidden="true" />
+              {t("routines.week.see")}
+            </button>
+          )}
         </header>
         <ol className="week-days">
           {week.days.map((day) => {

@@ -7,6 +7,7 @@ import { t } from "../../lib/i18n";
 import { capStanding, type PausedCap } from "../../lib/kinbot/spend";
 import { continueAnyway } from "../../lib/kinbot/spendStore";
 import type { RoutineView } from "../../lib/kinbot/routines";
+import type { RoleRoutine } from "../../../../shared/role-routines.mts";
 import type { Bot } from "../../lib/types";
 import { openNeeds, selectThread } from "../../store";
 import { Avatar } from "../Avatar";
@@ -121,6 +122,7 @@ export function StateBanner({
   onTakeOver,
   bot,
   limit = null,
+  role = null,
 }: {
   view: RoutineView;
   offline: boolean;
@@ -132,6 +134,8 @@ export function StateBanner({
   bot: Bot;
   /** The spending limit (the routine's, or its bot's) that stopped it: the real reason it doesn't run. */
   limit?: PausedCap | null;
+  /** (custom roles) The routine as somebody's role has it. */
+  role?: RoleRoutine | null;
 }) {
   const open = view.threadId ? () => selectThread(bot, view.threadId as string) : null;
   // One another program calls: there is no running it from here, and no time it runs at.
@@ -164,6 +168,18 @@ export function StateBanner({
           {t("routines.access.takeOver")}
         </StateButton>
       </StateRow>
+    );
+  if (role && !role.mayChange)
+    return (
+      <TriggerCard icon={LockIcon} title={t("roleRoutines.readOnly.title")}>
+        {t("roleRoutines.readOnly.body", { room: role.room?.name ?? "" })}
+      </TriggerCard>
+    );
+  if (role?.ownerPaused)
+    return (
+      <TriggerCard icon={LockIcon} title={t("roleRoutines.owners.paused")}>
+        {t("roleRoutines.owners.pausedBody")}
+      </TriggerCard>
     );
   // What goes on now speaks for itself; anything else is stopped, and the limit is why.
   if (limit && view.status !== "running" && view.status !== "needs-you") {
@@ -263,6 +279,15 @@ export function StateBanner({
         />
       );
     default:
+      if (role)
+        return role.author?.you ? null : (
+          <TriggerCard
+            icon={LockIcon}
+            title={role.author ? t("routines.owner.title", { name: role.author.name }) : t("roleRoutines.owners.title")}
+          >
+            {role.author ? t("roleRoutines.others.body", { name: role.author.name }) : t("roleRoutines.owners.body")}
+          </TriggerCard>
+        );
       return view.author ? (
         <TriggerCard
           icon={LockIcon}

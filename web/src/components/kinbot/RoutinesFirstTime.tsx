@@ -10,29 +10,39 @@ import { Pill } from "../ui";
 import { Card } from "./finish";
 import { SceneFace, ScenePage } from "./Scene";
 
+const ROLE_IDEAS: ReadonlySet<string> = new Set(["price"]);
+
 export function RoutinesFirstTime({
   bots,
+  role = false,
   onNew,
   onIdea,
 }: {
   bots: Bot[];
+  /** (custom roles) Somebody whose role manages routines: nothing of the owner's mail or calendar is suggested. */
+  role?: boolean;
   onNew: () => void;
   onIdea: (idea: RoutineIdea, bot: Bot) => void;
 }) {
   const first = bots[0];
+  const ideas = role ? ROUTINE_IDEAS.filter((idea) => ROLE_IDEAS.has(idea.id)) : ROUTINE_IDEAS;
   return (
     <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto">
       <ScenePage
         bots={bots}
         mood="happy"
-        title={t("routines.first.title")}
-        text={t("routines.first.body")}
-        action={first ? undefined : <p className="text-[13px] text-muted">{t("routines.needBot")}</p>}
+        title={t(role ? "roleRoutines.first.title" : "routines.first.title")}
+        text={t(role ? "roleRoutines.first.body" : "routines.first.body")}
+        action={
+          first ? undefined : (
+            <p className="text-[13px] text-muted">{t(role ? "roleRoutines.first.noBots" : "routines.needBot")}</p>
+          )
+        }
       >
         {first && (
           <>
             <div className="routine-ideas">
-              {ROUTINE_IDEAS.map((idea, index) => {
+              {ideas.map((idea, index) => {
                 const bot = bots[index % bots.length]!;
                 return (
                   <Card

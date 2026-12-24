@@ -150,6 +150,8 @@ export type SetupProps = {
   onMore: (open: boolean) => void;
   /** (#296) "Only call the AI when there's something new", between where it answers and "More options". */
   check?: ReactNode;
+  /** (custom roles) Somebody whose role manages routines: the clock starts it, and its model and notices are the owner's. */
+  role?: boolean;
 };
 
 /** The address, shortened: enough to tell it from another, never the private part. */
@@ -184,6 +186,7 @@ export function RoutineSetup({
   more,
   onMore,
   check,
+  role = false,
 }: SetupProps) {
   const id = useId();
   const notify = routineNotifyCopy(notifications, bot.name);
@@ -191,6 +194,7 @@ export function RoutineSetup({
   const preview = previewText(draft, now);
   const kept = draft.kept?.type === "interval" && !everyEditable(draft.kept) ? draft.kept : null;
   const attention = spend?.problem ?? (model.check ? t("routines.more.attention") : null);
+  const frequencies = role ? FREQUENCIES.filter((one) => one.id !== "webhook") : FREQUENCIES;
   const onEvent = draft.frequency === "webhook";
   const byKinbot = onEvent && draft.event !== "webhook";
   const onQuiet = onEvent && draft.event === "quiet";
@@ -207,7 +211,9 @@ export function RoutineSetup({
       ? { place: saved.problem.place, room: saved.answer.id }
       : null;
   const watched = onQuiet && draft.quiet.where?.type === "room" ? draft.quiet.where.id : null;
-  const clock = zoneNote ? t("routines.clock.zone", { zone: zoneNote }) : t("routines.clock.server");
+  const clock = zoneNote
+    ? t(role ? "roleRoutines.clock.zone" : "routines.clock.zone", { zone: zoneNote })
+    : t(role ? "roleRoutines.clock.server" : "routines.clock.server");
   return (
     <div className="flex flex-col gap-6">
       <Block icon={MessageSquareTextIcon} title={t("routines.block.what", { bot: bot.name })}>
@@ -251,7 +257,7 @@ export function RoutineSetup({
         <fieldset className="flex min-w-0 flex-col gap-3" disabled={disabled}>
           <legend className="sr-only">{t("routines.block.when")}</legend>
           <div role="radiogroup" aria-label={t("routines.how")} className="routine-segment">
-            {FREQUENCIES.map(({ id: frequency, label }, index) => (
+            {frequencies.map(({ id: frequency, label }, index) => (
               <button
                 key={frequency}
                 type="button"
@@ -259,7 +265,7 @@ export function RoutineSetup({
                 aria-checked={draft.frequency === frequency}
                 tabIndex={draft.frequency === frequency ? 0 : -1}
                 onClick={() => set({ frequency })}
-                onKeyDown={rovingKeys(index, FREQUENCIES.length, (next) => set({ frequency: FREQUENCIES[next].id }))}
+                onKeyDown={rovingKeys(index, frequencies.length, (next) => set({ frequency: frequencies[next].id }))}
                 className="routine-segment-item"
               >
                 {label}
@@ -494,99 +500,106 @@ export function RoutineSetup({
             </button>
           )}
         </div>
-        <div className="flex min-h-[46px] items-center gap-3 py-1">
-          <span className="min-w-0 flex-1">
-            <span id={`${id}-finish`} className="block text-[14px] font-medium">
-              {notify.label}
+        {role && where.text === t("roleRoutines.where.history") && (
+          <p className="text-[12.5px] text-muted">{t("roleRoutines.where.historyHint")}</p>
+        )}
+        {!role && (
+          <div className="flex min-h-[46px] items-center gap-3 py-1">
+            <span className="min-w-0 flex-1">
+              <span id={`${id}-finish`} className="block text-[14px] font-medium">
+                {notify.label}
+              </span>
+              <span className="block text-[12.5px] text-muted">{notify.hint}</span>
             </span>
-            <span className="block text-[12.5px] text-muted">{notify.hint}</span>
-          </span>
-          <BotSwitch
-            checked={draft.notifyFinished}
-            onChange={(notifyFinished) => set({ notifyFinished })}
-            label={notify.label}
-            disabled={disabled || !notifications}
-          />
-        </div>
+            <BotSwitch
+              checked={draft.notifyFinished}
+              onChange={(notifyFinished) => set({ notifyFinished })}
+              label={notify.label}
+              disabled={disabled || !notifications}
+            />
+          </div>
+        )}
       </Block>
 
       {check}
 
-      <section className="routine-more" data-open={more ? "" : undefined}>
-        <button
-          type="button"
-          aria-expanded={more}
-          aria-controls={`${id}-more`}
-          onClick={() => onMore(!more)}
-          className="routine-more-toggle"
-        >
-          <Settings2Icon size={17} aria-hidden="true" className="shrink-0 text-muted" />
-          <span className="text-[14px] font-medium">{t("routines.more.title")}</span>
-          {attention && !more ? (
-            <span data-more-problem="" className="routine-more-problem">
-              <TriangleAlertIcon size={15} aria-hidden="true" className="shrink-0" />
-              <span className="min-w-0 truncate">{attention}</span>
-            </span>
-          ) : (
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{t("routines.more.hint")}</span>
-          )}
-          <ChevronDownIcon size={16} aria-hidden="true" className="routine-more-caret shrink-0 text-muted" />
-        </button>
-        <div id={`${id}-more`} className="routine-more-body" inert={!more}>
-          <div className="routine-more-inner">
-            <Field label={t("routines.field.model")} hint={model.note}>
-              {model.own ? (
-                <ModelPicker
-                  value={draft.model}
-                  onChange={(selection: ModelSelection) => set({ model: selection })}
-                  title={t("routines.model.pickTitle")}
-                  triggerClassName="routine-model"
-                />
-              ) : (
-                <div className="routine-readonly">
-                  <ModelLabel value={model.shown} />
-                </div>
-              )}
-              {model.own && model.cheaper && (
-                <div className="kin-model-tip flex items-center gap-2 rounded-xl bg-fill-1 px-3 py-2 text-[12.5px] text-muted">
-                  <CoinsIcon size={14} aria-hidden="true" className="kin-model-coin shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="inline-flex items-center gap-1 align-middle text-fg">
-                      <ModelLabel value={model.cheaper} />
-                    </span>{" "}
-                    {t("routines.model.cheaper")}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => model.cheaper && set({ model: model.cheaper })}
-                    className="kin-model-use shrink-0 rounded-md px-2 py-1 text-[12.5px] font-medium text-fg hover:bg-hover disabled:opacity-50"
-                  >
-                    {t("routines.model.use")}
-                  </button>
-                </div>
-              )}
-              {model.check && (
-                <p
-                  role="status"
-                  className="kin-model-tip flex items-start gap-2 rounded-xl bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text"
-                >
-                  <TriangleAlertIcon size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-                  <span>{model.check}</span>
-                </p>
-              )}
-            </Field>
-            {spend && (
-              <RoutineSpend
-                taskId={spend.taskId}
-                title={spend.title}
-                provider={spend.provider}
-                typed={{ text: spend.text, set: spend.onText }}
-              />
+      {!role && (
+        <section className="routine-more" data-open={more ? "" : undefined}>
+          <button
+            type="button"
+            aria-expanded={more}
+            aria-controls={`${id}-more`}
+            onClick={() => onMore(!more)}
+            className="routine-more-toggle"
+          >
+            <Settings2Icon size={17} aria-hidden="true" className="shrink-0 text-muted" />
+            <span className="text-[14px] font-medium">{t("routines.more.title")}</span>
+            {attention && !more ? (
+              <span data-more-problem="" className="routine-more-problem">
+                <TriangleAlertIcon size={15} aria-hidden="true" className="shrink-0" />
+                <span className="min-w-0 truncate">{attention}</span>
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{t("routines.more.hint")}</span>
             )}
+            <ChevronDownIcon size={16} aria-hidden="true" className="routine-more-caret shrink-0 text-muted" />
+          </button>
+          <div id={`${id}-more`} className="routine-more-body" inert={!more}>
+            <div className="routine-more-inner">
+              <Field label={t("routines.field.model")} hint={model.note}>
+                {model.own ? (
+                  <ModelPicker
+                    value={draft.model}
+                    onChange={(selection: ModelSelection) => set({ model: selection })}
+                    title={t("routines.model.pickTitle")}
+                    triggerClassName="routine-model"
+                  />
+                ) : (
+                  <div className="routine-readonly">
+                    <ModelLabel value={model.shown} />
+                  </div>
+                )}
+                {model.own && model.cheaper && (
+                  <div className="kin-model-tip flex items-center gap-2 rounded-xl bg-fill-1 px-3 py-2 text-[12.5px] text-muted">
+                    <CoinsIcon size={14} aria-hidden="true" className="kin-model-coin shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="inline-flex items-center gap-1 align-middle text-fg">
+                        <ModelLabel value={model.cheaper} />
+                      </span>{" "}
+                      {t("routines.model.cheaper")}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => model.cheaper && set({ model: model.cheaper })}
+                      className="kin-model-use shrink-0 rounded-md px-2 py-1 text-[12.5px] font-medium text-fg hover:bg-hover disabled:opacity-50"
+                    >
+                      {t("routines.model.use")}
+                    </button>
+                  </div>
+                )}
+                {model.check && (
+                  <p
+                    role="status"
+                    className="kin-model-tip flex items-start gap-2 rounded-xl bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text"
+                  >
+                    <TriangleAlertIcon size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+                    <span>{model.check}</span>
+                  </p>
+                )}
+              </Field>
+              {spend && (
+                <RoutineSpend
+                  taskId={spend.taskId}
+                  title={spend.title}
+                  provider={spend.provider}
+                  typed={{ text: spend.text, set: spend.onText }}
+                />
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
     </div>
   );
 }

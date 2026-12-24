@@ -283,10 +283,10 @@ test("what has no screen yet says Coming soon, is not turned on nor copied, and 
   assert.deepEqual([copy.bots.manage, copy.bots.delete], [null, null]);
   assert.deepEqual(
     [copy.org.vault, copy.org.connectors, copy.org.routines, copy.org.settings],
-    [false, false, false, false],
+    [false, false, true, false],
   );
   assert.deepEqual([copy.org.people, copy.org.log, copy.org.usage], [true, true, true], "what has a screen is copied");
-  assert.equal(COMING_SOON.size, 6);
+  assert.equal(COMING_SOON.size, 5);
 
   seed();
   const had = structuredClone(junior);
@@ -301,8 +301,9 @@ test("what has no screen yet says Coming soon, is not turned on nor copied, and 
   await env.click(
     [...document.querySelectorAll<HTMLButtonElement>("button.kf-row")].find((b) => b.textContent!.includes("júnior"))!,
   );
-  assert.equal(text().match(/Coming soon/g)?.length, 6);
-  for (const label of ["Manage bots", "Delete bots", "Routines"]) assert.equal(switchOf(label).disabled, true, label);
+  assert.equal(text().match(/Coming soon/g)?.length, 5);
+  for (const label of ["Manage bots", "Delete bots", "Connectors and apps"])
+    assert.equal(switchOf(label).disabled, true, label);
   assert.equal(switchOf("See the log").disabled, false);
   assert.equal(switchOf("Vault").disabled, false, "a role that has it can lose it");
   await env.click(switchOf("Vault"));

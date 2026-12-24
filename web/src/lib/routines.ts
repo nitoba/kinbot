@@ -7,6 +7,9 @@ import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
 import { RUN_STATES, type DotState } from "../../../shared/routine-run-state.mts"; // The five states
 import { startedByKinbot, withoutTriggerTail } from "../../../shared/routine-triggers.mts";
+import { inPersonMode } from "./kinbot/people/mode.ts";
+import { roleRoutineHistory } from "./kinbot/people/roleRoutines.ts";
+import type { RoleRunAnswers } from "../../../shared/role-routines.mts";
 import { parseRunMeta, type RoutineHistoryRow } from "./kinbot/runLines";
 
 export type { RoutineHistoryRow };
@@ -558,16 +561,27 @@ export function dispatchStatus(status?: string | null) {
         ? t("rd.dispatching")
         : t("rd.noDispatch");
 }
-export async function routineHistory(
-  id: string,
-  signal: AbortSignal,
-): Promise<{ rows: RoutineHistoryRow[]; observingSince: string; incomplete: boolean; observing: boolean }> {
+async function ownersHistory(id: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`/api/routine-history?task=${encodeURIComponent(id)}`, { signal, cache: "no-store" });
   if (!response.ok)
     throw new Error(response.status === 404 ? t("routines.history.unsupported") : t("routines.history.error"));
-  const r = record(await response.json());
+  return response.json();
+}
+export async function routineHistory(
+  id: string,
+  signal: AbortSignal,
+): Promise<{
+  rows: RoutineHistoryRow[];
+  observingSince: string;
+  incomplete: boolean;
+  observing: boolean;
+  /** (custom roles) What each run answered, for somebody with no conversation to open. */
+  answers?: RoleRunAnswers;
+}> {
+  const r = record(inPersonMode() ? await roleRoutineHistory(id, signal) : await ownersHistory(id, signal));
   if (!Array.isArray(r.rows) || typeof r.incomplete !== "boolean") throw new Error(t("rd.invalidHistory"));
   return {
+    ...(r.answers ? { answers: r.answers as RoleRunAnswers } : {}),
     observingSince: string(r.observingSince),
     incomplete: r.incomplete,
     observing: r.observing === true,

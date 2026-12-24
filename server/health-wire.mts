@@ -26,6 +26,7 @@ import {
   type SourceDeps,
 } from "./health.mts";
 import { createHealthRoutes } from "./health-routes.mts";
+import { ASIDE_CHECK } from "./health-aside.mts";
 import { guiDomain } from "./launchd.mts";
 import { MEMORY_SEARCH_CHECK, memorySearchCheck } from "./memory-health.mts"; // issue #112
 import type { MemorySearchStatus } from "../shared/memory.mts";
@@ -35,6 +36,7 @@ import { describeLaunchd, launchdIfMac } from "./service-status.mts";
 import { readT3Range } from "./t3-compat.mts";
 import { run } from "./release.mts";
 import type { Provider } from "./providers.mts";
+import { LEFT_CHECK } from "./left-cleanup.mts";
 import { tr } from "./owner-language.mts";
 
 const fixed = (
@@ -93,6 +95,7 @@ export function createGatewayHealth({
   backup,
   folders,
   routineSleep,
+  leftChats,
   send,
   readBody,
   requireJson,
@@ -128,6 +131,11 @@ export function createGatewayHealth({
   folders?: () => FoldersReport | null;
   /** (#299) This computer usually sleeps when routines are due, or couldn't be kept awake: a notice, else no row. */
   routineSleep?: () => Promise<HealthCheck[]>;
+  /** What deleted rooms left working and Kinbot couldn't end: a row, else none (left-cleanup.mts). */
+  leftChats?: {
+    checks: () => HealthCheck[];
+    clear: (shown: unknown) => Promise<"deleted" | "kept" | "failed" | "changed">;
+  };
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -265,7 +273,9 @@ export function createGatewayHealth({
     ...(folders
       ? [
           {
-            owns: (id: string) => ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
+            owns: (id: string) =>
+              id.startsWith(ASIDE_CHECK) ||
+              ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
             get title() {
               return tr("hl.srcFolders");
             },
@@ -286,6 +296,18 @@ export function createGatewayHealth({
           } satisfies Source,
         ]
       : []),
+    ...(leftChats
+      ? [
+          {
+            owns: (id: string) => id === LEFT_CHECK,
+            get title() {
+              return tr("hd.leftTitle");
+            },
+            run: async () => leftChats.checks(),
+            fallback: () => [],
+          } satisfies Source,
+        ]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       get title() {
@@ -298,6 +320,7 @@ export function createGatewayHealth({
 
   const health = createHealth({ sources, checkpoints: () => data.checkpoints() });
   const routes = createHealthRoutes({
+    clearLeft: leftChats?.clear,
     health,
     data,
     service: {

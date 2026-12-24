@@ -131,6 +131,14 @@ export function viewEntry(entry: WhatsNewEntry, locale: Locale, now: Date = new 
   };
 }
 
+/** The Settings pages about people: before the first account is made there is nothing behind them but an error. */
+const ACCOUNT_PLACES = new Set(["settings/people", "settings/roles", "settings/team-usage", "settings/log"]);
+/** The notes on an install where nobody has an account yet: a row about those pages keeps its words and loses its button. */
+export const withoutAccount = (view: EntryView): EntryView => ({
+  ...view,
+  rows: view.rows.map((row) => (row.go && ACCOUNT_PLACES.has(row.go.target) ? { ...row, go: null } : row)),
+});
+
 /** A collapsed version's one line: "4 new things · A, B…" or, with only fixes, "Fixes and improvements". */
 export function summaryLine(view: EntryView, locale: Locale): string {
   if (!view.rows.length) return translate(locale, "whatsNew.fixesTitle");

@@ -351,16 +351,29 @@ export function createMemoryLedger({
   /**
    * Writes what changed: the bot's file (and the shared file) first, then the ledger. A ledger that can't be written puts the files
    * back, so a kept memory is never in the ledger without its line, nor a line in the file that the next tick would take for new.
+   * `ledgerFirst`: for a tick that takes lines out of the file to wait in the ledger. Stopped between the two, a line would be in neither;
+   * this way it is in both, and the next tick takes it out.
    */
   async function persist(
     bot: LedgerBot,
     state: State,
-    { file, shared }: { file?: string; shared?: (text: string) => string } = {},
+    {
+      file,
+      shared,
+      ledgerFirst = false,
+    }: { file?: string; shared?: (text: string) => string; ledgerFirst?: boolean } = {},
   ) {
     const target = shared ? await sharedOf(bot.slug) : null;
     const run = async (sharedBefore: string | null) => {
       const undo: (() => Promise<void>)[] = [];
       try {
+        if (ledgerFirst) {
+          const before = await readIfExists(fileOf(bot.slug));
+          await writeLedger(bot.slug, state.ledger);
+          undo.push(() =>
+            before ? replaceFile(fileOf(bot.slug), before, 0o600) : fs.rm(fileOf(bot.slug), { force: true }),
+          );
+        }
         if (file !== undefined && file !== state.fileText) {
           await writeInside(bot.botDir, state.file, withNewline(file));
           undo.push(() => writeInside(bot.botDir, state.file, state.fileText));
@@ -372,7 +385,7 @@ export function createMemoryLedger({
             undo.push(() => writeTextAtomic(target, sharedBefore));
           }
         }
-        await writeLedger(bot.slug, state.ledger);
+        if (!ledgerFirst) await writeLedger(bot.slug, state.ledger);
       } catch (error) {
         for (const step of undo.toReversed()) await step().catch(() => {});
         throw error;
@@ -533,7 +546,7 @@ export function createMemoryLedger({
     });
     text = dropLines(text, drop);
     changed = changed || created.length > 0 || restore.length > 0 || drop.size > 0 || freshBlocks.length > 0;
-    if (changed) await persist(bot, state, { file: text });
+    if (changed) await persist(bot, state, { file: text, ledgerFirst: true });
     return { changed, created, restored: restore.length };
   }
 

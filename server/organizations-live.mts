@@ -8,6 +8,8 @@ import type { OrganizationsStore, Unplaced } from "./organizations-store.mts";
 
 export const ORGANIZATIONS_RETRY_MS = 60_000;
 const SOON_MS = 3_000;
+/** How long a page's first question waits for the first placing before it is told no. */
+const OPENING_MS = 10_000;
 
 type RoomRef = { id: string; parentId?: string | null };
 
@@ -23,6 +25,7 @@ export function linkOrganizations({
   open,
   unplaced,
   retryMs = ORGANIZATIONS_RETRY_MS,
+  onOpen = () => {},
   log = (message) => console.warn("[organizations]", message),
 }: {
   /** Opens the store; throws when it can't. */
@@ -30,6 +33,8 @@ export function linkOrganizations({
   /** Today's bots and rooms. */
   unplaced: () => Promise<Unplaced>;
   retryMs?: number;
+  /** The first placing went through, so there is a store from now on. */
+  onOpen?: () => void;
   log?: (message: string) => void;
 }) {
   let store: OrganizationsStore | null = null;
@@ -42,7 +47,9 @@ export function linkOrganizations({
     try {
       opened ??= open();
       opened.placeUnowned(await unplaced());
+      const first = !store;
       store = opened;
+      if (first) onOpen();
       return true;
     } catch (error) {
       log(`Couldn't place the bots and rooms: ${reason(error)}`);
@@ -85,6 +92,14 @@ export function linkOrganizations({
     return running;
   }
 
+  /** Waits for the placing under way, if it is the first one: at the start there is no store for a moment. Never throws. */
+  async function opening(waitMs = OPENING_MS): Promise<void> {
+    if (store || !running) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([running, new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+    clearTimeout(timer);
+  }
+
   let soon: ReturnType<typeof setTimeout> | null = null;
   /** `place`, a few seconds from now: bots change in bursts. */
   function placeSoon() {
@@ -98,6 +113,7 @@ export function linkOrganizations({
   return {
     /** The store, once the first placing went through; null until then. */
     store: () => store,
+    opening,
     place,
     placeSoon,
     /** The organization a room is in, or would be made in; null while there is only one (or none yet). */

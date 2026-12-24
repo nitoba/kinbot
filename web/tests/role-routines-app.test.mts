@@ -19,6 +19,7 @@ const routine = (id: string, extra: object = {}) => ({
   author: { name: "Ana", you: true, paused: null },
   room: null,
   mayChange: true,
+  mayDelete: true,
   ownerPaused: false,
   ...extra,
 });
@@ -83,19 +84,36 @@ test("a new routine is sent whole; a change sends only what changed, so a new na
 test("one in a room only read can't be changed, and the owner's has no way to be deleted", async () => {
   page.permissions = permits(["routines"]);
   list = [
-    routine("read", { room: { id: "r", name: "Fechamento" }, mayChange: false, author: null }),
-    routine("owners", { room: { id: "r2", name: "Financeiro" }, author: null }),
+    routine("read", { room: { id: "r", name: "Fechamento" }, mayChange: false, mayDelete: false, author: null }),
+    routine("owners", { room: { id: "r2", name: "Financeiro" }, author: null, mayDelete: false }),
+    // Changed by this person, and the server owner's before that.
+    routine("taken", { room: { id: "r2", name: "Financeiro" }, mayDelete: false }),
+    routine("asleep", {
+      room: { id: "r2", name: "Financeiro" },
+      author: null,
+      mayDelete: false,
+      enabled: false,
+      ownerPaused: true,
+    }),
   ];
   serve();
   await open("?page=routines");
   await click(button(/Title read/));
   assert.match(text(), /It answers in Fechamento, a room you read but don't write in/);
   assert.equal(document.querySelector<HTMLButtonElement>(".routine-run")!.disabled, true);
-  assert.equal(document.querySelector(".routine-trash"), null);
+  assert.ok(!document.querySelector(".routine-trash"));
   await click(button(/Title owners/));
   assert.match(text(), /The server owner's routine/);
-  assert.equal(document.querySelector(".routine-trash"), null);
+  assert.ok(!document.querySelector(".routine-trash"));
   assert.equal(document.querySelector<HTMLButtonElement>(".routine-run")!.disabled, false);
+  await click(button(/Title taken/));
+  assert.ok(!document.querySelector(".routine-trash"));
+  await click(button(/Title asleep/));
+  assert.equal(
+    document.querySelector<HTMLButtonElement>(".routine-run")!.disabled,
+    true,
+    "nor run while they paused it",
+  );
 });
 
 test("a refusal is said in words, and the form stays", async () => {

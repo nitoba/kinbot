@@ -121,7 +121,7 @@ export const LOG_KINDS = {
   "connection.connected": { category: "connections", details: ["connection"] },
   "connection.disconnected": { category: "connections", details: ["connection"] },
   // A bot's name, face or label; its level; its "Always" and "Never" rules; the bot itself.
-  "bot.changed": { category: "bots", details: ["bot"] },
+  "bot.changed": { category: "bots", details: ["bot", "field"] },
   "bot.level": { category: "bots", details: ["bot", "access"] },
   "bot.rules": { category: "bots", details: ["bot"] },
   "bot.deleted": { category: "bots", details: ["bot"] },

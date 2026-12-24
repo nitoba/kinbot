@@ -200,9 +200,18 @@ describe("Kinbot's own ai-memory", { skip, concurrency: false }, () => {
       assert.match(config, /\[auto_improve\.scheduler\]\nenabled = false/);
       assert.match(config, /^bind = "127\.0\.0\.1:\d+"$/m);
       // Its sockets: every one is a loopback one, and nothing was ever connected to an address outside the machine.
+      // One closed since the list was read is not one it holds.
+      const target = (fd: string) => {
+        try {
+          return readlinkSync(`/proc/${pid}/fd/${fd}`);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+          throw error;
+        }
+      };
       const inodes = new Set(
         readdirSync(`/proc/${pid}/fd`)
-          .map((fd) => /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`))?.[1])
+          .map((fd) => /^socket:\[(\d+)\]$/.exec(target(fd))?.[1])
           .filter(Boolean),
       );
       const rows = ["tcp", "tcp6", "udp", "udp6"].flatMap((kind) =>

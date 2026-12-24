@@ -14,7 +14,13 @@ import type { RoleBotsView } from "../shared/role-bots.mts";
 export type RoleBotsDeps = {
   reach: RoleReach;
   /** A bot's own level (null: none) and whether it is the Main Bot. */
-  facts: (slug: string) => Promise<{ label: string; accessLevel: AccessLevel | null; primary: boolean } | null>;
+  facts: (slug: string) => Promise<{
+    label: string;
+    accessLevel: AccessLevel | null;
+    /** The one the server's owner set (`person-marks.mts`). */
+    ownersLevel: AccessLevel | null;
+    primary: boolean;
+  } | null>;
   defaultLevel: () => Promise<AccessLevel>;
   mask: <T>(value: T) => T;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -34,6 +40,7 @@ export function createRoleBots(deps: RoleBotsDeps) {
           ...roleBot(bot),
           label: facts?.label ?? "",
           accessLevel: facts?.accessLevel ?? null,
+          ownersLevel: facts?.ownersLevel ?? defaultLevel,
           primary: facts?.primary ?? false,
           mayDelete: !facts?.primary && can(held, "bots.delete", bot.slug),
           rooms: rooms

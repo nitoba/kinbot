@@ -13,6 +13,8 @@ function desk() {
   const touched: string[] = [];
   const said: { status?: number }[] = [];
   const routes = createAccessRoutes({
+    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    levelOf: async () => null,
     reconciler: {
       ensureChat: async (_slug: string, threadId: string) => (touched.push(`ensure ${threadId}`), "approval-required"),
       reopenChat: async (_slug: string, threadId: string) => void touched.push(`reopen ${threadId}`),

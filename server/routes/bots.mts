@@ -1,4 +1,5 @@
 // Bot routes: /api/bots*, /api/bot-identities, /api/adoptable-projects, /api/main-bot, /api/memory*, /api/instructions, /api/bot-map.
+import { plainName } from "../person-words.mts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { createRouter, type SendFn } from "./router.mts";
@@ -48,7 +49,6 @@ export const PERSON_BOT_FIELDS: ReadonlySet<string> = new Set([
   "pinned",
   "hidden",
   "notifications",
-  "codingWork",
   "executorApproval",
 ]);
 /** A bot as somebody who manages it is told it: what they may change, and never where it works on this machine. */
@@ -62,6 +62,9 @@ export const fieldsNotForPeople = (patch: unknown): string[] =>
   patch && typeof patch === "object" && !Array.isArray(patch)
     ? Object.keys(patch).filter((key) => !PERSON_BOT_FIELDS.has(key))
     : [];
+
+/** What the page lets a person write of what a bot does. */
+const MAX_LABEL = 100;
 
 export function createBotRoutes({
   appDir,
@@ -104,10 +107,20 @@ export function createBotRoutes({
   maskValue = (value) => value,
   restore = (value) => value,
   told = () => {},
+  writes = async () => {},
   orgOf = () => null,
 }: {
-  /** (custom roles) A bot was changed or deleted, for the action log. `name`: as it was called before. */
-  told?: (req: IncomingMessage, slug: string, what: "changed" | "deleted", name: string, org: string | null) => void;
+  /** (custom roles) A bot was changed or deleted, for the action log. `name`: as it was called before. `words`: its name or job line. */
+  told?: (
+    req: IncomingMessage,
+    slug: string,
+    what: "changed" | "deleted",
+    name: string,
+    org: string | null,
+    words?: boolean,
+  ) => void;
+  /** (custom roles) Somebody is changing one of the words the bot reads in its instructions: whose it is, before it is saved. */
+  writes?: (req: IncomingMessage, slug: string, what: "name" | "label", text: string) => Promise<void>;
   /** (custom roles) The organization a bot is in, read before it goes. */
   orgOf?: (slug: string) => string | null;
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
@@ -424,13 +437,31 @@ export function createBotRoutes({
         (await getBot(match![1]))?.executorApproval !== "automatic"
       )
         return send(res, 403, MORE_ACCESS_REFUSED);
+      const words = (patch ?? {}) as { name?: unknown; label?: unknown };
+      if (words.name !== undefined && !plainName(words.name))
+        return send(res, 400, { error: "A name takes letters, numbers and simple punctuation.", code: "plain-name" });
+      if (words.label !== undefined && (typeof words.label !== "string" || words.label.length > MAX_LABEL))
+        return send(res, 400, { error: `Say what it does in up to ${MAX_LABEL} characters.`, code: "bad-label" });
+    }
+    const before = await getBot(match![1]);
+    for (const what of ["name", "label"] as const) {
+      const next: unknown = (patch as Record<string, unknown> | null)?.[what];
+      if (before && typeof next === "string" && next.trim() !== (before[what] ?? "").trim())
+        await writes(req, match![1], what, next);
     }
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);
     // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.
     const updated = await saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch);
     events.emit("bots", { action: "updated", slug: match![1] });
-    told(req, match![1], "changed", updated.name, orgOf(match![1]));
+    told(
+      req,
+      match![1],
+      "changed",
+      updated.name,
+      orgOf(match![1]),
+      before?.name !== updated.name || (before?.label ?? "") !== (updated.label ?? ""),
+    );
     return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? forPeople(updated) : updated);
   });
 

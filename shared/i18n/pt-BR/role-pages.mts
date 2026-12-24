@@ -23,6 +23,12 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
 
   // ---------- routines ----------
   "rolePage.error.room-read-only": "Esta rotina responde em uma sala que você só lê.",
+  "rolePage.error.hidden-secret":
+    "Este texto tem uma senha que você não vê. Tire a marca dela ou deixe o texto como está.",
+  "rolePage.error.plain-name": "Um nome usa letras, números e pontuação simples, sem aspas, colchetes nem dois-pontos.",
+  "rolePage.error.bad-label": "Diga o que ele faz em até 100 caracteres.",
+  "rolePage.error.asks-less":
+    "O dono do servidor escolheu quanto este bot pergunta. Você só pode fazer com que ele pergunte mais.",
   "rolePage.error.owners": "Esta rotina é do dono do servidor. Só ele a apaga.",
   "rolePage.error.owner-paused": "O dono do servidor pausou esta rotina. Só ele a liga de novo.",
   "rolePage.error.limit": "Um limite de gasto do bot está segurando esta rotina.",
@@ -75,6 +81,11 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleBots.saved": "{bot} salvo",
   "roleBots.level": "Quando ele pergunta",
   "roleBots.levelHint": "Você pode fazer com que ele pergunte mais. Só o dono do servidor dá acesso total.",
+  "roleBots.apps.asBefore":
+    "Os apps que este bot já tinha continuam funcionando como antes até você escolher um nível. Um app novo começa em “Ler e escrever”, pedindo aprovação antes de enviar, pagar ou apagar.",
+  "roleBots.apps.programs": "Com um limite ligado, este bot usa uma ferramenta por vez, e cada uma segue o nível dela.",
+  "roleBots.apps.off": "O dono do servidor liga os apps para um bot.",
+  "roleBots.apps.unreachable": "Os apps não responderam. Os níveis ficam como estão.",
   "roleBots.apps": "Apps e ferramentas",
   "roleBots.appsText": "O que ele lê, escreve e pergunta em cada app.",
   "roleBots.noApps": "Quem conecta os apps é um admin ou o dono do servidor.",
@@ -83,8 +94,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleBots.deleteText": "As conversas, a memória e as rotinas dele vão junto, também as do dono do servidor.",
 
   // ---------- connectors ----------
-  "roleConnectors.sub":
-    "Os apps que os bots desta organização usam. Os logins ficam no próprio app: os bots nunca veem uma senha.",
+  "roleConnectors.sub": "Os apps que os bots desta organização usam. Os bots nunca veem uma senha.",
   "roleConnectors.loading": "Lendo os apps",
   "roleConnectors.shared.title": "Estes apps são do dono do servidor",
   "roleConnectors.shared.text":

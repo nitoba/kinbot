@@ -242,6 +242,42 @@ test("an update of an install with no account changes nothing, however often it 
   }
 });
 
+test(
+  "a damaged access.json never opens an install with the app password: it stays locked until another is set",
+  posix,
+  async (t) => {
+    for (const text of ['{"password":', "null"]) {
+      const pc = await machine(t);
+      pc.ranBefore();
+      assert.equal(pc.cli("password").status, 0);
+      const file = path.join(pc.keys, "access.json");
+      writeFileSync(file, text);
+      const names = () => readdirSync(pc.keys).filter((name) => name.startsWith("access.json"));
+      for (const command of [["status"], ["status", "--json"], ["tailscale", "status"], ["tunnel", "status"]])
+        assert.equal(pc.cli(...command).status, 0, command.join(" "));
+      assert.match(pc.cli("status").stdout, /damaged.*stays locked/);
+      assert.deepEqual([names(), readFileSync(file, "utf8")], [["access.json"], text], "asking changes nothing");
+      for (let start = 0; start < 2; start++) {
+        const gateway = await pc.start();
+        const page = gateway.page();
+        assert.equal((await page.get("/api/bots")).status, 401);
+        assert.equal(await handshake(gateway.base, ""), "401");
+        assert.equal((await page.post("/api/login", { password: "typed on stdin" })).status, 401);
+        await gateway.stop();
+      }
+      assert.equal(names().length, 2, "one copy");
+      assert.equal(pc.cli("password").status, 0);
+      const gateway = await pc.start();
+      const page = gateway.page();
+      assert.equal((await page.post("/api/login", { password: "typed on stdin" })).status, 200);
+      const { checks } = (await page.get("/api/health/report?fresh=1")).body;
+      const row = checks.find((check: { id: string }) => check.id === "set-aside:access.json");
+      assert.equal(row?.needsYou, true);
+      await gateway.stop();
+    }
+  },
+);
+
 test("BOT_PASSWORD stands in for the link only while it is set", posix, async (t) => {
   const pc = await machine(t);
   let gateway = await pc.start({ BOT_PASSWORD: "from the service" });

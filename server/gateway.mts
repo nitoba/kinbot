@@ -5375,6 +5375,13 @@ const ownMemoryWire = createOwnMemoryWire({
         threadId: task.threadId ?? null,
       }),
   },
+  // The rooms only: a private chat has nobody of the owner's in it.
+  exchange: (roomId) => roomEngine.lastExchange(roomId),
+  commonOf: async (slug) => {
+    const bot = await getBot(slug);
+    return bot ? (await memoryReview.ledger.snapshot({ slug, botDir: bot.dataDir })).entries : [];
+  },
+  mask: masker.maskValue,
   changed: () => memorySnapshotsSoon(),
   send,
   readBody,

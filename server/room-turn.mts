@@ -1277,6 +1277,20 @@ export function createRoomEngine({
       return lines.slice(-40).map(formatRoomLine);
     },
 
+    /** The room's last message once it was answered, with what each bot said to it; null while one is at work, or with none. */
+    async lastExchange(roomId: string) {
+      const room = await rooms.get(roomId);
+      const turn = room?.turns.at(-1);
+      if (!room || !turn || turn.status !== "done") return null;
+      const from = Date.parse(turn.at) || 0;
+      const replies = (await readHistory(room)).flatMap((line) =>
+        line.author.kind === "bot" && (Date.parse(line.at) || 0) >= from
+          ? [{ slug: line.author.slug, text: line.text }]
+          : [],
+      );
+      return { room, turnId: turn.id, message: turn.text, replies };
+    },
+
     /** A turn that was running or queued when the gateway stopped does not resume. */
     async recover(): Promise<string[]> {
       const interrupted = await rooms.interruptRunning();

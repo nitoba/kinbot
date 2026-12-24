@@ -358,6 +358,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/MemoryTwo.tsx",
   "web/src/components/kinbot/MemoryTwoDialogs.tsx",
   "web/src/components/kinbot/MemoryTwoParts.tsx",
+  "web/src/components/kinbot/OwnMemoryLines.tsx",
   "web/src/lib/kinbot/memoryTwo.ts",
   "web/src/components/kinbot/MemoryUnjudged.tsx",
   "web/src/components/kinbot/MemoryView.tsx",

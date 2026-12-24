@@ -105,6 +105,8 @@ export const PT_MEMORY_TWO: Record<keyof typeof EN_MEMORY_TWO, string> = {
   "memTwo.failed.common.body": "Não consegui tornar comum. Ninguém mais ficou sabendo.",
   "memTwo.failed.mine": "Continua comum",
   "memTwo.failed.mine.body": "Não consegui deixar só para você. Nada mudou.",
+  "memTwo.failed.unknown": "Não sei se mudou",
+  "memTwo.failed.unknown.body": "Não consegui conferir de que lado ficou. Tente de novo para eu olhar.",
   "memTwo.already.common": "Isto já virou comum às {time}",
   "memTwo.already.mine": "Isto já ficou só com você às {time}",
   "memTwo.already.body": "Você mudou em outro aparelho. Mostro a versão mais nova.",

@@ -69,6 +69,8 @@ const UNDO_MS = 12_000;
 type Notice =
   | { kind: "did"; to: MemorySide; entries: MemoryEntry[] }
   | { kind: "failed"; to: MemorySide; entries: MemoryEntry[] }
+  /** It didn't answer, and which side they are on couldn't be read either. */
+  | { kind: "unknown"; to: MemorySide; entries: MemoryEntry[] }
   | { kind: "already"; to: MemorySide; at: string };
 export type Toolbar = React.ReactNode | ((detail: string) => React.ReactNode);
 
@@ -105,7 +107,7 @@ export function MemoryTwo({
   const [adding, setAdding] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [moving, setMoving] = useState<{ entries: MemoryEntry[]; to: MemorySide } | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [last, setNotice] = useState<Notice | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -127,11 +129,16 @@ export function MemoryTwo({
     const timer = setInterval(() => void refresh(), 1_500);
     return () => clearInterval(timer);
   }, [onItsWay, refresh]);
+  // Once the list says they are there, that is no longer in doubt.
+  const there = (to: MemorySide) => (one: MemoryEntry) =>
+    review.entries.some((entry) => entry.id === one.id && entry.side === to);
+  const notice: Notice | null =
+    last?.kind === "unknown" && last.entries.every(there(last.to)) ? { ...last, kind: "did" } : last;
   useEffect(() => {
-    if (notice?.kind !== "did") return;
+    if (last?.kind !== "did") return;
     const timer = setTimeout(() => setNotice(null), UNDO_MS);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [last]);
 
   const active = useMemo(() => review.entries.filter((entry) => entry.status === "active"), [review]);
   const pending = review.entries.filter((entry) => entry.status === "pending");
@@ -140,22 +147,22 @@ export function MemoryTwo({
   const shown = found.filter((entry) => filter === "all" || entry.side === filter);
   const searching = query.trim() !== "";
 
-  /** Has them on the other side, and says how it went. */
-  async function move(entries: MemoryEntry[], to: MemorySide, undo = false): Promise<boolean> {
+  /** Has them on the other side, and says how it went. `again`: after not knowing, so what is there already went then. */
+  async function move(entries: MemoryEntry[], to: MemorySide, { undo = false, again = false } = {}): Promise<boolean> {
+    const said = (went: MemoryEntry[]) => setNotice(undo ? null : { kind: "did", to, entries: went });
     try {
       const { moved, already } = await memoryTwoApi.move(
         slug,
         entries.map(({ id }) => id),
         to,
       );
-      const went = entries.filter(({ id }) => moved.includes(id));
+      const went = entries.filter(({ id }) => moved.includes(id) || (again && already.includes(id)));
       patch((current) => ({
         ...current,
         entries: current.entries.map((entry) => (moved.includes(entry.id) ? { ...entry, side: to } : entry)),
       }));
       const late = active.find(({ id }) => already.includes(id));
-      if (undo) setNotice(null);
-      else if (went.length) setNotice({ kind: "did", to, entries: went });
+      if (undo || went.length) said(went);
       else if (late) {
         const now = await memoryReviewApi.review(slug).catch(() => null);
         const at = now?.entries.find(({ id }) => id === late.id)?.updatedAt ?? late.updatedAt;
@@ -163,7 +170,15 @@ export function MemoryTwo({
       }
       return true;
     } catch {
-      setNotice({ kind: "failed", to, entries });
+      // It may have gone and only the answer was lost: nothing is said of who knows before the side is read again.
+      const now = await memoryReviewApi.review(slug).catch(() => null);
+      const sides = new Set(entries.map(({ id }) => now?.entries.find((entry) => entry.id === id)?.side));
+      const side = sides.size === 1 ? [...sides][0] : undefined;
+      if (side === to) {
+        said(entries);
+        return true;
+      }
+      setNotice({ kind: side ? "failed" : "unknown", to, entries });
       return false;
     } finally {
       void refresh();
@@ -352,8 +367,8 @@ export function MemoryTwo({
                 notice={notice}
                 name={name}
                 onClose={() => setNotice(null)}
-                onAgain={(again) => void move(again.entries, again.to)}
-                onUndo={(did) => void move(did.entries, did.to === "common" ? "mine" : "common", true)}
+                onAgain={(again) => void move(again.entries, again.to, { again: again.kind === "unknown" })}
+                onUndo={(did) => void move(did.entries, did.to === "common" ? "mine" : "common", { undo: true })}
               />
             )}
           </Slot>
@@ -619,7 +634,7 @@ function Said({
   name: string;
   onClose: () => void;
   onUndo: (notice: Extract<Notice, { kind: "did" }>) => void;
-  onAgain: (notice: Extract<Notice, { kind: "failed" }>) => void;
+  onAgain: (notice: Extract<Notice, { kind: "failed" | "unknown" }>) => void;
 }) {
   if (notice.kind === "already")
     return (
@@ -637,19 +652,31 @@ function Said({
         {t("memTwo.already.body")}
       </StateCard>
     );
-  if (notice.kind === "failed")
+  if (notice.kind === "failed" || notice.kind === "unknown")
     return (
       <StateCard
         icon={CircleAlertIcon}
         tone="danger"
-        title={t(notice.to === "common" ? "memTwo.failed.common" : "memTwo.failed.mine")}
+        title={t(
+          notice.kind === "unknown"
+            ? "memTwo.failed.unknown"
+            : notice.to === "common"
+              ? "memTwo.failed.common"
+              : "memTwo.failed.mine",
+        )}
         actions={
           <Pill variant="tonal" onClick={() => onAgain(notice)}>
             {t("words.tryAgain")}
           </Pill>
         }
       >
-        {t(notice.to === "common" ? "memTwo.failed.common.body" : "memTwo.failed.mine.body")}
+        {t(
+          notice.kind === "unknown"
+            ? "memTwo.failed.unknown.body"
+            : notice.to === "common"
+              ? "memTwo.failed.common.body"
+              : "memTwo.failed.mine.body",
+        )}
       </StateCard>
     );
   const { entries, to } = notice;

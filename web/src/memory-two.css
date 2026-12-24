@@ -307,8 +307,9 @@
   display: flex;
   min-width: 0;
   flex: 1;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 0 12px;
   font-size: 14px;
 }
 .mem2-marked-copy > strong {

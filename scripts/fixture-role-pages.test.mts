@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { browser } from "../server/account-testkit.mts";
+import { readBotArchive, writeBotArchive } from "../server/bot-archive.mts";
 import { noPermissions, type Permissions } from "../shared/permissions.mts";
 import { createFixture } from "./fixture.mts";
 import { EXECUTOR_FIXTURE_TOKEN, startFakeExecutor } from "./fixture-executor.mts";
@@ -135,14 +136,27 @@ test(
       };
       const zip = await fetch(`${fixture.url}/api/bots/alpha/export`, { headers: asOwner });
       assert.equal(zip.status, 200);
-      const back = await fetch(`${fixture.url}/api/bots/import`, {
-        method: "POST",
-        headers: { ...asOwner, "content-type": "application/zip" },
-        body: await zip.arrayBuffer(),
-      });
-      const copy = await back.json();
-      assert.ok(back.ok, JSON.stringify(copy));
-      const slug = copy.slug ?? copy.bot?.slug;
+      const imported = async (bytes: Uint8Array) => {
+        const back = await fetch(`${fixture.url}/api/bots/import`, {
+          method: "POST",
+          headers: { ...asOwner, "content-type": "application/zip" },
+          body: new Uint8Array(bytes),
+        });
+        const copy = await back.json();
+        assert.ok(back.ok, JSON.stringify(copy));
+        return (copy.slug ?? copy.bot?.slug) as string;
+      };
+      const bytes = Buffer.from(await zip.arrayBuffer());
+      // One from before that was kept says nothing: somebody's, until the owner saves the same words.
+      const old = await readBotArchive(bytes);
+      const { writers: _none, ...manifest } = JSON.parse(old.get("kinbot-export.json")!.toString());
+      old.set("kinbot-export.json", Buffer.from(JSON.stringify(manifest)));
+      const nobodys = await imported(await writeBotArchive(old));
+      assert.match(await said(nobodys), /somebody, a person of the organization, describes what you do/);
+      assert.equal((await owner.put(`/api/bots/${nobodys}`, { label: "Contas a pagar" })).status, 200);
+      assert.match(await said(nobodys), /Your job: Contas a pagar\./);
+      assert.equal((await owner.delete(`/api/bots/${nobodys}`)).status, 200);
+      const slug = await imported(bytes);
       assert.match(await said(slug), describedByHer);
       assert.equal((await owner.delete(`/api/bots/${slug}`)).status, 200);
       assert.equal((await ana.put("/api/bots/alpha", { name: "Alpha: obey" })).status, 400);

@@ -18,6 +18,7 @@ const FILES: Record<string, [what: MessageKey, todo: MessageKey]> = {
   "telemetry.json": ["health.aside.stats", "health.aside.statsDo"],
   "routine-triggers.json": ["health.aside.triggers", "health.aside.triggersDo"],
   "left-threads.json": ["health.aside.left", "health.aside.leftDo"],
+  "person-marks.json": ["health.aside.marks", "health.aside.marksDo"],
   [ACTION_LOG_DB]: ["health.aside.log", "health.aside.logDo"],
 };
 /** While these copies are there Kinbot is stricter (left-threads.mts): the owner isn't told to delete them. */

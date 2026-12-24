@@ -270,3 +270,69 @@ test("a memory in two parts stays on its computer: neither given nor taken, by t
     }
   }
 });
+
+test("a computer linked after the split is given the bot's instructions once, as everybody may read them", async () => {
+  for (const older of [false, true])
+    for (const asks of ["a", "c"] as const) {
+      if (older && asks === "c") continue; // an older one takes only what the manifest lists, so this one hands it over
+      const [a, c] = [await makeNode("node-kept-"), await makeNode("node-late-")];
+      try {
+        const nodes: Record<string, ReturnType<typeof createNodeSync>> = {};
+        const bridge =
+          (to: string) =>
+          async (url: string, init: RequestInit = {}) => {
+            const [at, node] = [new URL(url), nodes[to]!];
+            if (at.pathname.endsWith("/manifest"))
+              return Response.json({
+                files: await node.manifest(),
+                ...(older ? {} : { apart: await node.apartHere(), offers: await node.offers() }),
+              });
+            if (init.method !== "PUT") {
+              const file = await node.readSyncFile(at.searchParams.get("path")!);
+              return file ? new Response(new Uint8Array(file.bytes)) : new Response("", { status: 404 });
+            }
+            const { path: rel, contentBase64, mtimeMs, epoch, first } = JSON.parse(String(init.body));
+            const bytes = Buffer.from(contentBase64, "base64");
+            const how = older ? {} : { first };
+            return Response.json({ applied: await node.applyIncomingFile(rel, bytes, mtimeMs, epoch, how) });
+          };
+        let ready = false;
+        nodes.a = createNodeSync({
+          botsRoot: a.root,
+          ...a,
+          fetcher: bridge("c") as never,
+          apart: (slug) => slug === "ops",
+          offer: async (_slug, text) => (ready ? text.replace("PRIVATE", "common") : null),
+        });
+        nodes.c = createNodeSync({ botsRoot: c.root, ...c, fetcher: bridge("a") as never });
+        const sync = () => nodes[asks]!.syncWithPeer(peer(asks === "a" ? "c" : "a"));
+        await mkdir(path.join(a.root, "ops", ".bot"), { recursive: true });
+        await writeFile(path.join(a.root, "ops", "AGENTS.md"), "Be kind. PRIVATE\n");
+        await sync();
+        assert.equal(
+          await stat(path.join(c.root, "ops")).catch(() => null),
+          null,
+          "with no bot there is nothing to give",
+        );
+        await mkdir(path.join(a.root, "ops", "memory"), { recursive: true });
+        await writeFile(path.join(a.root, "ops", "memory", "MEMORY.md"), "- common\n");
+        await writeFile(path.join(a.root, "ops", ".bot", "bot.json"), JSON.stringify({ name: "Ops" }));
+        ready = true;
+        await sync();
+        const file = path.join(c.root, "ops", "AGENTS.md");
+        assert.equal(await readFile(file, "utf8"), "Be kind. common\n");
+        assert.match(await readFile(path.join(c.root, "ops", ".bot", "bot.json"), "utf8"), /Ops/);
+        await assert.rejects(readFile(path.join(c.root, "ops", "memory", "MEMORY.md")), "the memory still stays");
+        // Its own from then on.
+        await writeFile(file, "Mine now\n");
+        const past = new Date(Date.now() - 1_000_000);
+        await utimes(file, past, past);
+        await sync();
+        assert.equal(await readFile(file, "utf8"), "Mine now\n");
+        assert.equal(await readFile(path.join(a.root, "ops", "AGENTS.md"), "utf8"), "Be kind. PRIVATE\n");
+      } finally {
+        await rm(a.root, { recursive: true });
+        await rm(c.root, { recursive: true });
+      }
+    }
+});

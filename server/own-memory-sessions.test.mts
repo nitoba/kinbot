@@ -2,10 +2,14 @@
 // Claude: a conversation with people finds none of it but what `AGENTS.md` says to everybody, and one of the owner's has a key of its own.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { findBinary } from "./binaries.mts";
+import { writeContextSnapshot } from "./bot-placement.mts";
+import { createNodeSync } from "./node-sync.mts";
+import { writeOver } from "./safe-write.mts";
+import { createWriteOver } from "./written-over.mts";
 import { isolatedBot, type ScriptedCall } from "./fake-claude-api.mts";
 import { bwrapStatus } from "./isolation.mts";
 import { OWN_MEMORY_METHOD } from "./isolation-guard.mts";
@@ -85,6 +89,44 @@ test(
     });
     assert.match(out, /Be kind[\s\S]*---[\s\S]*COMMON one/, said);
     assert.doesNotMatch(out, /SECRET/);
+  },
+);
+
+test(
+  "the owner's last words stay hidden in a session that was open before they were written",
+  needsBwrap,
+  async (t) => {
+    const l = await install(t, () => false);
+    ownersConversations(l.plan, ["t-owner"]);
+    const file = path.join(l.bot, ".bot", "last-context.md");
+    assert.ok(!existsSync(file));
+    writeOver(createWriteOver({ which: (one) => one === file, keep: path.join(l.home, "saves") }));
+    t.after(() => writeOver(null));
+    const look = "cat .bot/last-context.md; grep -rs SECRET .bot";
+    const running = l.start(
+      `touch ready; n=0; while [ ! -e go ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done; ${look}; echo done`,
+      {
+        thread: "t-people",
+      },
+    );
+    while (!existsSync(path.join(l.bot, "ready"))) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(statSync(file).size, 0);
+    assert.ok(statSync(file).mtimeMs < Date.parse("2000-01-01"), "older than any another computer has");
+    await writeContextSnapshot(l.bot, "You: SECRET one");
+    await writeContextSnapshot(l.bot, "You: SECRET two, and longer");
+    const sync = createNodeSync({
+      botsRoot: path.dirname(l.bot),
+      appDir: path.join(l.home, "app"),
+      vaultFile: path.join(l.home, "v"),
+      vaultKeyFile: path.join(l.home, "k"),
+      sessionSecretFile: path.join(l.home, "s"),
+    });
+    const theirs = Buffer.from("You: SECRET three");
+    assert.equal(await sync.applyIncomingFile("alpha/.bot/last-context.md", theirs, Date.now() + 60_000), true);
+    assert.match(readFileSync(file, "utf8"), /SECRET three/);
+    writeFileSync(path.join(l.bot, "go"), "");
+    const { out, said } = await running;
+    assert.equal(out.trim(), "done", said);
   },
 );
 

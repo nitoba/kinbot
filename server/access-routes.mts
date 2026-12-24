@@ -27,6 +27,11 @@ const ASKS_LESS = {
   error: "The server's owner set how much this bot asks. You can only make it ask more.",
   code: "asks-less",
 };
+// A 502 means the level was saved and only T3 refused part of it; a 404 or 409 saved nothing, nor did a 503 of the marks.
+const kept = (error: unknown) => {
+  const { status, code } = error as { status?: number; code?: string };
+  return status !== 404 && status !== 409 && code !== "marks";
+};
 const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access$/;
 const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/;
 const THREAD_ENSURE_ROUTE = /^\/api\/access\/threads\/([^/]+)\/ensure$/;
@@ -60,7 +65,7 @@ export function createAccessRoutes({
    * alone: no route here ensures, reopens or adopts it (404), so an admin's `chat.manage` never reaches one.
    */
   privateThread?: (threadId: string) => Promise<boolean>;
-  marks: Pick<PersonMarks, "ownersLevel" | "levelSet">;
+  marks: Pick<PersonMarks, "ownersLevel" | "changingLevel">;
   /** The bot's own level now; null: it follows the default. */
   levelOf: (slug: string) => Promise<AccessLevel | null>;
 }) {
@@ -139,7 +144,8 @@ export function createAccessRoutes({
         return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
       const usual = await defaultLevel();
       const person = askedByPerson(req);
-      const owners = person ? marks.ownersLevel(slug, await levelOf(slug)) : null;
+      const from = await levelOf(slug);
+      const owners = person ? marks.ownersLevel(slug, from) : null;
       if (person) {
         const asked = parseAccessLevel(level) ?? usual;
         // The owner's own choice given back, "follow the default" included: a level of its own would outlive a stricter default.
@@ -147,13 +153,15 @@ export function createAccessRoutes({
         else if (level === null || !asksMore(asked, owners ?? usual)) return (send(res, 403, ASKS_LESS, noStore), true);
       }
       try {
-        const next = parseAccessLevel(level) ?? null;
-        await marks.levelSet(slug, person ? owners : next, next);
-        await reconciler.setLevel(slug, level, { confirmFullAccess: body.confirmFullAccess === true });
+        await marks.changingLevel(
+          slug,
+          { person, from, to: parseAccessLevel(level) ?? null },
+          () => levelOf(slug),
+          kept,
+          () => reconciler.setLevel(slug, level, { confirmFullAccess: body.confirmFullAccess === true }),
+        );
       } catch (error) {
-        // A 502 means the level was saved and only T3 refused part of it; a 404 or 409 saved nothing.
-        const status = (error as { status?: number }).status;
-        if (status !== 404 && status !== 409) {
+        if (kept(error)) {
           changed(slug);
           told(req, slug, parseAccessLevel(level) ?? null);
         }

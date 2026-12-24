@@ -84,6 +84,7 @@ export const EN_ROLE_PAGES = {
   "roleBots.noApps": "An admin or the server owner connects the apps.",
   "roleBots.danger": "Delete",
   "roleBots.delete": "Delete {bot}",
+  "roleBots.deleteOwners": "What the server owner has with it goes too.",
   "roleBots.deleteText": "Its chats, memory and routines go with it, the server owner's too.",
 
   // ---------- connectors ----------

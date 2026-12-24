@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
+import { routinePrompt } from "../../server/person-words.mts";
+import { mergeTasks } from "../src/lib/remoteTasks.ts";
 import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -544,6 +546,28 @@ test("changing the model of a routine that has its own conversation changes that
   assert.equal(upsert.threadId, "routine-thread");
   assert.equal(upsert.threadMode, "fresh_session");
   assert.deepEqual(upsert.modelSelection, next);
+});
+test("somebody else's routine is shown as they wrote it; the line that says so goes back unless the owner changes the words", async () => {
+  const framed = routinePrompt("Resuma o dia", "Ana", null);
+  const list = mergeTasks([], undefined, [{ ...original, prompt: framed } as any]);
+  const [task] = list;
+  assert.equal(task.prompt, "Resuma o dia");
+  useApp.setState({ tasks: list });
+  transport = async (tag, payload) => ({ task: { ...original, ...payload } });
+  const save = async (prompt, title = task.title) => {
+    calls.length = 0;
+    const saved = await r.saveRoutine(
+      r.routineInput({ task, bot, title, prompt, schedule: task.schedule, commandId: "c" }),
+    );
+    return [calls.find((c) => c.tag === "scheduledTasks.upsert").payload.prompt, saved.prompt];
+  };
+  assert.deepEqual(
+    await save("Resuma o dia", "Outro nome"),
+    [framed, "Resuma o dia"],
+    "a new name keeps whose words they are",
+  );
+  assert.deepEqual(await save("Resuma a semana"), ["Resuma a semana", "Resuma a semana"], "the owner's words now");
+  assert.deepEqual(await save("Resuma o dia"), ["Resuma o dia", "Resuma o dia"], "and they stay the owner's");
 });
 test("routines T3 starts a thread for just save the model", async () => {
   const next = { instanceId: "pi", model: "cheap", options: [] };

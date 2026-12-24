@@ -85,6 +85,26 @@ export type OfferRefusal =
   | { reason: "off" | "waiting" | "full" | "declined" | "quiet" }
   | { reason: "ask"; declined: { id: string; title: string; when: string }[] };
 
+/** An offer as the file should hold it; anything else in it is left out. */
+const valid = (one: SkillOffer | null) =>
+  Boolean(
+    one &&
+    typeof one.id === "string" &&
+    STATES.has(one.state) &&
+    typeof one.bot?.slug === "string" &&
+    typeof one.hash === "string" &&
+    Array.isArray(one.text?.steps) &&
+    Array.isArray(one.sources) &&
+    Array.isArray(one.outside) &&
+    Array.isArray(one.learned),
+  );
+const workOf = (offer: Pick<SkillOffer, "text" | "gist">): Work => ({
+  title: offer.text.title,
+  when: offer.text.when,
+  gist: offer.gist,
+});
+const refused = (refusal: OfferRefusal) => ({ refused: refusal });
+
 export function createSkillOffers({
   file,
   beforeWrite = () => {},
@@ -133,18 +153,6 @@ export function createSkillOffers({
           cause: error,
         });
     }
-    const valid = (one: SkillOffer | null) =>
-      Boolean(
-        one &&
-        typeof one.id === "string" &&
-        STATES.has(one.state) &&
-        typeof one.bot?.slug === "string" &&
-        typeof one.hash === "string" &&
-        Array.isArray(one.text?.steps) &&
-        Array.isArray(one.sources) &&
-        Array.isArray(one.outside) &&
-        Array.isArray(one.learned),
-      );
     return (state = {
       version: 1,
       offers: (Array.isArray(parsed?.offers) ? parsed.offers : []).filter(valid),
@@ -186,12 +194,6 @@ export function createSkillOffers({
     return offer;
   }
 
-  const workOf = (offer: Pick<SkillOffer, "text" | "gist">): Work => ({
-    title: offer.text.title,
-    when: offer.text.when,
-    gist: offer.gist,
-  });
-
   /** A name for the skill that is free in this bot. */
   async function freeName(slug: string, title: string): Promise<string> {
     const base = skillNameOf(title);
@@ -214,7 +216,6 @@ export function createSkillOffers({
     ): Promise<{ offer: SkillOffer } | { refused: OfferRefusal }> =>
       exclusive(async () => {
         const { offers, off } = await current();
-        const refused = (refusal: OfferRefusal) => ({ refused: refusal });
         if (off.includes(wanted.bot.slug)) return refused({ reason: "off" });
         const own = offers.filter((one) => one.bot.slug === wanted.bot.slug);
         if (own.some((one) => one.state === "open")) return refused({ reason: "waiting" });

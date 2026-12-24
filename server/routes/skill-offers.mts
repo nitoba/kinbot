@@ -12,6 +12,8 @@ import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 
 export const SKILL_OFFER_ROUTE = /^\/api\/skill-offers\/([0-9a-f-]{36})(?:\/(accept|decline|reopen|undo))?$/u;
 
+const bad = (message: string) => Object.assign(new Error(message), { status: 400 });
+
 export function createSkillOfferRoutes({
   offers,
   isOwner,
@@ -46,7 +48,6 @@ export function createSkillOfferRoutes({
         return send(res, status, { error: message, ...(code ? { code } : {}) }, noStore);
       }
     };
-  const bad = (message: string) => Object.assign(new Error(message), { status: 400 });
 
   router.get(
     "/api/skill-offers",

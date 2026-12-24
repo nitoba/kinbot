@@ -90,7 +90,14 @@ export function cleanSkillText(value: unknown): SkillText {
 export type SkillTextProblem = "title" | "when" | "steps" | "step" | "hidden" | "runs" | "fence";
 
 // Characters that draw nothing: a person can't see them, and a model reads them (zero-width, soft hyphen, tags, fillers).
-const UNSEEN = /[­͏ᅟᅠ឴឵᠋-᠏​‌⁠-⁤⁪-⁯ㅤ︀-︎﻿ﾠ￹-￼]|[\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u;
+const UNSEEN = new RegExp(
+  [
+    "[\\u00ad\\u034f\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b\\u200c\\u2060-\\u2064\\u206a-\\u206f\\u3164]",
+    "[\\ufe00-\\ufe0e\\ufeff\\uffa0\\ufff9-\\ufffc]",
+    "[\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}]",
+  ].join("|"),
+  "u",
+);
 /**
  * What an agent does something with when it opens a skill, before any model reads it: Claude Code runs a command written as
  * !`command` or in a ```! block, and puts a file named with @ in the text. A skill made here is words only.

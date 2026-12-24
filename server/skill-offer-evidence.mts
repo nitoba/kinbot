@@ -37,6 +37,15 @@ const MAX_OUTSIDE = 6;
 /** A title as the bot meant it: what it copied from its prompt may carry marks there (prompt-words.mts). */
 const said = (title: unknown) => unquiet(typeof title === "string" ? title : "").trim();
 
+/** One line for each thing it came from, what is known before what isn't. */
+function distinct(found: OfferOutside[]): OfferOutside[] {
+  const seen = new Map<string, OfferOutside>();
+  for (const one of found) seen.set(`${one.kind}|${one.label}`, one);
+  const known = [...seen.values()].filter((one) => one.kind !== "unknown" && one.kind !== "other");
+  const rest = [...seen.values()].filter((one) => !known.includes(one));
+  return [...known, ...rest].slice(0, MAX_OUTSIDE);
+}
+
 export function createOfferEvidence({
   threadsNow,
   projection,
@@ -148,14 +157,5 @@ export function createOfferEvidence({
       return (await readers(room).catch(() => null))?.length !== 0;
     }
   };
-
-  /** One line for each thing it came from, what is known before what isn't. */
-  function distinct(found: OfferOutside[]): OfferOutside[] {
-    const seen = new Map<string, OfferOutside>();
-    for (const one of found) seen.set(`${one.kind}|${one.label}`, one);
-    const known = [...seen.values()].filter((one) => one.kind !== "unknown" && one.kind !== "other");
-    const rest = [...seen.values()].filter((one) => !known.includes(one));
-    return [...known, ...rest].slice(0, MAX_OUTSIDE);
-  }
 }
 export type OfferEvidence = ReturnType<typeof createOfferEvidence>;

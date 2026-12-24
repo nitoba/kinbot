@@ -14,6 +14,23 @@ import { parseFrontmatter, readText } from "./skills-tree.mts";
 
 const MAX_LOOKED = 200;
 
+const homes = (root: string, name = "") => SKILL_FOLDERS.map((folder) => path.join(root, folder, name));
+
+/** The bot's own skill of that name when it is only words (one SKILL.md with no permission in it), else null. */
+async function onlyWords(root: string, name: string) {
+  let text: string | null = null;
+  for (const dir of homes(root, name)) {
+    const files = await readdir(dir).catch(() => []);
+    if (files.some((file) => file !== "SKILL.md")) return null;
+    text ??= await readText(dir, "SKILL.md");
+  }
+  if (text === null) return null;
+  const { meta, body } = parseFrontmatter(text);
+  if (meta.invalid || meta.hooks || meta.allowedTools) return null;
+  const heading = /^#\s+(.{1,80})$/mu.exec(body)?.[1]?.trim();
+  return { title: heading || name.replaceAll("-", " "), when: meta.description ?? "" };
+}
+
 export function createOfferSkills({
   bot: botOf,
   changes,
@@ -35,22 +52,6 @@ export function createOfferSkills({
     const bot = await botOf(slug);
     if (!bot) throw Object.assign(new Error("Bot not found"), { status: 404 });
     return bot;
-  }
-  const homes = (root: string, name = "") => SKILL_FOLDERS.map((folder) => path.join(root, folder, name));
-
-  /** The bot's own skill of that name when it is only words (one SKILL.md with no permission in it), else null. */
-  async function onlyWords(root: string, name: string) {
-    let text: string | null = null;
-    for (const dir of homes(root, name)) {
-      const files = await readdir(dir).catch(() => []);
-      if (files.some((file) => file !== "SKILL.md")) return null;
-      text ??= await readText(dir, "SKILL.md");
-    }
-    if (text === null) return null;
-    const { meta, body } = parseFrontmatter(text);
-    if (meta.invalid || meta.hooks || meta.allowedTools) return null;
-    const heading = /^#\s+(.{1,80})$/mu.exec(body)?.[1]?.trim();
-    return { title: heading || name.replaceAll("-", " "), when: meta.description ?? "" };
   }
 
   return {

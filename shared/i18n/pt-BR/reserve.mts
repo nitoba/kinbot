@@ -23,6 +23,10 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.plan.paid": "Pago por uso, até {limit} por mês.",
   "reserve.plan.gone": "O {model} não está mais disponível. Os bots esperam o plano voltar.",
   "reserve.plan.signIn": "O {name} pediu para entrar de novo. Os bots esperam o plano voltar.",
+  "reserve.hold": "A mensagem não foi enviada: este bot está trocando de modelo. Tente de novo daqui a pouco.",
+  "reserve.plan.noMeter":
+    "{name} é pago por uso e não diz quanto gasta enquanto responde, então um limite não seguraria. Escolha outro.",
+  "reserve.pick.noMeter": "Pago por uso, e um limite não seguraria",
   "reserve.plan.isolation":
     "Seus bots estão isolados, e o isolamento não cobre esta conta. Escolha outra conta do Claude.",
   "reserve.bots.count":

@@ -21,6 +21,10 @@ export const EN_RESERVE = {
   "reserve.plan.paid": "Paid by use, up to {limit} a month.",
   "reserve.plan.gone": "{model} isn't available any more. The bots wait for the plan.",
   "reserve.plan.signIn": "{name} asks you to sign in again. The bots wait for the plan.",
+  "reserve.hold": "It wasn't sent: this bot is changing models. Try again in a moment.",
+  "reserve.plan.noMeter":
+    "{name} is paid by use and doesn't say what it spends while it answers, so a limit wouldn't hold it. Choose another.",
+  "reserve.pick.noMeter": "Paid by use, and a limit wouldn't hold it",
   "reserve.plan.isolation":
     "Your bots are isolated, and that doesn't cover this account. Choose another Claude account.",
   "reserve.bots.count":

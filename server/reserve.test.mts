@@ -932,7 +932,11 @@ test("P1: 'Go back now' and a model picked by hand owe the same note", async (t)
   w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: GPT }];
   await w.reserve.goBack("t1");
   assert.equal(notes(w).length, 0, "with the next message");
-  assert.equal((await w.reserve.view()).threads.t1?.owes, true, "the app knows to ask first, also with this turned off");
+  assert.equal(
+    (await w.reserve.view()).threads.t1?.owes,
+    true,
+    "the app knows to ask first, also with this turned off",
+  );
   await w.reserve.beforeAnswer("t1");
   await w.reserve.beforeWork("t1");
   assert.deepEqual(notes(w)[0]![1].model, OPUS);

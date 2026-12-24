@@ -30,6 +30,7 @@ import {
   rulesOf,
   useApprovalRules,
 } from "../../lib/kinbot/approvalRules";
+import { useMayOpenSection } from "../../lib/kinbot/people/personStore";
 import { openSettings, toast, useApp } from "../../store";
 import { amountText } from "./CallApprovalCard";
 import { AppIcon } from "../AppIcon";
@@ -278,7 +279,7 @@ function State({
  */
 function OldRules({ slug }: { slug: string }) {
   const rules = useApprovalRules((state) => rulesOf(state, slug)).filter((rule) => rule.effect === "allow");
-  useEffect(() => void loadApprovalRules(), []);
+  useEffect(() => void loadApprovalRules(slug), [slug]);
   if (!rules.length) return null;
   return (
     <section className="kin-ta-app kin-ta-old" aria-label={t("tools.oldRules.title")}>
@@ -310,8 +311,15 @@ function OldRules({ slug }: { slug: string }) {
   );
 }
 
-export function BotAppsPage({ slug }: { slug: string }) {
+export function BotAppsPage({
+  slug,
+  onBack,
+}: {
+  slug: string;
+  /** Where the way back leads; without it, to the bots. */ onBack?: () => void;
+}) {
   const bot = useApp((state) => state.bots[slug]);
+  const mayConnect = useMayOpenSection("connectors");
   const [view, setView] = useState<ToolAccessView | null>(null);
   const [error, setError] = useState<{ locked: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -478,9 +486,11 @@ export function BotAppsPage({ slug }: { slug: string }) {
               icon={<UnplugIcon size={20} />}
               title={t("tools.disconnected", { app: app.name })}
               action={
-                <Pill variant="primary" onClick={() => openSettings("connectors")}>
-                  {t("tools.reconnect")}
-                </Pill>
+                mayConnect && (
+                  <Pill variant="primary" onClick={() => openSettings("connectors")}>
+                    {t("tools.reconnect")}
+                  </Pill>
+                )
               }
             >
               {t("tools.disconnectedText")}
@@ -524,12 +534,14 @@ export function BotAppsPage({ slug }: { slug: string }) {
             <Empty
               title={t("tools.empty.title")}
               action={
-                <Pill variant="primary" onClick={() => openSettings("connectors")}>
-                  {t("tools.empty.action")}
-                </Pill>
+                mayConnect && (
+                  <Pill variant="primary" onClick={() => openSettings("connectors")}>
+                    {t("tools.empty.action")}
+                  </Pill>
+                )
               }
             >
-              {t("tools.empty.text")}
+              {t(mayConnect ? "tools.empty.text" : "roleBots.noApps")}
             </Empty>
           </Card>
         )}
@@ -558,12 +570,12 @@ export function BotAppsPage({ slug }: { slug: string }) {
   return (
     <div className="kin-ta" data-kin-trusted="">
       <nav aria-label={t("tools.breadcrumb")} className="kin-ta-crumbs">
-        <button type="button" onClick={() => openSettings("bots")}>
+        <button type="button" onClick={onBack ?? (() => openSettings("bots"))}>
           <ChevronLeftIcon size={15} aria-hidden="true" />
-          {t("tools.bots")}
+          {onBack ? (bot?.name ?? slug) : t("tools.bots")}
         </button>
         <span aria-hidden="true">›</span>
-        <span>{bot?.name ?? slug}</span>
+        <span>{onBack ? t("tools.title") : (bot?.name ?? slug)}</span>
       </nav>
       <h1 className="kin-ta-title">{t("tools.title")}</h1>
       <p className="kin-ta-sub">{t("tools.sub")}</p>

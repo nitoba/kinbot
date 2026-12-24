@@ -47,6 +47,7 @@ export type OrgAction =
   | "room.manage" // make, change and delete rooms
   | "events.listen"
   | "bot.avatar"
+  | "bot.list" // (stage 4) the bots a role manages: the handler keeps the list to them
   | "bot.manage" // a bot's settings, access, export, token; making bots
   | "bot.delete" // (stage 4) deleting a bot: its own permission, inside managing it
   | "chat.manage" // a bot's own chats and conversations
@@ -87,6 +88,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "room.manage": "admin",
   "events.listen": "visitor",
   "bot.avatar": "visitor",
+  "bot.list": "admin",
   "bot.manage": "admin",
   "bot.delete": "admin",
   "chat.manage": "admin",
@@ -121,6 +123,7 @@ export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
   "room.manage": ["org.settings"],
   "events.listen": null,
   "bot.avatar": null,
+  "bot.list": ["bots.manage"],
   "bot.manage": ["bots.manage"],
   "bot.delete": ["bots.delete"],
   "chat.manage": ["bots.manage"],

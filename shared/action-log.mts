@@ -14,6 +14,7 @@ export const LOG_CATEGORIES = [
   "privacy",
   "vault",
   "connections",
+  "bots",
   "routines",
   "organization",
 ] as const;
@@ -61,8 +62,13 @@ export type LogDetails = {
   tool?: string;
   level?: "none" | "read" | "write" | "custom" | "no" | "ask" | "yes" | "before";
   site?: string;
+  /** A bot's access level as it was set; `default`: it follows the one of every bot. */
+  access?: LogAccess;
 };
 export type LogDetailKey = keyof LogDetails;
+
+export const LOG_ACCESS = ["ask-first", "auto-review", "full-access", "default"] as const;
+export type LogAccess = (typeof LOG_ACCESS)[number];
 
 export const LOG_WHAT = ["command", "file-change", "file-read", "permission", "mcp-elicitation", "other"] as const;
 export type LogWhat = (typeof LOG_WHAT)[number];
@@ -114,6 +120,11 @@ export const LOG_KINDS = {
   "vault.asks-reset": { category: "vault", details: [] },
   "connection.connected": { category: "connections", details: ["connection"] },
   "connection.disconnected": { category: "connections", details: ["connection"] },
+  // A bot's name, face or label; its level; its "Always" and "Never" rules; the bot itself.
+  "bot.changed": { category: "bots", details: ["bot"] },
+  "bot.level": { category: "bots", details: ["bot", "access"] },
+  "bot.rules": { category: "bots", details: ["bot"] },
+  "bot.deleted": { category: "bots", details: ["bot"] },
   "routine.created": { category: "routines", details: ["bot"] },
   "routine.changed": { category: "routines", details: ["bot", "on"] },
   "routine.taken-over": { category: "routines", details: ["bot"] },

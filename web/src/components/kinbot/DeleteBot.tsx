@@ -7,6 +7,7 @@ import { Avatar } from "../Avatar";
 import { ReleaseBotDialog } from "../NewBotDialog";
 import { Modal, Pill } from "../ui";
 import { deleteBot, openDialog, toast, updateBot, useApp } from "../../store";
+import { useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
 import { ModalFooter } from "./ModalFooter";
 import { t } from "../../lib/i18n";
 
@@ -36,6 +37,8 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
   const close = () => {
     if (!busy) openDialog(null);
   };
+  // Hiding it instead takes it from the server owner's list too: theirs to do.
+  const mayArchive = !useServerOwnerOnly();
   if (!bot) return null;
   if (bot.adopted) return <ReleaseBotDialog slug={slug} />;
   const ready = confirmsDelete(typed, bot.name);
@@ -125,10 +128,16 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
             />
           </label>
         </div>
-        <ModalFooter className="kin-delete-foot" note={t("deleteBot.prefer")}>
-          <Pill variant="soft" disabled={busy} onClick={() => void archive()}>
-            {t("deleteBot.archiveInstead")}
-          </Pill>
+        <ModalFooter className="kin-delete-foot" note={mayArchive ? t("deleteBot.prefer") : undefined}>
+          {mayArchive ? (
+            <Pill variant="soft" disabled={busy} onClick={() => void archive()}>
+              {t("deleteBot.archiveInstead")}
+            </Pill>
+          ) : (
+            <Pill variant="soft" disabled={busy} onClick={close}>
+              {t("botsPage.cancel")}
+            </Pill>
+          )}
           <Pill variant="danger" type="submit" loading={busy} disabled={!ready}>
             <TrashIcon size={14} aria-hidden="true" /> {t("words.delete")}
           </Pill>

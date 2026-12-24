@@ -9,6 +9,7 @@ import {
 } from "../../../../../shared/action-log.mts";
 import type { MessageKey, Params } from "../../../../../shared/i18n/index.mts";
 import { fmt, t } from "../../i18n.ts";
+import { accessLabel } from "../accessWords.ts";
 import { formatUsd } from "../spend.ts";
 
 export const PERIODS = ["7", "30", "90", "all"] as const;
@@ -242,6 +243,16 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
         name: named(name, "orgLog.anApp"),
       });
     }
+    case "bot.changed":
+      return say("orgLog.bot.changed", { bot });
+    case "bot.rules":
+      return say("orgLog.bot.rules", { bot });
+    case "bot.deleted":
+      return say("orgLog.bot.deleted", { bot });
+    case "bot.level":
+      return !details.access || details.access === "default"
+        ? say("orgLog.bot.levelDefault", { bot })
+        : say("orgLog.bot.level", { bot, level: accessLabel(details.access) });
     case "routine.taken-over":
       return say("orgLog.routine.takenOver", { bot });
     case "routine.created":

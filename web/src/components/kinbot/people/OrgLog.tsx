@@ -10,6 +10,7 @@ import {
   KeyRoundIcon,
   LinkIcon,
   LockIcon,
+  BotIcon,
   PlugIcon,
   RepeatIcon,
   ShieldIcon,
@@ -60,6 +61,7 @@ const KIND_ICON: Record<LogCategory, IconComponent> = {
   privacy: LockIcon,
   vault: KeyRoundIcon,
   connections: PlugIcon,
+  bots: BotIcon,
   routines: RepeatIcon,
   organization: BriefcaseBusinessIcon,
 };

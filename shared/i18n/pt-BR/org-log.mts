@@ -41,6 +41,7 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.kind.privacy": "Conversas a sós e salas",
   "orgLog.kind.vault": "Cofre",
   "orgLog.kind.connections": "Conectores",
+  "orgLog.kind.bots": "Bots",
   "orgLog.kind.routines": "Rotinas",
   "orgLog.kind.organization": "Organização",
 
@@ -131,6 +132,11 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.routine.ownResumed": "{actor} religou uma das próprias rotinas",
   "orgLog.routine.ownDeleted": "{actor} apagou uma das próprias rotinas",
 
+  "orgLog.bot.changed": "{actor} mudou a aparência de {bot}",
+  "orgLog.bot.level": "{actor} pôs {bot} em {level}",
+  "orgLog.bot.levelDefault": "{actor} voltou {bot} ao nível de acesso padrão",
+  "orgLog.bot.rules": "{actor} mudou o que {bot} pode sempre ou nunca fazer",
+  "orgLog.bot.deleted": "{actor} apagou o bot {bot}",
   "orgLog.org.created": "{actor} criou a organização",
   "orgLog.org.name": "{actor} mudou o nome da organização",
   "orgLog.org.color": "{actor} mudou a cor da organização",

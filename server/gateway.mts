@@ -333,6 +333,8 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import type { LogAccess } from "../shared/action-log.mts";
+import { createRoleBots } from "./role-bots.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
@@ -537,7 +539,7 @@ import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } 
 import { createExpiryWarner } from "./approval-expiry.mts";
 import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./approval-enforcer.mts";
 import { hasNever, hasNeverOnCommands } from "../shared/approval-rules.mts";
-import { botsOnDefault, effectiveAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
+import { botsOnDefault, effectiveAccessLevel, parseAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
 import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts";
 import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
@@ -1609,6 +1611,18 @@ const actionLogWire = createActionLogWire({
         .catch((error) => console.error("routine authors:", (error as Error).message));
   },
 });
+/** (custom roles) What somebody changed of a bot, in its organization's log. */
+function noteBot(
+  req: IncomingMessage,
+  slug: string,
+  kind: "bot.level" | "bot.rules",
+  details: { access?: LogAccess } = {},
+) {
+  actionLogWire.note(req, organizationsLink.store()?.botOrganization(slug), {
+    kind,
+    details: { bot: botNames.get(slug) ?? slug, ...details },
+  });
+}
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
 if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
@@ -5426,6 +5440,7 @@ async function rejudgeApprovals() {
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }
 const approvalRuleRoutes = createApprovalRuleRoutes({
+  told: (req, slug) => noteBot(req, slug, "bot.rules"),
   store: approvalRules,
   decisions: approvalDecisions,
   send,
@@ -5569,6 +5584,7 @@ const accessRoutes = createAccessRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
+  told: (req, slug, level) => noteBot(req, slug, "bot.level", { access: level ?? "default" }),
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
   // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
   privateThread: async (threadId) =>
@@ -6985,6 +7001,9 @@ const botRoutes = () =>
   (cachedBotRoutes ??= createBotRoutes({
     maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
     restore: masker.restore, // (#180) a save never writes a mark over the secret
+    orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+    told: (req, _slug, what, name, org) =>
+      actionLogWire.note(req, org, { kind: `bot.${what}`, details: { bot: name } }),
     appDir,
     listBots,
     getBot,
@@ -7724,6 +7743,22 @@ const roleReach = createRoleReach({
   rooms: () => rooms.list(),
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+});
+const roleBots = createRoleBots({
+  reach: roleReach,
+  facts: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return (
+      bot && {
+        label: bot.label ?? "",
+        accessLevel: parseAccessLevel(bot.accessLevel) ?? null,
+        primary: bot.primary === true,
+      }
+    );
+  },
+  defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
+  mask: masker.maskValue,
+  send,
 });
 const roleRoutines = createRoleRoutines({
   reach: roleReach,
@@ -8524,6 +8559,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleBots.handle(req, res, url)) return; // (custom roles) the bots a role manages
       if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;

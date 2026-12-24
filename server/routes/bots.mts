@@ -51,6 +51,12 @@ export const PERSON_BOT_FIELDS: ReadonlySet<string> = new Set([
   "codingWork",
   "executorApproval",
 ]);
+/** A bot as somebody who manages it is told it: what they may change, and never where it works on this machine. */
+const forPeople = (bot: Bot) =>
+  Object.fromEntries(
+    Object.entries(bot).filter(([key]) => PERSON_BOT_FIELDS.has(key) || SHOWN_TO_PEOPLE.has(key)),
+  ) as Partial<Bot>;
+const SHOWN_TO_PEOPLE: ReadonlySet<string> = new Set(["slug", "primary", "accessLevel", "accessPending"]);
 /** The fields of a person's bot change that aren't theirs to change. */
 export const fieldsNotForPeople = (patch: unknown): string[] =>
   patch && typeof patch === "object" && !Array.isArray(patch)
@@ -97,7 +103,13 @@ export function createBotRoutes({
   requireJson,
   maskValue = (value) => value,
   restore = (value) => value,
+  told = () => {},
+  orgOf = () => null,
 }: {
+  /** (custom roles) A bot was changed or deleted, for the action log. `name`: as it was called before. */
+  told?: (req: IncomingMessage, slug: string, what: "changed" | "deleted", name: string, org: string | null) => void;
+  /** (custom roles) The organization a bot is in, read before it goes. */
+  orgOf?: (slug: string) => string | null;
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
   maskValue?: <T>(value: T) => T;
   /** (#180) A save puts back each mark the tab was shown as the value the file holds there, never the mark over it. */
@@ -388,9 +400,11 @@ export function createBotRoutes({
     return bot ? await sendBotImage(res, botBadgePng(bot)) : send(res, 404, { error: "not found" });
   });
 
-  router.get(/^\/api\/bots\/([^/]+)$/, async ({ res, match }) => {
+  router.get(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
     const b = await getBot(match![1]);
-    return b ? send(res, 200, b) : send(res, 404, { error: "not found" });
+    return b
+      ? send(res, 200, gatePrincipalOf(req)?.kind === "person" ? forPeople(b) : b)
+      : send(res, 404, { error: "not found" });
   });
 
   router.put(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
@@ -416,14 +430,17 @@ export function createBotRoutes({
     // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.
     const updated = await saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch);
     events.emit("bots", { action: "updated", slug: match![1] });
-    return send(res, 200, updated);
+    told(req, match![1], "changed", updated.name, orgOf(match![1]));
+    return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? forPeople(updated) : updated);
   });
 
   router.delete(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
     // (#306) The Main Bot is the whole server's: only its owner deletes it.
     if (gatePrincipalOf(req)?.kind === "person" && (await getBot(match![1]))?.primary)
       return send(res, 400, { error: "Only the server's owner deletes the Main Bot.", code: "bot-field-not-yours" });
+    const gone = { name: (await getBot(match![1]).catch(() => null))?.name ?? match![1], org: orgOf(match![1]) };
     const bots = await removeBot(match![1]);
+    told(req, match![1], "deleted", gone.name, gone.org);
     events.emit("bots", { action: "deleted", slug: match![1] });
     // The list is every bot of the server: a person is told only that theirs is gone.
     return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? { ok: true } : { ok: true, bots });

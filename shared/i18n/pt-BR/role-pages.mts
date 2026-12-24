@@ -49,4 +49,30 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleRoutines.zoneHint": "Os horários estão no fuso {zone}, o do Kinbot.",
   "roleRoutines.answer": "O que respondeu",
   "roleRoutines.noAnswer": "A resposta não fica guardada aqui.",
+
+  // ---------- bots ----------
+  "roleBots.sub": "Os bots que seu cargo gerencia: a aparência, quando perguntam e quais apps usam.",
+  "roleBots.hidden":
+    "{count, plural, one {Há mais # bot que seu cargo não gerencia.} other {Há mais # bots que seu cargo não gerencia.}}",
+  "roleBots.empty.title": "Nenhum bot para gerenciar agora",
+  "roleBots.empty.text":
+    "Os bots que seu cargo gerenciava não estão mais aqui. Fale com um admin se precisar de outros.",
+  "roleBots.loading": "Lendo os bots",
+  "roleBots.open": "Abrir {bot}",
+  "roleBots.gone": "Este bot não está mais aqui, ou seu cargo não o gerencia mais.",
+  "roleBots.back": "Bots",
+  "roleBots.noRooms": "Em nenhuma sala que você lê",
+  "roleBots.look": "Quem ele é",
+  "roleBots.name": "Nome",
+  "roleBots.label": "O que faz",
+  "roleBots.save": "Salvar",
+  "roleBots.saved": "{bot} salvo",
+  "roleBots.level": "Quando ele pergunta",
+  "roleBots.levelHint": "Você pode fazer com que ele pergunte mais. Só o dono do servidor dá acesso total.",
+  "roleBots.apps": "Apps e ferramentas",
+  "roleBots.appsText": "O que ele lê, escreve e pergunta em cada app.",
+  "roleBots.noApps": "Quem conecta os apps é um admin ou o dono do servidor.",
+  "roleBots.danger": "Apagar",
+  "roleBots.delete": "Apagar {bot}",
+  "roleBots.deleteText": "As conversas, a memória e as rotinas dele vão junto, também as do dono do servidor.",
 };

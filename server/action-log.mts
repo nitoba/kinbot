@@ -20,6 +20,7 @@ import { oneLine } from "./room-author.mts";
 import {
   BUILT_IN_ROLES,
   isLogKind,
+  LOG_ACCESS,
   LOG_KINDS,
   LOG_WHAT,
   type LogActorView,
@@ -395,6 +396,8 @@ export function createActionLog({
         if (value === "org" || value === "room" || value === "person") out[key] = value;
       } else if (key === "field") {
         if (value === "name" || value === "color" || value === "logo") out[key] = value;
+      } else if (key === "access") {
+        if ((LOG_ACCESS as readonly unknown[]).includes(value)) out[key] = value;
       } else if (key === "connection") {
         if (value === "ai" || value === "mcp" || value === "executor" || value === "app") out[key] = value;
       } else if (key === "from" || key === "to") {

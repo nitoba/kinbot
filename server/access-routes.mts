@@ -32,6 +32,7 @@ export function createAccessRoutes({
   requireJson,
   checkOrigin,
   changed = () => {},
+  told = () => {},
   defaultLevel = async () => "auto-review",
   privateThread = async () => false,
 }: {
@@ -42,6 +43,8 @@ export function createAccessRoutes({
   checkOrigin: (req: IncomingMessage) => boolean;
   /** Told after the level was saved, applied or not, so other devices reload the bot. */
   changed?: (slug: string) => void;
+  /** (custom roles) A bot's level was saved, for the action log; null: it follows the default. */
+  told?: (req: IncomingMessage, slug: string, level: AccessLevel | null) => void;
   /** The level a bot with none of its own runs at now (Settings › Permissions). */
   defaultLevel?: () => Promise<AccessLevel>;
   /**
@@ -128,10 +131,14 @@ export function createAccessRoutes({
       } catch (error) {
         // A 502 means the level was saved and only T3 refused part of it; a 404 or 409 saved nothing.
         const status = (error as { status?: number }).status;
-        if (status !== 404 && status !== 409) changed(slug);
+        if (status !== 404 && status !== 409) {
+          changed(slug);
+          told(req, slug, parseAccessLevel(level) ?? null);
+        }
         throw error;
       }
       changed(slug);
+      told(req, slug, parseAccessLevel(level) ?? null);
       return (send(res, 200, { ok: true, level }, noStore), true);
     },
   };

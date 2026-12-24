@@ -28,6 +28,7 @@ import {
 } from "../../../../shared/access-level.mts";
 import { openDialog, toast, useApp } from "../../store";
 import { isServerOwnerOnly, serverOwnerOnlyWords, useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
+import { useRoleBots } from "../../lib/kinbot/people/roleBots";
 import { needsConfirmation, setAccessLevel, setDefaultAccess } from "../../lib/kinbot/accessActions";
 import { botOfProject, needsFullAccessConfirm } from "../../lib/kinbot/access";
 import type { Bot } from "../../lib/types";
@@ -56,8 +57,10 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const ownerOnly = useServerOwnerOnly();
   const globalMode = globalRuntimeMode(settings);
   const own = parseAccessLevel(bot.accessLevel) ?? null;
-  const effective = effectiveAccessLevel(own, globalMode);
-  const globalLevel = effectiveAccessLevel(null, globalMode);
+  // Somebody whose role manages the bot is told the default with the list: the settings are the owner's.
+  const told = useRoleBots((state) => state.view?.defaultLevel);
+  const globalLevel = ownerOnly && told ? told : effectiveAccessLevel(null, globalMode);
+  const effective = own ?? globalLevel;
   // "Use the default" is Full access too when that is the default.
   const locked = (level: AccessLevel | null) => ownerOnly && (level ?? globalLevel) === "full-access";
   const [busy, setBusy] = useState(false);
@@ -223,7 +226,13 @@ export function AccessPerBot({ action }: { action?: ReactNode }) {
   );
 }
 
-function AccessRow({ bot }: { bot: Bot }) {
+export function AccessRow({
+  bot,
+  plain = false,
+}: {
+  bot: Bot;
+  /** On the bot's own page its face and name are already above. */ plain?: boolean;
+}) {
   const access = useBotAccess(bot);
   const track = useRef<HTMLDivElement>(null);
   const thumb = useThumb(track, access.effective, ACCESS_LEVELS.length);
@@ -232,12 +241,20 @@ function AccessRow({ bot }: { bot: Bot }) {
       role="listitem"
       style={botTokens(bot.color)}
       className="kin-bot-row"
-      lead={<Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />}
+      lead={
+        plain ? undefined : (
+          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />
+        )
+      }
       title={
-        <>
-          <span className="min-w-0 truncate text-bot-text">{bot.name}</span>
-          {access.effective === "full-access" && <FullAccessBadge />}
-        </>
+        plain ? (
+          accessLabel(access.effective)
+        ) : (
+          <>
+            <span className="min-w-0 truncate text-bot-text">{bot.name}</span>
+            {access.effective === "full-access" && <FullAccessBadge />}
+          </>
+        )
       }
       detail={
         access.own ? accessDescription(access.own) : t("access.defaultFor", { level: accessLabel(access.globalLevel) })

@@ -7,9 +7,11 @@ import type { OrgRoute } from "./route-classes.mts";
 export const ROLE_ROUTINES = /^\/api\/organizations\/(org_[a-f0-9]{12})\/routines$/;
 export const ROLE_ROUTINE =
   /^\/api\/organizations\/(org_[a-f0-9]{12})\/routines\/([\w:.-]{1,200})(?:\/(run|history))?$/;
+export const ROLE_BOTS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/bots$/;
 
 const inOrg = { of: "org", from: "path" } as const;
 export const ROLE_ROUTES: ReadonlyArray<readonly [RegExp, OrgRoute]> = [
   [ROLE_ROUTINES, { action: "routines.manage", about: inOrg }],
   [ROLE_ROUTINE, { action: "routines.manage", about: inOrg }],
+  [ROLE_BOTS, { action: "bot.list", about: inOrg }],
 ];

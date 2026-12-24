@@ -35,6 +35,8 @@ test(
         permissions.rooms.read = { only: [rooms.financeiro] };
         permissions.rooms.post = { only: [rooms.financeiro] };
         set(permissions);
+        // A bot deleted meanwhile left the role: its version now is the one to change.
+        if (role) role = (await owner.get(`${O}/roles`)).body.roles.find((one: { id: string }) => one.id === role!.id);
         const saved = role
           ? await owner.patch(`${O}/roles/${role.id}`, { permissions, version: role.version })
           : await owner.post(`${O}/roles`, { name: "Operações", color: "purple", permissions });
@@ -80,6 +82,45 @@ test(
       assert.deepEqual([made.status, made.body.code], [409, "not-shareable"]);
       await give((all) => (all.org.usage = true));
       await shut(`${O}/routines`);
+
+      // ---------- bots ----------
+      await shut(`${O}/bots`);
+      await give((all) => {
+        all.bots.manage = { only: ["alpha", "beta"] };
+        all.bots.delete = { only: ["beta"] };
+      });
+      const managed = await ana.get(`${O}/bots`);
+      assert.deepEqual(
+        managed.body.bots.map((bot: Record<string, unknown>) => [bot.slug, bot.mayDelete, bot.rooms]),
+        [
+          ["alpha", false, ["Financeiro"]],
+          ["beta", true, ["Financeiro"]],
+        ],
+      );
+      assert.ok(managed.body.hidden > 0);
+      assert.doesNotMatch(JSON.stringify(managed.body), /gamma|workspaceRoot|projectId|threadId/i);
+      const renamed = await ana.put("/api/bots/alpha", { label: "Contas a pagar" });
+      assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+      assert.equal(renamed.body.workspaceRoot, undefined, "where it works on this machine isn't told");
+      assert.equal((await ana.put("/api/bots/alpha", { model: null })).status, 400);
+      assert.equal((await ana.put("/api/bots/gamma", { label: "x" })).status, 404);
+      assert.equal((await ana.put("/api/bots/alpha/access", { level: "full-access" })).status, 403);
+      assert.equal((await ana.put("/api/bots/alpha/tool-access", { noLimits: true })).status, 403);
+      assert.equal((await ana.put("/api/bots/alpha/access", { level: "ask-first" })).status, 200);
+      assert.equal((await ana.delete("/api/bots/alpha")).status, 404, "managing isn't deleting");
+      assert.equal((await ana.delete("/api/bots/beta")).status, 200);
+      const log = (await owner.get(`${O}/log?kind=bots`)).body.entries as any[];
+      assert.deepEqual(
+        log.map(({ actor, kind, details }) => [actor.name, kind, details.bot, details.access ?? null]),
+        [
+          ["Ana Beatriz", "bot.deleted", "Beta", null],
+          ["Ana Beatriz", "bot.level", "Alpha", "ask-first"],
+          ["Ana Beatriz", "bot.changed", "Alpha", null],
+        ],
+      );
+      await give((all) => (all.org.usage = true));
+      await shut(`${O}/bots`);
+      assert.equal((await ana.put("/api/bots/alpha", { label: "x" })).status, 404);
     } finally {
       await fixture.close();
     }

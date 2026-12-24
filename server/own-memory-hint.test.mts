@@ -29,13 +29,16 @@ const ask = (message: string, reply: string, common: MemoryEntry[] = []) =>
 
 test("a bot that doesn't know what the owner told it alone brings that line", () => {
   assert.equal(
-    ask("Atlas, manda o resumo para o nosso contador", "Não sei aqui quem é o contador. Qual é o e-mail dele?"),
+    ask(
+      "Atlas, manda o resumo por e-mail para o contador Paulo",
+      "Não sei aqui quem é o contador. Qual é o e-mail dele?",
+    ),
     ACCOUNTANT,
   );
-  assert.equal(ask("manda para os contadores", "Não sei quem são."), ACCOUNTANT, "another ending of the word");
+  assert.equal(ask("os contadores respondem?", "Não sei quem são."), ACCOUNTANT, "another ending of the word");
   assert.equal(
     hintFor(
-      { message: "email our accountant", reply: "I don't know who that is.", names: [] },
+      { message: "email Paulo, our accountant", reply: "I don't know who that is.", names: [] },
       [line("The accountant is Paulo.")],
       [],
     )?.text,
@@ -45,18 +48,30 @@ test("a bot that doesn't know what the owner told it alone brings that line", ()
 
 test("and nothing else does", () => {
   assert.equal(ask("manda o resumo para o contador", "Enviei para contador@x.com."), null, "it knew what to do");
+  assert.equal(
+    ask("qual contador responde?", "O da empresa ou o seu?"),
+    null,
+    "a question is no sign that it doesn't know",
+  );
+  assert.equal(ask("qual contador responde?", "Não tenho problema em perguntar."), null);
+  assert.equal(ask("quem é o contador?", "Não sei."), null, "one word in common is as often another matter");
+  const others = [line("Meu divórcio com a Paula sai em março."), line("O salário da Ana Beatriz é 9 mil.")];
+  const offered = (message: string, reply: string) =>
+    hintFor({ message, reply, names: ["Atlas", "Ana Beatriz"] }, others, [])?.text ?? null;
+  assert.equal(offered("Em março temos a feira", "Não sei de feira nenhuma."), null);
+  assert.equal(offered("bom dia, Ana e Beatriz", "Não sei quem são."), null, "somebody's name is no word of it");
   assert.equal(ask("como está o tempo hoje?", "Não sei."), null, "nothing of the owner's is about it");
   assert.equal(ask("Casa, manda o resumo", "Não sei para quem."), null, "a bot's own name is no word of it");
   assert.equal(ask("e a Horizonte?", "Não sei."), null, "in many lines, a word alone says too little");
   assert.match(ask("vence quando o contrato da Horizonte?", "Não sei quando vence.")!, /vence em março/);
   assert.equal(
-    ask("quem é o contador?", "Não sei.", [line("O contador é o Paulo.")]),
+    ask("o contador Paulo responde?", "Não sei.", [line("O contador é o Paulo.")]),
     null,
     "it could have used what is common",
   );
   assert.equal(
     hintFor(
-      { message: "quem é o contador?", reply: "Não sei.", names: [] },
+      { message: "o contador Paulo responde?", reply: "Não sei.", names: [] },
       [line(ACCOUNTANT, { status: "pending" })],
       [],
     ),

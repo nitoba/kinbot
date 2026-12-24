@@ -310,7 +310,7 @@ test(
     assert.doesNotMatch(fixture.logs, /PELICAN|surprise/);
 
     // In the room, only the owner's page is told what the bot knows with them alone, and the room is as it was.
-    const asked = await talk("[unsure] who has the PELICAN contract?");
+    const asked = await talk("[unsure] when does the PELICAN contract end, in March?");
     const hint = (await owner.get(`/api/own-memory-hints/${room}`)).body.hint;
     assert.deepEqual([hint.slug, hint.entry.id], ["alpha", "mem_owner"], JSON.stringify(hint));
     for (const page of [maria, carla]) {

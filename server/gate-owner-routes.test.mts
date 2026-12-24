@@ -43,6 +43,7 @@ const SAMPLES = [
   "/api/mcp/projects/p1/effective",
   "/api/mcp/projects/p1/servers/github",
   "/api/mcp/servers/github",
+  "/api/own-memory-hints/r1",
   "/api/own-memory/alpha/sides",
   "/api/own-memory/alpha/split",
   "/api/own-memory/alpha/start",

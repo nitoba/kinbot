@@ -219,11 +219,15 @@ export function createOwnMemoryWire({
       if (state?.phase !== "separate") continue;
       const { entries } = await own.mine.snapshot(own.ownBot(slug));
       const left = entries.filter((entry) => !state.notNow?.includes(`${roomId}/${entry.id}`));
-      const names = last!.room.members.map((member) => member.name ?? member.slug);
+      const readers = (await world.readers(slug)) ?? [];
+      const names = [
+        ...last!.room.members.map((member) => member.name ?? member.slug),
+        ...readers.map((one) => one.name),
+      ];
       const found = hintFor({ message: last!.message, reply: text, names }, left, await commonOf(slug));
       if (!found) continue;
       const entry = { id: found.id, text: found.text };
-      return { slug, turnId: last!.turnId, entry, readers: (await world.readers(slug)) ?? [] };
+      return { slug, turnId: last!.turnId, entry, readers };
     }
     return null;
   }

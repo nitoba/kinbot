@@ -13,9 +13,9 @@ const COMMON = new Set(
     "make need know today tomorrow after before into also some more just like tell show give"
   ).split(" "),
 );
-/** The bot asks, or says it doesn't know. */
+/** The bot says that it doesn't know. A question alone is no sign of it, and neither is something it can't do. */
 const UNSURE =
-  /\?|\bnao (?:sei|tenho|encontr|achei|conheco|consigo|consta|me lembro)|\b(?:don't|do not|didn't|can't|cannot|couldn't) (?:know|have|find|see|remember)|\bnot sure\b|\bno (?:record|idea)\b/u;
+  /\bnao (?:sei|encontr(?:o|ei)|ach(?:o|ei) (?:nada|nenhum|registro|informac)|conheco|consta|me lembro|tenho (?:nada|nenhum|registro|informac|ess[ae]|iss?to|isso|como saber))|\b(?:don't|do not|didn't|can't|cannot|couldn't) (?:know|find|remember|have (?:any|that|this|it|a record|information))|\bno (?:record|idea)\b/u;
 
 const wordsOf = (text: string) =>
   [...new Set(foldText(text).match(/[\p{L}\p{N}]{4,}/gu) ?? [])].filter((word) => !COMMON.has(word));
@@ -24,12 +24,22 @@ const alike = (a: string, b: string) =>
   a === b ||
   (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 2 && (a.startsWith(b) || b.startsWith(a)));
 const has = (words: readonly string[], word: string) => words.some((one) => alike(one, word));
-/** In at most this many of the owner's lines, or a word says too little to go by alone. */
+/** In at most this many of the owner's lines, or a word says too little to go by. */
 const RARE = 2;
+/** This many of them in common with what was asked: one alone is as often another matter. */
+const TOGETHER = 2;
 
 /** The one line of the owner's part to offer for this exchange, or null: better none than one that has nothing to do with it. */
 export function hintFor(
-  { message, reply, names }: { message: string; reply: string; /** The bots of the room. */ names: readonly string[] },
+  {
+    message,
+    reply,
+    names,
+  }: {
+    message: string;
+    reply: string;
+    /** The bots of the room, and the people who reach them. */ names: readonly string[];
+  },
   mine: readonly MemoryEntry[],
   common: readonly MemoryEntry[],
 ): MemoryEntry | null {
@@ -48,8 +58,8 @@ export function hintFor(
     .filter(({ lines }) => lines > 0);
   let best: { entry: MemoryEntry; score: number } | null = null;
   for (const { entry, words } of own) {
-    const hits = terms.filter(({ word }) => has(words, word));
-    if (!hits.some(({ lines }) => lines <= RARE) && hits.length < 2) continue;
+    const hits = terms.filter(({ word, lines }) => lines <= RARE && has(words, word));
+    if (hits.length < TOGETHER) continue;
     const score = hits.reduce((sum, { lines }) => sum + 1 / lines, 0);
     if (!best || score > best.score) best = { entry, score };
   }

@@ -17,15 +17,23 @@ import {
   MEMORY_MODES,
   parseMemorySettings,
   type MemoryEntry,
+  memoryStats,
+  type MemoryReview,
   type MemoryReviewEvent,
+  type MemorySide,
+  type MemorySplit,
   type MemorySource,
+  cleanMemoryText,
+  foldText,
+  lineKey,
   type MemorySettings,
   type MemoryTurnSummary,
 } from "../shared/memory-review.mts";
-import type { EvidenceProvider } from "./memory-evidence.mts";
+import { UNREADABLE, type Evidence, type EvidenceProvider } from "./memory-evidence.mts";
 import { createMemoryLedger, type Judge, type LedgerBot, type LedgerResult } from "./memory-ledger.mts";
 import { judgedText } from "./memory-doc.mts";
 import { saveMemoryFile, type MemorySaveResult } from "./memory.mts";
+import type { OwnMemory } from "./own-memory.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
 
@@ -141,6 +149,40 @@ export const MEMORY_REMEMBER_TOOL = {
 
 const ALLOWED = ["text", "label", "value", "group", "everyBot"];
 
+export type OwnSide = {
+  memory: () => OwnMemory;
+  /** Which memory a line saved in this conversation goes to; null when it can't be told. */
+  place: (slug: string, threadId: string) => Promise<MemorySide | null>;
+  /** Whether other people's bots read what every bot of its organization does: a fact from the owner's conversation asks first. */
+  sharedAsks: (slug: string) => Promise<boolean>;
+  /** Whether the request is the server owner's: nobody else is told that there is another part. */
+  asks: (req: IncomingMessage) => boolean;
+  split: (slug: string) => Promise<MemorySplit | null>;
+};
+/** Why a memory waits, for the owner alone to read: the bot is only told that it does. */
+const WHY_SHARED = "It came from a conversation of yours, and every bot reads it.";
+const WHY_FORGOTTEN = "You took this out before.";
+const without = ({ common: _common, ...entry }: MemoryEntry): MemoryEntry => entry;
+const sided = (entry: MemoryEntry, side: MemorySide): MemoryEntry => ({ ...without(entry), side });
+
+/** Both parts as one list. The same words in both are shown once, as common. */
+function together(shared: MemoryReview, mine: MemoryReview, split: MemorySplit | null): MemoryReview {
+  const said = new Set(
+    shared.entries.filter((entry) => entry.status === "active").map((entry) => foldText(lineKey(entry.text))),
+  );
+  const entries = [
+    ...shared.entries.map((entry) => sided(entry, "common")),
+    ...mine.entries.filter((entry) => !said.has(foldText(lineKey(entry.text)))).map((entry) => sided(entry, "mine")),
+  ].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return {
+    ...shared,
+    entries,
+    stats: memoryStats(entries),
+    revision: shared.revision + mine.revision,
+    ...(split ? { split } : {}),
+  };
+}
+
 const slugOf = (match: RegExpExecArray | null) => decodeURIComponent(match![1]!);
 const pick = (entry: MemoryEntry) => ({ id: entry.id, text: entry.text });
 
@@ -163,6 +205,7 @@ export function createMemoryReview({
   privateHold,
   guestCheck,
   limitsOf = async () => null,
+  own = null,
 }: {
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
@@ -202,6 +245,8 @@ export function createMemoryReview({
   guestCheck?: (slug: string, everyBot: boolean) => Promise<string | null>;
   /** (stage 4) What the one who asks may see and change of this bot's memory; null: all of it. */
   limitsOf?: (req: IncomingMessage, slug: string) => Promise<MemoryLimits | null>;
+  /** A bot's memory in two parts (own-memory.mts): what is here is the common one, and the other is only the owner's. */
+  own?: OwnSide | null;
 }) {
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({
@@ -234,18 +279,22 @@ export function createMemoryReview({
       try {
         const bot = await botOf(auth.botSlug);
         if (!bot) return toolError("No such bot.");
-        const held = await privateHold?.(bot.slug, args as Record<string, unknown>);
+        const apart = own?.memory().apart(bot.slug) ? own.memory() : null;
+        if (apart) await apart.settled(bot.slug);
+        const mine = apart ? await apart.conversation(bot.slug, auth.conversation) : null;
+        // From a conversation known to be the owner's, it is no person's chat's.
+        const held = mine ? null : await privateHold?.(bot.slug, args as Record<string, unknown>);
         if (held?.held) return toolJson({ result: held.refused ? "refused" : "pending", message: held.message });
         const refusal = await guestCheck?.(bot.slug, args.everyBot === true);
         if (refusal) return toolError(refusal);
         const current = await settings.get(bot.slug);
-        const result = await ledger.remember(
-          bot,
-          // A bot may copy a line as its prompt had it (prompt-words.mts).
-          { ...args, text: typeof args.text === "string" ? unquiet(args.text) : args.text },
-          // Judged on the thread T3 recorded this very call in, and nothing else.
-          { settings: current, evidence: () => evidence(bot.slug, { remember: String(args.text ?? "") }) },
-        );
+        // A bot may copy a line as its prompt had it (prompt-words.mts).
+        const input = { ...args, text: typeof args.text === "string" ? unquiet(args.text) : args.text };
+        // Judged on the thread T3 recorded this very call in, and nothing else.
+        let read: Promise<Evidence> | null = null;
+        const found = () =>
+          (read ??= evidence(bot.slug, { remember: String(args.text ?? "") }).catch(() => UNREADABLE));
+        const result = await rememberIn(bot, input, { settings: current, evidence: found }, apart, mine);
         log(`memory: ${bot.slug} remembered (${result.result})`);
         return toolJson({ result: result.result, message: result.message });
       } catch (error) {
@@ -255,11 +304,50 @@ export function createMemoryReview({
     },
   };
 
+  type Remember = Parameters<typeof ledger.remember>;
+  /**
+   * Where the bot's own call saves. With the memory in two parts, by the conversation it is made in: one of the owner's saves in the
+   * owner's, a room or a person's in the common one, and one nobody can place waits for the owner's yes in the owner's.
+   */
+  async function rememberIn(
+    bot: LedgerBot,
+    input: Remember[1],
+    how: Remember[2],
+    apart: OwnMemory | null,
+    mine: string | null,
+  ) {
+    const thread = async () => mine ?? (await how.evidence()).origin?.threadId ?? null;
+    if (input.everyBot === true && own && (await own.sharedAsks(bot.slug))) {
+      const from = await thread();
+      if (mine || !from || (await own.place(bot.slug, from)) !== "common")
+        return (apart?.mine ?? ledger).remember(apart ? apart.ownBot(bot.slug) : bot, input, {
+          ...how,
+          ask: WHY_SHARED,
+        });
+    }
+    if (!apart) return ledger.remember(bot, input, how);
+    const from = await thread();
+    const side = mine ? "mine" : from ? await own!.place(bot.slug, from) : null;
+    if (side === "common") {
+      // What the owner forgot in their own part isn't saved again here on the bot's word, and the bot isn't told why it waits.
+      const gone = await apart.forgot(bot.slug, String(input.text ?? ""));
+      return ledger.remember(bot, input, { ...how, common: true, ...(gone ? { ask: WHY_FORGOTTEN } : {}) });
+    }
+    const words = foldText(lineKey(cleanMemoryText(input.text)));
+    const known = (await ledger.snapshot(bot)).entries.find((entry) => foldText(lineKey(entry.text)) === words);
+    if (known?.status === "active" || known?.status === "pending") return ledger.remember(bot, input, how); // which says so
+    if (known?.status === "forgotten" || known?.status === "declined") return ledger.remember(bot, input, how); // and refuses
+    return apart.mine.remember(apart.ownBot(bot.slug), input, { ...how, ...(side ? {} : { ask: "" }) });
+  }
+
+  /** The other part, for a request of the server owner's about a bot that has one. */
+  const ownFor = (req: IncomingMessage, slug: string) =>
+    own?.memory().apart(slug) && own.asks(req) ? own.memory() : null;
   const BASE =
     /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u;
 
   const answer = (res: ServerResponse, result: LedgerResult, limits: MemoryLimits | null, status = 200) => {
-    if (result.ok) return send(res, status, { entry: mask(shownEntry(result.entry, limits)) }, noStore);
+    if (result.ok) return send(res, status, { entry: mask(shownEntry(without(result.entry), limits)) }, noStore);
     const http = result.code === "not-found" ? 404 : result.code === "invalid" || result.code === "secret" ? 400 : 409;
     return send(
       res,
@@ -268,7 +356,7 @@ export function createMemoryReview({
         error: result.message,
         code: result.code,
         ...(result.found ? { found: result.found } : {}),
-        ...(result.entry ? { entry: shownEntry(result.entry, limits) } : {}),
+        ...(result.entry ? { entry: shownEntry(without(result.entry), limits) } : {}),
       }),
       noStore,
     );
@@ -278,8 +366,12 @@ export function createMemoryReview({
     bot: LedgerBot,
     thread: string,
     run: string | null,
+    apart: OwnMemory | null,
   ): Promise<MemoryTurnSummary & { showInChat: boolean }> {
-    const entries = await ledger.forRun(bot, thread, run);
+    const entries = [
+      ...(await ledger.forRun(bot, thread, run)),
+      ...(apart ? await apart.mine.forRun(apart.ownBot(bot.slug), thread, run) : []),
+    ];
     return {
       showInChat: (await settings.get(bot.slug)).showInChat,
       saved: entries.filter((entry) => entry.status === "active").map(pick),
@@ -311,6 +403,7 @@ export function createMemoryReview({
       const current = await settings.get(bot.slug);
       const done = await ledger.remember(bot, args as Parameters<typeof ledger.remember>[1], {
         settings: current,
+        common: own?.memory().apart(bot.slug) === true,
         evidence: async () => ({
           readable: true,
           origin: {
@@ -330,9 +423,12 @@ export function createMemoryReview({
 
     /** The watcher's tick for one bot: the file and the ledger agree again (a locked line put back, a new line judged). */
     async reconcile(bot: LedgerBot) {
+      const apart = own?.memory().apart(bot.slug) ? own.memory() : null;
       try {
+        if (apart) await apart.settled(bot.slug);
         const result = await ledger.reconcile(bot, await settings.get(bot.slug), fileEvidence(bot.slug));
         if (result.restored) log(`memory: put back ${result.restored} line(s) of ${bot.slug}'s that the person wrote`);
+        await apart?.sweep(bot.slug, (threadId) => own!.place(bot.slug, threadId));
         return true;
       } catch (error) {
         log(`memory: reconcile failed for ${bot.slug}: ${(error as Error).message}`);
@@ -350,25 +446,32 @@ export function createMemoryReview({
       save: typeof saveMemoryFile = saveMemoryFile,
     ): Promise<MemorySaveResult> {
       const current = bot ? await settings.get(bot.slug) : null;
-      return save({
+      let adopted: ReadonlySet<string> = new Set();
+      const done = await save({
         ...input,
         adopt: async (written, before) => {
           try {
             if (input.scope === "shared")
               await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
-            else if (bot && current) await ledger.adoptLocked(bot, current);
+            else if (bot && current) {
+              const { created } = await ledger.adoptLocked(bot, current);
+              // The editor is over the common part's file: what is written there is for everybody.
+              if (own?.memory().apart(bot.slug)) adopted = new Set(created.map((entry) => entry.id));
+            }
           } catch (error) {
             log(`memory: adopting the person's save failed: ${(error as Error).message}`);
             throw error;
           }
         },
       });
+      if (bot && adopted.size) await ledger.markCommon(bot, adopted);
+      return done;
     },
 
     /** What a session and the search copy may read of a bot's files and of the shared one (memory-ledger.mts `judge`). */
     async judge(bot: LedgerBot): Promise<{ main: Judge | null; note: Judge | null; shared: Judge }> {
-      const [own, shared] = await Promise.all([ledger.judge(bot), ledger.judgeSharedFor(bot.slug)]); // (#306) its organization's
-      return { main: own?.main ?? null, note: own?.note ?? null, shared };
+      const [judged, shared] = await Promise.all([ledger.judge(bot), ledger.judgeSharedFor(bot.slug)]); // (#306) its organization's
+      return { main: judged?.main ?? null, note: judged?.note ?? null, shared };
     },
     judgeShared: () => ledger.judgeShared(),
 
@@ -413,15 +516,45 @@ export function createMemoryReview({
         const limits = await limitsOf(req, slug);
         if (reads && part === "review") {
           const current = await settings.get(slug);
+          const apart = ownFor(req, slug);
+          // While the parts are being made, or can't be, only the owner hears of it, and nobody of what is in them.
+          const held = own?.memory().apart(slug) === true && own.memory().phase(slug) !== "separate";
+          if (held)
+            await own!
+              .memory()
+              .settled(slug)
+              .catch(() => {});
+          if (own?.memory().apart(slug) && own.memory().phase(slug) !== "separate") {
+            const split = apart ? await own.split(slug) : null;
+            const none = { settings: current, entries: [], stats: memoryStats([]), revision: 0 };
+            return (send(res, 200, { ...none, ...(split ? { split } : {}) }, noStore), true);
+          }
+          if (own?.memory().apart(slug)) {
+            // What the bot wrote straight in its folder goes to its side before anybody is shown the common one.
+            await ledger.reconcile(bot, current, fileEvidence(slug));
+            await own.memory().sweep(slug, (threadId) => own.place(slug, threadId));
+          }
           const found = await ledger.review(bot, current, fileEvidence(slug));
-          const entries = found.entries.map((entry) => shownEntry(entry, limits));
+          if (apart) {
+            const mine = await apart.mine.review(apart.ownBot(slug), current, async () => UNREADABLE);
+            return (send(res, 200, mask(together(found, mine, await own!.split(slug))), noStore), true);
+          }
+          const entries = found.entries.map((entry) => shownEntry(without(entry), limits));
           return (send(res, 200, mask({ ...found, entries }), noStore), true);
         }
         if (reads) {
           const thread = url.searchParams.get("thread") ?? "";
           // A conversation the person doesn't read saved nothing, as far as they are told.
           const asked = limits && !limits.reads(thread) ? "" : thread;
-          return (send(res, 200, mask(await turn(bot, asked, url.searchParams.get("run") || null)), noStore), true);
+          return (
+            send(
+              res,
+              200,
+              mask(await turn(bot, asked, url.searchParams.get("run") || null, ownFor(req, slug))),
+              noStore,
+            ),
+            true
+          );
         }
         requireJson(req);
         const body = (await readBody(req, 16 << 10)) ?? {};
@@ -437,7 +570,33 @@ export function createMemoryReview({
           emit({ slug, action: "settings" });
           return (send(res, 200, { settings: next }, noStore), true);
         }
-        if (!id) return (answer(res, await ledger.add(bot, body), limits, 201), true);
+        const apart = ownFor(req, slug);
+        if (own?.memory().apart(slug)) await own.memory().settled(slug);
+        // What the owner adds is theirs alone unless they say otherwise; what anybody else adds is for everybody.
+        if (!id && apart && body.side !== "common")
+          return (answer(res, await apart.mine.add(apart.ownBot(slug), body), limits, 201), true);
+        if (!id)
+          return (
+            answer(res, await ledger.add(bot, body, { common: own?.memory().apart(slug) === true }), limits, 201),
+            true
+          );
+        const mine = await apart?.entry(slug, decodeURIComponent(id));
+        // A fact for every bot that waited in the owner's part: their yes, or their words, make it everybody's.
+        if (mine?.scope === "shared" && (action === "keep" || !action))
+          await apart!.makeCommon(slug, new Set([mine.id]));
+        else if (mine) {
+          const at = apart!.ownBot(slug);
+          return (
+            answer(
+              res,
+              action
+                ? await apart!.mine[action as "keep" | "decline" | "forget" | "restore"](at, mine.id)
+                : await apart!.mine.edit(at, mine.id, body, { asStored: restore }),
+              limits,
+            ),
+            true
+          );
+        }
         if (limits && !limits.shared && (await ledger.isShared(bot, decodeURIComponent(id))))
           return (
             send(

@@ -59,7 +59,7 @@ export const OWN_PAGE = "own/";
 /** The file's own title, which says whose memory it is and nothing else. */
 const titleOf = (text: string) => {
   const first = memoryBlocks(text)[0];
-  return first && /^heading:# /u.test(first) ? first : null;
+  return first && first.startsWith("heading:# ") ? first : null;
 };
 const saved = (entries: MemoryEntry[]) =>
   entries.filter((entry) => entry.status === "active" && entry.scope !== "shared");

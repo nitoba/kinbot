@@ -307,7 +307,6 @@ import { requestClass, SUBJECT_PATHS, t3Socket } from "./route-classes.mts";
 import {
   createGate,
   askedByOwner,
-  askedByPerson,
   gatePrincipalOf,
   gateScopeOf,
   chatsInScope,
@@ -5013,7 +5012,11 @@ const t3Tools = createT3ToolsProxy({
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId, key) => {
     const owner = (await whoseConversation(slug, threadId)) === "owner";
-    if (key && owner && (await memorySideOf(slug, threadId)) === "mine") await ownMemory.open(key, slug, threadId);
+    if (key && owner && (await memorySideOf(slug, threadId)) === "mine")
+      // Without its key the session starts with what is common, and the owner's page says so.
+      await ownMemory
+        .open(key, slug, threadId)
+        .catch((error: Error) => console.warn(`[memory] ${slug}: a conversation's key: ${error.message}`));
     return owner;
   },
   routineCall: async (slug, name, args, turns) =>
@@ -5190,6 +5193,7 @@ const memoryReview = createMemoryReview({
   own: {
     memory: () => ownMemory,
     place: memorySideOf,
+    alone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
     // Other people's conversations hear what every bot of the organization reads.
     sharedAsks: async (slug) => {
       const org = organizationsLink.store()?.botOrganization(slug);
@@ -5247,6 +5251,8 @@ const ownMemory: OwnMemory = createOwnMemory({
       : null;
   },
   isOwners: async (slug, threadId) => (await memorySideOf(slug, threadId)) === "mine",
+  isCommon: async (slug, threadId) =>
+    (await whoseConversation(slug, threadId)) === "owner" && (await memorySideOf(slug, threadId)) === "common",
   fromPeople: async (slug, threadId) =>
     new Set(await memoryRooms()).has(threadId) && (await whoseConversation(slug, threadId)) === "people",
   rewrite: async (slug) => {
@@ -5299,6 +5305,17 @@ const ownMemoryWire = createOwnMemoryWire({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+/** Whether a bot's folder has only what somebody besides the owner may be shown of its memory. */
+async function readyForPeople(slug: string): Promise<boolean> {
+  try {
+    await ownMemoryWire.ensure(slug);
+  } catch {
+    return false;
+  }
+  if (!ownMemory.apart(slug)) return true;
+  const bot = await getBot(slug).catch(() => null);
+  return !bot || memoryReview.reconcile({ slug: bot.slug, botDir: bot.dataDir });
+}
 /** For the rooms and the private chats: a bot's place there that holds its memory as it was before the split starts over. */
 const startsOver = {
   // The split comes first, or the conversation would go on with what it had loaded. One that can't be made leaves it nothing to go on with.
@@ -8299,14 +8316,9 @@ const server = http.createServer(async (req, res) => {
         return send(res, refusal.status, refusal.body);
       }
       // Whoever manages a bot is somebody else who reaches what it remembers: its page, its export.
+      // The split first; and what the bot wrote straight in its folder since the last look goes to the owner's part before they are shown it.
       const about = askedByPerson(req) ? SUBJECT_PATHS.bot.exec(p)?.[1] : null;
-      if (
-        about &&
-        !(await ownMemoryWire.ensure(decodeURIComponent(about)).then(
-          () => true,
-          () => false,
-        ))
-      )
+      if (about && !(await readyForPeople(decodeURIComponent(about))))
         return send(res, 503, { error: "Memory couldn't do that right now." });
     }
     // (#245) Another program has the other address `localhost` means: no new sign-in by that name, which that program could

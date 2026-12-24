@@ -20,6 +20,7 @@ export type MoveNote = {
   code:
     | "chats" // every bot's conversations stay in the profile's T3 Code
     | "room-history" // so do the rooms'
+    | "own-memory" // what a bot remembers only with the owner isn't in its folder
     | "adopted" // a bot made from a project of the person's own stays with it
     | "other-machine"
     | "unreadable-bot"

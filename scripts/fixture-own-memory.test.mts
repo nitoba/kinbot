@@ -112,6 +112,13 @@ test(
       return { thread, given: given.find((one) => one.threadId === thread)! };
     };
     const { thread } = await talk("the first thing said here");
+    // A room only the owner is in, before and after others come.
+    const madeOwn = await owner.post("/api/rooms", { name: "so eu", members: ["alpha", "beta"] });
+    const own = madeOwn.body.room.id as string;
+    assert.equal((await owner.post(`/api/rooms/${own}/messages`, { text: "@Alpha hello" })).status, 202);
+    const ownRoom = async () => (await owner.get(`/api/rooms/${own}`)).body.room;
+    await until(async () => (await ownRoom()).turns.at(-1)?.status === "done", "the owner's room");
+    const ownThread = (await ownRoom()).members[0].threadId as string;
 
     const lines = [
       ["mem_owner", "The PELICAN contract ends in March.", OWNERS],
@@ -232,6 +239,9 @@ test(
       ["c".repeat(64), OWNERS],
     ])
       assert.equal(await start(key!, id!), null);
+    // There only what is common is heard: no text, nothing to wait for and no word of another part.
+    assert.equal((await whose(ownThread, "d".repeat(64))).owner, true);
+    assert.equal(await start("d".repeat(64), ownThread), "");
     const call = async (name: string, args: object, key = "") =>
       JSON.stringify(await rpc("tools/call", { name, arguments: args }, key));
     assert.match(
@@ -255,6 +265,12 @@ test(
 
     // Somebody who manages every bot is let near what is common, and is told of nothing else.
     const maria = await join("Maria", { role: "admin" });
+    // What the bot wrote straight in its folder a moment ago isn't there for her: it is moved before she is answered.
+    mkdirSync(path.join(alpha, "memory", "notes"), { recursive: true });
+    writeFileSync(path.join(alpha, "memory", "notes", "deal.md"), "# Deal\n\n- PELICAN price: 7\n");
+    const note = (await maria.get("/api/bots/alpha/memory/notes/deal.md")).body;
+    assert.doesNotMatch(JSON.stringify(note), /PELICAN/);
+    assert.match(await call("memory_read", { scope: "bot", path: "own/notes/deal.md" }, mine), /price: 7/);
     const secret = /PELICAN|surprise|"side"|"split"|own-memory|bot-memory/;
     for (const page of [maria, carla])
       for (const at of [

@@ -415,6 +415,13 @@ test("the preview says what would move, and changes nothing", async (t) => {
   assert.equal(shown.sharedMemory, true);
   assert.equal(shown.routines, 2);
   const codes = shown.notes.map((note) => note.code);
+  assert.ok(!codes.includes("own-memory"));
+  const apart = path.join(appKeysDir(path.join(s.root, "os"), s.profileDir), "bot-memory", "atlas");
+  await mkdir(apart, { recursive: true });
+  await writeFile(path.join(apart, "state.json"), "{}");
+  const told = (await s.move.preview("work")).notes.filter((note) => note.code === "own-memory");
+  assert.deepEqual(told, [{ code: "own-memory", name: "Atlas" }], "what stays behind is said before");
+  await rm(path.dirname(apart), { recursive: true });
   for (const code of [
     "adopted",
     "chats",

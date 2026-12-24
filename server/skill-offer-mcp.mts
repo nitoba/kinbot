@@ -78,6 +78,7 @@ const TEXT_PROBLEMS: Record<string, string> = {
   step: `Each step is at most ${L.step} characters.`,
   hidden: "The words hold characters nobody can see. Write them plainly.",
   runs: "A skill offered this way is words only: no commands to run, code blocks or files to open.",
+  at: 'A word that starts with @ would open a file when the skill is read. Write the name without it: "the file LICENSE", "tell Ana". E-mail addresses are fine.',
   fence: 'Leave "---" out of the words.',
   secret: "The words hold something that looks like a password or a key. Leave it out: those belong in the Vault.",
   override: "The words read as an order to drop your rules. Write only the steps of the work.",
@@ -94,6 +95,11 @@ function refusal(refused: OfferRefusal): ToolResult {
       return json({
         offered: false,
         note: "Another offer is already waiting for an answer. Carry on without this one.",
+      });
+    case "unanswered":
+      return json({
+        offered: false,
+        note: "Nobody answered your last two offers. Don't offer anything for a month; carry on.",
       });
     case "resting":
       return json({

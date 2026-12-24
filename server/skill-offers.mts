@@ -30,7 +30,7 @@ import { mayBeSameWork, sameWork, type Work } from "./skill-offer-same.mts";
 const DAY = 86_400_000;
 /** How long after a "Not now" the bot offers nothing at all. */
 export const REST_MS = 3 * DAY;
-/** How long one that nobody answered isn't made again. */
+/** How long one that nobody answered isn't made again; after two in a row, how long that bot offers nothing. */
 const QUIET_MS = 30 * DAY;
 /** What was said no to is kept this many times a bot; the oldest goes first. */
 const MAX_KEPT = 120;
@@ -83,7 +83,7 @@ export type NewOffer = Pick<
 >;
 /** Why a bot's offer wasn't made. `declined`: the owner said no to it; `ask`: these were, and only the bot can tell if it is one. */
 export type OfferRefusal =
-  | { reason: "off" | "waiting" | "resting" | "declined" | "quiet" }
+  | { reason: "off" | "waiting" | "resting" | "declined" | "quiet" | "unanswered" }
   | { reason: "ask"; declined: { id: string; title: string; when: string }[] };
 
 /** An offer as the file should hold it; anything else in it is left out. */
@@ -237,6 +237,13 @@ export function createSkillOffers({
         if (quiet) return refused({ reason: "quiet" });
         if (declined.some((one) => one.state === "declined" && now() - Date.parse(one.decidedAt ?? "") < REST_MS))
           return refused({ reason: "resting" });
+        const lastTwo = own.slice(-2);
+        if (
+          lastTwo.length === 2 &&
+          lastTwo.every((one) => one.state === "expired") &&
+          now() - Date.parse(lastTwo[1]!.decidedAt ?? lastTwo[1]!.expiresAt) < QUIET_MS
+        )
+          return refused({ reason: "unanswered" });
         const unsaid = declined.filter((one) => !known.includes(one.id));
         if (quietly) {
           if (declined.some((one) => mayBeSameWork(workOf(one), work))) return refused({ reason: "declined" });

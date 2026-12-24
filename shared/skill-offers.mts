@@ -19,8 +19,11 @@ export const OFFER_DAYS = 7;
 /** What a skill made this way holds, all of it: words, never a program, a hook or a permission. */
 export type SkillText = { title: string; when: string; steps: string[] };
 
-/** What part of an offer came from: content of outside, another person's words, or what Kinbot couldn't tell. */
-export type OfferOutside = { kind: "web" | "email" | "file" | "other" | "person" | "unknown"; label: string };
+/** What part of an offer came from: content of outside, another person's words, the bot's own work log, or what Kinbot couldn't tell. */
+export type OfferOutside = {
+  kind: "web" | "email" | "file" | "other" | "person" | "unknown" | "diary";
+  label: string;
+};
 
 export type OfferState = "open" | "learned" | "declined" | "expired" | "undone";
 
@@ -95,7 +98,7 @@ export function cleanSkillText(value: unknown): SkillText {
   };
 }
 
-export type SkillTextProblem = "title" | "when" | "steps" | "step" | "hidden" | "runs" | "fence";
+export type SkillTextProblem = "title" | "when" | "steps" | "step" | "hidden" | "runs" | "at" | "fence";
 
 // Characters that draw nothing, or a blank: a person can't see them, and a model reads them (zero-width, soft hyphen, tags, fillers,
 // the empty braille pattern, the empty note head). A joiner and a presentation mark are only fine where an emoji is made of them.
@@ -114,7 +117,9 @@ const UNSEEN = new RegExp(
  * What an agent does something with when it opens a skill, before any model reads it: Claude Code runs a command written as
  * !`command` or in a ```! block, and puts a file named with @ in the text. A skill made here is words only.
  */
-const RUNS = /!\s*`|`{3,}|~{3,}|(?:^|\s)@["']?[~./\w-]*[/.][\w-]/u;
+const RUNS = /!\s*`|`{3,}|~{3,}/u;
+/** An @ that starts a word, whatever comes after: "@LICENSE" and `@"my notes/a.md"` are files as much as "@a/b.md". Not an e-mail's. */
+const AT = /(?<![\p{L}\p{N}._%+-])@(?=\S)/u;
 
 /** Why these words can't be a skill, or null. The page says it beside the field; the gateway refuses the save. */
 export function skillTextProblem(text: SkillText): SkillTextProblem | null {
@@ -126,7 +131,7 @@ export function skillTextProblem(text: SkillText): SkillTextProblem | null {
   if (hasHiddenCharacters(all) || UNSEEN.test(all)) return "hidden";
   // Where a header ends is read in more than one way (skills-tree.mts): words that look like its fence are refused.
   if (all.includes("---")) return "fence";
-  return RUNS.test(all) ? "runs" : null;
+  return RUNS.test(all) ? "runs" : AT.test(all) ? "at" : null;
 }
 
 const sentence = (text: string) => (/[.!?…]$/u.test(text) ? text : `${text}.`);

@@ -1,14 +1,20 @@
 // The `reserve` fixture (#423): the routines scenario's five bots on Claude (the plan is near its end), Codex with room, and
 // Gemini paid by use. No provider runs. A message is answered by a scripted line a moment later; one with "limite" in it stops
 // half way at the plan's limit, as T3 records it (one with "e-mail" too stops in the middle of an app call).
-// POST /fixture/reserve { claude?, codex?, resetsInMinutes?, codexSignedOut? } changes what the plans say.
+// POST /fixture/reserve { claude?, codex?, resetsInMinutes?, codexSignedOut?, claudeOnly? } changes what the plans say.
 import type { FixtureItem, FixtureRun, FixtureThread } from "./fixture-scenarios.mts";
 
 const CLAUDE = { instanceId: "claudeAgent", model: "claude-opus-5-6", options: [{ id: "effort", value: "medium" }] };
 const ANSWER_MS = 700;
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
-type Control = { claude?: number; codex?: number; resetsInMinutes?: number; codexSignedOut?: boolean };
+type Control = {
+  claude?: number;
+  codex?: number;
+  resetsInMinutes?: number;
+  codexSignedOut?: boolean;
+  claudeOnly?: boolean;
+};
 
 const provider = (instanceId: string, driver: string, displayName: string, models: object[], more: object) => ({
   instanceId,
@@ -42,7 +48,13 @@ export function seedReserve({
   runs: Map<string, FixtureRun[]>;
   tasks: { modelSelection?: unknown }[];
 }) {
-  const now: Required<Control> = { claude: 62, codex: 41, resetsInMinutes: 137, codexSignedOut: false };
+  const now: Required<Control> = {
+    claude: 62,
+    codex: 41,
+    resetsInMinutes: 137,
+    codexSignedOut: false,
+    claudeOnly: false,
+  };
   for (const task of tasks) task.modelSelection = structuredClone(CLAUDE);
   for (const thread of threads) thread.modelSelection = structuredClone(CLAUDE) as never;
   const main = threads.find((thread) => /Atlas/u.test(thread.title) || thread.id.includes("atlas")) ?? threads[0]!;
@@ -116,30 +128,31 @@ export function seedReserve({
   chat("reserve-kitchen", "Reforma da cozinha", 60 * 30, ["Me ajuda a planejar a reforma", "Dividi em 4 fases."]);
 
   return {
-    providers: () => [
-      provider(
-        "claudeAgent",
-        "claudeAgent",
-        "Claude",
-        [
-          { slug: "claude-opus-5-6", name: "Opus 5.6", isDefault: true },
-          { slug: "claude-sonnet-5-6", name: "Sonnet 5.6" },
-        ],
-        {
-          usageLimits: {
-            checkedAt: new Date().toISOString(),
-            windows: [window("five_hour", "Session", now.claude, now.resetsInMinutes)],
+    providers: () =>
+      [
+        provider(
+          "claudeAgent",
+          "claudeAgent",
+          "Claude",
+          [
+            { slug: "claude-opus-5-6", name: "Opus 5.6", isDefault: true },
+            { slug: "claude-sonnet-5-6", name: "Sonnet 5.6" },
+          ],
+          {
+            usageLimits: {
+              checkedAt: new Date().toISOString(),
+              windows: [window("five_hour", "Session", now.claude, now.resetsInMinutes)],
+            },
           },
-        },
-      ),
-      provider("codex", "codex", "Codex", [{ slug: "gpt-5", name: "GPT-5", isDefault: true }], {
-        ...(now.codexSignedOut ? { auth: { status: "unauthenticated" }, status: "error" } : {}),
-        usageLimits: { checkedAt: new Date().toISOString(), windows: [window("primary", "Session", now.codex, 250)] },
-      }),
-      provider("gemini", "gemini", "Google", [{ slug: "gemini-3-pro", name: "Gemini 3 Pro", isDefault: true }], {
-        auth: { status: "authenticated", type: "apiKey" },
-      }),
-    ],
+        ),
+        provider("codex", "codex", "Codex", [{ slug: "gpt-5", name: "GPT-5", isDefault: true }], {
+          ...(now.codexSignedOut ? { auth: { status: "unauthenticated" }, status: "error" } : {}),
+          usageLimits: { checkedAt: new Date().toISOString(), windows: [window("primary", "Session", now.codex, 250)] },
+        }),
+        provider("gemini", "gemini", "Google", [{ slug: "gemini-3-pro", name: "Gemini 3 Pro", isDefault: true }], {
+          auth: { status: "authenticated", type: "apiKey" },
+        }),
+      ].slice(0, now.claudeOnly ? 1 : undefined),
     priceOverrides: { "gemini-3-pro": { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2 } },
     control: (body: Control) => Object.assign(now, body),
     /** Ends the run a message started: an answer, or the plan's limit. */

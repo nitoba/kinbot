@@ -7,6 +7,7 @@ import { bots, fakeRuntime, roomWith, waitFor } from "./fake-room-runtime.mts";
 import type { Reserve } from "./reserve.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRooms } from "./rooms.mts";
+import { resolveMemberLaunch } from "./rooms-threads.mts";
 
 const ana = { personId: "ana-id", name: "Ana", serverOwner: false, role: "member" } as const;
 
@@ -79,4 +80,14 @@ test("a person's stopped answer isn't kept for later, and fails as before when n
   assert.equal((await w.turn()).runs[0]!.status, "failed");
   await w.engine.stop(w.room.id);
   await w.done();
+});
+
+test("a room's conversation made while the bot's own is on its reserve starts on the bot's own model", async () => {
+  const launched = await resolveMemberLaunch({
+    rpc: { call: async () => ({ thread: { modelSelection: { instanceId: "codex", model: "gpt" } } }) } as never,
+    bot: { slug: "a", name: "A", mainThreadId: "main" } as never,
+    settings: { model: "inherit" } as never,
+    defaults: { leftBy: async (id) => (id === "main" ? { instanceId: "claude", model: "opus" } : null) },
+  });
+  assert.deepEqual(launched.modelSelection, { instanceId: "claude", model: "opus" });
 });

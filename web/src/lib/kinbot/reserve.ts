@@ -18,6 +18,10 @@ import { isRecord, providerRecords, watchProviderData } from "../providerData";
 type Store = { view: ReserveView | null; error: string | null };
 export const useReserve = create<Store>(() => ({ view: null, error: null }));
 
+/** Whether the owner ever turned this on or chose anything: until then Settings shows one card, and nothing else says a word. */
+export const reserveUsed = ({ on, plans, bots }: ReserveSettings) =>
+  on || Object.keys(plans).length > 0 || Object.keys(bots).length > 0;
+
 const readable = (view: unknown): view is ReserveView =>
   isRecord(view) && isRecord(view.settings) && isRecord(view.threads) && Array.isArray(view.runs);
 
@@ -86,6 +90,7 @@ export function usePlans(): PlanProvider[] | null {
 
 /** Before the app sends to a conversation of this machine: the gateway moves it, or brings it back. Never holds a message back. */
 export async function readyForAnswer(threadId: string): Promise<void> {
+  if (!useReserve.getState().view) await loading; // the app just opened: what is on is still on its way
   const view = useReserve.getState().view;
   if (!view?.settings.on && !view?.threads[threadId]?.on) return;
   await apiRequest(`/api/reserve/threads/${encodeURIComponent(threadId)}/ready`, {
@@ -103,6 +108,10 @@ export async function readyForRoutine(taskId: string): Promise<void> {
 }
 
 const NO_EVENTS: readonly ReserveEvent[] = [];
+/** The model a conversation left for its reserve: what is made from it starts on that one, not on the stand-in. */
+export const leftModel = (threadId: string | null | undefined) =>
+  (threadId && useReserve.getState().view?.threads[threadId]?.on?.from) || null;
+
 /** What the reserve did in a conversation of this machine, oldest first. */
 export const useReserveEvents = (threadId: string | null | undefined): readonly ReserveEvent[] =>
   useReserve((state) => (threadId && state.view?.threads[threadId]?.events) || NO_EVENTS);

@@ -9,7 +9,6 @@ export const EN_RESERVE = {
   "reserve.row.at": "Switch when the plan reaches",
   "reserve.row.at.help": "If the plan doesn't say how much is left, it switches only when it stops.",
   "reserve.row.bots": "In each bot",
-  "reserve.row.plans": "Each plan's reserve",
   "reserve.row.plans.help": "Where bots go on when Claude or Codex runs out.",
   "reserve.at.end": "Only at the end",
   "reserve.when": "When {plan} runs out",

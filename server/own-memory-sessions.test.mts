@@ -32,6 +32,7 @@ test(
     writeFileSync(path.join(l.bot, "memory", "log.md"), "- SECRET two\n");
     writeFileSync(path.join(l.bot, "memory", "notes", "a.md"), "- SECRET three\n");
     writeFileSync(path.join(l.bot, ".bot", "routines", "r.md"), "SECRET four\n");
+    writeFileSync(path.join(l.bot, ".bot", "last-context.md"), "You: SECRET six\n");
     writeFileSync(path.join(l.bot, "AGENTS.md"), MEMORY);
     const git = (...args: string[]) =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: l.bot, stdio: "ignore" });
@@ -66,9 +67,30 @@ test(
   },
 );
 
+test(
+  "a worktree's copy of the instructions, as some old commit had it, never says what the bot remembers",
+  needsBwrap,
+  async (t) => {
+    const l = await install(t, (id) => id === "t-owner");
+    ownersConversations(l.plan, ["t-owner"]);
+    apart(l, true);
+    writeFileSync(path.join(l.bot, "AGENTS.md"), MEMORY.replace("SECRET one", "COMMON one"));
+    const tree = path.join(l.home, ".t3", "worktrees", "p", "b");
+    mkdirSync(tree, { recursive: true });
+    writeFileSync(path.join(tree, "AGENTS.md"), MEMORY);
+    writeFileSync(l.plan.botWorktrees, `${tree}\t${l.bot}\n`);
+    const { out, said } = await l.start(`cat AGENTS.md; echo ---; cat ${l.bot}/AGENTS.md`, {
+      cwd: tree,
+      thread: "t-people",
+    });
+    assert.match(out, /Be kind[\s\S]*---[\s\S]*COMMON one/, said);
+    assert.doesNotMatch(out, /SECRET/);
+  },
+);
+
 test("only a conversation of the owner's with a bot whose memory is in two parts has a key", needsBwrap, async (t) => {
   let answer: unknown;
-  const l = await install(t, (id) => (answer === undefined ? undefined : id === "t-owner"));
+  const l = await install(t, (id) => (answer === undefined ? undefined : id === "t-owner" && answer));
   ownersConversations(l.plan, ["t-owner"]);
   const settings = path.join(l.home, ".claude", "settings.json");
   mkdirSync(path.dirname(settings), { recursive: true });
@@ -98,6 +120,10 @@ test("only a conversation of the owner's with a bot whose memory is in two parts
   answer = undefined;
   assert.equal((await session("t-owner")).hook, true);
   assert.equal((await session("t-new")).key, "");
+  // One of the owner's that hears only what is common has no key and no hook: nothing to wait for and nothing to say.
+  answer = "common";
+  const room = await session("t-owner");
+  assert.deepEqual([room.key, room.hook, room.said], ["", false, ""]);
   // One T3 handed over in its environment is worth nothing in a conversation with people.
   process.env.KINBOT_CONVERSATION = "planted";
   t.after(() => delete process.env.KINBOT_CONVERSATION);
@@ -188,7 +214,7 @@ test(
     lines = null;
     const started = Date.now();
     await run(["none"], [], owner);
-    assert.match(heard(), /started without it/, "the bot is told, and says it");
+    assert.match(heard(), /started without some of it/, "the bot is told, and says it");
     assert.doesNotMatch(heard(), /OWNERS/);
     assert.ok(Date.now() - started < 12_000, "and the session starts all the same");
 

@@ -524,7 +524,7 @@ import { CONVERSATION_KEY } from "./people-lock.mts";
 import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import type { MemoryReader } from "../shared/memory-review.mts";
 import { createMemoryReview, type MemoryLimits } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
-import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
 import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
@@ -5092,7 +5092,18 @@ const memoryWire = createMemoryWire({
       return (text) => judged?.main?.(text) ?? "";
     }
     const reader = await guestReads(slug, null, await guestToolGuard.working(slug));
-    return reader && memoryReview.forPerson(slug, async (threadId) => (await reader.conversation(threadId)) !== null);
+    return (
+      reader &&
+      memoryReview.forPerson(slug, async (threadId) => {
+        if ((await reader.conversation(threadId)) === null) return null;
+        const found = await (
+          await t3rpc()
+        )
+          .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
+          .catch(() => null);
+        return found && savedIn(found).lines;
+      })
+    );
   },
   judge: {
     // (#66) The search copy holds only what the review ledger judged

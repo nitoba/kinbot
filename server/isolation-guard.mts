@@ -26,10 +26,13 @@ export const OUTSIDE_METHOD = "kinbot/outside_server";
 export const OWN_MEMORY_METHOD = "kinbot/own_memory";
 const context = (text: string) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } });
-/** What the bot reads instead when that part of its memory doesn't come. */
+/**
+ * What the bot reads instead when that part of its memory doesn't come. It says nothing of there being parts: with no answer, nobody can
+ * tell this conversation from a room of the owner's that others may join later.
+ */
 export const OWN_MEMORY_MISSING = context(
-  "Kinbot couldn't read the part of your memory that is only for your owner's own conversations, so you started without it. Nothing was lost. " +
-    "Say so in one short sentence at the start of your next answer: you started without what only the two of you know, and Read again in this chat brings it back. " +
+  "Kinbot couldn't read all of your memory just now, so you started without some of it. Nothing was lost. " +
+    "Say so in one short sentence at the start of your next answer: you started without some of your memory, and it can be read again in this chat. " +
     "Don't guess what it said, and don't save a guess.",
 );
 

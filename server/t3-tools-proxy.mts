@@ -173,9 +173,10 @@ export function createT3ToolsProxy({
 }: {
   /**
    * Whether a bot's conversation is the owner's alone (`people-lock.mts`). Without it, or when it can't be told, it counts as people's.
-   * `key`: what the session will show to say it is that conversation (`own-memory.mts`), kept only when it is.
+   * `key`: what the session will show to say it is that conversation (`own-memory.mts`), kept only when it is. `"common"`: the owner's
+   * alone, and one where the bot is known to have only what everybody may hear, so it is given no key and says nothing of one.
    */
-  ownersAlone?: (slug: string, threadId: string, key: string | null) => Promise<boolean>;
+  ownersAlone?: (slug: string, threadId: string, key: string | null) => Promise<boolean | "common">;
   /** (stage 4) A bot made, changed or deleted a routine of its own (T3 said it did), for the action log. */
   routineChanged?: (slug: string, change: "created" | "changed" | "deleted", enabled: boolean | null) => void;
   /**
@@ -274,7 +275,7 @@ export function createT3ToolsProxy({
       const bot = await ownership.botOf(String(cwd), String(threadId));
       const made = typeof key === "string" && /^[0-9a-f]{64}$/.test(key) ? key : null;
       const owner = !!bot && !!ownersAlone && (await ownersAlone(bot.slug, String(threadId), made));
-      return json(res, 200, { owner });
+      return json(res, 200, { owner: owner !== false, ...(owner === "common" ? { common: true } : {}) });
     } catch {
       return json(res, 503, { error: "Kinbot can't tell now." });
     }

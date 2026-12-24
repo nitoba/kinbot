@@ -386,6 +386,22 @@ export function splitManaged(existing: string): { managed: string; custom: strin
   };
 }
 
+const MEMORY_BLOCK = /^<memory>[^\n]*\n[\s\S]*?^<\/memory>[^\n]*(?:\n|$)/gmu;
+/** Whether what the file has of the bot's memory is exactly `block`, and nothing besides (`""`: it has none). */
+export function memoryIs(text: string, block: string): boolean {
+  const marks = text.match(/^\s*<\/?memory\b/gmu)?.length ?? 0;
+  const found = text.match(MEMORY_BLOCK) ?? [];
+  return block ? marks === 2 && found.length === 1 && found[0]!.trimEnd() === block : marks === 0;
+}
+/** The file with no memory block but the one Kinbot wrote in its own part: one in the owner's part came from elsewhere. */
+export function onlyOwnMemory(text: string): string {
+  const start = text.indexOf(MANAGED_START);
+  const parts = splitManaged(text);
+  if (!parts) return text;
+  const without = (part: string) => part.replaceAll(MEMORY_BLOCK, "").replaceAll(/^\s*<\/?memory\b.*$/gmu, "");
+  return without(text.slice(0, start)) + parts.managed + without(parts.custom);
+}
+
 /** Keeps the managed block exactly as it is and replaces everything after it. */
 export function replaceCustom(existing: string, custom: string): string {
   const parts = splitManaged(existing);

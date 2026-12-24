@@ -47,6 +47,10 @@ function setup() {
   mkdirSync(path.join(memory, "people"));
   writeFileSync(path.join(memory, "people", "ana.txt"), "Ana's salary is 9000\n");
   const bot = { slug: "atlas", botDir };
+  const record = {
+    lines: new Set<string>(),
+    notes: [{ routineId: "scheduled-task:room", content: "Posted up to #60" }],
+  };
   let current: OwnMemory | null = null;
   const apart = (slug: string) => current?.apart(slug) === true;
   const common = createMemoryLedger({ dir: path.join(keys, "memory-ledger"), apart });
@@ -67,18 +71,25 @@ function setup() {
       botOf: async (slug) => (slug === "atlas" ? { ...bot, name: "Atlas", folder: botDir } : null),
       isOwners: async (_slug, id) => id === "t-owner",
       isCommon: async (_slug, id) => id === "t-tidy",
-      fromPeople: async (_slug, id) => PEOPLES.has(id),
+      heard: async (_slug, id) => (PEOPLES.has(id) ? record : null),
+      routinesOf: async () => [
+        { id: "scheduled-task:room", threadId: "t-room" },
+        { id: "scheduled-task:own", threadId: "t-owner" },
+      ],
       rewrite: async (slug) => {
         rewritten.push(own.phase(slug) ?? "one");
       },
       talks: async () => ({ people: ["t-room"], owners: ["t-owner"] }),
-      routines: ownRoutineNotes(async () => ["scheduled-task:room"]),
+      routines: ownRoutineNotes,
     });
     return (current = own);
   };
   const common2 = common;
-  const remember = (text: string, threadId: string | null) =>
-    common2.remember(bot, { text }, { settings: AUTO, evidence: said(threadId) });
+  /** Saved with the bot's own tool, as T3 has it on record. */
+  const remember = (text: string, threadId: string | null) => {
+    if (threadId && PEOPLES.has(threadId)) record.lines.add(text);
+    return common2.remember(bot, { text }, { settings: AUTO, evidence: said(threadId) });
+  };
   const everything = () => {
     const read = (dir: string): string =>
       readdirSync(dir, { withFileTypes: true })
@@ -101,6 +112,7 @@ function setup() {
     rewritten,
     apartFile,
     everything,
+    record,
     stopAfter: (writes: number) => (writesLeft = writes),
   };
 }
@@ -459,6 +471,10 @@ test("a note written again takes the place of the one before, which is kept out 
     await own.sweep("atlas");
     return (await own.page("atlas", "own/notes/house.md"))!.body;
   };
+  // Not read first, the one there may say what the bot has no idea of: what it wrote is added.
+  assert.match(await write("# House\n\n- The plumber is Beto\n"), /due on the 5th[\s\S]*plumber is Beto/);
+  assert.deepEqual(readdirSync(own.ownDir("atlas")).includes("older"), false);
+  // Read, as `write` just did, it takes its place.
   assert.equal(await write("# House\n\n- The rent is due on the 7th\n"), "# House\n\n- The rent is due on the 7th\n");
   assert.match(await write("- The key is with Bia\n"), /7th[\s\S]*with Bia/, "a line added is added");
   assert.deepEqual(
@@ -500,6 +516,97 @@ test("of a routine's two notes the last one saved is read, whole", async () => {
   assert.equal(await call("routine_progress_read"), "Paid the rent up to May");
   await call("routine_progress_save", { content: "" });
   assert.equal(await call("routine_progress_read"), null);
+});
+
+test("a line is common only on record: what the ledger guesses of one the bot wrote in its file is no proof", async () => {
+  const s = await filled();
+  const file = path.join(s.memory, "MEMORY.md");
+  // The owner's conversation wrote it while a room was at work, and the ledger took the room for its origin.
+  writeFileSync(file, `${readFileSync(file, "utf8")}- The divorce lawyer is Dr. Reis\n`);
+  await s.common.reconcile(s.bot, AUTO, said("t-room"));
+  const guessed = (await s.common.snapshot(s.bot)).entries.find((entry) => /lawyer/.test(entry.text))!;
+  assert.equal(guessed.source.threadId, "t-room");
+  // And a routine's note the bot wrote over the one Kinbot saved for the room.
+  writeFileSync(routineProgressFile(s.botDir, "scheduled-task:room"), "Waiting for the divorce papers");
+  const own = s.open();
+  await own.separate("atlas", ["Ana"]);
+  assert.doesNotMatch(s.everything(), /lawyer|divorce/);
+  assert.match(await own.snapshot("atlas"), /lawyer/);
+  assert.match(readFileSync(routineProgressFile(own.ownDir("atlas"), "scheduled-task:room"), "utf8"), /divorce/);
+  assert.deepEqual(texts((await s.common.snapshot(s.bot)).entries), ["Invoices go to Ana by the 5th"]);
+  // Put together and split again, it is asked again and is the owner's again.
+  await own.join("atlas");
+  await own.separate("atlas", ["Ana"]);
+  assert.doesNotMatch(s.everything(), /lawyer|divorce/);
+  assert.match(s.everything(), /Invoices go to Ana/);
+});
+
+test("in the bot's folder a routine's note stays only as Kinbot saved it", async () => {
+  const s = await filled();
+  const own = s.open();
+  await own.separate("atlas", []);
+  const routineId = "scheduled-task:room";
+  const file = routineProgressFile(s.botDir, routineId);
+  const save = (content: string) => () => saveRoutineProgress({ botDir: s.botDir, routineId, content });
+  await own.commonNote("atlas", { routineId, content: "Posted up to #61\n" }, save("Posted up to #61\n"));
+  await own.sweep("atlas");
+  assert.equal(readFileSync(file, "utf8"), "Posted up to #61");
+  await save("Paid the divorce lawyer")();
+  await own.sweep("atlas");
+  assert.ok(!existsSync(file));
+});
+
+test("what is saved while the memory is being split is on one side, and never on neither", async () => {
+  const s = await filled();
+  const own = s.open();
+  s.stopAfter(4); // the copy is made and said, and nothing has moved
+  await assert.rejects(own.separate("atlas", []));
+  s.stopAfter(Number.POSITIVE_INFINITY);
+  await s.common.add(s.bot, { text: "Said by the owner after the copy" });
+  await s.remember("Said in a room after the copy", "t-room");
+  const next = s.open();
+  await next.separate("atlas", []);
+  await next.sweep("atlas");
+  const all = [
+    ...texts((await next.mine.snapshot(next.ownBot("atlas"))).entries),
+    ...texts((await s.common.snapshot(s.bot)).entries),
+  ];
+  for (const text of ["Said by the owner after the copy", "Said in a room after the copy"])
+    assert.equal(all.filter((one) => one === text).length, 1, text);
+  assert.doesNotMatch(s.everything(), /by the owner after/);
+});
+
+test("kept only for the owner, a line leaves what the rooms' conversations had loaded too", async () => {
+  const s = await filled();
+  const own = s.open();
+  await own.separate("atlas", []);
+  await own.patch("atlas", { renew: [] });
+  const line = (await s.common.snapshot(s.bot)).entries.find((entry) => entry.text.startsWith("Invoices"))!;
+  await own.makeMine("atlas", new Set([line.id]));
+  assert.deepEqual(own.state("atlas")!.renew, ["t-room"]);
+  await own.patch("atlas", { renew: [] });
+  const file = path.join(s.memory, "MEMORY.md");
+  writeFileSync(file, `${readFileSync(file, "utf8")}- Never common\n`);
+  await s.common.reconcile(s.bot, AUTO, said("t-owner"));
+  await own.sweep("atlas");
+  assert.deepEqual(own.state("atlas")!.renew, [], "one that never was common was in none of them");
+});
+
+test("a memory that was in two parts is this computer's alone from then on, put together or not", async () => {
+  const s = await filled();
+  const own = s.open();
+  assert.equal(own.kept("atlas"), false);
+  await own.separate("atlas", []);
+  assert.equal(own.kept("atlas"), true);
+  await own.join("atlas");
+  assert.deepEqual([own.apart("atlas"), own.kept("atlas")], [false, true]);
+  assert.deepEqual([s.open().kept("atlas"), s.open().kept("other")], [true, false]);
+  writeFileSync(path.join(s.keys, "bot-memory", "kept-here.json"), "{");
+  assert.equal(s.open().kept("other"), true, "with no telling which, none leaves");
+  writeFileSync(path.join(s.keys, "bot-memory", "kept-here.json"), '["atlas"]');
+  const last = s.open();
+  await last.forget("atlas");
+  assert.equal(last.kept("atlas"), false, "a new bot with its name is as any");
 });
 
 test("put together and split again, a line that was common is looked at anew", async () => {

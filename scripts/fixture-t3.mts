@@ -1996,6 +1996,20 @@ export async function startFakeT3(
                     publish();
                     return;
                   }
+                  // "[saves] <a line>" makes the member save it with memory_remember, as T3 has such a call on record
+                  const saves = [...payload.text.matchAll(/\[saves\] (.+)/gu)].at(-1)?.[1];
+                  if (saves)
+                    entries.push(
+                      item(thread.id, entries.length + 1, "dynamic_tool", {
+                        toolName: "mcp__bot__memory_remember",
+                        input: { text: saves },
+                        status: "completed",
+                        runId: answered.id,
+                        startedAt: done,
+                        completedAt: done,
+                        updatedAt: done,
+                      }),
+                    );
                   // (#204) "card" in a room message makes the member draw one, as a bot's ui_show call recorded in its thread
                   if (/The user.s message:\n[^\n]*\bcard\b/i.test(payload.text)) {
                     entries.push(

@@ -616,6 +616,7 @@ import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createReserve } from "./reserve.mts"; // The reserve model (#423)
+import { createReserveMeter } from "./reserve-meter.mts";
 import { createReserveRoutes } from "./reserve-routes.mts";
 import { paidUseOf, reserveLiveTurns } from "./reserve-spend.mts";
 import { reserveWhen } from "../shared/reserve-words.mts";
@@ -1922,6 +1923,7 @@ const roomEngine = createRoomEngine({
   },
   spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
   goOn: (...stopped) => reserve.goOn(...stopped), // (#423)
+  carry: (threadId) => reserve.carry(threadId),
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
@@ -2010,6 +2012,24 @@ const modelGuard = createModelGuard({
 });
 // (#423) The reserve model: a bot goes on in another model while its AI plan is running out, and comes back by itself.
 const reserveStore = createReserveStore({ dir: appDir, log: (line) => console.log(line) });
+const reserveMeter = createReserveMeter({
+  file: path.join(appDir, "reserve-meter.json"),
+  day: () => dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, Date.now()),
+  stream: async (threadId, onFrame) =>
+    (await t3rpc()).stream("orchestration.subscribeThread", { threadId }, (item) => onFrame(item)),
+  onUse: () => reserveSpent(),
+  log: (line) => console.log(line),
+});
+/** The limit is looked at as soon as something was used, one look at a time. */
+let reserveLook: Promise<void> | null = null;
+function reserveSpent() {
+  reserveLook ??= new Promise((resolve) => setTimeout(resolve, 250))
+    .then(() => {
+      reserveLook = null;
+      return reserve.watch();
+    })
+    .catch((error) => console.error("[reserve]", (error as Error).message));
+}
 const reserve = createReserve({
   store: reserveStore,
   providers: async () => (await t3Config())?.providers ?? [],
@@ -2031,14 +2051,20 @@ const reserve = createReserve({
   pins: {
     get: async (taskId) => (await routineModelPins.get())[taskId]?.modelSelection ?? null,
     hold: (taskId, model) => routineModelPins.hold(taskId, model),
+    adopted: async (taskId) => (await routineModelPins.get())[taskId]?.by !== "app",
     release: (taskId, model) => routineModelPins.release(taskId, model),
   },
-  paidUse: async (instanceId, model) => {
+  meter: reserveMeter,
+  paidUse: async (instanceId, model, price) => {
     const { zone, day } = await spendToday();
     const ids = await reserve.recentOn(instanceId);
+    const metered = await reserveMeter.on(instanceId);
     const running = await Promise.all(
       ids.map(async (id) => {
-        const projection = await spendProjection(id);
+        const projection = await spendProjection(id).catch((error) => {
+          if (metered.some((turn) => turn.key.startsWith(`${id}:`))) return null; // the meter has what it used
+          throw error;
+        });
         return {
           finished: turnsFromProjection(projection as Parameters<typeof turnsFromProjection>[0], {
             bot: "-",
@@ -2051,7 +2077,9 @@ const reserve = createReserve({
     return paidUseOf({
       entries: await usagePass.ledger.entries(),
       running,
+      metered,
       prices: await spendPrices(),
+      ...(price ? { price } : {}),
       instanceId,
       model,
       today: day,
@@ -5882,6 +5910,7 @@ const accessReconciler = createAccessReconciler({
     return bot && isRemoteBot(bot, localId) ? activeEnvironmentOf(bot, localId) : undefined;
   },
   rules: (slug) => approvalRules.get(slug), // a Never rule keeps the bot's threads where T3 asks (#62)
+  beforeWork: (threadId) => reserve.beforeWork(threadId), // (#423) a model that took over is told what was done before
   beforeSend: (threadId) => reserve.beforeAnswer(threadId), // (#423) on its reserve model, or back, before the message
   chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // (#71) a new chat starts on the bot's default model
 });
@@ -6549,7 +6578,7 @@ const reserveRoutes = createReserveRoutes({
     const bot = await getBot(slug);
     return bot ? (parseModelSelection(bot.model ?? (await settingsOrDefaults()).defaultModel)?.instanceId ?? "") : null;
   },
-  priced: async (model) => !!(await spendPrices())[model],
+  priceOf: async (model) => (await spendPrices())[model] ?? null,
   send,
   readBody,
   requireJson,
@@ -8043,7 +8072,12 @@ const roomFaces = async (): Promise<Map<string, Face>> =>
       },
     ]),
   );
-const roomReplies = createRoomReplies({ rpc: roomRpc, faces: roomFaces, mask: masker.maskValue });
+const roomReplies = createRoomReplies({
+  rpc: roomRpc,
+  faces: roomFaces,
+  mask: masker.maskValue,
+  waits: () => reserve.waits(), // (#423)
+});
 /** The machine a room's threads are on: where its files are (null: this one; the pool and the router know it as `local` too). */
 const roomEnvironment = async (room: { members: { threadId?: string | null }[] }) => {
   const env = await environmentForRoomPayload({
@@ -8241,6 +8275,7 @@ const privateEngine = createRoomEngine({
   defaults: launchDefaults,
   guestBlockers: botGuestBlockers, // a bot that can't be shared with people never runs for a person, alone or in a room
   goOn: (...stopped) => reserve.goOn(...stopped), // (#423)
+  carry: (threadId) => reserve.carry(threadId),
   mayRun: (room) => privateChats.mayRun(room),
   // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
@@ -9993,6 +10028,7 @@ const expiryWarner = createExpiryWarner({
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
   bots: listBots,
+  handled: (threadId, runId) => reserve.takes(threadId, runId), // (#423) an answer that goes on isn't "back at 18h40"
   timeZone: async () => (await settingsOrDefaults()).timezone?.trim() || undefined, // (#291) "back at 18h40" in the owner's time
   send: (payload: PushPayload) => {
     void channelHub.needsYou(payload).catch(() => {}); // (#74) to the chat apps where the owner turned it on

@@ -13,6 +13,8 @@ import { stoppedWork } from "./reserve-continue.mts";
 import { paidUseOf } from "./reserve-spend.mts";
 import { reserveLeft } from "./rollback-limits.mts";
 import { personRoom } from "./room-person-view.mts";
+import { liveRunFromProjection } from "./spend-live.mts";
+import { createRoutineHistory } from "./routine-history.mts";
 import { recordedRoomReply } from "./room-lines.mts";
 
 const NOW = Date.parse("2026-12-24T13:00:00Z");
@@ -99,7 +101,7 @@ test("the month's cost of an account: its own turns, running ones too, each once
       live: [{ key: "3", model: "pro", tokens: { input: 0, cached: 0, cacheWrite: 0, output: 1e6 } }],
     },
   ];
-  assert.deepEqual(paidUseOf({ ...base, entries, running }), { usd: 10, unpriced: false });
+  assert.deepEqual(paidUseOf({ ...base, entries, running }), { usd: 10, unpriced: false, next: 4 });
   assert.equal(paidUseOf({ ...base, entries: [entry("1", { model: "new" })] }).unpriced, true);
 });
 
@@ -116,6 +118,56 @@ test("the ledger writes down the account a turn ran on", () => {
     { bot: "atlas" },
   );
   assert.equal(billed?.instance, "codex");
+});
+
+const chain = {
+  thread: { id: "t" },
+  messages: [{ id: "scheduled-task-message:task-1:1:manual", scheduledTaskId: "task-1" }],
+  runs: [
+    {
+      id: "r1",
+      threadId: "t",
+      status: "failed",
+      userMessageId: "scheduled-task-message:task-1:1:manual",
+      requestedAt: "2026-12-24T07:00:00Z",
+      modelSelection: { model: "opus", instanceId: "claude" },
+    },
+    {
+      id: "r2",
+      threadId: "t",
+      status: "completed",
+      userMessageId: continueId("r1"),
+      requestedAt: "2026-12-24T07:01:00Z",
+      completedAt: "2026-12-24T07:02:00Z",
+      modelSelection: { model: "gpt", instanceId: "codex" },
+    },
+  ],
+  attempts: [{ id: "a2", runId: "r2" }],
+};
+
+test("a routine that goes on in its reserve is still the routine: its spend, its limit, its history and what is to read", async (t) => {
+  const used = { inputTokens: 10, outputTokens: 1 };
+  const [spent] = turnsFromProjection(
+    { ...chain, providerTurns: [{ id: "p", runAttemptId: "a2", completedAt: at(0), turnTokenUsage: used }] },
+    { bot: "atlas" },
+  );
+  assert.deepEqual([spent?.source, spent?.task], ["routine", "task-1"]);
+  const live = { ...chain, providerTurns: [{ id: "p", runAttemptId: "a2", status: "running", tokenUsage: used }] };
+  assert.equal(liveRunFromProjection(live, "r2")?.task, "task-1");
+  const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-reserve-history-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const read: { text: string }[] = [];
+  const history = createRoutineHistory({ file: path.join(dir, "h.json"), onResult: (result) => read.push(result) });
+  const turnItems = [{ type: "assistant_message", runId: "r2", text: "Tudo pago." }];
+  await history.consumeProjection({ ...chain, turnItems } as never, new Set(["task-1"]));
+  assert.deepEqual(
+    (await history.get("task-1")).rows.map((row) => [row.runId, row.status]),
+    [["r1", "completed"]],
+  );
+  assert.deepEqual(
+    read.map((result) => result.text),
+    ["Tudo pago."],
+  );
 });
 
 const item = (toolName: string, status: string, output?: unknown) => ({

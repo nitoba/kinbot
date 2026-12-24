@@ -36,6 +36,7 @@ import {
   type RoleRunAnswers,
   type RoleSchedule,
 } from "../shared/role-routines.mts";
+import { continuedRun } from "../shared/reserve.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const MAX_ANSWER = 6_000;
@@ -485,12 +486,13 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       const read = await deps.projection(threadId).catch(() => null);
       for (const run of read?.runs ?? []) {
         const sent = (read?.messages ?? []).find((one) => one.id === run.userMessageId);
+        const last = continuedRun(read?.runs ?? [], String(run.id)); // (#423)
         if (typeof run.id !== "string" || sent?.scheduledTaskId !== task.id) continue;
         const inThatRoom = room?.members.some((member) => member.threadId === threadId) ?? false;
         const fired = { messageId: typeof sent.id === "string" ? sent.id : null, requestedAt: run.requestedAt };
         if (!inThatRoom && !deps.authors.whoseRun(task.id, fired, bot.slug).length) continue;
         const said = (read?.turnItems ?? []).findLast(
-          (item) => item.type === "assistant_message" && item.runId === run.id && typeof item.text === "string",
+          (item) => item.type === "assistant_message" && item.runId === last && typeof item.text === "string",
         );
         if (said) answers[run.id] = (said.text as string).slice(0, MAX_ANSWER);
       }

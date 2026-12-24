@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { firstRead } from "./first-read.mts";
+import { originRun } from "../shared/reserve.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type UsageSource = "you" | "routine" | "bot";
@@ -143,7 +144,9 @@ export function turnsFromProjection(
     if (!completedAt) continue;
     const attemptId = text(turn.runAttemptId, 200);
     const run = runOfId.get(attemptId ? (runOfAttempt.get(attemptId) ?? "") : "");
-    const message = run ? messageOfId.get(text(run.userMessageId, 200) ?? "") : undefined;
+    // (#423) An answer that went on in another run after its AI plan stopped is still whose it was: a routine's stays the routine's.
+    const origin = run && originRun(projection.runs ?? [], run);
+    const message = origin ? messageOfId.get(text(origin.userMessageId, 200) ?? "") : undefined;
     const source: UsageSource =
       message?.scheduledTaskId != null && typeof message.scheduledTaskId === "string"
         ? "routine"

@@ -8,6 +8,7 @@ import type { Reserve } from "./reserve.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRooms } from "./rooms.mts";
 import { resolveMemberLaunch } from "./rooms-threads.mts";
+import { buildReplies } from "./room-replies.mts";
 
 const ana = { personId: "ana-id", name: "Ana", serverOwner: false, role: "member" } as const;
 
@@ -66,6 +67,7 @@ test("a stopped member goes on, and its answer is the turn's", async () => {
   assert.deepEqual(w.seen, [{ keep: true, recorded: continueId("run-1") }]);
   assert.equal((await w.turn()).runs[0]!.status, "replied");
   assert.equal((await w.turn()).runs[0]!.runId, "run-1-next");
+  assert.deepEqual((await w.turn()).runs[0]!.chainRunIds, ["run-1"], "the half that stopped is whose it was too");
   await w.engine.stop(w.room.id);
   await w.done();
 });
@@ -90,4 +92,46 @@ test("a room's conversation made while the bot's own is on its reserve starts on
     defaults: { leftBy: async (id) => (id === "main" ? { instanceId: "claude", model: "opus" } : null) },
   });
   assert.deepEqual(launched.modelSelection, { instanceId: "claude", model: "opus" });
+});
+
+test("the note for a model that took over goes on top of the room's message, and is over once it was taken", async () => {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  let owed = true;
+  const engine = createRoomEngine({
+    rooms: createRooms({ file }),
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+    carry: async () => (owed ? { text: "[Kinbot] sent 42", done: async () => void (owed = false) } : null),
+  } as Parameters<typeof createRoomEngine>[0]);
+  await engine.send(room.id, { text: "oi @Alpha" });
+  await waitFor(() => runtime.dispatched.length === 1 && !owed, "the dispatch");
+  assert.match(String(runtime.dispatched[0].text), /^\[Kinbot\] sent 42\n\n[^]*oi/u);
+  await engine.stop(room.id);
+  await done();
+});
+
+const readReply = (waits?: ReadonlyMap<string, string>, why = "usage_limit") => {
+  const runs = [{ slug: "atlas", runId: "r1", status: "failed" }];
+  const room = {
+    id: "r",
+    members: [{ slug: "atlas", threadId: "t1" }],
+    formerMembers: [],
+    turns: [{ id: "u", at: "2026-12-24T13:00:00Z", status: "failed", runs }],
+  };
+  const read = {
+    runs: [{ id: "r1", status: "failed" }],
+    items: [{ id: "e", type: "error", runId: "r1", failure: { class: why } }],
+    subagents: [],
+  };
+  const reads = new Map([["t1", read as never]]);
+  const [one] = buildReplies(room as never, reads, new Map(), undefined, 0, waits).get("u")!;
+  return [one!.status, one!.why];
+};
+test("a person reads that a bot waits for its plan, not that it couldn't answer", () => {
+  assert.deepEqual(readReply(new Map([["t1", "r1"]])), ["waiting", "plan"]);
+  assert.deepEqual(readReply(), ["failed", "plan"]);
+  assert.deepEqual(readReply(undefined, "internal"), ["failed", undefined]);
 });

@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
 import type { Money } from "../shared/plan-usage.mts";
+import type { Rate } from "../shared/spend.mts";
 import {
   readReserve,
   type ReserveEvent,
@@ -29,6 +30,8 @@ export type Move = {
   pinned?: string;
   /** What the owner accepted to spend a month when it went: it holds this answer also when the choice changes meanwhile. */
   limit?: Money;
+  /** What the model cost when it went (`ReserveChoice.price`). */
+  price?: Rate;
 };
 /** A routine that opens a new conversation each run: its task holds the reserve meanwhile. */
 export type TaskMove = {
@@ -40,6 +43,7 @@ export type TaskMove = {
   percent: number | null;
   adopted: boolean;
   limit?: Money;
+  price?: Rate;
 };
 /** A message nothing could answer. */
 export type Kept = {
@@ -67,6 +71,12 @@ export type ReserveState = {
   stopped: string[];
   /** Runs stopped at the money accepted for a reserve, by conversation, until they go on or wait. */
   money: Record<string, string>;
+  /** The last stopped run of a conversation that went on or was kept. */
+  took: Record<string, string>;
+  /** Conversations that changed provider and whose next answer has to be told first what was done in apps before (`tellCalls`). */
+  owed: Record<string, true>;
+  /** The last run of a conversation whose calls were told to the model that took over. */
+  told: Record<string, string>;
   events: Record<string, ReserveEvent[]>;
   runs: ReserveRun[];
 };
@@ -87,6 +97,8 @@ const record = <T,>(value: unknown, valid: (entry: T) => boolean): Record<string
 const moved = (entry: { from: unknown; to: unknown }) =>
   !!parseModelSelection(entry.from) && !!parseModelSelection(entry.to);
 
+const ids = (value: unknown): Record<string, string> =>
+  Object.fromEntries(Object.entries((value as object) ?? {}).filter(([, id]) => typeof id === "string"));
 const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? value : []);
 
 function readState(raw: unknown): ReserveState {
@@ -99,7 +111,10 @@ function readState(raw: unknown): ReserveState {
     held: Object.fromEntries(Object.keys((saved.held as object) ?? {}).map((id) => [id, true as const])),
     seen: record<SeenOut>(saved.seen, (entry) => typeof entry.at === "number"),
     stopped: list<string>(saved.stopped).filter((id) => typeof id === "string"),
-    money: Object.fromEntries(Object.entries((saved.money as object) ?? {}).filter(([, id]) => typeof id === "string")),
+    money: ids(saved.money),
+    took: ids(saved.took),
+    owed: Object.fromEntries(Object.keys((saved.owed as object) ?? {}).map((id) => [id, true as const])),
+    told: ids(saved.told),
     events: record<ReserveEvent[]>(saved.events, Array.isArray),
     runs: list<ReserveRun>(saved.runs).filter((run) => !!run && moved(run)),
   };
@@ -110,7 +125,7 @@ export function createReserveStore({ dir, log }: { dir: string; log?: (line: str
   const stateFile = path.join(dir, "reserve-state.json");
   let settings: ReserveSettings | null = null;
   let state: ReserveState | null = null;
-  let saving: Promise<void> = Promise.resolve();
+  let saving: Promise<unknown> = Promise.resolve();
   const loadSettings = firstRead(
     () => settings,
     async () => (settings = readReserve(await readJson(settingsFile, log))),
@@ -131,16 +146,27 @@ export function createReserveStore({ dir, log }: { dir: string; log?: (line: str
       settings = next;
     },
     state: loadState,
-    /** Changes the state and has it on disk before it resolves; one write at a time. */
-    async change<T>(edit: (state: ReserveState) => T): Promise<T> {
-      const now = await loadState();
-      const result = edit(now);
-      now.stopped = now.stopped.slice(-STOPS_KEPT);
-      now.runs = now.runs.slice(-RUNS_KEPT);
-      const next = saving.then(() => write(stateFile, now));
+    /**
+     * Changes the state and has it on disk before it resolves; one change at a time. A change that can't be written didn't happen: what
+     * is in memory is never ahead of what a restart would read.
+     */
+    change<T>(edit: (state: ReserveState) => T): Promise<T> {
+      const next = saving.then(async () => {
+        const now = await loadState();
+        const before = structuredClone(now);
+        const result = edit(now);
+        now.stopped = now.stopped.slice(-STOPS_KEPT);
+        now.runs = now.runs.slice(-RUNS_KEPT);
+        try {
+          await write(stateFile, now);
+        } catch (error) {
+          Object.assign(now, before);
+          throw error;
+        }
+        return result;
+      });
       saving = next.catch(() => {});
-      await next;
-      return result;
+      return next;
     },
   };
 }

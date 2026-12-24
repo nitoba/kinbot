@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { KinbotDb } from "./db.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import {
   classifyRuns,
   dispatchedAtOf,
@@ -413,29 +414,37 @@ export function createRoutineHistory({
         }
         const rows: RoutineHistoryRow[] = [];
         const results: RoutineResult[] = [];
-        for (const run of projection.runs ?? []) {
+        const runs = projection.runs ?? [];
+        for (const run of runs) {
           const message = messages.get(run.userMessageId);
+          // (#423) An answer its AI plan stopped went on in another run: the routine's run is as that one ended.
           if (!message || !id(run.id) || !id(run.threadId) || !stamp(run.requestedAt) || typeof run.status !== "string")
             continue;
+          const lastId = continuedRun(runs, run.id);
+          const found = runs.find((one) => one.id === lastId);
+          const last =
+            found && typeof found.status === "string"
+              ? { ...found, status: found.status }
+              : { ...run, status: run.status };
           // Kept above only when it is one of taskIds.
           const taskId = message.scheduledTaskId as string;
           // No assistant text, title, errors or user-supplied data goes in this file. A reply is read
           // only to tell a quiet (pass) apart; the row keeps the classification, not the words.
           const observed =
-            TERMINAL.has(run.status) || ["queued", "preparing", "starting", "running", "waiting"].includes(run.status)
-              ? run.status
+            TERMINAL.has(last.status) || ["queued", "preparing", "starting", "running", "waiting"].includes(last.status)
+              ? last.status
               : "unknown";
           const status =
-            run.status === "completed" && isSilentRoutinePass(replies.get(run.id) ?? "") ? "passed" : observed;
-          if (TERMINAL.has(run.status))
+            last.status === "completed" && isSilentRoutinePass(replies.get(last.id) ?? "") ? "passed" : observed;
+          if (TERMINAL.has(last.status))
             onEnded?.({
               taskId,
               runId: run.id,
               at: stamp(run.startedAt) ?? run.requestedAt,
-              endedAt: stamp(run.completedAt),
+              endedAt: stamp(last.completedAt),
             });
           const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
-          const reply = replies.get(run.id) ?? "";
+          const reply = replies.get(last.id) ?? "";
           if (status === "completed" && reply.trim())
             results.push({
               taskId,

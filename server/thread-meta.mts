@@ -9,6 +9,7 @@ import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { didWork, fromPerson } from "../shared/turn.mts"; // What the latest turn was and did (#57)
 import { readLocationAnswerId } from "../shared/location-answer.mts";
 import { tr } from "./owner-language.mts";
+import { originRun } from "../shared/reserve.mts";
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -130,10 +131,11 @@ export function previewText(value: unknown, max = PREVIEW_MAX): string {
 
 function routineForRun(projection: ThreadProjection | null | undefined, run: ProjectionRun | undefined) {
   if (typeof run?.id !== "string" || !run.id) return null;
+  const from = originRun(projection?.runs ?? [], run); // (#423)
   const message = (projection?.messages ?? []).find(
     (item) =>
       item &&
-      (item.runId === run.id || (typeof run.userMessageId === "string" && item.id === run.userMessageId)) &&
+      (item.runId === from.id || (typeof from.userMessageId === "string" && item.id === from.userMessageId)) &&
       typeof item.scheduledTaskId === "string" &&
       item.scheduledTaskId,
   );

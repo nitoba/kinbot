@@ -2666,13 +2666,19 @@ async function lockAppPassword() {
   account!.store.setMeta("app-password", "locked");
   await replaceFile(hadAccountFile, "This Kinbot's account is in ~/.config/kinbot/keys.\n");
 }
-if (
-  account?.status() === "ready" &&
-  (account.store.meta("app-password") !== "locked" ||
-    !existsSync(hadAccountFile) ||
-    !(await accessStore.read()).password)
-)
-  await lockAppPassword(); // a stop between making the account and this, or an older version that took it off
+// A stop between making the account and this, or an older version that took it off. When the file can't be read now nothing is
+// written over it, and the next start does this.
+try {
+  if (
+    account?.status() === "ready" &&
+    (account.store.meta("app-password") !== "locked" ||
+      !existsSync(hadAccountFile) ||
+      !(await accessStore.read()).password)
+  )
+    await lockAppPassword();
+} catch (error) {
+  console.warn("[account] The app password from before wasn't locked:", (error as Error).message);
+}
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {

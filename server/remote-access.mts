@@ -16,7 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { run, type FetchBytes, type RunError } from "./release.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
-import { firstRead } from "./first-read.mts";
+import { firstRead, readJson } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { binary, findBinary } from "./binaries.mts"; // Never a program a bot planted on PATH
 
@@ -48,12 +48,7 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
   let cache: AccessState | undefined;
   const read = firstRead(() => cache, readStore);
   async function readStore(): Promise<AccessState> {
-    try {
-      cache = JSON.parse(await fs.readFile(file, "utf8")) as AccessState;
-    } catch {
-      cache = {};
-    }
-    return cache;
+    return (cache = ((await readJson(file)) as AccessState | null) ?? {});
   }
   const write = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });

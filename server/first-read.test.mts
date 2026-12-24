@@ -11,7 +11,7 @@ import { createTelegramConfig } from "./channel-config.mts";
 import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
 import { createDashboard } from "./dashboard.mts";
 import { createDataWatch } from "./data-watch.mts";
-import { firstRead } from "./first-read.mts";
+import { firstRead, readJson } from "./first-read.mts";
 import { createOAuthSignIn, type OAuthSignInDeps } from "./oauth-signin.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { createPlanUsage, createRateSource } from "./plan-usage.mts";
@@ -438,4 +438,40 @@ test("a first read that fails is tried again by the next caller", async () => {
   const [a, b] = await Promise.allSettled([load(), load()]);
   assert.deepEqual([a.status, b.status, tries], ["rejected", "rejected", 1]);
   assert.deepEqual([await load(), await load(), tries], ["read", "read", 2]);
+});
+
+// (#406) A read that fails for a moment isn't an empty file.
+for (const name of ["push subscriptions", "remote access", "sign-ins by OAuth", "private memory", "usage stats"])
+  test(`${name}: a first read that fails for a moment refuses the save, and what was there is kept`, async (t) => {
+    const file = path.join(await folder(t), "store.json");
+    const { seed, open, both: expected } = STORES[name]!;
+    if (seed) await fs.writeFile(file, JSON.stringify(seed));
+    await (await open(file)).save(1);
+    const before = await fs.readFile(file, "utf8");
+    const store = await open(file);
+    const real = fs.readFile;
+    t.after(() => void (fs.readFile = real));
+    fs.readFile = (async (...args: Parameters<typeof real>) => {
+      if (args[0] === file) throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+      return real.apply(fs, args);
+    }) as typeof real;
+    await assert.rejects(store.save(2), /too many open files/);
+    await assert.rejects(store.read(), /too many open files/);
+    fs.readFile = real;
+    assert.equal(await fs.readFile(file, "utf8"), before);
+    await store.save(2);
+    assert.deepEqual(await store.kept(), expected);
+    assert.deepEqual(await (await open(file)).kept(), expected);
+  });
+
+test("a damaged file is kept beside its place, never saved over; none is nothing", async (t) => {
+  const dir = await folder(t);
+  const file = path.join(dir, "access.json");
+  assert.equal(await readJson(file), null);
+  await fs.writeFile(file, '{"password":');
+  const store = createAccessStore(file);
+  await store.update({ tunnel: { enabled: true } });
+  assert.deepEqual(await createAccessStore(file).read(), { tunnel: { enabled: true } });
+  const [kept] = (await fs.readdir(dir)).filter((name) => name.startsWith("access.json.broken-"));
+  assert.equal(await fs.readFile(path.join(dir, kept!), "utf8"), '{"password":');
 });

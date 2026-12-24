@@ -338,7 +338,7 @@ export function VaultSection() {
       )}
       {none && (
         <Card tint="var(--bot)" role="status">
-          <Empty art={<VaultArt />} title={t("vault.emptyTitle")}>
+          <Empty art={<VaultArt />} title={t(role ? "roleVault.emptyTitle" : "vault.emptyTitle")}>
             {t(role ? "roleVault.empty" : "vault.empty")}
           </Empty>
         </Card>

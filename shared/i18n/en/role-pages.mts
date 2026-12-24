@@ -113,6 +113,7 @@ export const EN_ROLE_PAGES = {
   // ---------- vault ----------
   "roleVault.sub": "The logins the bots you reach use. You see a password only if you typed it.",
   "roleVault.add": "Add login",
+  "roleVault.emptyTitle": "No login yet",
   "roleVault.empty":
     "The bots you reach use no login yet. Add one and choose who uses it: they type it, and never see the password.",
   "roleVault.hidden":

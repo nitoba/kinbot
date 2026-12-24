@@ -79,18 +79,18 @@ export function LoginBots({ item }: { item: VaultLogin }) {
   };
   return (
     <div className="kin-vault-ask" data-login-bots={item.id}>
-      <div className="kin-vault-ask-row">
+      <div className="kin-vault-ask-row flex-col items-stretch!">
         <div>
           <strong>{t("roleVault.who")}</strong>
           <span>{t(item.mine ? "roleVault.whoMine" : "roleVault.whoOthers")}</span>
         </div>
+        <BotChoices
+          value={using}
+          busy={busy}
+          onChange={choose}
+          locked={(bot) => !item.mine && !using.includes(bot.slug)}
+        />
       </div>
-      <BotChoices
-        value={using}
-        busy={busy}
-        onChange={choose}
-        locked={(bot) => !item.mine && !using.includes(bot.slug)}
-      />
       {item.others && <p className="kin-vault-ask-last">{t("roleVault.othersToo")}</p>}
     </div>
   );

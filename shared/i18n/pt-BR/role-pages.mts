@@ -114,6 +114,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   // ---------- vault ----------
   "roleVault.sub": "Os logins que os bots que você alcança usam. Você só vê uma senha se foi você quem digitou.",
   "roleVault.add": "Adicionar login",
+  "roleVault.emptyTitle": "Nenhum login ainda",
   "roleVault.empty":
     "Os bots que você alcança ainda não usam nenhum login. Adicione um e escolha quem usa: eles digitam, sem nunca ver a senha.",
   "roleVault.hidden":

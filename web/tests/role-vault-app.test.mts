@@ -32,9 +32,10 @@ const login = (id: string, extra: object = {}) => ({
 });
 let items: any[] = [];
 const sent: { method: string; path: string; body: any }[] = [];
+/** What the gateway answers of the Vault now. */
+const view = () => Response.json({ items, bots: [face("fin", "Fin"), face("ops", "Ops")], hidden: 2 });
 function serve(extra: (call: { method: string; path: string; body: any }) => Response | undefined = () => undefined) {
   sent.length = 0;
-  const view = () => Response.json({ items, bots: [face("fin", "Fin"), face("ops", "Ops")], hidden: 2 });
   page.answer = (call) => {
     if (call.method === "GET" && call.path === `${O}/vault`) return view();
     if (call.path === `/api/vault-asks?org=${ORG}`)

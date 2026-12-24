@@ -117,14 +117,16 @@ export function VaultAskPanel({ id, asks }: { id: string; asks: VaultAsks }) {
           <strong id={titleId}>{t("vaultAsk.title")}</strong>
           <span id={textId}>{t(locked ? "roleVault.askLocked" : "vaultAsk.text")}</span>
         </div>
-        <Switch
-          checked={on}
-          busy={asks.busy === id}
-          disabled={!asks.answer || asks.answer.unreadable || asks.busy === id || locked}
-          onChange={(next) => asks.set(id, next)}
-          labelledBy={titleId}
-          describedBy={textId}
-        />
+        {!locked && (
+          <Switch
+            checked={on}
+            busy={asks.busy === id}
+            disabled={!asks.answer || asks.answer.unreadable || asks.busy === id}
+            onChange={(next) => asks.set(id, next)}
+            labelledBy={titleId}
+            describedBy={textId}
+          />
+        )}
       </div>
       {on && maySeeRoles && (
         <button type="button" className="kin-vault-ask-row" onClick={() => openSettings("roles")}>

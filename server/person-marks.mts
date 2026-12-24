@@ -2,7 +2,7 @@
 // what it says, so the thing itself holds nothing new and nobody has to say when the owner changes it: a mark counts only while the
 // value is still the one that was marked.
 //
-// - A word (a bot's name or job line, a room's or an organization's name): whose it is, for the prompt that carries it
+// - A word (a bot's name or job line, a room's name and what it says it is for): whose it is, for the prompt that carries it
 //   (`person-words.mts`).
 // - A bot's access level: the one the owner had set, which is the least a person may have it ask.
 import { promises as fs, readFileSync } from "node:fs";
@@ -12,6 +12,8 @@ import { setAside } from "./set-aside.mts";
 import { replaceFile } from "./safe-write.mts";
 
 type Level = AccessLevel | null;
+/** Spaces aside: a store may keep fewer of them than were typed. */
+const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 type State = {
   version: 1;
   words: Record<string, { text: string; by: string }>;
@@ -52,21 +54,21 @@ export function createPersonMarks({
   };
   return {
     /**
-     * Written before the value is saved, so no prompt carries it unmarked. `what`: `bot:<slug>:label`, `room:<id>`, `org:<id>`;
+     * Written before the value is saved, so no prompt carries it unmarked. `what`: `bot:<slug>:label`, `room:<id>:name`;
      * `by`: null for the server's owner.
      */
     async wrote(what: string, text: string, by: string | null): Promise<void> {
       if (by === null) {
         if (!state.words[what]) return;
         delete state.words[what];
-      } else state.words[what] = { text: text.trim(), by };
+      } else state.words[what] = { text: flat(text), by };
       await save();
     },
     /** Who wrote the words that are there now; null: the server's owner. */
     writer: (what: string, now: string): string | null => {
       if (unread) return "somebody";
       const mark = state.words[what];
-      return mark && mark.text === now.trim() ? mark.by : null;
+      return mark && mark.text === flat(now) ? mark.by : null;
     },
     /** The level the server's owner left the bot at, given the one it has now. */
     ownersLevel: (slug: string, now: Level): Level => {
@@ -79,6 +81,11 @@ export function createPersonMarks({
         delete state.levels[slug];
       } else state.levels[slug] = { owner, now };
       await save();
+    },
+    async forgetRoom(id: string): Promise<void> {
+      const its = Object.keys(state.words).filter((what) => what.startsWith(`room:${id}:`));
+      for (const what of its) delete state.words[what];
+      if (its.length) await save();
     },
     /** The bot is gone: one made later with its name starts with nothing. */
     async forgetBot(slug: string): Promise<void> {

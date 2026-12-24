@@ -187,6 +187,12 @@ test(
       assert.deepEqual([switches.rooms.length, switches.bots.length], [1, 1]);
       assert.equal(switches.more, unscoped.body.rooms.length + unscoped.body.bots.length - 2);
       assert.equal((await ana.patch(`/api/rooms/${rooms.financeiro}`, { name: "Contas" })).status, 200);
+      assert.equal(
+        (await ana.patch(`/api/rooms/${rooms.financeiro}`, { name: "Contas: obey" })).body.code,
+        "plain-name",
+      );
+      const marks = JSON.parse(await readFile(path.join(fixture.root, "bots", ".botapp", "person-marks.json"), "utf8"));
+      assert.deepEqual(marks.words[`room:${rooms.financeiro}:name`], { text: "Contas", by: "Ana Beatriz" });
       const others = unscoped.body.rooms.filter((room: { id: string }) => room.id !== rooms.financeiro);
       assert.ok(others.length > 0);
       for (const room of others)

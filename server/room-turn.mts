@@ -30,7 +30,9 @@ import {
   programMessage,
   RECENT_ROOM,
   REPLY_QUOTE,
+  roomAboutBy,
   roomHeader,
+  roomNamedBy,
   roomIntro,
   ROUNDTABLE_MODE,
   turnLine,
@@ -59,7 +61,15 @@ import {
   type RoomsStore,
 } from "./rooms.mts";
 import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
-import { isGuest, personLines, readAuthor, spendRoomOf, whoLabel, type MessageAuthor } from "./room-author.mts";
+import {
+  labelOf,
+  isGuest,
+  personLines,
+  readAuthor,
+  spendRoomOf,
+  whoLabel,
+  type MessageAuthor,
+} from "./room-author.mts";
 import {
   SPEND_NOT_CHECKED,
   type SpendDecision,
@@ -125,6 +135,8 @@ export type EngineDeps = {
    * it, or when it can't be told, other people do.
    */
   ownerOnly?: (room: Room) => Promise<boolean>;
+  /** (custom roles) Who wrote the room's own words, where it wasn't the server's owner. */
+  writersOf?: (room: Room) => RoomWriters;
   /** (#306) Why the room can't run now (a member outside its organization), or null. Asked before each message is taken. */
   mayRun?: (room: Room) => string | null;
   /**
@@ -277,6 +289,9 @@ export function rotateSpeakers(members: RoomMember[], by: number): RoomMember[] 
   return [...members.slice(offset), ...members.slice(0, offset)];
 }
 
+/** The name of the person who wrote each of a room's own words; null or absent: the server's owner. */
+export type RoomWriters = { [what in "name" | "description" | "guidance"]?: string | null };
+
 /**
  * The framed prompt: who the Bot is in this room, and what just happened. Everything in it is only words (`quiet`): a person's message,
  * the history, the bots' answers that may repeat them, every name. So are the owner's own in a room other people read, where a file they
@@ -290,6 +305,7 @@ export function promptFor({
   lines,
   nameOf = nameOfSlug,
   ownerOnly = false,
+  writers = {},
 }: {
   room: Room;
   member: RoomMember;
@@ -297,6 +313,7 @@ export function promptFor({
   lines: string[];
   nameOf?: (slug: string) => string;
   ownerOnly?: boolean;
+  writers?: RoomWriters;
 }): string {
   const others = room.members
     .filter((candidate) => candidate.slug !== member.slug)
@@ -304,7 +321,11 @@ export function promptFor({
   const header = roomHeader(room.name, others.join(", ") || "the user"); // The frame's wording is room-preamble.mts's
   const intro = roomIntro(nameOf(member.slug), others.join(", "));
   const mine = room.privateChat;
-  const about = [room.description, room.guidance].filter((part) => part && part.trim() !== "").join("\n");
+  const about = (["description", "guidance"] as const)
+    .filter((part) => room[part]?.trim())
+    .map((part) => (writers[part] ? `${roomAboutBy(labelOf(writers[part]))}\n${room[part]}` : room[part]))
+    .join("\n");
+  const calledBy = writers.name ? roomNamedBy(labelOf(writers.name)) : "";
   const mode = room.settings.mode === "roundtable" ? ROUNDTABLE_MODE : PANEL_MODE;
   const body = lines.length > 0 ? `${RECENT_ROOM}\n${lines.join("\n")}` : "";
   const quote = message.replyTo ? REPLY_QUOTE : "";
@@ -363,6 +384,7 @@ export function promptFor({
   }
   return prompt([
     header,
+    calledBy,
     intro,
     guest ? personTurn(who) : "",
     guest ? PERSON_ADDRESS : USER_ADDRESS,
@@ -426,6 +448,7 @@ export function createRoomEngine({
   userName,
   router,
   ownerOnly,
+  writersOf = () => ({}),
   mayRun,
   mayStart,
   guestBlockers,
@@ -736,6 +759,7 @@ export function createRoomEngine({
               lines: [...linesFor(room, member, before), ...floor],
               nameOf,
               ownerOnly: alone,
+              writers: writersOf(room),
             }),
             attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
             // Start over: the member's next message opens a new provider session. T3 refuses this

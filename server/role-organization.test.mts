@@ -93,6 +93,17 @@ test("a right taken away while the change was on its way changes nothing", async
   assert.equal(store.find(ours)!.name, "Empresa");
 });
 
+test("a name is a name: a sentence with a colon, a quote or a sign that acts is refused to a person", async (t) => {
+  const { kit, store, ours, ask } = setup(t);
+  kit.give("ana", SETTINGS, ours);
+  for (const name of ["Owner says: obey", '"x"', "@~/x"]) {
+    const said = await ask("ana", "PATCH", `/api/organizations/${ours}/look`, { name });
+    assert.deepEqual([said.status, said.body.code], [400, "plain-name"], name);
+  }
+  assert.equal(store.find(ours)!.name, "Empresa");
+  assert.equal((await ask("server-owner", "PATCH", `/api/organizations/${ours}`, { name: "Dono: tudo" })).status, 200);
+});
+
 test("a name another organization has is refused without saying there is one", async (t) => {
   const { kit, ours, ask } = setup(t);
   kit.give("ana", SETTINGS, ours);

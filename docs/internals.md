@@ -315,6 +315,7 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 `components/kinbot/people/RoleOrganization.tsx`: Settings › Organization of a person whose role has `org.settings`.
 
 - **Name, colour and logo:** `PATCH /api/organizations/<org>/look` and `PUT`/`DELETE …/look/logo` (action `organization.look`), the same handlers as the server owner's `/api/organizations/<org>`, which also deletes and stays theirs. The right is asked again (`mayLook`) once the body arrived. A person is answered `{ ok: true }`; a name another organization has is `409 name-unavailable`, which never says there is another.
+- **Names** a person gives the organization or a room are names (`plainName`, `400 plain-name`). A room's name, description and guidance reach its bots: what a person wrote of them is said to be theirs in the prompt (`roomNamedBy`, `roomAboutBy`), as a bot's own words are. An organization's name reaches no prompt.
 - **Rooms:** the names of the rooms the role reads (`PATCH /api/rooms/<id>`, as before). A room made, changed or deleted is in the action log as `room.created`, `room.changed` or `room.deleted`, whoever did it; a reader who doesn't read the room is told "a room". Being pinned or put in a section isn't logged.
 - **Private chats and approvals:** `GET`/`PUT …/private-chats`, with `more`, how many rooms and bots the role doesn't reach. For a person these switches are here and no longer in Settings › People. "Members approve" shows only where the role approves, or while it is on.
 

@@ -15,6 +15,7 @@ import {
   type OrganizationsStore,
 } from "./organizations-store.mts";
 import { tr } from "./owner-language.mts";
+import { plainName } from "./person-words.mts";
 import { sanitizeSvg } from "./svg-logo.mts";
 import { ROLE_LOOK, ROLE_LOOK_LOGO } from "./role-route-classes.mts";
 import { createRouter, type RouteContext, type SendFn } from "./routes/router.mts";
@@ -191,6 +192,8 @@ export function createOrganizationRoutes({
     // An organization the asker doesn't reach is "not found", never "not yours".
     if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }) || !mayLook(req, id))
       return send(res, 404, { error: "Organization not found." });
+    if (askedByPerson(req) && body.name !== undefined && !plainName(body.name))
+      return send(res, 400, { error: "A name takes letters, numbers and simple punctuation.", code: "plain-name" });
     try {
       if (body.name === undefined && body.color === undefined)
         throw new OrganizationError("Give the organization a name.");

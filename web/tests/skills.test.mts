@@ -223,14 +223,14 @@ const until = async (ready: () => boolean, label: string) => {
   assert.ok(ready(), label);
 };
 
-test("the dialog names the bot and has the Installed and Store tabs, Installed first", async () => {
+test("the dialog names the bot and has its tabs, Installed first", async () => {
   await open();
   const dialog = document.querySelector("[data-bot-modal]")!;
   assert.match(dialog.textContent!, /Atlas's skills/);
   assert.match(dialog.textContent!, /What Atlas knows how to do, and new things to teach it\./);
   assert.deepEqual(
     [...document.querySelectorAll('[role="tab"]')].map((el) => el.textContent!.replace(/\d+$/, "").trim()),
-    ["Installed", "Store"],
+    ["Installed", "Store", "From your computer"],
   );
   assert.ok(tab("Installed")!.getAttribute("aria-selected") === "true");
   assert.ok(document.querySelector('input[aria-label="Find in skills"]'));

@@ -79,7 +79,8 @@ export type Job = {
 export type InstalledSkill = {
   name: string;
   description: string;
-  origin: "store" | "hand";
+  /** `computer`: copied from the owner's own skills of Claude Code or Codex. */
+  origin: "store" | "hand" | "computer";
   modified: boolean;
   repo: string | null;
   commit: string | null;
@@ -257,15 +258,15 @@ export function iconKey(
   name: string,
 ): "file" | "table" | "palette" | "mail" | "bulb" | "money" | "code" | "globe" | "pen" | "puzzle" {
   const n = name.toLowerCase();
-  if (/pdf|doc|word|report|markdown|text/.test(n)) return "file";
-  if (/xls|sheet|table|csv|excel|data/.test(n)) return "table";
+  if (/pdf|doc|word|report|markdown|text|contrat|relat[oó]rio/.test(n)) return "file";
+  if (/xls|sheet|table|csv|excel|data|planilha|tabela/.test(n)) return "table";
   if (/design|frontend|ui|css|art|canvas|theme/.test(n)) return "palette";
   if (/mail|inbox|triage|gmail/.test(n)) return "mail";
   if (/brain|idea|plan|think|research/.test(n)) return "bulb";
   if (/nfse|invoice|finance|tax|nota|fiscal|money|budget/.test(n)) return "money";
   if (/code|git|test|debug|review|dev|build/.test(n)) return "code";
   if (/web|browser|http|site|scrape|search/.test(n)) return "globe";
-  if (/write|blog|copy|edit|slide|ppt/.test(n)) return "pen";
+  if (/write|blog|copy|edit|slide|ppt|escrev|traduz/.test(n)) return "pen";
   return "puzzle";
 }
 

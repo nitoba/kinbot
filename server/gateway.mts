@@ -514,6 +514,8 @@ import { createSkillsStore } from "./skills-store.mts";
 import { createSkillsJobs } from "./skills-bots.mts";
 import { createSkillsPlacer } from "./skills-placer.mts";
 import { createSkillRecords } from "./skills-records.mts";
+import { createComputerSkills } from "./skills-computer.mts";
+import { createComputerSkillsRoutes } from "./routes/computer-skills.mts";
 import { createSkillsRoutes } from "./skills-routes.mts";
 import { flowRegistry, startCli } from "./providers-cli.mts";
 import { createProviders } from "./providers.mts";
@@ -4787,7 +4789,10 @@ const offerSkills = createOfferSkills({
   bot: changingBot,
   changes: selfChanges,
   subjectOf: selfChangeSubject,
-  records: { get: (slug) => skillsRecords.get(slug) },
+  // What came from the store or from the owner's own skills has an original elsewhere: it isn't improved here.
+  records: {
+    get: async (slug) => ({ ...(await skillsRecords.get(slug)), ...(await computerSkills.records.get(slug)) }),
+  },
   onChange: selfChangeUpdated,
 });
 const offerPush = (offer: SkillOffer, kind: "waiting" | "resolved") => {
@@ -5843,7 +5848,46 @@ const skillsStore = createSkillsStore({
   records: skillsRecords,
   placer: skillsPlacer,
 });
+// Tell T3 to look at the bot's folder again (the same call the Skills dialog's refresh makes). A T3 that can't be reached
+// doesn't undo the add: the skill is in the folder, and T3 finds it on the bot's next message.
+const skillsChanged = async (slug: string) => {
+  const bot = await getBot(slug).catch(() => null);
+  const instanceId = (bot?.model as { instanceId?: unknown } | undefined)?.instanceId;
+  if (bot && typeof instanceId === "string")
+    await withTimeout(
+      (await t3rpc()).call("server.refreshProviders", {
+        instanceId,
+        cwd: bot.workspaceRoot,
+        refreshModels: false,
+        workspaceSnapshotsOnDemand: true,
+      }),
+      8000,
+      "T3 timed out",
+    ).catch(() => {});
+  events.emit("bots", { action: "updated", slug });
+};
+// (section 51) The owner's own skills of Claude Code and Codex on this computer, to copy into a bot the store's way.
+const computerSkills = createComputerSkills({
+  home: homedir(),
+  dataRoot,
+  placer: skillsPlacer,
+  storeRecords: skillsRecords,
+  hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
+  told: skillsChanged,
+});
+const computerSkillsRoutes = createComputerSkillsRoutes({
+  store: computerSkills,
+  isOwner: (req) => gatePrincipalOf(req)?.kind !== "person",
+  getBot,
+  isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
+  hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
+  send: (res, status, body, headers) => send(res, status, masker.maskValue(body), headers), // (#180) a description is somebody's text
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const skillsRoutes = createSkillsRoutes({
+  computer: computerSkills,
   store: skillsStore,
   catalog: skillsCatalog,
   jobs: createSkillsJobs({
@@ -5851,24 +5895,7 @@ const skillsRoutes = createSkillsRoutes({
     review: skillsStore.reviewed,
     placer: skillsPlacer,
     records: skillsRecords,
-    // Tell T3 to look at the bot's folder again (the same call the Skills dialog's refresh makes). A T3 that can't be reached
-    // doesn't undo the add: the skill is in the folder, and T3 finds it on the bot's next message.
-    tellT3: async (slug) => {
-      const bot = await getBot(slug).catch(() => null);
-      const instanceId = (bot?.model as { instanceId?: unknown } | undefined)?.instanceId;
-      if (bot && typeof instanceId === "string")
-        await withTimeout(
-          (await t3rpc()).call("server.refreshProviders", {
-            instanceId,
-            cwd: bot.workspaceRoot,
-            refreshModels: false,
-            workspaceSnapshotsOnDemand: true,
-          }),
-          8000,
-          "T3 timed out",
-        ).catch(() => {});
-      events.emit("bots", { action: "updated", slug });
-    },
+    tellT3: skillsChanged,
   }),
   getBot,
   listBots,
@@ -7237,6 +7264,7 @@ async function removeBotWithLevel(slug: string) {
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
   void skillOffers.forget(slug).catch(() => {}); // nor what it offered to learn, and the answers
+  void computerSkills.records.forget(slug).catch(() => {}); // nor where its copied skills came from
   organizationsLink.forgetBot(slug); // (#306) a bot made later with this name starts where it is made
   forgetInRoles({ bot: slug }); // (stage 4) a bot made later with this name is in no custom role's scope
   // Upstream: the tools T3 holds for this Bot's project go with it.
@@ -7259,6 +7287,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
   void skillOffers.forget(slug).catch(() => {});
+  void computerSkills.records.forget(slug).catch(() => {});
   organizationsLink.forgetBot(slug);
   await personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   forgetInRoles({ bot: slug }); // (stage 4) a bot adopted later with this name is in no custom role's scope
@@ -9065,6 +9094,7 @@ const server = http.createServer(async (req, res) => {
       return;
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
+    if (await computerSkillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
     if (await executorSetupFor(req).handle(req, res, url)) {
       // (stage 4) Executor connected or disconnected in this organization, when it was

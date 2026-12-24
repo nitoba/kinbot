@@ -18,9 +18,7 @@ import { Modal, Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
 import { Outcome } from "./SkillAdd";
 import { SkillProgress } from "./SkillProgress";
-import { Note } from "./SkillsParts";
-
-const MARK = { added: "+", removed: "−", changed: "~" } as const;
+import { FileChanges, Note } from "./SkillsParts";
 
 export function SkillUpdate({
   slug,
@@ -125,28 +123,7 @@ export function SkillUpdate({
         ) : (
           !problem && <Skeleton width={200} height={14} />
         )}
-        {diff && (
-          <pre className="kin-skill-diff" aria-label={t("skills.update.filesLabel")}>
-            {files.length === 0
-              ? t("skills.update.nothing")
-              : files.map((file, index) => (
-                  <span
-                    key={file.path}
-                    className="kin-skill-diff-line"
-                    style={{ "--n": index } as React.CSSProperties}
-                    data-change={file.change}
-                  >
-                    {MARK[file.change]} {file.path}
-                    {"  "}
-                    {file.change === "added"
-                      ? t("skills.update.new")
-                      : file.change === "removed"
-                        ? t("skills.update.removed")
-                        : `+${file.added} -${file.removed}`}
-                  </span>
-                ))}
-          </pre>
-        )}
+        {diff && <FileChanges files={files} />}
         {diff?.notes.map((note) => (
           <Note key={note} tone="warn" icon={<ShieldAlertIcon size={14} />}>
             {note}

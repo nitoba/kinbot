@@ -16,6 +16,7 @@ import type { Bot } from "./main-bot.mts";
 import { stepAt, type createSkillsJobs, type Job } from "./skills-bots.mts";
 import type { SkillsCatalog } from "./skills-catalog.mts";
 import { isCommitSha, isSkillName, parseGithubSource } from "./skills-source.mts";
+import type { ComputerSkillsStore } from "./skills-computer.mts";
 import type { SkillsStore } from "./skills-store.mts";
 
 const SKILLS_ROUTE = /^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/;
@@ -46,7 +47,10 @@ export function createSkillsRoutes({
   requireJson,
   checkOrigin,
   changed = () => {},
+  computer,
 }: {
+  /** (section 51) What was copied from the owner's own skills, to say so in the list, and to forget when it is taken out. */
+  computer?: Pick<ComputerSkillsStore, "records" | "modified">;
   store: SkillsStore;
   catalog: SkillsCatalog;
   jobs: ReturnType<typeof createSkillsJobs>;
@@ -223,10 +227,19 @@ export function createSkillsRoutes({
       if (method === "GET" && !rawName && !updates) {
         // A "Never" rule made after a skill that pre-approves tools was added doesn't take it out: the list says which go around it.
         const never = await hasNeverRule(slug);
-        const list = (await store.installed(slug, target.workspaceRoot)).map((skill) => ({
-          ...skill,
-          bypassesNever: never && skill.allowedTools !== null,
-        }));
+        const copies = (await computer?.records.get(slug)) ?? {};
+        const list = await Promise.all(
+          (await store.installed(slug, target.workspaceRoot)).map(async (skill) => {
+            const copy = skill.origin === "hand" ? copies[skill.name] : undefined;
+            return {
+              ...skill,
+              ...(copy
+                ? { origin: "computer" as const, modified: await computer!.modified(target.workspaceRoot, copy) }
+                : {}),
+              bypassesNever: never && skill.allowedTools !== null,
+            };
+          }),
+        );
         return (send(res, 200, { skills: list }, noStore), true);
       }
       if (method === "GET" && updates) return (send(res, 200, { updates: await store.updates(slug) }, noStore), true);
@@ -241,6 +254,7 @@ export function createSkillsRoutes({
       }
       if (method === "DELETE" && !diff) {
         const result = await store.remove(slug, target.workspaceRoot, name);
+        await computer?.records.remove(slug, name);
         changed(slug);
         return (send(res, 200, result, noStore), true);
       }

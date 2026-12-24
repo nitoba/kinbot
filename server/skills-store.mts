@@ -42,8 +42,8 @@ export type Detail = {
 export type InstalledSkill = {
   name: string;
   description: string;
-  /** "store" came from the store (it is in the lock), "hand" was put there by hand, "changed" is a store skill edited since. */
-  origin: "store" | "hand";
+  /** "store" came from the store, "computer" was copied from the owner's own (skills-computer.mts), "hand" was put there by hand. */
+  origin: "store" | "hand" | "computer";
   modified: boolean;
   repo: string | null;
   commit: string | null;

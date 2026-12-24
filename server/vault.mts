@@ -351,12 +351,17 @@ function signed(item: VaultItem, input: VaultInput, by: string | undefined, key:
 const KEPT = ["title", "website", "websites", "username", "password", "hints", "botCanRead", "typed", "last"] as const;
 /**
  * The login after a change by `by` (a person; undefined: anybody else), with what was there before kept when it wasn't theirs. The
- * server owner's version is never pushed out by a later one; a password of the owner's own ends it.
+ * server owner's version is never pushed out by a later one; a new password (`typed`) that isn't a person's settles it.
  */
-function kept(before: VaultItem, after: VaultItem, by: string | undefined, key: Buffer): VaultItem {
+function kept(
+  before: VaultItem,
+  after: VaultItem,
+  { by, typed, key }: { by: string | undefined; typed: unknown; key: Buffer },
+): VaultItem {
   if (before.type !== "login") return after;
   if (!by) {
     const { last: _last, ...rest } = after;
+    if (typed) delete rest.earlier;
     return rest as VaultItem;
   }
   const next = { ...after, last: by };
@@ -571,10 +576,7 @@ export function createVault({
         if (onlyTypedBy && !(all[i].typed?.by === onlyTypedBy && all[i].typed.of === markOf(all[i], key!)))
           throw httpError(409, "Somebody changed this login. Open it again.");
         const { id: _i, type: _t, createdAt: _c, ...rest } = patch ?? {};
-        const next = kept(all[i], signed(normalize(rest, all[i]), rest, by, key!), by, key!);
-        // The owner typed a password of their own: the one before is settled.
-        if (!by && typeof rest.password === "string" && rest.password) delete next.earlier;
-        all[i] = next;
+        all[i] = kept(all[i], signed(normalize(rest, all[i]), rest, by, key!), { by, typed: rest.password, key: key! });
         return { next: all, result: redact(all[i]) };
       });
     },
@@ -611,7 +613,7 @@ export function createVault({
         // A password refresh through any already-saved site keeps the site's order.
         if (!("websites" in patch) && repeatedValues(all[i], "website").some((site) => siteDomain(site) === domain))
           delete patch.website;
-        all[i] = kept(all[i], normalize(patch, all[i]), by, key!);
+        all[i] = kept(all[i], normalize(patch, all[i]), { by, typed: patch.password, key: key! });
         return { next: all, result: { item: redact(all[i]), updated: true } };
       }, place);
     },
@@ -670,8 +672,7 @@ export function createVault({
                     },
                     prev,
                   ),
-                  undefined,
-                  key!,
+                  { by: undefined, typed: item.password, key: key! },
                 );
                 updated++;
               }

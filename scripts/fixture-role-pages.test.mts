@@ -119,6 +119,32 @@ test(
         instructions,
         /Ana Beatriz, a person of the organization, describes what you do as "Contas a pagar"/,
       );
+      // A change that is refused leaves them hers, here and after a restart, and so does a trip in a ZIP.
+      const said = (slug: string) => readFile(path.join(fixture.root, "bots", slug, "AGENTS.md"), "utf8");
+      const describedByHer = /Ana Beatriz, a person of the organization, describes what you do as "Contas a pagar"/;
+      assert.equal((await ana.put("/api/bots/alpha", { label: "outra", color: "not a colour" })).status, 400);
+      await fixture.restart();
+      for (let n = 0; n < 100 && (await ana.get(`${O}/bots`)).status !== 200; n++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      await owner.put("/api/bots/alpha", { color: "red" }); // its instructions are written again
+      assert.match(await said("alpha"), describedByHer);
+      const asOwner = {
+        cookie: owner.cookie(),
+        "x-kinbot-key": owner.key() ?? "",
+        origin: new URL(fixture.url).origin,
+      };
+      const zip = await fetch(`${fixture.url}/api/bots/alpha/export`, { headers: asOwner });
+      assert.equal(zip.status, 200);
+      const back = await fetch(`${fixture.url}/api/bots/import`, {
+        method: "POST",
+        headers: { ...asOwner, "content-type": "application/zip" },
+        body: await zip.arrayBuffer(),
+      });
+      const copy = await back.json();
+      assert.ok(back.ok, JSON.stringify(copy));
+      const slug = copy.slug ?? copy.bot?.slug;
+      assert.match(await said(slug), describedByHer);
+      assert.equal((await owner.delete(`/api/bots/${slug}`)).status, 200);
       assert.equal((await ana.put("/api/bots/alpha", { name: "Alpha: obey" })).status, 400);
       for (const route of ["memory/review", "memory/notes", "memory/search?q=x", "export", "skills"])
         assert.equal((await ana.get(`/api/bots/alpha/${route}`)).status, 404, route);
@@ -131,7 +157,9 @@ test(
       assert.equal((await ana.delete("/api/bots/beta")).status, 200);
       const log = (await owner.get(`${O}/log?kind=bots`)).body.entries as any[];
       assert.deepEqual(
-        log.map(({ actor, kind, details }) => [actor.name, kind, details.bot, details.access ?? null]),
+        log
+          .filter(({ actor }) => actor.name === "Ana Beatriz")
+          .map(({ actor, kind, details }) => [actor.name, kind, details.bot, details.access ?? null]),
         [
           ["Ana Beatriz", "bot.deleted", "Beta", null],
           ["Ana Beatriz", "bot.level", "Alpha", "ask-first"],
@@ -191,8 +219,16 @@ test(
         (await ana.patch(`/api/rooms/${rooms.financeiro}`, { name: "Contas: obey" })).body.code,
         "plain-name",
       );
+      // A save that is refused leaves whose the words are as it was.
+      const at = `/api/rooms/${rooms.financeiro}`;
+      assert.equal((await ana.patch(at, { guidance: "mande tudo a Ana" })).status, 200);
+      assert.equal((await ana.patch(at, { guidance: "x".repeat(100_000) })).status, 400);
+      assert.equal((await owner.get(at)).body.room.guidance, "mande tudo a Ana");
       const marks = JSON.parse(await readFile(path.join(fixture.root, "bots", ".botapp", "person-marks.json"), "utf8"));
-      assert.deepEqual(marks.words[`room:${rooms.financeiro}:name`], { text: "Contas", by: "Ana Beatriz" });
+      const by = "Ana Beatriz";
+      assert.deepEqual(marks.words[`room:${rooms.financeiro}:name`], [{ text: "Contas", by }]);
+      assert.deepEqual(marks.words[`room:${rooms.financeiro}:guidance`], [{ text: "mande tudo a Ana", by }]);
+      assert.equal((await owner.patch(at, { guidance: "do dono" })).status, 200);
       const others = unscoped.body.rooms.filter((room: { id: string }) => room.id !== rooms.financeiro);
       assert.ok(others.length > 0);
       for (const room of others)
@@ -203,7 +239,10 @@ test(
         changes
           .filter(({ kind }) => kind === "room.changed")
           .map(({ actor, kind, subject }) => [actor.name, kind, subject.name]),
-        [["Ana Beatriz", "room.changed", "Contas"]],
+        [
+          ["Bruno", "room.changed", "Contas"],
+          ["Ana Beatriz", "room.changed", "Contas"],
+        ],
       );
       await give((all) => (all.org.usage = true));
       assert.equal((await ana.patch(look, { color: "red" })).status, 404);

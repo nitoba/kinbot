@@ -90,6 +90,7 @@ export const EN_REST_ACCESS = {
   "acc.vaultNone": "Vault · no item it can use",
   "acc.vaultChoose": "Choose the Vault items {bot} can use",
   "acc.vault.title": "Vault items {bot} can use",
+  "acc.vault.later": "New items too",
   "acc.vault.all": "Every item, new ones too",
   "acc.vault.items": "Vault items",
   "acc.vault.contact": "Contact",

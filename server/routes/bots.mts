@@ -1,4 +1,5 @@
 // Bot routes: /api/bots*, /api/bot-identities, /api/adoptable-projects, /api/main-bot, /api/memory*, /api/instructions, /api/bot-map.
+import { isDeepStrictEqual } from "node:util";
 import { plainName } from "../person-words.mts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -63,6 +64,8 @@ export const fieldsNotForPeople = (patch: unknown): string[] =>
     ? Object.keys(patch).filter((key) => !PERSON_BOT_FIELDS.has(key))
     : [];
 
+/** What only says how the bot sits in a list, or whether it notifies. */
+const LIST_ONLY: ReadonlySet<string> = new Set(["section", "pinned", "hidden", "notifications"]);
 /** What the page lets a person write of what a bot does. */
 const MAX_LABEL = 100;
 
@@ -107,7 +110,7 @@ export function createBotRoutes({
   maskValue = (value) => value,
   restore = (value) => value,
   told = () => {},
-  writes = async () => {},
+  writes = (_req, _slug, _words, save) => save(),
   orgOf = () => null,
 }: {
   /** (custom roles) A bot was changed or deleted, for the action log. `name`: as it was called before. `words`: its name or job line. */
@@ -119,8 +122,13 @@ export function createBotRoutes({
     org: string | null,
     words?: boolean,
   ) => void;
-  /** (custom roles) Somebody is changing one of the words the bot reads in its instructions: whose it is, before it is saved. */
-  writes?: (req: IncomingMessage, slug: string, what: "name" | "label", text: string) => Promise<void>;
+  /** (custom roles) Saves a bot whose words, which it reads in its instructions, somebody is changing: whose they are is kept with them. */
+  writes?: <T>(
+    req: IncomingMessage,
+    slug: string,
+    words: readonly { what: "name" | "label"; text: string; was: string }[],
+    save: () => Promise<T>,
+  ) => Promise<T>;
   /** (custom roles) The organization a bot is in, read before it goes. */
   orgOf?: (slug: string) => string | null;
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
@@ -444,24 +452,30 @@ export function createBotRoutes({
         return send(res, 400, { error: `Say what it does in up to ${MAX_LABEL} characters.`, code: "bad-label" });
     }
     const before = await getBot(match![1]);
-    for (const what of ["name", "label"] as const) {
-      const next: unknown = (patch as Record<string, unknown> | null)?.[what];
-      if (before && typeof next === "string" && next.trim() !== (before[what] ?? "").trim())
-        await writes(req, match![1], what, next);
-    }
+    const words = (["name", "label"] as const).flatMap((what) => {
+      const text: unknown = (patch as Record<string, unknown> | null)?.[what];
+      return before && typeof text === "string" ? [{ what, text, was: before[what] ?? "" }] : [];
+    });
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);
     // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.
-    const updated = await saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch);
-    events.emit("bots", { action: "updated", slug: match![1] });
-    told(
-      req,
-      match![1],
-      "changed",
-      updated.name,
-      orgOf(match![1]),
-      before?.name !== updated.name || (before?.label ?? "") !== (updated.label ?? ""),
+    const updated = await writes(req, match![1], words, () =>
+      saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch),
     );
+    events.emit("bots", { action: "updated", slug: match![1] });
+    // Where it sits in a list, and whether it notifies, isn't the organization's to be told.
+    const changes = Object.keys(patch ?? {}).filter(
+      (key) => !LIST_ONLY.has(key) && !isDeepStrictEqual(before?.[key as keyof Bot], updated[key as keyof Bot]),
+    );
+    if (changes.length)
+      told(
+        req,
+        match![1],
+        "changed",
+        updated.name,
+        orgOf(match![1]),
+        changes.includes("name") || changes.includes("label"),
+      );
     return send(res, 200, gatePrincipalOf(req)?.kind === "person" ? forPeople(updated) : updated);
   });
 

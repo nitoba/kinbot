@@ -85,6 +85,9 @@ export type RoomView = Omit<Room, "members" | "formerMembers" | "spokeBefore"> &
   formerMembers: MemberView[];
 };
 
+/** The words of a room its bots read in every turn. */
+const ROOM_WORDS = ["name", "description", "guidance"] as const;
+export type RoomWord = { what: (typeof ROOM_WORDS)[number]; text: string; was: string };
 /** Whether a room says or does something else than before: being pinned or put in a section is how a list looks. */
 const changesRoom = (before: Room, after: Room) => {
   const what = ({ name, description, guidance, settings, members, routing }: Room) => ({
@@ -120,7 +123,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   moveRoutines = async () => ({ left: [] }),
   leaving = () => () => {},
   told = () => () => {},
-  writes = async () => {},
+  writes = (_req, _id, _words, save) => save(),
 }: {
   rooms: RoomsStore;
   /** Moves the routines bound to these conversations out before they are deleted, since T3 deletes them too (room-routines.mts). */
@@ -132,8 +135,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
    * organization; what it gives is called once it is done.
    */
   told?: (req: Req, what: "created" | "changed" | "deleted", room: Room) => () => void;
-  /** (custom roles) Somebody is changing one of the words a room's bots read: whose it is, before it is saved. */
-  writes?: (req: Req, roomId: string, what: "name" | "description" | "guidance", text: string) => Promise<void>;
+  /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
+  writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -478,6 +481,12 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               members.map((bot) => bot.slug),
               roster,
             );
+            await writes(
+              req,
+              created.id,
+              ROOM_WORDS.map((what) => ({ what, text: created[what] ?? "", was: "" })),
+              async () => {},
+            );
             told(req, "created", created)();
             return (send(res, 201, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
@@ -496,18 +505,21 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             const body = (await readBody(req)) ?? {};
             if (modelRefused(body.settings, room)) return (refuseModel(), true);
             if (person && body.name !== undefined && !plainName(body.name)) return (refuseName(), true);
-            for (const what of ["name", "description", "guidance"] as const) {
-              const next: unknown = body[what];
-              if (typeof next === "string" && next.trim() !== (room[what] ?? "").trim())
-                await writes(req, room.id, what, next);
-            }
             const members = Array.isArray(body.members)
               ? (room.parentId ? discussionMembers : validateMembers)(body.members, choices(roster, room))
               : null; // a discussion may hold one member
             // (#125) a room on the router describes each member in a line of its own, copied from the bot's role the first time and the person's to edit after.
             const updated = await seedRouting(
               rooms,
-              await rooms.update(id, { ...body, ...(members ? { members } : {}) }),
+              await writes(
+                req,
+                id,
+                ROOM_WORDS.flatMap((what) => {
+                  const text: unknown = body[what];
+                  return typeof text === "string" ? [{ what, text, was: room[what] ?? "" }] : [];
+                }),
+                () => rooms.update(id, { ...body, ...(members ? { members } : {}) }),
+              ),
               [...roster.values()],
             );
             if (changesRoom(room, updated)) told(req, "changed", updated)();

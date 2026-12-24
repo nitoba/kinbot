@@ -41,6 +41,8 @@ export type RoleVaultDeps = {
   typedBy: (id: string) => Promise<string | null>;
   /** The person who made an item, or null. */
   madeBy: (id: string) => Promise<string | null>;
+  /** Whether what somebody else had there is kept for the server's owner (`vault.mts` `earlier`). */
+  holdsEarlier: (id: string) => Promise<boolean>;
   itemOrg: (id: string) => string | null;
   /** What a bot may use, inside its organization. */
   grant: (slug: string) => Promise<VaultGrant>;
@@ -89,6 +91,10 @@ export function createRoleVault(deps: RoleVaultDeps) {
     return (await deps.typedBy(item.id)) === personId;
   }
 
+  /** What they made, unless it would take words of somebody else's with it. */
+  const mayDelete = async (id: string, personId: string) =>
+    (await deps.madeBy(id)) === personId && !(await deps.holdsEarlier(id));
+
   async function view(personId: string, orgId: string): Promise<RoleVaultView> {
     const items = await deps.items();
     const now = await facts(personId, orgId);
@@ -113,7 +119,7 @@ export function createRoleVault(deps: RoleVaultDeps) {
         createdAt: item.createdAt ?? "",
         updatedAt: item.updatedAt ?? "",
         mine,
-        mayDelete: mine && (await deps.madeBy(item.id)) === personId,
+        mayDelete: mine && (await mayDelete(item.id, personId)),
         bots: reached.map(({ slug }) => slug),
         others: using.length > reached.length,
       });
@@ -182,7 +188,7 @@ export function createRoleVault(deps: RoleVaultDeps) {
       },
       async deletes(id) {
         const { mine } = await itemOf(id);
-        if (!mine || (await deps.madeBy(id)) !== personId)
+        if (!mine || !(await mayDelete(id, personId)))
           throw new VaultRefusal(403, "delete-not-yours", "Only who made this login or the server's owner deletes it.");
       },
     };

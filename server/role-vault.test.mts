@@ -33,6 +33,7 @@ async function setup() {
     items: () => vault.list(),
     typedBy: (id) => vault.typedBy(id),
     madeBy: (id) => vault.madeBy(id),
+    holdsEarlier: async (id) => (await vault.earlier()).has(id),
     itemOrg: (id) => itemOrg.get(id) ?? null,
     grant: (slug) => access.itemsFor(slug),
     setGrant: async (slug, id, on) => void (await (on ? access.add(slug, id) : access.take(slug, [id]))),
@@ -308,6 +309,63 @@ test("a login she made and the owner typed again is the owner's to lose; the own
   assert.equal((await vault.earlier()).size, 1, "another name isn't an answer");
   await call("server-owner", "PUT", at, { password: "settled" });
   assert.equal((await vault.earlier()).size, 0);
+});
+
+test("a new password from a bot of the owner's, or an import, is what there is to bring back from then on", async () => {
+  const { vault, ids } = await setup();
+  const put = (password: string) => vault.update(ids.bank, { password }, { by: "ana" });
+  const back = async () => {
+    await vault.settleEarlier(ids.bank, true);
+    return (await vault.get(ids.bank, { reveal: true }))!.password;
+  };
+  const same = { website: "https://bank.test", username: "u" };
+  await put(HERS);
+  await vault.saveLogin({ ...same, password: "a bot of the owner's" });
+  assert.equal((await vault.earlier()).size, 0);
+  await put("four");
+  assert.equal(await back(), "a bot of the owner's");
+  await put(HERS);
+  await vault.importItems([{ type: "login", ...same, password: "imported" }]);
+  assert.equal((await vault.earlier()).size, 0);
+  await put("four");
+  assert.equal(await back(), "imported");
+});
+
+test("a login she made isn't deleted with a version of the owner's kept in it", async () => {
+  const { kit, access, call, V } = await setup();
+  kit.give("ana", VAULT);
+  const made = await call("ana", "POST", `/api/vault?org=${ORG_A}`, { type: "login", title: "nova", password: HERS });
+  const at = `/api/vault/${made.body.id}`;
+  await access.add("fin", made.body.id);
+  await call("server-owner", "PUT", at, { password: OLD });
+  await call("ana", "PUT", at, { password: "hers again" });
+  const mayDelete = async () =>
+    (await call("ana", "GET", V)).body.items.find((one: any) => one.title === "nova").mayDelete;
+  assert.equal(await mayDelete(), false);
+  assert.equal((await call("ana", "DELETE", at)).body.code, "delete-not-yours");
+  assert.equal((await call("server-owner", "POST", `${at}/earlier`, { back: false })).status, 200);
+  assert.equal(await mayDelete(), true, "once the owner let it go");
+  assert.equal((await call("ana", "DELETE", at)).status, 200);
+});
+
+test("the owner's list of a bot that uses all but one says the new ones are in, and saving it keeps them in", async () => {
+  const { vault, access, ids } = await setup();
+  const itemIds = async () => (await vault.list()).map((one) => one.id);
+  await access.set("fin", "all");
+  assert.equal(await access.takesLater("fin"), false);
+  await access.take("fin", [ids.bank]);
+  assert.equal(await access.takesLater("fin"), true);
+  const shown = await itemIds();
+  await access.set(
+    "fin",
+    shown.filter((id) => ![ids.bank, ids.far].includes(id)),
+    { shown, itemIds, later: true },
+  );
+  const later = await vault.create({ type: "login", title: "later" });
+  const has = await access.itemsFor("fin");
+  assert.ok(has.includes(later.id) && !has.includes(ids.bank) && !has.includes(ids.far));
+  await access.set("fin", [ids.bank], { shown: [...shown, later.id], itemIds });
+  assert.deepEqual([await access.itemsFor("fin"), await access.takesLater("fin")], [[ids.bank], false]);
 });
 
 test("a login taken from a bot that uses them all is the only one it goes without, the ones saved later included", async () => {

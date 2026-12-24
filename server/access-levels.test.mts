@@ -1378,7 +1378,7 @@ test("the access route validates, saves, clears with null and 404s an unknown bo
   let body: unknown = {};
   const changed: string[] = [];
   const routes = createAccessRoutes({
-    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    marks: { ownersLevel: (_slug, now) => now, changingLevel: (_slug, _change, _current, _kept, work) => work() },
     levelOf: async () => null,
     reconciler: w.reconciler,
     send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
@@ -1416,7 +1416,7 @@ test("a thread named by its id alone is put at the mode of the bot that owns it;
   const w = await world(t);
   await w.store.set("alpha", "ask-first");
   const routes = createAccessRoutes({
-    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    marks: { ownersLevel: (_slug, now) => now, changingLevel: (_slug, _change, _current, _kept, work) => work() },
     levelOf: async () => null,
     reconciler: w.reconciler,
     send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
@@ -1459,7 +1459,7 @@ test("the route asks for confirmFullAccess before raising to Full access, with a
   const w = await world(t);
   let body: unknown = {};
   const routes = createAccessRoutes({
-    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    marks: { ownersLevel: (_slug, now) => now, changingLevel: (_slug, _change, _current, _kept, work) => work() },
     levelOf: async () => null,
     reconciler: w.reconciler,
     send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
@@ -1499,7 +1499,7 @@ test("a new chat is created by the gateway at the mode the saved level gives it 
   const w = await world(t);
   let body: unknown = {};
   const routes = createAccessRoutes({
-    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    marks: { ownersLevel: (_slug, now) => now, changingLevel: (_slug, _change, _current, _kept, work) => work() },
     levelOf: async () => null,
     reconciler: w.reconciler,
     send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
@@ -1789,7 +1789,7 @@ test("the chats route carries the failed chat's id in its answer and accepts it 
   const w = await world(t);
   let body: unknown = {};
   const routes = createAccessRoutes({
-    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    marks: { ownersLevel: (_slug, now) => now, changingLevel: (_slug, _change, _current, _kept, work) => work() },
     levelOf: async () => null,
     reconciler: w.reconciler,
     send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),
@@ -1824,7 +1824,7 @@ test("ensure puts a main thread or chat at the bot's mode once T3 acknowledged i
   await w.store.set("alpha", "ask-first");
   let body: unknown = {};
   const routes = createAccessRoutes({
-    marks: { ownersLevel: (_slug, now) => now, levelSet: async () => {} },
+    marks: { ownersLevel: (_slug, now) => now, changingLevel: (_slug, _change, _current, _kept, work) => work() },
     levelOf: async () => null,
     reconciler: w.reconciler,
     send: (res: any, status, payload) => void Object.assign(res, { status, body: payload }),

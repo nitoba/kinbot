@@ -9,8 +9,8 @@
 // none too. A bot keeps what it saves itself (`vault_save_login`, `vault_save_contact`). A file that is there but can't be read
 // gives no bot anything (fail closed); only a file that isn't there at all, before the first start wrote it, means "every item",
 // as before, and a change then seeds first, so the other bots never drop to none. An older Kinbot ignores the file.
-//   GET /api/bots/:slug/vault          -> { items: "all" | string[] }
-//   PUT /api/bots/:slug/vault          { items: "all" | string[], shown?: string[] } -> the same. `shown`: the items the owner's
+//   GET /api/bots/:slug/vault          -> { items: "all" | string[], later?: true }. `later`: a list that takes in the items saved later
+//   PUT /api/bots/:slug/vault          { items: "all" | string[], shown?: string[], later?: true } -> the same. `shown`: the items the owner's
 //                                      dialog listed; an item the bot may use that it didn't list (one it saved meanwhile) stays
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -169,21 +169,40 @@ export function createVaultAccess({
       }),
     /**
      * The owner's choice. `shown`: the items the dialog listed, when it sends them; one the bot may use now that it didn't list (saved
-     * while it was open) stays. `itemIds` names every item, for a bot that had them all.
+     * while it was open) stays. `itemIds` names every item, for a bot that had them all. `later`: every item but the ones shown and not
+     * chosen, so the ones saved later too.
      */
     set: (
       slug: string,
       grant: VaultGrant,
-      { shown, itemIds }: { shown?: readonly string[]; itemIds?: () => Promise<readonly string[]> } = {},
+      {
+        shown,
+        itemIds,
+        later = false,
+      }: { shown?: readonly string[]; itemIds?: () => Promise<readonly string[]>; later?: boolean } = {},
     ) =>
       exclusive(() =>
-        change(slug, async (now) => {
-          if (grant === "all" || !shown) return grant;
-          const had = now === "all" ? ((await itemIds?.()) ?? []) : now;
-          const kept = had.filter((id) => !shown.includes(id));
-          return [...new Set([...grant, ...kept])].toSorted();
-        }),
+        change(
+          slug,
+          async (now) => {
+            if (grant === "all" || !shown) return grant;
+            const had = now === "all" ? ((await itemIds?.()) ?? []) : now;
+            const kept = had.filter((id) => !shown.includes(id));
+            return [...new Set([...grant, ...kept])].toSorted();
+          },
+          (but) =>
+            later && shown && grant !== "all"
+              ? [
+                  ...new Set([
+                    ...(but ?? []).filter((id) => !shown.includes(id)),
+                    ...shown.filter((id) => !grant.includes(id)),
+                  ]),
+                ].toSorted()
+              : null,
+        ),
       ) as Promise<VaultGrant>,
+    /** Whether the bot's list takes in the items saved later, without being "all". */
+    takesLater: async (slug: string) => Boolean((await read())?.except?.[slug]),
     /** An item the bot just saved is its own to use. */
     add: (slug: string, id: string) =>
       exclusive(() =>
@@ -245,8 +264,12 @@ export function createVaultAccessRoutes({
         const all = grant === "all" ? ((await itemIds?.()) ?? []) : grant;
         return all.filter((id) => theirs.has(id));
       };
-      if (req.method === "GET")
-        return (send(res, 200, { items: await told(await access.itemsFor(slug), await people(req)) }, noStore), true);
+      if (req.method === "GET") {
+        const theirs = await people(req);
+        const items = await told(await access.itemsFor(slug), theirs);
+        const later = !theirs && (await access.takesLater(slug));
+        return (send(res, 200, { items, ...(later ? { later } : {}) }, noStore), true);
+      }
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       requireJson(req);
       const body = await readBody(req);
@@ -266,7 +289,7 @@ export function createVaultAccessRoutes({
             slug,
             [...theirs].filter((id) => !mayUse(grant, id)),
           )
-        : await access.set(slug, grant, { ...(shown ? { shown } : {}), itemIds });
+        : await access.set(slug, grant, { ...(shown ? { shown } : {}), itemIds, later: body.later === true });
       audit(slug, saved, req);
       return (send(res, 200, { items: await told(saved, theirs) }, noStore), true);
     },

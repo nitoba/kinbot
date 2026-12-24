@@ -26,7 +26,6 @@ import {
   type SourceDeps,
 } from "./health.mts";
 import { createHealthRoutes } from "./health-routes.mts";
-import { LEFT_CHECK } from "./left-cleanup.mts";
 import { guiDomain } from "./launchd.mts";
 import { MEMORY_SEARCH_CHECK, memorySearchCheck } from "./memory-health.mts"; // issue #112
 import type { MemorySearchStatus } from "../shared/memory.mts";
@@ -36,6 +35,7 @@ import { describeLaunchd, launchdIfMac } from "./service-status.mts";
 import { readT3Range } from "./t3-compat.mts";
 import { run } from "./release.mts";
 import type { Provider } from "./providers.mts";
+import { LEFT_CHECK } from "./left-cleanup.mts";
 import { tr } from "./owner-language.mts";
 
 const fixed = (

@@ -348,10 +348,10 @@ export function createSkillOffers({
         const waits = offers.find((one) => one.change && one.state === "open" && one.bot.slug === wanted.bot.slug);
         if (waits && waits.place.threadId !== wanted.place.threadId) return { refused: "waiting" };
         const before = await skills.instructions(wanted.bot.slug);
-        if (before === after) return { refused: "same" };
         const problem = refusedInstructions(before, after, mask);
         if (problem) throw failure(problem, 400, "text");
         const { diff } = shortDiff(before, after, Number.POSITIVE_INFINITY);
+        if (!diff.length) return { refused: "same" }; // but for blank lines
         const offer = await add(
           {
             ...rest,

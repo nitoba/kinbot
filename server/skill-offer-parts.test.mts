@@ -350,6 +350,11 @@ test("new instructions wait for a yes to every line, are written once, and Undo 
   await s.offers.undo(card.id);
   assert.equal(s.instructions.text, "Be brief.");
 
+  assert.match(
+    await s.change("self_change_instructions", { text: "Be brief.\n\n" }, { key: KEY }),
+    /already how it is/,
+  );
+
   // It holds no skill back, and a skill's "no" isn't one to it.
   await s.change("self_change_instructions", { text: "Be quick." }, { key: KEY });
   assert.match(await s.offer({ key: KEY }), /"offered":true/);

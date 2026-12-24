@@ -132,9 +132,9 @@ const OFFERS: Seeded[] = [
 
 /** Finanças's instructions, and what it would make of them. */
 const HOW = {
-  before: "Responda com todos os detalhes.\nUse a tabela de preços de 2025.",
+  before: "Responda com todos os detalhes.\nUse a tabela de preços de 2025.\n",
   after:
-    "Responda em até 5 linhas, começando pelo que precisa de decisão.\nUse a tabela de preços de 2026.\nQuando um preço não estiver na tabela, pergunte antes de responder.",
+    "Responda em até 5 linhas, começando pelo que precisa de decisão.\nUse a tabela de preços de 2026.\nQuando um preço não estiver na tabela, pergunte antes de responder.\n",
 };
 /** Two more, of what the owner asked for: one drawn from the bot's diary, and a change to its own instructions. */
 const ASKED: Seeded[] = [
@@ -213,7 +213,7 @@ export async function seedSkillOffers(root: string, keysDir: string) {
     `${JSON.stringify({ version: 1, offers: [...OFFERS, ...ASKED].map(record), off: ["servidor"] })}\n`,
     { mode: 0o600 },
   );
-  await writeFile(path.join(root, "bots", "financas", "AGENTS.md"), `${HOW.before}\n`);
+  await writeFile(path.join(root, "bots", "financas", "AGENTS.md"), HOW.before);
   const put = async (slug: string, name: string, text: string) => {
     for (const folder of [".claude/skills", ".agents/skills"]) {
       const dir = path.join(root, "bots", slug, folder, name);
@@ -272,7 +272,7 @@ export function seedSkillOfferChats({ chat, turn }: { chat: Chat; turn: MakeTurn
       instructions
         ? { text: "…", summary: offer.text.title, detail: offer.text.when, threadId: offer.thread }
         : { ...offer.text, gist: offer.gist, times: 3, threadId: offer.thread },
-      { offered: true, offerId: idOf(offer.n), note: "The card is in the chat." },
+      { ...(instructions ? { changed: false, waiting: true } : { offered: true }), offerId: idOf(offer.n) },
     );
     now.finish();
   }

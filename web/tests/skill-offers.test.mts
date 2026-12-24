@@ -128,12 +128,19 @@ test("a yes from See first carries the file as it was drawn, and one from the ca
   }) as typeof fetch;
   try {
     const text = { ...offer.text, steps: ["Ler tudo."] };
-    await page.teachOffer(offer, { name: "conferir-a-fatura", text, bots: ["atlas", "financas"], mode: "new" });
+    await page.teachOffer(offer, {
+      name: "conferir-a-fatura",
+      text,
+      bots: ["atlas", "financas"],
+      heard: ["atlas"],
+      mode: "new",
+    });
     await page.learnOffer(offer);
   } finally {
     globalThis.fetch = before;
   }
   assert.equal(sent[0].body.file, skillFile("conferir-a-fatura", { ...offer.text, steps: ["Ler tudo."] }));
   assert.deepEqual(sent[0].body.bots, ["atlas", "financas"]);
+  assert.deepEqual(sent[0].body.heard, ["atlas"], "who the page said may hear it");
   assert.deepEqual(sent[1].body, { hash: "h" });
 });

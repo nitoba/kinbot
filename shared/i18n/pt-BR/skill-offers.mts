@@ -23,6 +23,7 @@ export const PT_OFFERS: Record<keyof typeof EN_OFFERS, string> = {
   "offer.see": "Ver antes",
   "offer.learn": "Aprender",
   "offer.learning": "Aprendendo",
+  "offer.heard": "Quem fala com {bots} pode ouvir isto",
   "offer.room.title": "Só você vê esta proposta",
   "offer.room.text": "Outras pessoas da sala não veem nem podem aceitar.",
   "offer.similar.title": "Já sei “{title}”",
@@ -102,6 +103,7 @@ export const PT_OFFERS: Record<keyof typeof EN_OFFERS, string> = {
   "offer.error.remote": "As habilidades de bots em outro computador vêm depois.",
   "offer.error.stale": "A habilidade mudou depois, então ficou. Você pode tirá-la à mão.",
   "offer.error.bots": "Escolha pelo menos um bot.",
+  "offer.error.heard": "Outra pessoa passou a falar com este bot. Veja quem pode ouvir e diga sim de novo.",
   "offer.error.failed": "Não deu para salvar. Nada mudou. Tente de novo.",
   "offer.set.title": "Propor o que aprender",
   "offer.set.text":

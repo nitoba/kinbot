@@ -4823,6 +4823,7 @@ const skillOffers = createSkillOffers({
       .toSorted((a, b) => Number(b.slug === slug) - Number(a.slug === slug))
       .map((bot) => ({ slug: bot.slug, name: bot.name, remote: isRemoteBot(bot, here) }));
   },
+  heardBy: async (slug) => (await hearsFrom(slug)).people,
   mask: masker.mask,
   words: (_offer, title, improved) => ({
     summary: tr(improved ? "offer.change.improved" : "offer.change.learned", { title }),
@@ -4845,6 +4846,11 @@ const skillOfferTools = createSkillOfferTools({
     flags: async (slug) => {
       const bot = await getBot(slug);
       return bot ? (await memoryReview.ledger.snapshot({ slug, botDir: bot.dataDir })).threads : {};
+    },
+    memory: async (slug) => {
+      const bot = await getBot(slug);
+      if (!bot) throw new Error("Bot not found");
+      return memoryReview.ledger.sources({ slug, botDir: bot.dataDir });
     },
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null,
   }),
@@ -4908,6 +4914,12 @@ const executorElicitation = (approval: Bot["executorApproval"]) =>
 // (stage 3) Rooms and private chats: a person's turn in either is checked, also against the team's spend limits.
 const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 // ("Acesso fino") What each bot may do in each app, the calls that wait for a person, and who may answer them.
+const hearsFrom = createHearsFrom({
+  onlyOwner,
+  rooms: () => threadRooms(),
+  readers: (room) => roomReaders(room),
+  reaches: (channel, slug) => channelHub.reaches(channel, slug),
+});
 const fineAccess = createFineAccess({
   accessChanged: (slug) => appsChanged(slug),
   keysDir,
@@ -4955,12 +4967,7 @@ const fineAccess = createFineAccess({
     mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
   }),
   rights: (personId, slug) => botRights(personId, slug),
-  hearsFrom: createHearsFrom({
-    onlyOwner,
-    rooms: () => threadRooms(),
-    readers: (room) => roomReaders(room),
-    reaches: (channel, slug) => channelHub.reaches(channel, slug),
-  }),
+  hearsFrom,
   organizationPeople: (slug) => {
     const org = organizationsLink.store()?.botOrganization(slug);
     return org ? (peopleWire?.people.store.roster(org).map((one) => one.personId) ?? []) : [];

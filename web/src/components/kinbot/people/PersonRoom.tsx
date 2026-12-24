@@ -5,6 +5,7 @@
 // and a composer that is a sentence for a Visitor. Nothing here asks T3: the room's turns come from the gateway, which keeps a
 // person off the bots' own conversations, and with each bot's answer (`turn.replies`: its words, what it is doing, its files). The
 // room is read when it opens and then kept by the live channel (`GET /api/room-live`, roomLive.ts), not read again.
+import { OthersReserve } from "../ReserveCard"; // (#423)
 import {
   Fragment,
   useEffect,
@@ -284,6 +285,8 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
       <div className="kin-chat-calls">
         <CallRequests bots={room.members.map((member) => member.slug)} place={{ roomId }} />
       </div>
+
+      <OthersReserve members={room.members} />
 
       {writer ? (
         <Composer roomId={roomId} name={room.name} />

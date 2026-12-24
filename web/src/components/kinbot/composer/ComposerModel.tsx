@@ -8,6 +8,7 @@ import type { Bot } from "../../../lib/types";
 import { useApp } from "../../../store";
 import { ModelPicker } from "../../ModelPicker";
 import { useModelChangeStep } from "../ModelChangeWarning";
+import { useReserveModel } from "../ReserveCard"; // (#423)
 import { ProviderInstanceIcon } from "../../ProviderInstanceIcon";
 
 export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | null }) {
@@ -15,6 +16,7 @@ export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | 
   const { model, change, apply } = useChatModel(bot, threadId);
   const warning = useModelChangeStep(bot, model, apply);
   const name = modelChip(model, providers);
+  const reserve = useReserveModel(threadId);
   if (!name) return null;
   const provider = providers.find((candidate) => candidate.instanceId === model?.instanceId);
   const trigger = (open: () => void) => (
@@ -23,7 +25,8 @@ export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | 
       className="kin-cmp-model"
       aria-haspopup="dialog"
       aria-label={t("composer.model", { model: name })}
-      title={t("convHead.modelEffort")}
+      title={t(reserve ? "reserve.chipTitle" : "convHead.modelEffort")}
+      data-reserve={reserve ? "" : undefined}
       onClick={open}
     >
       {provider && (
@@ -34,7 +37,7 @@ export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | 
           iconClassName="size-4"
         />
       )}
-      <span className="kin-cmp-model-name">{name}</span>
+      <span className="kin-cmp-model-name">{reserve ? t("reserve.chip", { model: reserve }) : name}</span>
       <ChevronDownIcon size={12} aria-hidden="true" />
     </button>
   );

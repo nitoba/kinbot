@@ -67,6 +67,7 @@ import {
   type JoinSummary,
 } from "../lib/kinbot/roomDiscussions";
 import "../mobile-chat.css";
+import { RoomReserve } from "./kinbot/ReserveCard"; // (#423) who is on the reserve model
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what starting over does to the routines there
 import { t } from "../lib/i18n";
 import { lostWriter } from "../lib/kinbot/people/model";
@@ -602,6 +603,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           onOpenAccess={openBotApps}
         />
       </div>
+      <RoomReserve members={room.members} />
       <RoomComposer
         roomId={room.id}
         roomName={room.name}

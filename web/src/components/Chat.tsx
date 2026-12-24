@@ -121,6 +121,8 @@ import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { ChangeCard } from "./kinbot/ChangeCard";
+import { ReserveCard } from "./kinbot/ReserveCard";
+import { useReserveEvents } from "../lib/kinbot/reserve";
 import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
 import { BotPinned, PinBar, PinOffer } from "./kinbot/DashboardPin"; // (#307)
@@ -364,6 +366,7 @@ export function Chat({
     const byId = new Map(senderIds.map((id, index) => [id, titles[index] ?? undefined]));
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
+  const reserveEvents = useReserveEvents(threadId); // (#423)
   const timeZone = useLocalCalendar();
   const calendar = localCalendarKey();
   const entries = useMemo(
@@ -377,6 +380,7 @@ export function Chat({
         voiceCalls,
         modelSwitches: switches,
         routineReports,
+        reserve: reserveEvents,
         threadTitle,
       }),
     [
@@ -390,6 +394,7 @@ export function Chat({
       voiceCalls,
       switches,
       routineReports,
+      reserveEvents,
       timeZone,
     ],
   );
@@ -1298,6 +1303,8 @@ function EntryViewRow({
       return <AppConnectCard entry={entry} bot={bot} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-failed":
       return <UiFailed entry={entry} threadId={threadId} />;
+    case "reserve":
+      return <ReserveCard event={entry.event} bot={bot} threadId={threadId} readOnly={!onReply || putAway} />;
     case "error":
       return <ErrorLine message={entry.message} />;
   }

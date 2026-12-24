@@ -335,7 +335,8 @@ import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import type { LogAccess } from "../shared/action-log.mts";
-import { createPersonMarks } from "./person-marks.mts";
+import { createPersonMarks, SOMEBODY } from "./person-marks.mts";
+import type { BotWriters } from "./person-words.mts";
 import { createRoleBots } from "./role-bots.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
@@ -1620,6 +1621,10 @@ const actionLogWire = createActionLogWire({
 });
 /** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
 const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
+const writersOfBot = ({ slug, name, label }: Pick<Bot, "slug" | "name" | "label">): BotWriters => ({
+  name: personMarks.writer(`bot:${slug}:name`, name),
+  label: personMarks.writer(`bot:${slug}:label`, label ?? ""),
+});
 /** (custom roles) What somebody changed of a bot, in its organization's log. */
 function noteBot(
   req: IncomingMessage,
@@ -3841,10 +3846,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     instructions,
     isolation: await botIsolation(bot),
     heldWithPeople: withInstructionsHeld(),
-    writers: {
-      name: personMarks.writer(`bot:${bot.slug}:name`, bot.name),
-      label: personMarks.writer(`bot:${bot.slug}:label`, bot.label ?? ""),
-    },
+    writers: writersOfBot(bot),
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -4020,6 +4022,7 @@ async function createBotUnlocked(
   input: NewBot,
   seed?: (bot: Bot) => Promise<void>,
   origin?: { createdBy: string; brief?: string },
+  writers: BotWriters = { name: null, label: null },
 ) {
   input = objectAvatarPatch(colorPatch(input));
   // Validate before the folder exists: a too-long seed must not leave an orphan Bot behind.
@@ -4045,6 +4048,10 @@ async function createBotUnlocked(
     await createFileOnce(mem, `# ${input.name} memory\n\n`);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
+    // Whose its words are, before they are there: the owner's, or whoever's an import says.
+    await personMarks.forgetBot(slug);
+    await personMarks.made(`bot:${slug}:name`, input.name ?? "", writers.name);
+    await personMarks.made(`bot:${slug}:label`, input.label ?? "", writers.label);
     freshBotDirs.add(path.resolve(dir)); // a running session may have written its .claude already
     const bot = await mainBots.save(
       slug,
@@ -5210,6 +5217,13 @@ const profileMove = createProfileMove({
       fineAccess.vaultAsks,
       ids,
     ),
+  // (custom roles) Whose the profile's words were, they still are.
+  carryWords: async (id, words) => {
+    const theirs = createPersonMarks({
+      file: path.join(profilePlaces(profileRoot, homedir(), id).appDir, "person-marks.json"),
+    });
+    for (const { from, to, was, now } of words) await personMarks.made(to, now, theirs.writer(from, was));
+  },
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
     const { keysDir: theirKeys, appDir: theirData } = profilePlaces(profileRoot, homedir(), id);
@@ -7098,8 +7112,13 @@ const botRoutes = () =>
         kind: `bot.${what}`,
         details: { bot: name, ...(words ? { field: "name" } : {}) },
       }),
-    writes: async (req, slug, what, text) =>
-      personMarks.wrote(`bot:${slug}:${what}`, text, askedByPerson(req) ? ((await viewerOf(req))?.name ?? "") : null),
+    writes: async (req, slug, words, save) =>
+      personMarks.writing(
+        words.map(({ what, text }) => ({ what: `bot:${slug}:${what}`, text })),
+        askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
+        async (what) => (await getBot(slug))?.[what.endsWith(":name") ? "name" : "label"] ?? null,
+        save,
+      ),
     appDir,
     listBots,
     getBot,
@@ -8916,7 +8935,7 @@ const server = http.createServer(async (req, res) => {
               }),
             )
           : undefined;
-      const archive = await exportBotArchive(bot, routines);
+      const archive = await exportBotArchive(bot, routines, writersOfBot(bot));
       return send(res, 200, archive.bytes, {
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${bot.slug}.zip"`,
@@ -8926,7 +8945,7 @@ const server = http.createServer(async (req, res) => {
     if ((p === "/api/bots/import/preview" || p === "/api/bots/import") && req.method === "POST") {
       if (!/^application\/zip\b/i.test(String(req.headers["content-type"] ?? "")))
         return send(res, 415, { error: "Choose a ZIP file." });
-      const { preview, files } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
+      const { preview, files, writers } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
       const suggest = async (requested: string) => {
         const taken = new Set((await listBots()).map((bot) => bot.name.toLocaleLowerCase()));
         let name = requested,
@@ -8969,6 +8988,9 @@ const server = http.createServer(async (req, res) => {
               if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
                 await install(name, data);
           },
+          undefined,
+          // A name typed now is the owner's; the archive's, whoever's it says.
+          { name: requested === preview.name ? writers.name : null, label: writers.label },
         ),
       );
       events.emit("bots", { action: "created", slug: created.slug });

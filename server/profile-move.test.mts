@@ -565,6 +565,30 @@ test("each bot's levels are carried before the bot is there, under its new name"
   assert.deepEqual(carried, ["work atlas>atlas-2", "work beam>beam"]);
 });
 
+test("whose a bot's words are is carried before the bot is there", needsCopy, async (t) => {
+  const s = await setup(t);
+  const carried: string[] = [];
+  const move = createProfileMove({
+    ...s.deps,
+    carryWords: async (profile, words) => {
+      for (const { from, to, was, now } of words) {
+        const [kind, slug] = to.split(":");
+        if (kind !== "bot") continue;
+        assert.ok(!existsSync(path.join(s.deps.botsRoot, slug!)), "not here yet");
+        assert.equal(was, now);
+        carried.push(`${profile} ${from}>${to}`);
+      }
+    },
+  });
+  await move.start("work");
+  await move.idle();
+  assert.deepEqual(carried.slice(0, 2), [
+    "work bot:atlas:name>bot:atlas-2:name",
+    "work bot:atlas:label>bot:atlas-2:label",
+  ]);
+  assert.equal(carried.length, 4);
+});
+
 test("a move cut anywhere is finished, never doubled, and the profile is never half moved", needsCopy, async (t) => {
   const s = await setup(t);
   // Cut in the middle of the bots: the first is in, the second isn't.

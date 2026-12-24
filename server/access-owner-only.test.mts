@@ -38,7 +38,15 @@ function accessDesk(start: AccessLevel | null, defaultLevel: AccessLevel = "auto
       const { said, send } = answer();
       const routes = createAccessRoutes({
         reconciler: {
-          setLevel: async (_slug: string, next: AccessLevel | null) => void (level = next),
+          setLevel: async (
+            _slug: string,
+            next: AccessLevel | null,
+            { confirmFullAccess }: { confirmFullAccess?: boolean },
+          ) => {
+            if (next === "full-access" && !confirmFullAccess)
+              throw Object.assign(new Error("confirm"), { status: 409, code: "confirm-full-access" });
+            level = next;
+          },
         } as unknown as AccessReconciler,
         send,
         readBody: async () => body,
@@ -87,6 +95,16 @@ test("a person has a bot ask more than the server's owner set, or as much again,
   const toFull = accessDesk("ask-first", "full-access");
   assert.equal((await toFull.put(admin, { level: null })).status, 403);
   assert.equal(toFull.level(), "ask-first");
+});
+
+test("the owner turning back from Full access leaves the level a person may give back", async () => {
+  const bot = accessDesk("auto-review", "auto-review");
+  assert.equal((await bot.put(admin, { level: "ask-first" })).status, 200);
+  await assert.rejects(bot.put(serverOwner, { level: "full-access" }), { status: 409 });
+  assert.equal((await bot.put(admin, { level: "auto-review" })).status, 200);
+  assert.equal((await bot.put(admin, { level: "ask-first" })).status, 200);
+  assert.equal((await bot.put(serverOwner, { level: "ask-first" })).status, 200);
+  assert.equal((await bot.put(admin, { level: "auto-review" })).status, 403, "what the owner chose since is the limit");
 });
 
 test("the server's owner gives Full access, and follows a Full access default, as before", async () => {
@@ -161,6 +179,7 @@ test("a person adds Never rules and takes Always allow away; letting a bot do mo
 
 async function putBot(principal: Principal, patch: unknown, current: "ask" | "automatic" | undefined) {
   const saved: unknown[] = [];
+  const told: unknown[][] = [];
   const { req, url, verdict } = await gated(principal, "PUT", "/api/bots/alpha");
   assert.ok(verdict.allow);
   const { said, send } = answer();
@@ -168,7 +187,9 @@ async function putBot(principal: Principal, patch: unknown, current: "ask" | "au
   const routes = createBotRoutes({
     appDir: testDir("access-owner-bot-"),
     getBot: async () => bot,
-    saveBot: async (_slug: string, value: unknown) => (saved.push(value), bot),
+    saveBot: async (_slug: string, value: object) => (saved.push(value), { ...bot, ...value }),
+    told: (_req: unknown, _slug: string, what: string, _name: string, _org: unknown, words: boolean) =>
+      void told.push([what, words]),
     events: { emit: () => {} },
     send,
     readBody: async () => patch,
@@ -176,7 +197,7 @@ async function putBot(principal: Principal, patch: unknown, current: "ask" | "au
     codingWorkPatch: (value: unknown) => value,
   } as unknown as Parameters<typeof createBotRoutes>[0]);
   assert.equal(await routes.handle(req, {} as ServerResponse, url), true);
-  return { said, saved };
+  return { said, saved, told };
 }
 
 test("Executor's automatic approval is turned on by the server's owner only; a person turns it off, or leaves it on", async () => {
@@ -188,6 +209,16 @@ test("Executor's automatic approval is turned on by the server's owner only; a p
   assert.equal((await putBot(admin, { executorApproval: "ask" }, "automatic")).said.status, 200);
   assert.equal((await putBot(admin, { name: "Alfa", executorApproval: "automatic" }, "automatic")).said.status, 200);
   assert.equal((await putBot(serverOwner, { executorApproval: "automatic" }, "ask")).said.status, 200);
+});
+
+test("where a bot sits in a list isn't in the log; how it looks and what it is called are", async () => {
+  for (const [patch, told] of [
+    [{ pinned: true, section: "Work", hidden: false, notifications: false }, []],
+    [{ name: "Alpha" }, []],
+    [{ color: "red", pinned: true }, [["changed", false]]],
+    [{ name: "Alfa" }, [["changed", true]]],
+  ] as const)
+    for (const who of [admin, serverOwner]) assert.deepEqual((await putBot(who, patch, undefined)).told, told);
 });
 
 test("what else would let a bot do more is closed to a person by the gate", async () => {

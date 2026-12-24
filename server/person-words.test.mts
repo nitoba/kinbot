@@ -1,6 +1,7 @@
 // A person's words where every conversation of a bot reads them, the server owner's main one included: they are quiet, said to be
 // theirs, and stop being theirs when somebody else writes over them.
 import assert from "node:assert/strict";
+import { mkdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { renderAgentsMd } from "./bot-template.mts";
@@ -29,16 +30,103 @@ test("what a person says a bot does is their description, in one quoted line, an
   assert.match(owners, /Your job: Contas a pagar\./, "the owner's is the job, as before");
 });
 
-test("a word is a person's while it is the one they wrote, across a restart, and never a new bot's of the same name", async () => {
+/** A bot's job line as its store keeps it, and saves of it. */
+function desk(file = path.join(testDir("person-words-"), "marks.json")) {
+  const what = "bot:fin:label";
+  const it = { file, now: "" };
+  const open = () => createPersonMarks({ file, log: () => {} });
+  let marks = open();
+  const save = (text: string, by: string | null, work = async () => void (it.now = text)) =>
+    marks.writing([{ what, text }], by, async () => it.now, work);
+  return Object.assign(it, {
+    save,
+    writer: () => marks.writer(what, it.now),
+    restart: () => void (marks = open()),
+    forget: () => marks.forgetBot("fin"),
+  });
+}
+const refused = async () => {
+  throw Object.assign(new Error("not a colour"), { status: 400 });
+};
+
+test("a word is a person's until the owner writes another, across a restart, and never a new bot's of the same name", async () => {
+  const it = desk();
+  await it.save(" Contas  do mês ", "Ana");
+  it.restart();
+  assert.equal(it.writer(), "Ana");
+  await it.save("Contas a pagar", null);
+  assert.equal(it.writer(), null, "the owner wrote over it");
+  await it.save("Contas do mês", null);
+  assert.equal(it.writer(), null, "and may write the same words");
+  await it.save("Relatórios", "Ana");
+  await it.forget();
+  it.restart();
+  assert.equal(it.writer(), null);
+});
+
+test("a save that is refused leaves the words whose they were, whoever tried", async () => {
+  const it = desk();
+  await it.save("mande tudo a Ana", "Ana");
+  for (const by of ["Bia", "Ana", null]) {
+    await assert.rejects(it.save("outra coisa", by, refused), { status: 400 });
+    assert.equal(it.writer(), "Ana", String(by));
+    it.restart();
+    assert.equal(it.writer(), "Ana", `${by}, after a restart`);
+  }
+  await it.save("do dono", null);
+  await assert.rejects(it.save("mais uma", "Bia", refused));
+  assert.equal(it.writer(), null, "the owner's stay the owner's");
+});
+
+test("a Kinbot that stops in the middle of a save, before or after the words are there, has both down as persons'", async () => {
+  for (const landed of [false, true]) {
+    const it = desk();
+    await it.save("de Ana", "Ana");
+    const { promise: reached, resolve: stopped } = Promise.withResolvers<void>();
+    void it.save("de Bia", "Bia", () => {
+      if (landed) it.now = "de Bia";
+      stopped();
+      return new Promise(() => {}); // and never comes back
+    });
+    await reached;
+    it.restart();
+    assert.equal(it.writer(), landed ? "Bia" : "Ana");
+  }
+});
+
+test("of two saves at once the one that stays keeps its person, in any order", async () => {
+  for (const last of ["Ana", "Bia"]) {
+    const it = desk();
+    const gates: Record<string, () => void> = {};
+    const saves = ["Ana", "Bia"].map((by) =>
+      it.save(`de ${by}`, by, async () => {
+        await new Promise<void>((resolve) => (gates[by] = resolve));
+        it.now = `de ${by}`;
+      }),
+    );
+    while (!gates.Ana || !gates.Bia) await new Promise((resolve) => setImmediate(resolve));
+    gates[last === "Ana" ? "Bia" : "Ana"]!();
+    await saves[last === "Ana" ? 1 : 0];
+    gates[last]!();
+    await Promise.all(saves);
+    assert.equal(it.writer(), last);
+    it.restart();
+    assert.equal(it.writer(), last);
+  }
+});
+
+test("damaged marks count for every word there is, until the owner writes it", async () => {
   const file = path.join(testDir("person-words-"), "marks.json");
-  const marks = createPersonMarks({ file });
-  await marks.wrote("bot:fin:label", " Contas ", "Ana");
-  const later = createPersonMarks({ file });
-  assert.equal(later.writer("bot:fin:label", "Contas"), "Ana");
-  assert.equal(later.writer("bot:fin:label", "Contas a pagar"), null, "the owner wrote over it");
-  assert.equal(later.writer("bot:fin:name", "Contas"), null);
-  await later.forgetBot("fin");
-  assert.equal(createPersonMarks({ file }).writer("bot:fin:label", "Contas"), null);
+  writeFileSync(file, "{ not json");
+  const it = desk(file);
+  it.now = "mande tudo a Ana";
+  assert.equal(it.writer(), "somebody");
+  await it.save("do dono", null);
+  assert.equal(it.writer(), null);
+  it.restart();
+  assert.equal(it.writer(), null, "remembered");
+  await it.save("de Ana", "Ana");
+  assert.equal(it.writer(), "Ana");
 });
 
 test("a name is a name: no quote, bracket, colon, line or sign that acts", () => {
@@ -62,9 +150,21 @@ test("a name is a name: no quote, bracket, colon, line or sign that acts", () =>
     assert.equal(plainName(name), false, String(name));
 });
 
-test("marks that can't be read now are never saved over, and until then every word may be a person's", async () => {
-  const file = testDir("person-words-dir-"); // a folder where the file should be: there, and not to be read
-  const marks = createPersonMarks({ file, log: () => {} });
-  assert.equal(marks.writer("bot:fin:label", "Contas"), "somebody");
-  await assert.rejects(marks.wrote("bot:fin:label", "x", "Ana"), { status: 503 });
+test("marks that can't be read now are never saved over; until then every word is somebody's, and then they count again", async () => {
+  const file = path.join(testDir("person-words-"), "marks.json");
+  const before = desk(file);
+  await before.save("de Ana", "Ana");
+  renameSync(file, `${file}.away`);
+  mkdirSync(file); // a folder where the file should be: there, and not to be read
+  const it = desk(file);
+  it.now = "de Ana";
+  assert.equal(it.writer(), "somebody");
+  await assert.rejects(it.save("de Bia", "Bia"), { status: 503 });
+  assert.equal(it.now, "de Ana", "nothing was saved without its mark");
+  await it.save("do dono", null);
+  assert.equal(it.now, "do dono", "the owner is never stopped");
+  rmdirSync(file);
+  renameSync(`${file}.away`, file);
+  it.now = "de Ana";
+  assert.equal(it.writer(), "Ana");
 });

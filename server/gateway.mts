@@ -31,7 +31,6 @@ import {
   memoryIs,
   mergeManaged,
   onlyOwnMemory,
-  withoutMemory,
   type BotIsolation,
   type TemplateSettings,
 } from "./bot-template.mts";
@@ -529,8 +528,8 @@ import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's 
 import { createMemoryLedger } from "./memory-ledger.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
-import { createMemorySide, createOwnMemoryWire } from "./own-memory-wire.mts";
-import { createMemoryElsewhere } from "./own-memory-elsewhere.mts";
+import { createMemorySide, createOwnMemoryWire, routinesFrom } from "./own-memory-wire.mts";
+import { createMemoryElsewhere, forOthers } from "./own-memory-elsewhere.mts";
 import { CONVERSATION_KEY } from "./people-lock.mts";
 import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import type { MemoryReader } from "../shared/memory-review.mts";
@@ -1370,11 +1369,9 @@ const nodeSync = createNodeSync({
   apart: (slug) => ownMemory.kept(slug),
   // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.
   offer: async (slug, text) => {
-    if (ownMemory.phase(slug) === null) return withoutMemory(text);
     const bot = ownMemory.phase(slug) === "separate" ? await getBot(slug) : null;
-    return bot && !(await ownPartInFile(bot)) && memoryIs(text, renderMemoryBlock(await judgedSnapshot(bot)))
-      ? text
-      : null;
+    const common = bot && !(await ownPartInFile(bot)) ? renderMemoryBlock(await judgedSnapshot(bot)) : null;
+    return forOthers(text, common);
   },
   onApart: (peer, slugs) => memoryElsewhere.heard(peer, slugs),
   botsRoot: cfg.botsRoot,
@@ -2081,6 +2078,8 @@ const keepAwake = createKeepAwake({
 });
 let routineZoneNow: string | null = null;
 let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
+/** Whether T3 sent the list yet: until then, none in it is no word on there being none. */
+let routinesListed = false;
 const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
   const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));
   return found && found !== "ambiguous" ? found : null;
@@ -2344,6 +2343,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   onLink: (up) => awakeJournal.link(up),
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
+    routinesListed = true;
     routineZoneNow = zone ?? null;
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
@@ -3958,6 +3958,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
  * project's AGENTS.md, whose text is copied in when the override is the Bot's own file).
  */
 async function writeAdoptedInstructions(adoption: AdoptedBot, block: string) {
+  // A project from before a line was added to what git doesn't look at gets it too.
+  if (adoption.git) await writeExcludeBlock(adoption.path, adoption.slug, excludePatterns(adoption), { only: true });
   for (const name of [CLAUDE_FILE, CODEX_FILE]) {
     const entry = adoption.files.find((file) => file.path === name);
     if (!entry || entry.mode === "skipped") continue;
@@ -5140,6 +5142,8 @@ const memoryWire = createMemoryWire({
   guest: async (slug) => {
     // With the memory in two parts, what is common is for everybody; and nothing the copy still has from before is.
     if (ownMemory.apart(slug)) {
+      // While the parts aren't made, which of them a line is in can't be told: that isn't finding none.
+      if (ownMemory.phase(slug) !== "separate") throw new Error(`${slug}'s memory isn't in two parts yet`);
       const bot = await getBot(slug);
       const judged = bot && (await memoryReview.judge({ slug, botDir: bot.dataDir }));
       return (text) => judged?.main?.(text) ?? "";
@@ -5298,6 +5302,10 @@ const memoryReview = createMemoryReview({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+const splitRoutines = routinesFrom(
+  () => (routinesListed ? routineTasks : null),
+  async () => listScheduledTasks(await t3rpc()),
+);
 /** The part of a bot's memory only the owner's own conversations hear, once somebody else reaches the bot (own-memory.mts). */
 const ownMemory: OwnMemory = createOwnMemory({
   dir: path.join(keysDir, "bot-memory"),
@@ -5332,12 +5340,8 @@ const ownMemory: OwnMemory = createOwnMemory({
     if (whose !== "people" && whose !== "owner") throw new Error("Kinbot can't tell now whose a conversation is.");
     return whose === "people" ? savedIn(found, keptSince(room)) : null;
   },
-  routinesOf: async (slug) => {
-    const projectId = await botProject(slug);
-    return routineTasks.flatMap((task) =>
-      task.projectId === projectId && task.threadId ? [{ id: task.id, threadId: task.threadId }] : [],
-    );
-  },
+  routinesOf: async (slug) => splitRoutines(await botProject(slug)),
+  answers: async () => Boolean(await t3Adapter.getShellSnapshot()),
   rewrite: async (slug) => {
     const bot = await getBot(slug);
     if (bot) await writeAgentsMd(bot, await getSettings());

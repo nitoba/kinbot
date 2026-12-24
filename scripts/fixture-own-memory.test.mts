@@ -52,7 +52,65 @@ test(
     assert.ok(!existsSync(path.join(keys, "bot-memory")) && !existsSync(path.join(bin, "kinbot-memory-apart")));
     assert.doesNotMatch(readFileSync(path.join(alpha, ".mcp.json"), "utf8"), /conversation/i);
 
+    const relay = JSON.parse(readFileSync(path.join(keys, "t3-tools.json"), "utf8"));
+    const whose = async (threadId: string, key: string) =>
+      (await (
+        await fetch(`${relay.url}/whose`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${relay.secret}` },
+          body: JSON.stringify({ cwd: alpha, threadId, key }),
+        })
+      ).json()) as { owner?: boolean };
+    const [mine, theirs] = ["a".repeat(64), "b".repeat(64)];
+    const rpc = async (method: string, params: object, key = "") =>
+      (
+        (await (
+          await fetch(`${fixture.url}/mcp/bot`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${tokenForBot("fixture-only", "alpha")}`,
+              "content-type": "application/json",
+              ...(key ? { "x-kinbot-conversation": key } : {}),
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          })
+        ).json()) as { result: any }
+      ).result;
+    const start = async (conversation: string, threadId: string) =>
+      (await rpc(OWN_MEMORY_METHOD, { conversation, threadId })).text;
+    // T3 doesn't tell about the room when she comes in: the split waits, quickly said, and loses nothing.
+    const faults = (times: number) =>
+      fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/faults`, {
+        method: "POST",
+        body: JSON.stringify({ tag: "orchestration.getThreadProjection", threadId: thread, times }),
+      });
+    await faults(1_000);
     const carla = await join("Carla", { role: "visitor", rooms: [room] });
+    await until(async () => (await review()).split?.phase === "failed", "the split that waits", 75_000);
+    assert.doesNotMatch(agents(), /PELICAN/);
+    assert.equal((await whose(OWNERS, mine)).owner, true);
+    assert.equal((await whose(thread, theirs)).owner, false);
+    const since = Date.now();
+    assert.match(
+      await start(mine, OWNERS),
+      /PELICAN contract[\s\S]*Reports go out as PDF/,
+      "the owner's own chat hears it all",
+    );
+    assert.equal(await start(theirs, thread), null);
+    assert.ok(Date.now() - since < 3_000, "and nobody waits for T3 again");
+    // A computer linked now is given instructions all the same, with nothing the bot remembers.
+    assert.equal((await owner.get("/api/cluster/status")).status, 200);
+    const { clusterToken } = JSON.parse(readFileSync(path.join(bots, ".botapp", "machines", "cluster.json"), "utf8"));
+    const offered = await fetch(`${fixture.url}/api/cluster/file?path=alpha%2FAGENTS.md`, {
+      headers: { authorization: `Bearer ${clusterToken}` },
+    });
+    assert.equal(offered.status, 200);
+    const instructions = await offered.text();
+    assert.match(instructions, /bot:managed:start/);
+    assert.doesNotMatch(instructions, /PELICAN|Reports go out|^<memory>/m);
+    await faults(0);
+    const again = await owner.post("/api/own-memory/alpha/split", { do: "again" });
+    assert.equal(again.body.split?.phase, "separate", JSON.stringify(again.body));
 
     // The first message after she came in: the memory is in two parts before it goes, and the room's context starts over.
     const { given } = await talk("and the second");
@@ -84,34 +142,8 @@ test(
     );
 
     // Whose conversation decides, by the key its session shows.
-    const relay = JSON.parse(readFileSync(path.join(keys, "t3-tools.json"), "utf8"));
-    const whose = async (threadId: string, key: string) =>
-      (await (
-        await fetch(`${relay.url}/whose`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${relay.secret}` },
-          body: JSON.stringify({ cwd: alpha, threadId, key }),
-        })
-      ).json()) as { owner?: boolean };
-    const [mine, theirs] = ["a".repeat(64), "b".repeat(64)];
     assert.equal((await whose(OWNERS, mine)).owner, true);
     assert.equal((await whose(thread, theirs)).owner, false);
-    const rpc = async (method: string, params: object, key = "") =>
-      (
-        (await (
-          await fetch(`${fixture.url}/mcp/bot`, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${tokenForBot("fixture-only", "alpha")}`,
-              "content-type": "application/json",
-              ...(key ? { "x-kinbot-conversation": key } : {}),
-            },
-            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-          })
-        ).json()) as { result: any }
-      ).result;
-    const start = async (conversation: string, threadId: string) =>
-      (await rpc(OWN_MEMORY_METHOD, { conversation, threadId })).text;
     assert.match(await start(mine, OWNERS), /PELICAN contract/);
     for (const [key, id] of [
       [theirs, thread],

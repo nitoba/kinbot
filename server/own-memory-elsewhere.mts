@@ -2,7 +2,16 @@
 // app's own folder, beside the list of computers.
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { memoryIs, withoutMemory } from "./bot-template.mts";
 import { replaceFileSync } from "./safe-write.mts";
+
+/**
+ * What another computer may have of the instructions of a bot whose memory stays here: with the common part (`block`) when that is all the
+ * file says, and with nothing the bot remembers otherwise (the parts are still being made, or are one). Never nothing at all: with none, a
+ * new computer writes the ones of any bot, and those are then its own.
+ */
+export const forOthers = (text: string, block: string | null) =>
+  block !== null && memoryIs(text, block) ? text : withoutMemory(text);
 
 type Computer = { id: string; url: string; label: string };
 /** By computer (its address): its name, and the bots. */

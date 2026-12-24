@@ -29,6 +29,7 @@ type Entry = {
   /** Since when it is theirs. */ at: number;
   /** Kinbot turned it off because its author may no longer run it. */ held?: boolean;
   /** Deleted in T3: only the runs it fired are left. */ gone?: boolean;
+  /** It was the server owner's before a person changed it: only they delete it. */ owners?: boolean;
 };
 /** Who had a routine before, and when. */
 type Former = { author: RoutineAuthor; from: number; until: number };
@@ -37,16 +38,19 @@ type State = {
   version: 1;
   tasks: Record<string, Entry>;
   /** A routine a person's call is making: its id isn't known yet. `known`: the ones there were. */
-  pending: Record<string, { author: RoutineAuthor; at: number; known: string[] }>;
+  pending: Record<string, { author: RoutineAuthor; at: number; known: string[]; alone?: boolean }>;
   /** Who pressed "Run now", newest last. */
   starts: Record<string, Start[]>;
   former: Record<string, Former[]>;
+  /** The routines of a private chat, by the person whose chat it was: theirs alone for good, wherever they answer later. */
+  alone: Record<string, string>;
 };
 /** A run as T3 names it: its message, and when T3 took it. */
 export type FiredRun = { messageId: string | null; requestedAt?: unknown };
 export type AuthoredTask = {
   id: string;
   projectId?: string | null;
+  threadId?: string | null;
   enabled?: boolean;
   createdBy?: unknown;
   schedule?: { type?: string; runAt?: string } | null;
@@ -120,6 +124,7 @@ export function createRoutineAuthors({
   onMissed = () => {},
   mayResume = async () => true,
   stopRuns = async () => {},
+  privateThreads = async () => new Map(),
   onChange = () => {},
   now = Date.now,
   log = (line) => console.log(line),
@@ -142,18 +147,20 @@ export function createRoutineAuthors({
   mayResume?: (id: string) => Promise<boolean>;
   /** Stops what these routines are running now. */
   stopRuns?: (ids: ReadonlySet<string>) => Promise<void>;
+  /** The private chats' conversations, each with the person whose it is. */
+  privateThreads?: () => Promise<ReadonlyMap<string, string>>;
   onChange?: () => void;
   now?: () => number;
   log?: (line: string) => void;
 }) {
-  let state: State = { version: 1, tasks: {}, pending: {}, starts: {}, former: {} };
+  let state: State = { version: 1, tasks: {}, pending: {}, starts: {}, former: {}, alone: {} };
   let broken = false;
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
-    const { version, former = {}, ...rest } = parsed ?? {};
-    if (version !== 1 || ![rest.tasks, rest.pending, rest.starts, former].every(isObject))
+    const { version, former = {}, alone = {}, ...rest } = parsed ?? {};
+    if (version !== 1 || ![rest.tasks, rest.pending, rest.starts, former, alone].every(isObject))
       throw new Error("not a routine authors file");
-    state = { ...rest, version, former };
+    state = { ...rest, version, former, alone };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       broken = true;
@@ -245,7 +252,13 @@ export function createRoutineAuthors({
     if (before && !before.gone && sameAuthor(before.author, author))
       return { undo: () => {}, done: () => void delete before.held };
     const past = close(taskId);
-    const mine: Entry = { author, at: now(), ...(before?.held ? { held: true } : {}) };
+    const mine: Entry = {
+      author,
+      at: now(),
+      ...(before?.held ? { held: true } : {}),
+      // With no record it was the owner's, unless it is one a person's call made and T3 never named.
+      ...((before ? before.owners : !pendingFor(taskId, author.bot).length) ? { owners: true } : {}),
+    };
     state.tasks[taskId] = mine;
     return {
       undo: () => {
@@ -303,6 +316,8 @@ export function createRoutineAuthors({
     name: string,
     args: Record<string, unknown>,
     author: RoutineAuthor | null,
+    /** Asked in the author's private chat. */
+    { alone = false }: { alone?: boolean } = {},
   ): Promise<{ refused: string } | { answered: (result: unknown) => Promise<void> } | null> {
     if (broken)
       return author ? { refused: "Kinbot can't record whose this routine is right now. Try again later." } : null;
@@ -329,7 +344,7 @@ export function createRoutineAuthors({
       const known = await freshTasks().catch(() => null);
       if (!known) return { refused: "Kinbot couldn't read T3's routines just now. Try again in a few seconds." };
       const asked = now();
-      state.pending[key] = { author, at: asked, known: known.map((task) => task.id) };
+      state.pending[key] = { author, at: asked, known: known.map((task) => task.id), ...(alone ? { alone } : {}) };
       await save();
       return {
         answered: async (result) => {
@@ -338,7 +353,10 @@ export function createRoutineAuthors({
           if (!failed(result) && !made) return;
           delete state.pending[key];
           // One there already was, given back for a call made again, stays whose it is.
-          if (!failed(result) && !known.some((task) => task.id === made)) state.tasks[made!] ??= { author, at: asked };
+          if (!failed(result) && !known.some((task) => task.id === made)) {
+            state.tasks[made!] ??= { author, at: asked };
+            if (alone) state.alone[made!] ??= author.personId;
+          }
           await save();
           onChange();
         },
@@ -425,11 +443,21 @@ export function createRoutineAuthors({
           task.projectId === project &&
           task.createdBy !== "user",
       );
-      if (made) state.tasks[made.id] = { author: one.author, at: one.at };
+      if (made) {
+        state.tasks[made.id] = { author: one.author, at: one.at };
+        if (one.alone) state.alone[made.id] ??= one.author.personId;
+      }
       if (made || over) {
         delete state.pending[key];
         dirty = true;
       }
+    }
+    const chats = await privateThreads().catch(() => new Map<string, string>());
+    for (const { id, threadId } of tasks()) {
+      const whose = threadId ? chats.get(threadId) : undefined;
+      if (!whose || state.alone[id]) continue;
+      state.alone[id] = whose;
+      dirty = true;
     }
     const off = new Set<string>();
     /** Whether the routine's record changed. */
@@ -499,6 +527,24 @@ export function createRoutineAuthors({
     authorOf: (taskId: string): RoutineAuthor | null => {
       usable();
       return state.tasks[taskId]?.author ?? null;
+    },
+    /** Whose private chat it was born in, or null: nobody else is told of it. Throws when it can't be told. */
+    aloneOf: (taskId: string): string | null => {
+      usable();
+      return state.alone[taskId] ?? null;
+    },
+    /** It answers in this person's private chat: theirs alone from now on. Written down before it leaves the chat. */
+    keepAlone: async (taskId: string, personId: string): Promise<void> => {
+      usable();
+      if (state.alone[taskId]) return;
+      state.alone[taskId] = personId;
+      await save();
+    },
+    /** Whether only the server owner deletes it: theirs, or theirs before a person changed it. */
+    ownersToDelete: (taskId: string): boolean => {
+      usable();
+      const entry = state.tasks[taskId];
+      return !entry || entry.owners === true;
     },
     /** Everyone a check that runs now, before a routine, may have been started for. */
     whoseCheck: (taskId: string): RoutineAuthor[] => {

@@ -18,6 +18,8 @@ export const EN_ROLE_PAGES = {
 
   // ---------- routines ----------
   "rolePage.error.room-read-only": "This routine answers in a room you only read.",
+  "rolePage.error.hidden-secret":
+    "This text has a password you can't see. Take its mark out, or leave the text as it is.",
   "rolePage.error.owners": "The server owner made this routine. Only they delete it.",
   "rolePage.error.owner-paused": "The server owner paused this routine. Only they turn it on again.",
   "rolePage.error.limit": "A spending limit of the bot's is holding this routine.",

@@ -25,6 +25,8 @@ export type UsageEntry = {
   run?: string;
   /** When the run was asked for (ms): whose a routine's run is goes by it. */
   at?: number;
+  /** (#423) The account (T3's provider instance) it ran on. Entries from before have none. */
+  instance?: string;
 };
 export type UsageRow = {
   day: string;
@@ -48,7 +50,12 @@ export type UsageProjection = {
   messages?: { id?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[] | null;
   attempts?: { id?: unknown; runId?: unknown }[] | null;
   runs?:
-    | { id?: unknown; userMessageId?: unknown; requestedAt?: unknown; modelSelection?: { model?: unknown } | null }[]
+    | {
+        id?: unknown;
+        userMessageId?: unknown;
+        requestedAt?: unknown;
+        modelSelection?: { model?: unknown; instanceId?: unknown } | null;
+      }[]
     | null;
 };
 
@@ -153,6 +160,7 @@ export function turnsFromProjection(
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
     const taskId = source === "routine" ? text(message?.scheduledTaskId, 200) : null;
     const runId = run ? text(run.id, 200) : null;
+    const instance = text(run?.modelSelection?.instanceId, 200);
     const at = taskId ? Date.parse(String(run?.requestedAt ?? "")) : NaN;
     entries.push({
       key: `${threadId}:${id}`,
@@ -163,6 +171,7 @@ export function turnsFromProjection(
       thread: threadId,
       ...(taskId ? { task: taskId } : {}),
       ...(runId ? { run: runId } : {}),
+      ...(instance ? { instance } : {}),
       ...(Number.isFinite(at) ? { at } : {}),
       // T3's inputTokens already include cache reads and writes; `input` is the uncached part, as in T3's usage summary.
       input:
@@ -212,7 +221,7 @@ const validEntry = (value: unknown): value is UsageEntry => {
     count(e.cacheWrite) === e.cacheWrite &&
     count(e.output) === e.output &&
     (e.at === undefined || count(e.at) === e.at) &&
-    [e.thread, e.task, e.run].every(
+    [e.thread, e.task, e.run, e.instance].every(
       (id) => id === undefined || (typeof id === "string" && id.length > 0 && id.length <= 200),
     )
   );

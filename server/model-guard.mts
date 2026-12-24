@@ -110,6 +110,25 @@ export function createPinStore({
         const { [taskId]: _old, ...rest } = before;
         return write(parsePins({ ...rest, [taskId]: { modelSelection, pinnedAt: now(), by: "adopted" } }));
       }),
+    /**
+     * (#423) The pin while a reserve model stands in: an adopted one (or none) becomes the owner's, so the model it left is
+     * what every later version puts back too. True when `release` has to give it back.
+     */
+    hold: (taskId: string, modelSelection: ModelSelection) =>
+      queued(async () => {
+        const before = await read();
+        if (before[taskId]?.by === "app") return false;
+        await write(parsePins({ ...before, [taskId]: { modelSelection, pinnedAt: now(), by: "app" } }));
+        return true;
+      }),
+    /** Undoes `hold`, unless the person gave the routine another model meanwhile. */
+    release: (taskId: string, modelSelection: ModelSelection) =>
+      queued(async () => {
+        const before = await read();
+        const held = before[taskId];
+        if (!held || !sameModel(held.modelSelection, modelSelection)) return before;
+        return write(parsePins({ ...before, [taskId]: { ...held, by: "adopted" } }));
+      }),
     remove: (taskId: string) =>
       queued(async () => {
         const before = await read();
@@ -174,6 +193,7 @@ export function createModelGuard({
   catalogMs = 30_000,
   orgInstances,
   orgsLimited = () => false,
+  standIn = async () => null,
 }: {
   pins: ReturnType<typeof createPinStore>;
   /** The bot a T3 project belongs to, or null for a project that is not a bot's. */
@@ -195,6 +215,8 @@ export function createModelGuard({
   orgInstances?: (slug: string, instances: readonly string[]) => ReadonlySet<string> | null;
   /** (#306) Whether there are two organizations or more, so a bot's accounts are limited (no catalog needed to say so). */
   orgsLimited?: () => boolean;
+  /** (#423) The reserve model a conversation or a routine is on for now (reserve.mts): it isn't drift while the bot may use it. */
+  standIn?: (id: { threadId: string } | { taskId: string }) => Promise<ModelSelection | null>;
 }) {
   const threads = new Map<string, ThreadRef>();
   const projects = new Map<string, ProjectRef>();
@@ -303,6 +325,8 @@ export function createModelGuard({
     const ours =
       !owner.adopted || routineThread || thread.id === owner.mainThreadId || !!thread.tags?.includes("kinbot:chat");
     if (!ours) return;
+    const reserve = await standIn({ threadId: thread.id });
+    if (reserve && sameModel(current, reserve) && (await allowedFor(owner, current)).ok) return;
     // A routine's own conversation (anything but the bot's main chat) runs on its model: the routine's pin is that model.
     const task =
       thread.id === owner.mainThreadId
@@ -363,7 +387,8 @@ export function createModelGuard({
     const run = await readRun(task);
     if (!run) return;
     const ranOn = parseModelSelection(run.modelSelection);
-    const matches = !!ranOn && sameModel(ranOn, pin.modelSelection);
+    const reserve = await standIn(task.threadId ? { threadId: task.threadId } : { taskId: task.id });
+    const matches = !!ranOn && (sameModel(ranOn, pin.modelSelection) || sameModel(ranOn, reserve));
     checks.set(task.id, {
       at: run.requestedAt ?? new Date(now()).toISOString(),
       ranOn,
@@ -377,6 +402,27 @@ export function createModelGuard({
     changed();
   }
 
+  /** Saves a routine with another model: the fields the app's own save sends, nothing T3 only reads (its run times, counts and webhook URL). */
+  const storeModel = (task: TaskRef, modelSelection: ModelSelection) =>
+    upsert({
+      id: task.id,
+      requireExisting: true,
+      commandId: newId(),
+      title: task.title,
+      prompt: task.prompt,
+      enabled: task.enabled,
+      schedule: task.schedule,
+      projectId: task.projectId,
+      threadId: task.threadId,
+      ...(task.threadMode ? { threadMode: task.threadMode } : {}),
+      workspaceStrategy: task.workspaceStrategy,
+      modelSelection,
+      runtimeMode: task.runtimeMode,
+      interactionMode: task.interactionMode,
+      createdBy: task.createdBy,
+      creationSource: task.creationSource,
+    });
+
   async function checkTask(task: TaskRef) {
     const owner = task.projectId ? await ownsProject(task.projectId) : null;
     if (!task.projectId || !owner) return;
@@ -386,8 +432,11 @@ export function createModelGuard({
     if (!pin) return;
     // (#306) A task stored on another organization's account is put on one of the bot's own (its pin when that is one),
     // so a routine that starts a new thread each run never launches there; with none, T3's per-project switch refuses it.
+    const onReserve = !!stored && sameModel(stored, await standIn({ taskId: task.id }));
     let target: ModelSelection | null =
-      pin.by === "app" && !task.threadId && !sameModel(stored, pin.modelSelection) ? pin.modelSelection : null;
+      pin.by === "app" && !task.threadId && !onReserve && !sameModel(stored, pin.modelSelection)
+        ? pin.modelSelection
+        : null;
     const storedVerdict = stored && limited(owner) ? await allowedFor(owner, stored) : null;
     if (stored && storedVerdict && !storedVerdict.ok && storedVerdict.reason === "provider-other-org") {
       target = (await allowedFor(owner, pin.modelSelection)).ok ? pin.modelSelection : await orgModel(owner);
@@ -397,25 +446,7 @@ export function createModelGuard({
     // A new-thread routine launches on its task's model: keep that on the pin. A bound one ignores it, so only its thread matters.
     if (target && !sameModel(stored, target) && (await allowedFor(owner, target)).ok) {
       log(`model: routine ${task.id} put on ${target.instanceId}/${target.model}`);
-      // The fields the app's own save sends, nothing T3 only reads (its run times, counts and webhook URL).
-      await upsert({
-        id: task.id,
-        requireExisting: true,
-        commandId: newId(),
-        title: task.title,
-        prompt: task.prompt,
-        enabled: task.enabled,
-        schedule: task.schedule,
-        projectId: task.projectId,
-        threadId: task.threadId,
-        ...(task.threadMode ? { threadMode: task.threadMode } : {}),
-        workspaceStrategy: task.workspaceStrategy,
-        modelSelection: target,
-        runtimeMode: task.runtimeMode,
-        interactionMode: task.interactionMode,
-        createdBy: task.createdBy,
-        creationSource: task.creationSource,
-      });
+      await storeModel(task, target);
     }
     const own = task.threadId && task.threadId !== owner.mainThreadId ? threads.get(task.threadId) : undefined;
     if (own) await checkThread(own);
@@ -521,6 +552,14 @@ export function createModelGuard({
       for (const thread of threads.values()) await checkThread(thread).catch(swallow(`thread ${thread.id}`));
     },
     verdict: allowed,
+    /** `verdict` for one bot: also on its organization's accounts. */
+    verdictFor: (slug: string, selection: ModelSelection) => allowedFor({ slug }, selection),
+    /** (#423) Stores a model on a routine. Fails when T3 has no such routine. */
+    async setTaskModel(taskId: string, modelSelection: ModelSelection) {
+      const task = tasks.get(taskId);
+      if (!task) throw new Error("no such routine");
+      await storeModel(task, modelSelection);
+    },
     /** (#306) `verdict`, for a routine: also on its bot's organization's accounts. A routine not seen yet is checked as `verdict`. */
     async routineVerdict(taskId: string, selection: ModelSelection): Promise<ModelVerdict> {
       const projectId = tasks.get(taskId)?.projectId;

@@ -1,0 +1,148 @@
+// What the reserve model (#423) keeps on disk: the owner's choices (`reserve.json`) and what it moved, so it can be put back
+// after a crash (`reserve-state.json`). A move is written before T3 is asked for it, and its end after T3 answered.
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
+import {
+  readReserve,
+  type ReserveEvent,
+  type ReserveRun,
+  type ReserveSettings,
+  type SeenOut,
+} from "../shared/reserve.mts";
+import { firstRead, readJson } from "./first-read.mts";
+import { replaceFile } from "./safe-write.mts";
+
+/** A conversation on the reserve. `step` says which change T3 may not have answered yet. */
+export type Move = {
+  bot: string;
+  from: ModelSelection;
+  to: ModelSelection;
+  step: "going" | "there" | "returning";
+  since: number;
+  renewsAt: number | null;
+  answers: number;
+  /** The last run counted in `answers`. */
+  lastRun?: string;
+  /** The routine whose own conversation this is, when its adopted pin was made the owner's for the move. */
+  pinned?: string;
+};
+/** A routine that opens a new conversation each run: its task holds the reserve meanwhile. */
+export type TaskMove = {
+  from: ModelSelection;
+  to: ModelSelection;
+  step: "going" | "there" | "returning";
+  since: number;
+  renewsAt: number | null;
+  percent: number | null;
+  adopted: boolean;
+};
+/** A message nothing could answer. */
+export type Kept = {
+  bot: string;
+  runId: string;
+  since: number;
+  until: number | null;
+  /** App calls that were cut: a person has to say it goes on. */
+  unsure?: string[];
+  /** It is on its way: nobody is waiting, and only a send T3 didn't take is tried again. */
+  going?: boolean;
+};
+
+export type ReserveState = {
+  /** When the owner turned this on: what stopped before is left alone. */
+  onSince: number;
+  moves: Record<string, Move>;
+  tasks: Record<string, TaskMove>;
+  kept: Record<string, Kept>;
+  /** Conversations somebody put on their plan by hand: they leave it only when it really stops. */
+  held: Record<string, true>;
+  /** Plans seen stopping an answer, by `<instance>/<model>`. */
+  seen: Record<string, SeenOut>;
+  /** Runs a plan stopped that were already dealt with. */
+  stopped: string[];
+  events: Record<string, ReserveEvent[]>;
+  runs: ReserveRun[];
+};
+
+const EVENTS_PER_THREAD = 30;
+const THREADS_WITH_EVENTS = 400;
+const RUNS_KEPT = 300;
+const STOPS_KEPT = 1_000;
+
+const record = <T,>(value: unknown, valid: (entry: T) => boolean): Record<string, T> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value as Record<string, T>).filter(
+          ([, entry]) => !!entry && typeof entry === "object" && valid(entry),
+        ),
+      )
+    : {};
+const moved = (entry: { from: unknown; to: unknown }) =>
+  !!parseModelSelection(entry.from) && !!parseModelSelection(entry.to);
+
+const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? value : []);
+
+function readState(raw: unknown): ReserveState {
+  const saved = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ReserveState, unknown>>;
+  return {
+    onSince: typeof saved.onSince === "number" ? saved.onSince : 0,
+    moves: record<Move>(saved.moves, moved),
+    tasks: record<TaskMove>(saved.tasks, moved),
+    kept: record<Kept>(saved.kept, (entry) => typeof entry.runId === "string" && typeof entry.bot === "string"),
+    held: Object.fromEntries(Object.keys((saved.held as object) ?? {}).map((id) => [id, true as const])),
+    seen: record<SeenOut>(saved.seen, (entry) => typeof entry.at === "number"),
+    stopped: list<string>(saved.stopped).filter((id) => typeof id === "string"),
+    events: record<ReserveEvent[]>(saved.events, Array.isArray),
+    runs: list<ReserveRun>(saved.runs).filter((run) => !!run && moved(run)),
+  };
+}
+
+export function createReserveStore({ dir, log }: { dir: string; log?: (line: string) => void }) {
+  const settingsFile = path.join(dir, "reserve.json");
+  const stateFile = path.join(dir, "reserve-state.json");
+  let settings: ReserveSettings | null = null;
+  let state: ReserveState | null = null;
+  let saving: Promise<void> = Promise.resolve();
+  const loadSettings = firstRead(
+    () => settings,
+    async () => (settings = readReserve(await readJson(settingsFile, log))),
+  );
+  const loadState = firstRead(
+    () => state,
+    async () => (state = readState(await readJson(stateFile, log))),
+  );
+  const write = async (file: string, value: unknown) => {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await replaceFile(file, `${JSON.stringify(value, null, 2)}\n`, 0o600);
+  };
+  return {
+    settings: loadSettings,
+    async setSettings(next: ReserveSettings) {
+      await loadSettings();
+      await write(settingsFile, next);
+      settings = next;
+    },
+    state: loadState,
+    /** Changes the state and has it on disk before it resolves; one write at a time. */
+    async change<T>(edit: (state: ReserveState) => T): Promise<T> {
+      const now = await loadState();
+      const result = edit(now);
+      now.stopped = now.stopped.slice(-STOPS_KEPT);
+      now.runs = now.runs.slice(-RUNS_KEPT);
+      const next = saving.then(() => write(stateFile, now));
+      saving = next.catch(() => {});
+      await next;
+      return result;
+    },
+  };
+}
+export type ReserveStore = ReturnType<typeof createReserveStore>;
+
+export function addEvent(state: ReserveState, threadId: string, event: ReserveEvent) {
+  const { [threadId]: before = [], ...rest } = state.events;
+  state.events = Object.fromEntries([
+    ...Object.entries(rest).slice(-(THREADS_WITH_EVENTS - 1)),
+    [threadId, [...before.filter((known) => known.id !== event.id), event].slice(-EVENTS_PER_THREAD)],
+  ]);
+}

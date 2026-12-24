@@ -225,6 +225,7 @@ export function validateScenario(scenario: string) {
       "what-i-did",
       "skills",
       "context",
+      "reserve",
       "memory-review",
       "share-photos",
       "questions",

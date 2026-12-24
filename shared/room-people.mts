@@ -215,6 +215,8 @@ export type PersonMemberView = {
   avatarImage: string | null;
   status: "pending" | "ready" | "unavailable";
   removed?: boolean;
+  /** (#423) It answers in another model until its AI plan is back: never which one. */
+  otherModel?: boolean;
 };
 
 /** `GET /api/rooms/:id` for a person: `{ room: PersonRoomView }`. */

@@ -13,6 +13,7 @@ export type GatewayEventName =
   | "router"
   | "memory"
   | "to-read" // a routine's result to read on Home was added or read (to-read.mts, #292)
+  | "reserve" // a conversation went to its reserve model or came back, or the owner changed the choices (reserve.mts, #423)
   | "dashboard" // a card was pinned, changed, refreshed or unpinned (dashboard.mts, #307)
   | "chat-titles" // a chat's name was given by its bot or by hand (chat-titles.mts, #293)
   | "organizations" // an organization was made, renamed, recoloured, deleted or chosen (organization-routes.mts, #306)

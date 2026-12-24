@@ -1,0 +1,82 @@
+// The reserve model in a room (#423): an answer its AI plan stopped goes on in the same turn, the message that goes on is
+// recorded as that turn's before it is sent, and one that waits is still read as the turn's when it comes.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { continueId } from "../shared/reserve.mts";
+import { bots, fakeRuntime, roomWith, waitFor } from "./fake-room-runtime.mts";
+import type { Reserve } from "./reserve.mts";
+import { createRoomEngine } from "./room-turn.mts";
+import { createRooms } from "./rooms.mts";
+
+const ana = { personId: "ana-id", name: "Ana", serverOwner: false, role: "member" } as const;
+
+async function setup(goOn: (keep: boolean) => Awaited<ReturnType<Reserve["goOn"]>>) {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const seen: { keep: boolean; recorded: string | undefined }[] = [];
+  /** The run that stopped, by conversation. */
+  const earlier = new Map<string, string>();
+  const engine = createRoomEngine({
+    rooms,
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+    guestBlockers: async () => [],
+    goOn: async (threadId, runId, { mayKeep, record }) => {
+      const outcome = goOn(mayKeep);
+      if (outcome === "none") return (seen.push({ keep: mayKeep, recorded: undefined }), outcome);
+      await record(continueId(runId));
+      seen.push({ keep: mayKeep, recorded: (await rooms.get(room.id))!.turns[0]!.runs[0]!.messageId });
+      if (outcome === "go") {
+        const first = runtime.runs.get(threadId)!;
+        first.runId = `${first.runId}-next`;
+        first.messageId = continueId(runId);
+        first.status = "running";
+        earlier.set(threadId, runId);
+      }
+      return outcome;
+    },
+  } as Parameters<typeof createRoomEngine>[0]);
+  const turn = async () => (await rooms.get(room.id))!.turns[0]!;
+  return { room, runtime, engine, turn, seen, earlier, done };
+}
+
+test("a stopped member goes on, and its answer is the turn's", async () => {
+  const w = await setup(() => "go");
+  // The fake keeps one run per conversation: the stopped one stays beside the one that goes on.
+  const call = w.runtime.call.bind(w.runtime);
+  w.runtime.call = (async (tag: string, payload: { threadId: string }) => {
+    const answer = await call(tag, payload);
+    const id = w.earlier.get(payload.threadId);
+    if (!id || !answer.runs) return answer;
+    return {
+      ...answer,
+      runs: [{ id, status: "failed", userMessageId: w.runtime.dispatched[0].messageId }, ...answer.runs],
+    };
+  }) as typeof w.runtime.call;
+  await w.engine.send(w.room.id, { text: "oi @Alpha" });
+  await waitFor(() => w.runtime.dispatched.length === 1, "the dispatch");
+  w.runtime.fail("thread-alpha");
+  await waitFor(() => w.seen.length === 1, "the stop");
+  w.runtime.complete("thread-alpha", "Está tudo certo.");
+  await waitFor(async () => (await w.turn()).status === "done", "the turn");
+  assert.deepEqual(w.seen, [{ keep: true, recorded: continueId("run-1") }]);
+  assert.equal((await w.turn()).runs[0]!.status, "replied");
+  assert.equal((await w.turn()).runs[0]!.runId, "run-1-next");
+  await w.engine.stop(w.room.id);
+  await w.done();
+});
+
+test("a person's stopped answer isn't kept for later, and fails as before when nothing can go on", async () => {
+  const w = await setup((keep) => (keep ? "wait" : "none"));
+  await w.engine.send(w.room.id, { text: "oi @Alpha", author: ana });
+  await waitFor(() => w.runtime.dispatched.length === 1, "the dispatch");
+  w.runtime.fail("thread-alpha");
+  await waitFor(async () => (await w.turn()).status !== "running", "the turn");
+  assert.deepEqual(w.seen, [{ keep: false, recorded: undefined }]);
+  assert.equal((await w.turn()).runs[0]!.status, "failed");
+  await w.engine.stop(w.room.id);
+  await w.done();
+});

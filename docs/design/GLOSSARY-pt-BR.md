@@ -65,6 +65,9 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Notifications | Notificações |
 | Health | Saúde |
 | Permissions | Permissões |
+| Reserve model | Modelo reserva (o modelo em que o bot continua quando o plano acaba; masculino: "o reserva do Claude") |
+| Go back now | Voltar agora |
+| Only at the end | Só no fim |
 | Models | Modelos |
 | Set up Kinbot | Configurar o Kinbot |
 | Set up again | Configurar de novo |

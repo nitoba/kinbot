@@ -1,0 +1,276 @@
+// The reserve model (#423): what the owner chose, what a plan says about itself, and the pure rules of when a conversation
+// moves to the reserve and when it comes back. The gateway carries them out (server/reserve.mts); the app draws them.
+//
+// A plan is one T3 provider instance (an account). What it says comes from the `usageLimits` T3 keeps for it: windows (five
+// hours, a week, one model's week), each with a percent and a time it renews.
+import { parseModelSelection, sameModel, type ModelSelection } from "./model.mts";
+import { makerOfProvider, type Money } from "./plan-usage.mts";
+
+// ---- What the owner chose ----
+
+/** The percent of the plan at which a conversation moves; 100 is "only at the end". */
+export type ReserveAt = 80 | 90 | 95 | 100;
+export const RESERVE_AT: readonly ReserveAt[] = [80, 90, 95, 100];
+
+/** A model to go on in. `limit`: what the owner accepted to spend a month, for an account paid by use. */
+export type ReserveChoice = { model: ModelSelection; limit?: Money };
+/** What one bot does instead of following the plan's reserve. */
+export type BotReserve = { mode: "own"; choice: ReserveChoice } | { mode: "never" };
+
+export type ReserveSettings = {
+  on: boolean;
+  at: ReserveAt;
+  /** The reserve of each plan, by provider instance id. */
+  plans: Record<string, ReserveChoice>;
+  bots: Record<string, BotReserve>;
+};
+export const DEFAULT_RESERVE: ReserveSettings = { on: false, at: 90, plans: {}, bots: {} };
+
+const KEY = /^[\w.:-]{1,120}$/;
+const MAX_KEYS = 500;
+
+function readMoney(value: unknown): Money | null {
+  const { amount, currency } = (value ?? {}) as Partial<Money>;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) return null;
+  if (currency !== "BRL" && currency !== "USD") return null;
+  return { amount: Math.round(amount * 100) / 100, currency };
+}
+
+export function readChoice(value: unknown): ReserveChoice | null {
+  const { model, limit } = (value ?? {}) as { model?: unknown; limit?: unknown };
+  const selection = parseModelSelection(model);
+  if (!selection) return null;
+  if (limit === undefined || limit === null) return { model: selection };
+  const money = readMoney(limit);
+  return money && { model: selection, limit: money };
+}
+
+function readBot(value: unknown): BotReserve | null {
+  const { mode, choice } = (value ?? {}) as { mode?: unknown; choice?: unknown };
+  if (mode === "never") return { mode };
+  const own = mode === "own" ? readChoice(choice) : null;
+  return own && { mode: "own", choice: own };
+}
+
+function readMap<T>(value: unknown, read: (entry: unknown) => T | null): Record<string, T> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: [string, T][] = [];
+  for (const [key, entry] of Object.entries(value)) {
+    const parsed = KEY.test(key) ? read(entry) : null;
+    if (parsed) out.push([key, parsed]);
+  }
+  return Object.fromEntries(out.slice(0, MAX_KEYS));
+}
+
+/** A saved file, read one field at a time: what isn't valid is left out, and only a file that says so is on. */
+export function readReserve(raw: unknown): ReserveSettings {
+  const { on, at, plans, bots } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    on: on === true,
+    at: RESERVE_AT.includes(at as ReserveAt) ? (at as ReserveAt) : DEFAULT_RESERVE.at,
+    plans: readMap(plans, readChoice),
+    bots: readMap(bots, readBot),
+  };
+}
+
+/** What a conversation of `bot` on `instanceId` goes on in, `never`, or null when nobody chose anything for it. */
+export function choiceFor(settings: ReserveSettings, bot: string, instanceId: string): ReserveChoice | "never" | null {
+  const own = settings.bots[bot];
+  if (own?.mode === "never") return "never";
+  return own?.choice ?? settings.plans[instanceId] ?? null;
+}
+
+// ---- What a plan says ----
+
+type UsageWindow = {
+  id?: unknown;
+  usedPercent?: unknown;
+  resetsAt?: unknown;
+  modelIds?: unknown;
+  providerIds?: unknown;
+};
+/** The parts of T3's provider entry (`server.getConfig`) read here. */
+export type PlanProvider = {
+  instanceId: string;
+  driver?: string;
+  displayName?: string;
+  enabled?: boolean;
+  installed?: boolean;
+  auth?: { status?: string; type?: string } | null;
+  models?: { slug: string; name?: string; shortName?: string }[];
+  usageLimits?: {
+    checkedAt?: string;
+    windows?: UsageWindow[];
+    unavailable?: { reason?: string } | null;
+  } | null;
+};
+
+/** `percent` null: the plan doesn't say. `renewsAt` null: it doesn't say when. `out`: there is nothing left now. */
+export type PlanReading = { percent: number | null; renewsAt: number | null; out: boolean };
+/** A plan seen stopping an answer, which T3's percent may not show yet. */
+export type SeenOut = { at: number; until: number | null };
+
+/** With no renewal time, a plan that stopped an answer is tried again after this long. */
+export const UNKNOWN_RENEWAL_MS = 60 * 60_000;
+/** How far under the threshold a plan with no renewal time has to fall before it counts as renewed. */
+export const RENEWED_BELOW = 10;
+
+const scoped = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : null);
+
+/** The windows that hold back `model`: T3's own rule (`exhaustedUsageWindow`), so the two never disagree about one. */
+export function windowsFor(provider: PlanProvider, model: string): { percent: number; resetsAt: number | null }[] {
+  const all = provider.usageLimits?.windows ?? [];
+  const has = (...ids: string[]) => all.some((window) => ids.includes(String(window.id)));
+  return all.flatMap((window) => {
+    const id = String(window.id ?? "");
+    if (typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent)) return [];
+    if (provider.driver === "codex" && id === "individual" && has("primary", "secondary")) return [];
+    if (provider.driver === "claudeAgent") {
+      if (id === "monthly_spend" && has("five_hour", "seven_day")) return [];
+      if (id.startsWith("seven_day_") && !scoped(model).includes(id.slice("seven_day_".length))) return [];
+    }
+    if (list(window.modelIds)?.includes(model) === false) return [];
+    if (list(window.providerIds)?.includes(model.split("/")[0]!) === false) return [];
+    const resetsAt = Date.parse(String(window.resetsAt ?? ""));
+    return [{ percent: window.usedPercent, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null }];
+  });
+}
+
+/** What a plan says about `model` now. A window whose time to renew has passed is a new one, with nothing used. */
+export function readPlan(
+  provider: PlanProvider | undefined,
+  model: string,
+  at: ReserveAt,
+  now: number,
+  seen?: SeenOut,
+): PlanReading {
+  const windows = provider ? windowsFor(provider, model) : [];
+  const live = windows.map((window) =>
+    window.resetsAt !== null && window.resetsAt <= now ? { percent: 0, resetsAt: null } : window,
+  );
+  const percent = live.length ? Math.max(...live.map((window) => window.percent)) : null;
+  const stopped = !!seen && now < (seen.until ?? seen.at + UNKNOWN_RENEWAL_MS);
+  const high = live.filter((window) => window.percent >= at);
+  const times = [...high.map((window) => window.resetsAt), ...(stopped ? [seen.until] : [])];
+  const renewsAt = times.length && !times.includes(null) ? Math.max(...(times as number[])) : null;
+  return stopped ? { percent: 100, renewsAt, out: true } : { percent, renewsAt, out: (percent ?? 0) >= 100 };
+}
+
+/** Whether the plan is due for its reserve: at the chosen percent, or stopped when it doesn't say its percent. */
+export const nearEnd = (reading: PlanReading, at: ReserveAt) => reading.out || (reading.percent ?? 0) >= at;
+
+/**
+ * Whether a plan that sent conversations to the reserve can take them back. With a time to renew, that time decides (a
+ * percent that wavers around the threshold never does); a clear fall says it renewed earlier or without telling when.
+ */
+export function renewed(reading: PlanReading, at: ReserveAt, renewsAt: number | null, now: number): boolean {
+  if (nearEnd(reading, at)) return false;
+  if (renewsAt !== null && now >= renewsAt) return true;
+  if (reading.percent !== null) return reading.percent <= at - RENEWED_BELOW;
+  return renewsAt === null; // it says nothing: the hour a stop holds it for (`readPlan`) is over
+}
+
+// ---- Whose account ----
+
+/** An account paid by use: an API key, or a provider that says it has no plan to report. */
+export function paidByUse(provider: PlanProvider): boolean {
+  if (/api.?key/i.test(provider.auth?.type ?? "")) return true;
+  const limits = provider.usageLimits;
+  return !limits?.windows?.length && (!limits || limits.unavailable?.reason === "unsupported");
+}
+
+const COMPANIES = { claude: "Anthropic", openai: "OpenAI", gemini: "Google" } as const;
+/** Who receives the conversations of an account. */
+export function companyOf(provider: PlanProvider): string {
+  const maker = makerOfProvider(provider.driver ?? "", provider.displayName);
+  return maker === "other" ? (provider.displayName ?? provider.instanceId) : COMPANIES[maker];
+}
+
+export function modelName(providers: readonly PlanProvider[], selection: ModelSelection): string {
+  const model = providers
+    .find((provider) => provider.instanceId === selection.instanceId)
+    ?.models?.find((entry) => entry.slug === selection.model);
+  return model?.shortName ?? model?.name ?? selection.model;
+}
+
+/** Why a reserve can't be used. `isolation`: bots are isolated, and that covers only Claude. */
+export type ReserveProblem =
+  "same-model" | "not-allowed" | "gone" | "sign-in" | "isolation" | "other-company" | "needs-limit" | "no-price";
+
+/** Whether a model can be a plan's reserve at all; what the owner has to accept is `mustAccept`. */
+export function choiceProblem(
+  from: PlanProvider | undefined,
+  choice: ReserveChoice,
+  providers: readonly PlanProvider[],
+  isolated: boolean,
+): ReserveProblem | null {
+  const to = providers.find((provider) => provider.instanceId === choice.model.instanceId);
+  if (!to || to.enabled === false || to.installed === false) return "gone";
+  if (to.models?.length && !to.models.some((model) => model.slug === choice.model.model)) return "gone";
+  if (to.auth?.status === "unauthenticated") return "sign-in";
+  if (isolated && to.driver !== "claudeAgent" && from?.driver !== to.driver) return "isolation";
+  return null;
+}
+
+// ---- What the app is told ----
+
+/** Why a conversation left its model. */
+export type ReserveWhy = { kind: "percent"; percent: number } | { kind: "stopped" };
+
+/** Why it came back: the plan renewed, somebody asked, the reserve itself ran out, or the owner turned this off. */
+export type BackWhy = "renewed" | "asked" | "reserve-out" | "off";
+
+/** What happened in a conversation, newest last: the cards of its history. Times are epoch ms. */
+export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: ModelSelection } & (
+  | { kind: "switched"; why: ReserveWhy; renewsAt: number | null; runId?: string }
+  | { kind: "back"; answers: number; why: BackWhy }
+  | { kind: "failed"; problem: ReserveProblem | "busy" | "refused" }
+  /** The message is kept: nothing can answer it now (`unsure`: an app call was cut, and nobody knows if it happened). */
+  | { kind: "waiting"; until: number | null; runId: string; unsure?: string[] }
+  | { kind: "cancelled"; runId: string }
+);
+
+/** A conversation now. */
+export type ReserveThread = {
+  bot: string;
+  /** On the reserve, with the model it goes back to. */
+  on?: { from: ModelSelection; to: ModelSelection; since: number; renewsAt: number | null; answers: number };
+  waiting?: { until: number | null; runId: string; unsure?: string[] };
+  events: ReserveEvent[];
+};
+/** A run of a routine that used the reserve. */
+export type ReserveRun = {
+  taskId: string;
+  at: number;
+  from: ModelSelection;
+  to: ModelSelection;
+  percent: number | null;
+};
+export type ReserveView = {
+  settings: ReserveSettings;
+  isolated: boolean;
+  threads: Record<string, ReserveThread>;
+  runs: ReserveRun[];
+};
+
+export const sameChoice = (left: ReserveChoice, right: ReserveChoice) => sameModel(left.model, right.model);
+
+/** The id of the message that goes on from a run a plan stopped: the same each time, so it is sent once. */
+export const CONTINUE_PREFIX = "kinbot-reserve:";
+export const continueId = (runId: string) => `${CONTINUE_PREFIX}${runId}`;
+
+/** The run that goes on from `runId` after its plan stopped, through every stop there was; itself when none does. */
+export function continuedRun<T extends { id: string; userMessageId?: string }>(
+  runs: readonly T[],
+  runId: string,
+): string {
+  let id = runId;
+  for (let step = 0; step < runs.length; step++) {
+    const next = runs.find((run) => run.userMessageId === continueId(id));
+    if (!next) break;
+    id = next.id;
+  }
+  return id;
+}

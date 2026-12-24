@@ -1,0 +1,962 @@
+// The reserve model (#423): when an AI plan is running out, a bot goes on in another model, in the same conversation, and comes
+// back by itself when the plan renews. Off until the server's owner turns it on. The rules are in shared/reserve.mts.
+//
+// What T3 does, read in its installed server bundle (nightly 0.1.17, 2026-12-17; nothing was run against it):
+//  1. It keeps each account's windows in `server.getConfig` (`providers[].usageLimits`) and reads them again when any client
+//     asks (`server.refreshProviders { instanceId, limitsOnly: true }`). No page has to be open, so the gateway asks.
+//  2. `thread.model-selection.set` moves an idle conversation to another account (a busy one is refused, and so is one with
+//     background work going). The next message carries what was said, the commands and the file changes, within the new
+//     model's room; not the calls to apps, files that were attached, or what the old model was thinking.
+//  3. A conversation stopped by a limit is `failed` in the shell, with `lastErrorClass: "usage_limit"` and, when the provider
+//     says it, `usageLimitResetAt`.
+//  4. T3's own `fallbackModelSelection` is only for a NEW conversation started with no model named, when the default's plan is
+//     at 100%: it never moves one that exists, and Kinbot always names the model. T3 can also send "Continue where you left
+//     off." when a limit resets (`autoResumeLimitedThreads`); for a conversation handled here that is switched off run by run
+//     (`limitRecovery.autoResume: false`), so only one of the two ever sends.
+//
+// So a conversation is moved before its next message (`beforeAnswer`, which every message the gateway sends goes through and
+// the app asks for before its own), a routine shortly before its time, and a stopped answer goes on under an id made from the
+// run it continues, which T3 takes once. A move is on disk before T3 is asked for it, with the exact model it left.
+import { randomUUID } from "node:crypto";
+import { parseModelSelection, sameModel, type ModelSelection, type ModelVerdict } from "../shared/model.mts";
+import {
+  choiceFor,
+  choiceProblem,
+  continueId,
+  nearEnd,
+  paidByUse,
+  readPlan,
+  renewed,
+  sameChoice,
+  type BackWhy,
+  type PlanProvider,
+  type PlanReading,
+  type ReserveChoice,
+  type ReserveEvent,
+  type ReserveProblem,
+  type ReserveSettings,
+  type ReserveThread,
+  type ReserveView,
+  type ReserveWhy,
+} from "../shared/reserve.mts";
+import { continueText, routineOf, stoppedWork, type StoppedProjection } from "./reserve-continue.mts";
+import { addEvent, type Kept, type Move, type ReserveStore } from "./reserve-store.mts";
+
+const CONFIG_FRESH_MS = 5_000;
+const LIMITS_EVERY_MS = 5 * 60_000;
+const LIMITS_CLOSE_EVERY_MS = 60_000;
+/** A routine is moved this long before its time: long enough for one look (every 30 s) to always fall inside. */
+const ROUTINE_LEAD_MS = 75_000;
+const RUNNING = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+export type ReserveOwner = { slug: string; adopted?: boolean; mainThreadId?: string | null };
+type Shell = {
+  id: string;
+  projectId?: string | null;
+  modelSelection?: unknown;
+  status?: string;
+  activeRunId?: string | null;
+  latestRunId?: string | null;
+  lastErrorClass?: string | null;
+  usageLimitResetAt?: string | null;
+  latestRunCompletedAt?: string | null;
+  updatedAt?: string | null;
+  archivedAt?: string | null;
+  tags?: readonly string[] | null;
+  lineage?: { parentThreadId?: string | null; relationshipToParent?: string | null } | null;
+};
+type ShellEvent = {
+  kind: string;
+  snapshot?: { threads?: Shell[] } | null;
+  thread?: Shell | null;
+  threadId?: string;
+};
+export type ReserveTask = {
+  id: string;
+  title?: string;
+  projectId?: string | null;
+  threadId?: string | null;
+  enabled?: boolean;
+  modelSelection?: unknown;
+  nextRunAt?: string | null;
+  lastRunAt?: string | null;
+};
+export type PaidUse = { usd: number; unpriced: boolean };
+
+export type ReserveDeps = {
+  store: ReserveStore;
+  /** T3's `server.getConfig`: its providers. */
+  providers: () => Promise<readonly PlanProvider[]>;
+  /** Has T3 ask one account how much of its plan is used. */
+  refreshLimits: (instanceId: string) => Promise<unknown>;
+  ownerOf: (projectId: string) => Promise<ReserveOwner | null>;
+  /** Whether a bot may run on a model: on, not hidden, and of its organization's accounts. */
+  verdict: (slug: string, selection: ModelSelection) => Promise<ModelVerdict>;
+  /** Bots are isolated, which covers only Claude. */
+  isolated: () => boolean;
+  dispatch: (command: object) => Promise<unknown>;
+  projection: (threadId: string) => Promise<StoppedProjection | null>;
+  /** Sends into a bot's conversation with its access level acknowledged first. */
+  withAccess: <T>(slug: string, threadId: string, send: () => Promise<T>) => Promise<T>;
+  /** Stores a model on a routine that opens a new conversation each run. */
+  setTaskModel: (taskId: string, model: ModelSelection) => Promise<unknown>;
+  /** The routine's pin (#71). `hold` makes an adopted one the owner's for the move (true: it was adopted). */
+  pins: {
+    get: (taskId: string) => Promise<ModelSelection | null>;
+    hold: (taskId: string, model: ModelSelection) => Promise<boolean>;
+    /** Undoes `hold`, unless the pin has another model by now. */
+    release: (taskId: string, model: ModelSelection) => Promise<unknown>;
+  };
+  /** What an account paid by use cost this month, with what is running now. */
+  paidUse: (instanceId: string, model: string) => Promise<PaidUse>;
+  /** An amount in dollars. */
+  usd: (choice: ReserveChoice) => Promise<number>;
+  /** Whether a room's member lives in this conversation: the room's turn goes on by itself (`goOn`). */
+  inRoom: (threadId: string) => Promise<boolean>;
+  /** Whether a routine is a person's, not the server owner's: what its run may do goes by its message, so no other goes on for it. */
+  personsRoutine?: (taskId: string) => boolean;
+  /** A person's private chat: it uses the reserve like any conversation, and nobody is shown it or acts on it here. */
+  hidden?: (threadId: string) => Promise<boolean>;
+  quiet?: (text: string, model: ModelSelection) => string;
+  changed?: () => void;
+  now?: () => number;
+  log?: (line: string) => void;
+};
+
+const seenKey = (selection: ModelSelection) => `${selection.instanceId}/${selection.model}`;
+/** The reserve a conversation of `bot` on `from` has now; null when it is off, never switches, or nobody chose one. */
+function ruleFor(settings: ReserveSettings, bot: string, from: ModelSelection): ReserveChoice | null {
+  const choice = settings.on ? choiceFor(settings, bot, from.instanceId) : null;
+  return choice === "never" ? null : choice;
+}
+
+type Usable = { ok: true } | { ok: false; problem: ReserveProblem | "out" };
+
+export function createReserve(deps: ReserveDeps) {
+  const { store } = deps;
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? (() => {});
+  const changed = () => deps.changed?.();
+  const threads = new Map<string, Shell>();
+  let tasks: readonly ReserveTask[] = [];
+  /** Conversations a message of this file is being sent to: its own send isn't looked at again. */
+  const sending = new Set<string>();
+  const refreshed = new Map<string, number>();
+  const told = new Set<string>();
+  let config: { at: number; value: readonly PlanProvider[] } | null = null;
+
+  const queues = new Map<string, Promise<unknown>>();
+  /** One change at a time per conversation (or routine). */
+  function serial<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
+    const settled = next.catch(() => {});
+    queues.set(id, settled);
+    void settled.then(() => queues.get(id) === settled && queues.delete(id));
+    return next;
+  }
+
+  async function providers(): Promise<readonly PlanProvider[]> {
+    if (config && now() - config.at < CONFIG_FRESH_MS) return config.value;
+    try {
+      config = { at: now(), value: await deps.providers() };
+    } catch (error) {
+      log(`reserve: couldn't read the plans: ${(error as Error).message}`);
+    }
+    return config?.value ?? [];
+  }
+
+  async function reading(selection: ModelSelection): Promise<PlanReading> {
+    const [{ at }, state, all] = [await store.settings(), await store.state(), await providers()];
+    const provider = all.find((entry) => entry.instanceId === selection.instanceId);
+    return readPlan(provider, selection.model, at, now(), state.seen[seenKey(selection)]);
+  }
+
+  async function usable(bot: string, from: ModelSelection, choice: ReserveChoice): Promise<Usable> {
+    if (sameModel(from, choice.model)) return { ok: false, problem: "same-model" };
+    const all = await providers();
+    const find = (id: string) => all.find((entry) => entry.instanceId === id);
+    const problem = choiceProblem(find(from.instanceId), choice, all, deps.isolated());
+    if (problem) return { ok: false, problem };
+    if (!(await deps.verdict(bot, choice.model)).ok) return { ok: false, problem: "not-allowed" };
+    if (paidByUse(find(choice.model.instanceId)!)) {
+      if (!choice.limit) return { ok: false, problem: "needs-limit" };
+      const [used, limit] = [await deps.paidUse(choice.model.instanceId, choice.model.model), await deps.usd(choice)];
+      if (used.unpriced) return { ok: false, problem: "no-price" };
+      if (used.usd >= limit) return { ok: false, problem: "out" };
+      return { ok: true };
+    }
+    const plan = await reading(choice.model);
+    // Another model of the same account shares what is left: worth it only when a window of its own is what ran out.
+    const spent = choice.model.instanceId === from.instanceId ? nearEnd(plan, (await store.settings()).at) : plan.out;
+    return spent ? { ok: false, problem: "out" } : { ok: true };
+  }
+
+  const busy = (thread: Shell) => !!thread.activeRunId || RUNNING.has(thread.status ?? "");
+  const ownModel = (thread: Shell, move?: Move) => move?.from ?? parseModelSelection(thread.modelSelection);
+  const event = (threadId: string, entry: ReserveEvent) =>
+    store.change((state) => addEvent(state, threadId, entry)).then(changed);
+
+  /** The bot whose conversation this is; null for one that isn't Kinbot's (a project a bot adopted holds the person's own). */
+  async function ownerOf(thread: Shell): Promise<ReserveOwner | null> {
+    const owner = thread.projectId && !thread.archivedAt ? await deps.ownerOf(thread.projectId) : null;
+    if (!owner?.adopted) return owner;
+    const ours =
+      thread.id === owner.mainThreadId ||
+      thread.id.startsWith("kinbot-routine:") ||
+      !!thread.tags?.includes("kinbot:chat") ||
+      (await deps.inRoom(thread.id));
+    return ours ? owner : null;
+  }
+
+  async function setModel(thread: Shell, model: ModelSelection) {
+    await deps.dispatch({ type: "thread.model-selection.set", threadId: thread.id, modelSelection: model });
+    const known = threads.get(thread.id);
+    if (known) threads.set(thread.id, { ...known, modelSelection: model });
+  }
+
+  /** Puts an idle conversation on the reserve. The move is saved before T3 hears of it, and undone when T3 refuses. */
+  async function go(
+    thread: Shell,
+    bot: string,
+    from: ModelSelection,
+    to: ModelSelection,
+    why: ReserveWhy,
+    plan: PlanReading,
+    runId?: string,
+  ) {
+    const task = tasks.find((entry) => entry.threadId === thread.id && thread.id.startsWith("kinbot-routine:"));
+    const pinned = task && (await deps.pins.hold(task.id, from)) ? task.id : undefined;
+    const since = now();
+    const move: Move = {
+      bot,
+      from,
+      to,
+      step: "going",
+      since,
+      renewsAt: plan.renewsAt,
+      answers: 0,
+      ...(pinned ? { pinned } : {}),
+    };
+    await store.change((state) => {
+      state.moves[thread.id] = move;
+      delete state.held[thread.id];
+    });
+    try {
+      await setModel(thread, to);
+    } catch (error) {
+      await store.change((state) => void delete state.moves[thread.id]);
+      if (pinned) await deps.pins.release(pinned, from);
+      log(`reserve: ${thread.id} couldn't go to ${to.model}: ${(error as Error).message}`);
+      await event(thread.id, { id: randomUUID(), at: since, kind: "failed", from, to, problem: "refused" });
+      return false;
+    }
+    await store.change((state) => {
+      move.step = "there";
+      addEvent(state, thread.id, {
+        id: randomUUID(),
+        at: since,
+        kind: "switched",
+        from,
+        to,
+        why,
+        renewsAt: plan.renewsAt,
+        ...(runId ? { runId } : {}),
+      });
+    });
+    log(`reserve: ${thread.id} went to ${to.instanceId}/${to.model} (${why.kind})`);
+    changed();
+    return true;
+  }
+
+  /** Puts a conversation back on its own model, exactly as it was. */
+  async function comeBack(thread: Shell, move: Move, why: BackWhy, silent = false) {
+    await store.change(() => void (move.step = "returning"));
+    await setModel(thread, move.from);
+    await store.change((state) => {
+      delete state.moves[thread.id];
+      if (!silent)
+        addEvent(state, thread.id, {
+          id: randomUUID(),
+          at: now(),
+          kind: "back",
+          from: move.to,
+          to: move.from,
+          answers: move.answers,
+          why,
+        });
+    });
+    if (move.pinned) await deps.pins.release(move.pinned, move.from);
+    changed();
+  }
+
+  /** Says once per move of the plan why its reserve didn't take over. */
+  async function tellProblem(threadId: string, from: ModelSelection, choice: ReserveChoice, problem: ReserveProblem) {
+    const key = `${threadId}\n${choice.model.instanceId}\n${problem}`;
+    if (told.has(key)) return;
+    told.add(key);
+    await event(threadId, { id: randomUUID(), at: now(), kind: "failed", from, to: choice.model, problem });
+  }
+
+  /** The model a conversation answers its next message on: moved, brought back or left as it is. Under its queue. */
+  async function settle(thread: Shell): Promise<void> {
+    const settings = await store.settings();
+    const state = await store.state();
+    const move = state.moves[thread.id];
+    if ((!settings.on && !move) || busy(thread)) return;
+    const owner = await ownerOf(thread);
+    const from = ownModel(thread, move);
+    if (!owner || !from) return;
+    const choice = ruleFor(settings, owner.slug, from);
+    const plan = await reading(from);
+    if (move) {
+      const over =
+        !choice || !sameChoice({ model: move.to }, choice) || renewed(plan, settings.at, move.renewsAt, now());
+      if (over)
+        await comeBack(thread, move, choice ? "renewed" : "off", !!choice && !sameChoice({ model: move.to }, choice));
+      else {
+        const still = await usable(owner.slug, from, choice);
+        if (still.ok) return;
+        // The reserve ran out (its plan, or the money accepted for it): what is left of the plan is used, never a third model.
+        await comeBack(thread, move, "reserve-out");
+        await store.change((saved) => void (saved.held[thread.id] = true));
+        return;
+      }
+    }
+    if (!choice || !nearEnd(plan, settings.at) || (state.held[thread.id] && !plan.out)) return;
+    const can = await usable(owner.slug, from, choice);
+    if (can.ok)
+      await go(
+        thread,
+        owner.slug,
+        from,
+        choice.model,
+        plan.out ? { kind: "stopped" } : { kind: "percent", percent: plan.percent! },
+        plan,
+      );
+    else if (can.problem !== "out" && can.problem !== "same-model")
+      await tellProblem(thread.id, from, choice, can.problem);
+  }
+
+  /** Has T3 not send its own "Continue where you left off." for this run. */
+  async function takeOverFromT3(thread: Shell, runId: string) {
+    if (!thread.usageLimitResetAt) return;
+    await deps
+      .dispatch({
+        type: "thread.metadata.update",
+        threadId: thread.id,
+        limitRecovery: { runId, resetAt: thread.usageLimitResetAt, autoResume: false, snooze: false },
+      })
+      .catch(() => {}); // the time passed or T3 has nothing armed: there is nothing to switch off
+  }
+
+  /** A message to send once the conversation's queue is free: the bot's own queue may be waiting for it (`beforeAnswer`). */
+  type Send = { threadId: string; bot: string; runId: string; confirmed: boolean };
+  /** Under the queue: the message is on disk before it is sent, so one T3 didn't take is sent again (`tick`), under the same id. */
+  async function toSend(threadId: string, bot: string, runId: string, confirmed = false): Promise<Send> {
+    await store.change((state) => {
+      state.stopped.push(runId);
+      state.kept[threadId] = { bot, runId, since: now(), until: null, going: true };
+    });
+    return { threadId, bot, runId, confirmed };
+  }
+  async function sendOn({ threadId, bot, runId, confirmed }: Send) {
+    const thread = threads.get(threadId);
+    if (!thread) return;
+    const work = stoppedWork(await deps.projection(thread.id), runId);
+    const model = parseModelSelection(threads.get(thread.id)?.modelSelection ?? thread.modelSelection);
+    const text = continueText(work, confirmed);
+    const id = continueId(runId);
+    sending.add(thread.id);
+    try {
+      await deps.withAccess(bot, thread.id, () =>
+        deps.dispatch({
+          commandId: id,
+          type: "message.dispatch",
+          threadId: thread.id,
+          messageId: id,
+          text: model && deps.quiet ? deps.quiet(text, model) : text,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          dispatchMode: { type: "queue_after_active" },
+        }),
+      );
+    } finally {
+      sending.delete(thread.id);
+    }
+    await store.change((state) => {
+      if (state.kept[threadId]?.runId === runId) delete state.kept[threadId];
+    });
+    changed();
+  }
+  /** `work` under the conversation's queue, then what it says to send. */
+  const thenSend = async (threadId: string, work: () => Promise<Send | null | undefined | void>) => {
+    const send = await serial(threadId, work);
+    if (send) await sendOn(send);
+  };
+
+  async function keep(thread: Shell, kept: Kept, from: ModelSelection, to: ModelSelection) {
+    await store.change((state) => {
+      state.stopped.push(kept.runId);
+      state.kept[thread.id] = kept;
+      addEvent(state, thread.id, {
+        id: `wait:${kept.runId}`,
+        at: now(),
+        kind: "waiting",
+        from,
+        to,
+        until: kept.until,
+        runId: kept.runId,
+        ...(kept.unsure ? { unsure: kept.unsure } : {}),
+      });
+    });
+    changed();
+  }
+
+  type Outcome = "go" | "wait" | "none";
+  /**
+   * A plan (or the reserve's) stopped an answer: the conversation is put where it can go on, or its message is kept. Under its
+   * queue. The caller sends after a `go`.
+   */
+  async function handleStop(thread: Shell, runId: string, mayKeep: boolean): Promise<Outcome> {
+    const settings = await store.settings();
+    const state = await store.state();
+    if (!settings.on) return "none";
+    const owner = await ownerOf(thread);
+    const move = state.moves[thread.id];
+    const current = move ? move.to : parseModelSelection(thread.modelSelection);
+    const from = ownModel(thread, move);
+    if (!owner || !current || !from) return "none";
+    const resetAt = Date.parse(thread.usageLimitResetAt ?? "");
+    await store.change((now_) => {
+      if (thread.lastErrorClass === "usage_limit")
+        now_.seen[seenKey(current)] = { at: now(), until: Number.isFinite(resetAt) ? resetAt : null };
+      delete now_.held[thread.id];
+    });
+    const never = choiceFor(settings, owner.slug, from.instanceId) === "never";
+    const choice = ruleFor(settings, owner.slug, from);
+    if (!choice && !never) return "none"; // nobody chose anything for this plan: it stops, as it always did
+    const projection = await deps.projection(thread.id);
+    const routine = routineOf(projection, runId);
+    if (routine && deps.personsRoutine?.(routine)) return "none";
+    await takeOverFromT3(thread, runId);
+    const work = stoppedWork(projection, runId);
+    const plan = await reading(from);
+    const cut = work.unsure.length > 0; // nothing moves until a person says it goes on
+    let place: "here" | "none" = "none";
+    if (cut) place = "none";
+    else if (move && !plan.out) {
+      await comeBack(thread, move, "reserve-out");
+      place = "here";
+    } else if (!move && choice) {
+      const can = await usable(owner.slug, from, choice);
+      if (can.ok && (await go(thread, owner.slug, from, choice.model, { kind: "stopped" }, plan, runId)))
+        place = "here";
+      else if (!can.ok && can.problem !== "out" && can.problem !== "same-model")
+        await tellProblem(thread.id, from, choice, can.problem);
+    }
+    if (place === "here") return "go";
+    if (!mayKeep) return "none";
+    const times = [plan.renewsAt, choice ? (await reading(choice.model)).renewsAt : null].filter((at) => at !== null);
+    await keep(
+      thread,
+      {
+        bot: owner.slug,
+        runId,
+        since: now(),
+        until: !cut && times.length ? Math.min(...times) : null,
+        ...(cut ? { unsure: work.unsure } : {}),
+      },
+      from,
+      choice?.model ?? from,
+    );
+    return "wait";
+  }
+
+  /** A kept message is sent when the plan or the reserve can answer it. Under its queue. */
+  async function release(threadId: string): Promise<Send | void> {
+    const state = await store.state();
+    const kept = state.kept[threadId];
+    const thread = threads.get(threadId);
+    if (!kept || !thread || busy(thread)) return;
+    if (thread.latestRunId && thread.latestRunId !== kept.runId) {
+      // Somebody wrote again, or it already went on: the kept message is part of that conversation now.
+      await store.change((saved) => {
+        delete saved.kept[threadId];
+        saved.events[threadId] = (saved.events[threadId] ?? []).filter((entry) => entry.id !== `wait:${kept.runId}`);
+      });
+      return changed();
+    }
+    if (kept.unsure) return; // a person says it goes on
+    const settings = await store.settings();
+    const move = state.moves[threadId];
+    const from = ownModel(thread, move);
+    if (!from) return;
+    if (!(await reading(from)).out) {
+      if (move) await comeBack(thread, move, "renewed");
+    } else {
+      const choice = ruleFor(settings, kept.bot, from);
+      if (!choice || !(await usable(kept.bot, from, choice)).ok) return;
+      if (
+        !move &&
+        !(await go(thread, kept.bot, from, choice.model, { kind: "stopped" }, await reading(from), kept.runId))
+      )
+        return;
+    }
+    return toSend(threadId, kept.bot, kept.runId);
+  }
+
+  /** The model of a conversation changed and it wasn't this file: somebody chose it, and it stays theirs. */
+  async function chosenByHand(thread: Shell, before: ModelSelection | null): Promise<Send | void> {
+    const state = await store.state();
+    const move = state.moves[thread.id];
+    const current = parseModelSelection(thread.modelSelection);
+    if (!current || sameModel(current, before)) return;
+    if (move && (sameModel(current, move.to) || (move.step !== "there" && sameModel(current, move.from)))) return;
+    const settings = await store.settings();
+    if (!move && !settings.on) return;
+    // T3's events and its answers come on two roads: an older event can arrive after a move. What T3 holds now decides.
+    const held = parseModelSelection((await deps.projection(thread.id))?.thread?.modelSelection);
+    if (held && !sameModel(held, current)) return;
+    const plan = await reading(current);
+    await store.change((saved) => {
+      delete saved.moves[thread.id];
+      if (nearEnd(plan, settings.at)) saved.held[thread.id] = true;
+      else delete saved.held[thread.id];
+    });
+    if (move?.pinned) await deps.pins.release(move.pinned, move.from);
+    changed();
+    const kept = state.kept[thread.id];
+    if (kept && !kept.unsure && !plan.out) return toSend(thread.id, kept.bot, kept.runId);
+  }
+
+  const swallow = (what: string) => (error: unknown) => log(`reserve: ${what}: ${(error as Error)?.message ?? error}`);
+
+  /** Moves the model a new-conversation routine launches with, or puts it back. Under the routine's queue. */
+  async function settleTask(task: ReserveTask) {
+    const settings = await store.settings();
+    const state = await store.state();
+    const move = state.tasks[task.id];
+    if (!settings.on && !move) return;
+    const owner = task.projectId ? await deps.ownerOf(task.projectId) : null;
+    const pin = await deps.pins.get(task.id);
+    const from = move?.from ?? pin ?? parseModelSelection(task.modelSelection);
+    if (!owner || !from) return;
+    if (move && pin && !sameModel(pin, move.from))
+      return void (await store.change((saved) => void delete saved.tasks[task.id])); // the owner gave it another model meanwhile
+    const choice = ruleFor(settings, owner.slug, from);
+    const plan = await reading(from);
+    const can = choice ? await usable(owner.slug, from, choice) : null;
+    if (move) {
+      if (can?.ok && sameChoice({ model: move.to }, choice!) && !renewed(plan, settings.at, move.renewsAt, now()))
+        return;
+      await store.change(() => void (move.step = "returning"));
+      await deps.setTaskModel(task.id, move.from);
+      if (move.adopted) await deps.pins.release(task.id, move.from);
+      await store.change((saved) => void delete saved.tasks[task.id]);
+      return changed();
+    }
+    if (!choice || !can?.ok || !nearEnd(plan, settings.at)) return;
+    const adopted = await deps.pins.hold(task.id, from);
+    await store.change((now_) => {
+      now_.tasks[task.id] = {
+        from,
+        to: choice.model,
+        step: "going",
+        since: now(),
+        renewsAt: plan.renewsAt,
+        percent: plan.percent,
+        adopted,
+      };
+    });
+    await deps.setTaskModel(task.id, choice.model);
+    await store.change((saved) => void (saved.tasks[task.id]!.step = "there"));
+    changed();
+  }
+
+  const settleRoutine = (task: ReserveTask) =>
+    task.threadId
+      ? serial(task.threadId, async () => {
+          const thread = threads.get(task.threadId!);
+          if (thread) await settle(thread);
+        })
+      : serial(`task:${task.id}`, () => settleTask(task));
+
+  /** A conversation a moved routine just opened was born on the reserve: it has its own model to go back to. */
+  async function bornMoved(thread: Shell) {
+    const state = await store.state();
+    if (state.moves[thread.id] || !Object.keys(state.tasks).length) return;
+    const current = parseModelSelection(thread.modelSelection);
+    const candidates = tasks.filter(
+      (task) =>
+        task.projectId === thread.projectId && state.tasks[task.id] && sameModel(state.tasks[task.id]!.to, current),
+    );
+    if (!candidates.length) return;
+    const runs = (await deps.projection(thread.id))?.runs ?? [];
+    const task = candidates.find((entry) =>
+      runs.some((run) => run.userMessageId?.startsWith(`scheduled-task-message:${entry.id}:`)),
+    );
+    const owner = await ownerOf(thread);
+    if (!task || !owner) return;
+    const { from, to, since, renewsAt } = state.tasks[task.id]!;
+    await store.change((saved) => {
+      saved.moves[thread.id] = { bot: owner.slug, from, to, step: "there", since, renewsAt, answers: 0 };
+    });
+    changed();
+  }
+
+  async function noticeThread(thread: Shell, before: Shell | undefined, first: boolean): Promise<Send | void> {
+    const state = await store.state();
+    if (!(await store.settings()).on && !state.moves[thread.id]) return;
+    if (before) {
+      const send = await chosenByHand(thread, parseModelSelection(before.modelSelection));
+      if (send) return send;
+    } else if (!first) await bornMoved(thread);
+    const move = state.moves[thread.id];
+    const run = thread.activeRunId;
+    if (move && run && run !== move.lastRun && sameModel(parseModelSelection(thread.modelSelection), move.to)) {
+      await store.change(() => {
+        move.lastRun = run;
+        move.answers += 1;
+      });
+      changed();
+    }
+    const stoppedRun = thread.latestRunId;
+    if (thread.status !== "failed" || thread.lastErrorClass !== "usage_limit" || !stoppedRun || busy(thread)) return;
+    if (state.stopped.includes(stoppedRun)) return;
+    // Only what stopped since this was turned on, also while the gateway was away: no old conversation wakes up.
+    const stoppedAt = Date.parse(thread.latestRunCompletedAt ?? thread.updatedAt ?? "");
+    if (!(stoppedAt >= state.onSince)) return;
+    // A helper reports to the bot that called it, and a room's turn waits for its own members (`goOn`).
+    if (thread.lineage?.relationshipToParent === "subagent" || (await deps.inRoom(thread.id))) return;
+    if ((await handleStop(thread, stoppedRun, true)) === "go")
+      return toSend(thread.id, (await ownerOf(thread))!.slug, stoppedRun);
+  }
+
+  /** A stop of the gateway in the middle of a move: what T3 holds says how far it got. */
+  async function mend(thread: Shell) {
+    const state = await store.state();
+    const move = state.moves[thread.id];
+    if (!move) return;
+    const current = parseModelSelection(thread.modelSelection);
+    if (sameModel(current, move.to)) {
+      if (move.step === "going") await store.change(() => void (move.step = "there"));
+      if (move.step === "returning" && !busy(thread)) await comeBack(thread, move, "renewed");
+    } else {
+      // Never got there, was already back, or somebody chose another model while the gateway was away: the record is over.
+      await store.change((saved) => void delete saved.moves[thread.id]);
+      if (move.pinned) await deps.pins.release(move.pinned, move.from);
+      changed();
+    }
+  }
+
+  async function refreshPlans() {
+    const settings = await store.settings();
+    const state = await store.state();
+    if (!settings.on && !Object.keys(state.moves).length) return;
+    const used = new Set<string>(
+      Object.values(state.moves).flatMap((move) => [move.from.instanceId, move.to.instanceId]),
+    );
+    for (const id of Object.keys(settings.plans)) used.add(id);
+    for (const thread of threads.values()) {
+      const id = parseModelSelection(thread.modelSelection)?.instanceId;
+      if (id && busy(thread)) used.add(id);
+    }
+    const all = await providers();
+    for (const id of used) {
+      const provider = all.find((entry) => entry.instanceId === id);
+      if (!provider || paidByUse(provider)) continue;
+      const top = Math.max(
+        0,
+        ...(provider.usageLimits?.windows ?? []).map((window) => Number(window.usedPercent) || 0),
+      );
+      const every = top >= settings.at - 10 ? LIMITS_CLOSE_EVERY_MS : LIMITS_EVERY_MS;
+      if (now() - (refreshed.get(id) ?? 0) < every) continue;
+      refreshed.set(id, now());
+      await deps.refreshLimits(id).catch(swallow(`couldn't refresh ${id}`));
+      config = null;
+    }
+  }
+
+  /** The money accepted for a reserve is a limit: an answer that reaches it stops there. */
+  async function watchPaid() {
+    const state = await store.state();
+    const settings = await store.settings();
+    const root = (thread: Shell): string => {
+      let id = thread.id;
+      for (let up = 0; up < 20 && !state.moves[id]; up++) {
+        const parent = threads.get(id)?.lineage?.parentThreadId;
+        if (!parent) break;
+        id = parent;
+      }
+      return id;
+    };
+    const over = new Map<string, boolean>();
+    for (const thread of threads.values()) {
+      if (!busy(thread)) continue;
+      const move = state.moves[root(thread)];
+      const choice = move && choiceFor(settings, move.bot, move.from.instanceId);
+      if (!move || !choice || choice === "never" || !choice.limit) continue;
+      const { instanceId, model } = move.to;
+      if (parseModelSelection(thread.modelSelection)?.instanceId !== instanceId) continue;
+      const key = `${instanceId}/${model}`;
+      if (!over.has(key)) {
+        const [used, limit] = [await deps.paidUse(instanceId, model), await deps.usd(choice)];
+        over.set(key, used.unpriced || used.usd >= limit);
+      }
+      if (!over.get(key)) continue;
+      const runId = thread.activeRunId ?? thread.latestRunId;
+      log(`reserve: ${thread.id} reached the money accepted for ${key}; stopped`);
+      await deps.dispatch({ type: "thread.stop", threadId: thread.id, stopDelegatedTasks: true });
+      if (root(thread) === thread.id && runId) stoppedForMoney.set(thread.id, runId);
+    }
+  }
+  /** Answers stopped by `watchPaid`, which go on (or wait) once T3 says they ended. */
+  const stoppedForMoney = new Map<string, string>();
+  async function afterMoney() {
+    for (const [threadId, runId] of stoppedForMoney) {
+      const thread = threads.get(threadId);
+      if (!thread || busy(thread)) continue;
+      stoppedForMoney.delete(threadId);
+      if (await deps.inRoom(threadId)) continue;
+      await thenSend(threadId, async () => {
+        if ((await handleStop(thread, runId, true)) === "go")
+          return toSend(threadId, (await ownerOf(thread))!.slug, runId);
+      });
+    }
+  }
+
+  /** Whether a plan (or the money of a reserve) stopped this run; the shell may say so a moment after the run's own record. */
+  async function shellSays(threadId: string, runId: string): Promise<boolean> {
+    if (!(await store.settings()).on) return false;
+    for (let tries = 0; tries < 10; tries++) {
+      const thread = threads.get(threadId);
+      if (thread?.latestRunId === runId && !busy(thread))
+        return thread.lastErrorClass === "usage_limit" || stoppedForMoney.get(threadId) === runId;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return false;
+  }
+
+  async function threadOrThrow(threadId: string): Promise<{ thread: Shell; owner: ReserveOwner }> {
+    const thread = threads.get(threadId);
+    const owner = thread ? await ownerOf(thread) : null;
+    if (!thread || !owner || (await deps.hidden?.(threadId)))
+      throw Object.assign(new Error("not found"), { status: 404 });
+    return { thread, owner };
+  }
+
+  return {
+    noticeShell(shell: ShellEvent) {
+      if (shell.kind === "thread.removed" && shell.threadId) {
+        const id = shell.threadId;
+        threads.delete(id);
+        void serial(id, () =>
+          store.change((state) => {
+            for (const map of [state.moves, state.kept, state.held, state.events]) delete map[id];
+          }),
+        ).catch(swallow(id));
+        return;
+      }
+      const first = shell.kind === "snapshot";
+      for (const thread of first ? (shell.snapshot?.threads ?? []) : shell.thread ? [shell.thread] : []) {
+        const before = threads.get(thread.id);
+        threads.set(thread.id, thread);
+        void thenSend(thread.id, async () => {
+          if (!before) await mend(thread);
+          return noticeThread(threads.get(thread.id) ?? thread, before, first);
+        }).catch(swallow(thread.id));
+      }
+    },
+    noticeTasks(next: readonly ReserveTask[]) {
+      const before = new Map(tasks.map((task) => [task.id, task.lastRunAt]));
+      tasks = next;
+      void (async () => {
+        const state = await store.state();
+        for (const task of next) {
+          if (!before.has(task.id) || !task.lastRunAt || before.get(task.id) === task.lastRunAt) continue;
+          const move = task.threadId ? state.moves[task.threadId] : state.tasks[task.id];
+          if (!move) continue;
+          const switched = state.events[task.threadId ?? ""]?.findLast((entry) => entry.kind === "switched");
+          const percent =
+            "percent" in move ? move.percent : switched?.why.kind === "percent" ? switched.why.percent : null;
+          const at = Date.parse(task.lastRunAt);
+          await store.change(
+            (saved) => void saved.runs.push({ taskId: task.id, at, from: move.from, to: move.to, percent }),
+          );
+          changed();
+        }
+      })().catch(swallow("routines"));
+    },
+    /** Before a message goes to a conversation. Never fails a send: the conversation answers on the model it has. */
+    async beforeAnswer(threadId: string) {
+      if (sending.has(threadId)) return;
+      await serial(threadId, async () => {
+        const thread = threads.get(threadId);
+        if (thread) await settle(thread);
+      }).catch(swallow(threadId));
+    },
+    /** Before a routine starts by hand or by an event. */
+    async beforeRoutine(taskId: string) {
+      const task = tasks.find((entry) => entry.id === taskId);
+      if (task) await settleRoutine(task).catch(swallow(`routine ${taskId}`));
+    },
+    /** Whether a stopped answer goes on by itself: now (`until` null) or when a plan is back. Null: it failed. */
+    async goesOn(threadId: string, runId: string): Promise<{ until: number | null; waiting: boolean } | null> {
+      if (!(await shellSays(threadId, runId))) return null;
+      return serial(threadId, async () => {
+        const kept = (await store.state()).kept[threadId];
+        return kept?.runId === runId ? { until: kept.until, waiting: !kept.going } : null;
+      });
+    },
+    /**
+     * A room's member stopped at a limit: `record` notes the message that goes on (so the turn, and whose it is, are known
+     * before it runs), then it is sent. "wait": it is kept and goes later. "none": it stays failed.
+     */
+    async goOn(
+      threadId: string,
+      runId: string,
+      { mayKeep, record }: { mayKeep: boolean; record: (messageId: string) => Promise<void> },
+    ): Promise<Outcome> {
+      let outcome: Outcome = "none";
+      if (!(await shellSays(threadId, runId))) return outcome;
+      stoppedForMoney.delete(threadId);
+      await thenSend(threadId, async () => {
+        const thread = threads.get(threadId);
+        if (!thread || (await store.state()).stopped.includes(runId)) return;
+        outcome = await handleStop(thread, runId, mayKeep);
+        if (outcome !== "none") await record(continueId(runId));
+        if (outcome === "go") return toSend(threadId, (await ownerOf(thread))!.slug, runId);
+      });
+      return outcome;
+    },
+    /** The model a conversation or a routine is on for now, for the model guard to leave alone. */
+    async standIn(id: { threadId: string } | { taskId: string }): Promise<ModelSelection | null> {
+      const state = await store.state();
+      return ("threadId" in id ? state.moves[id.threadId]?.to : state.tasks[id.taskId]?.to) ?? null;
+    },
+    /** "Go back now": the conversation is on its own model until the plan really stops. */
+    goBack: (threadId: string) =>
+      serial(threadId, async () => {
+        const { thread } = await threadOrThrow(threadId);
+        const move = (await store.state()).moves[threadId];
+        if (!move) return;
+        if (busy(thread)) throw Object.assign(new Error("busy"), { status: 409, code: "busy" });
+        await comeBack(thread, move, "asked");
+        await store.change((state) => void (state.held[threadId] = true));
+        changed();
+      }),
+    /** "Cancel the message": it isn't sent when the plan is back. */
+    cancel: (threadId: string) =>
+      serial(threadId, async () => {
+        await threadOrThrow(threadId);
+        await store.change((state) => {
+          const kept = state.kept[threadId];
+          if (!kept) return;
+          delete state.kept[threadId];
+          const waiting = state.events[threadId]?.find((entry) => entry.id === `wait:${kept.runId}`);
+          if (waiting)
+            addEvent(state, threadId, {
+              id: waiting.id,
+              at: now(),
+              kind: "cancelled",
+              runId: kept.runId,
+              from: waiting.from,
+              to: waiting.to,
+            });
+        });
+        changed();
+      }),
+    /** Goes on with an answer whose app call nobody knows the end of, or tries a kept one now. */
+    resume: (threadId: string) =>
+      thenSend(threadId, async () => {
+        const { thread } = await threadOrThrow(threadId);
+        const kept = (await store.state()).kept[threadId];
+        if (!kept) return;
+        if (busy(thread) || (thread.latestRunId && thread.latestRunId !== kept.runId))
+          throw Object.assign(new Error("busy"), { status: 409, code: "busy" });
+        if (!kept.unsure) return release(threadId);
+        const { unsure: _said, ...sure } = kept;
+        await store.change((state) => {
+          state.kept[threadId] = sure;
+          const waiting = state.events[threadId]?.find((entry) => entry.id === `wait:${kept.runId}`);
+          if (waiting?.kind === "waiting") delete waiting.unsure;
+        });
+        changed();
+        const send = await release(threadId); // with neither plan able to answer it waits, as any other
+        return send && { ...send, confirmed: true };
+      }),
+    /** Whether a model can be chosen as `bot`'s or a plan's reserve now, apart from what the owner has to accept. */
+    async problemOf(fromInstance: string | null, choice: ReserveChoice): Promise<ReserveProblem | null> {
+      const all = await providers();
+      const from = all.find((entry) => entry.instanceId === fromInstance);
+      return choiceProblem(from, choice, all, deps.isolated());
+    },
+    providers,
+    /** The conversations on their reserve now, for who reads a room and doesn't look after Kinbot. */
+    async away(): Promise<ReadonlySet<string>> {
+      return new Set(Object.keys((await store.state()).moves));
+    },
+    /** The conversations answering now on an account. */
+    async runningOn(instanceId: string): Promise<string[]> {
+      const on = (thread: Shell) => parseModelSelection(thread.modelSelection)?.instanceId === instanceId;
+      return [...threads.values()].filter((thread) => busy(thread) && on(thread)).map((thread) => thread.id);
+    },
+    /** The owner changed something: it holds from the next answer. */
+    async setSettings(next: ReserveSettings) {
+      const before = await store.settings();
+      if (next.on && !before.on) await store.change((state) => void (state.onSince = now()));
+      await store.setSettings(next);
+      told.clear();
+      changed();
+    },
+    async view(): Promise<ReserveView> {
+      const [settings, state] = [await store.settings(), await store.state()];
+      const out: Record<string, ReserveThread> = {};
+      for (const id of new Set([
+        ...Object.keys(state.moves),
+        ...Object.keys(state.kept),
+        ...Object.keys(state.events),
+      ])) {
+        const move = state.moves[id];
+        const kept = state.kept[id];
+        const thread = threads.get(id);
+        const bot = move?.bot ?? kept?.bot ?? (thread && (await ownerOf(thread))?.slug);
+        if (!bot || (await deps.hidden?.(id))) continue;
+        out[id] = {
+          bot,
+          events: state.events[id] ?? [],
+          ...(move
+            ? {
+                on: { from: move.from, to: move.to, since: move.since, renewsAt: move.renewsAt, answers: move.answers },
+              }
+            : {}),
+          ...(kept && !kept.going
+            ? { waiting: { until: kept.until, runId: kept.runId, ...(kept.unsure ? { unsure: kept.unsure } : {}) } }
+            : {}),
+        };
+      }
+      return { settings, isolated: deps.isolated(), threads: out, runs: state.runs };
+    },
+    /** Every half minute: plans read again, routines near their time moved, kept messages sent. */
+    async tick() {
+      await refreshPlans().catch(swallow("plans"));
+      for (const task of tasks) {
+        const state = await store.state();
+        const at = Date.parse(task.nextRunAt ?? "");
+        const soon = task.enabled !== false && at > now() && at - now() <= ROUTINE_LEAD_MS;
+        const left = !task.threadId && state.tasks[task.id]; // a task never keeps the reserve longer than the plan needs
+        if (soon || left) await settleRoutine(task).catch(swallow(`routine ${task.id}`));
+      }
+      for (const id of Object.keys((await store.state()).kept))
+        await thenSend(id, () => release(id)).catch(swallow(id));
+    },
+    /** Every few seconds: the money. */
+    async watch() {
+      if (!Object.keys((await store.state()).moves).length && !stoppedForMoney.size) return;
+      await watchPaid().catch(swallow("money"));
+      await afterMoney().catch(swallow("money"));
+    },
+  };
+}
+export type Reserve = ReturnType<typeof createReserve>;

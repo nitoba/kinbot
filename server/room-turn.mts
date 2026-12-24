@@ -19,6 +19,8 @@ import {
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./access-levels.mts";
 import type { RoomRouter, Routed } from "./room-router.mts";
+import type { Reserve } from "./reserve.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import { discussionHint } from "./room-discussions.mts";
 import {
   attachedLine,
@@ -162,6 +164,8 @@ export type EngineDeps = {
     /** `check` with what the person's running turn has used so far (T3's live figures): past a limit the run is stopped. */
     live?: (attribution: TurnAttribution, running: readonly LiveTurn[]) => Promise<SpendDecision>;
   };
+  /** (#423) Goes on with an answer its AI plan stopped (`goOn` in reserve.mts). Without it such an answer failed. */
+  goOn?: Reserve["goOn"];
 };
 
 type Projection = {
@@ -444,6 +448,7 @@ export function createRoomEngine({
   log = () => {},
   pollMs = 1_000,
   nowMs = () => Date.now(),
+  goOn,
   withAccess,
   userName,
   router,
@@ -564,6 +569,8 @@ export function createRoomEngine({
       onChain?: (runIds: string[], childThreadIds: string[]) => void;
       /** (stage 3) Whether a limit is crossed with what the chain's runs have used so far: a reason stops the run. */
       overLimit?: (projection: NonNullable<Projection>, runIds: string[]) => Promise<SpendRefusalReason | null>;
+      /** (#423) The run ended without an answer: "go" when another run takes over, "wait" when one will, later. */
+      onStopped?: (runId: string) => Promise<"go" | "wait" | "none">;
     } = {},
   ): Promise<{
     status: string;
@@ -576,6 +583,7 @@ export function createRoomEngine({
     let waiting = false;
     let sentSeen = false;
     let delegated = 0;
+    const askedAbout = new Set<string>();
     for (;;) {
       if (aborted()) return { status: "stopped", runId, reply: null, delegated };
       const projection = (await rpc
@@ -585,10 +593,26 @@ export function createRoomEngine({
       const now = nowMs();
       const runs = projection?.runs ?? [];
       const items = projection?.turnItems ?? [];
-      const run = runs.find((candidate) => candidate.userMessageId === messageId) ?? null;
+      const first = runs.find((candidate) => candidate.userMessageId === messageId) ?? null;
+      const last = first && continuedRun(runs, first.id);
+      const run = first && (runs.find((candidate) => candidate.id === last) ?? first);
       if (run && run.id !== runId) {
         runId = run.id;
         hooks.onRun?.(run.id);
+      }
+      if (
+        run &&
+        (run.status === "failed" || run.status === "interrupted") &&
+        hooks.onStopped &&
+        !askedAbout.has(run.id)
+      ) {
+        askedAbout.add(run.id);
+        const next = await hooks.onStopped(run.id).catch(() => "none" as const);
+        if (next === "wait") return { status: "timeout", runId, reply: null, delegated };
+        if (next === "go" && now < deadline && pollMs > 0) {
+          await sleep(pollMs);
+          continue;
+        }
       }
       const resolved =
         run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null;
@@ -869,6 +893,19 @@ export function createRoomEngine({
                     const decision = await spend.live!(spendAttribution, running);
                     return decision.ok ? null : decision.reason;
                   },
+                }
+              : {}),
+            ...(goOn
+              ? {
+                  onStopped: (runId: string) =>
+                    goOn(member.threadId!, runId, {
+                      // Kept for later only when it is the owner's: whose turn a person's late answer is ends with the turn.
+                      mayKeep: !guest,
+                      record: async (nextId) => {
+                        part.messageId = nextId;
+                        await rooms.setTurnRun(roomId, turn.id, { ...part });
+                      },
+                    }),
                 }
               : {}),
             onSent: (attachments) => {

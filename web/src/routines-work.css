@@ -2032,15 +2032,8 @@ a.work-card:focus-visible {
   font-size: 13px;
 }
 .run-answer > summary {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  cursor: pointer;
+  width: fit-content;
   color: var(--fg-muted);
-  border-radius: 8px;
-}
-.run-answer > summary:hover {
-  color: var(--fg);
 }
 .run-answer-body {
   overflow-wrap: anywhere;
@@ -2052,22 +2045,8 @@ a.work-card:focus-visible {
   padding-left: 18px;
   list-style: revert;
 }
-.run-answer[open] > .run-answer-body {
-  animation: run-answer-in 180ms ease-out;
-}
-@keyframes run-answer-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .run-answer[open] > .run-answer-body {
-    animation: none;
-  }
-}
 @media (pointer: coarse) {
-  .run-answer > summary {
+  .run-answer.kin-disclosure > summary {
     min-height: 44px;
   }
 }

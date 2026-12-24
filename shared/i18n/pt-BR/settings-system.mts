@@ -190,6 +190,9 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "health.aside.left": "O arquivo com as conversas deixadas por salas apagadas",
   "health.aside.leftDo":
     "Não há nada a fazer. Um bot pode dizer que não usa o Cofre enquanto uma conversa antiga ainda estiver em execução.",
+  "health.aside.marks": "O arquivo com quem escreveu os nomes e as descrições de bots e salas",
+  "health.aside.marksDo":
+    "Se outras pessoas usam este Kinbot, os bots tratam essas palavras como de outra pessoa até você salvá-las. Abra cada bot e cada sala, confira o nome e o que faz e salve, mesmo sem mudar nada.",
   "health.aside.log": "O registro de quem fez o quê",
   "health.aside.logDo":
     "Não há nada a fazer: o registro segue a partir daquele dia. O que veio antes está só na cópia.",

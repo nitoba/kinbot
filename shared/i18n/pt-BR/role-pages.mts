@@ -1,0 +1,54 @@
+import type { EN_ROLE_PAGES } from "../en/role-pages.mts";
+
+export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
+  // ---------- a right taken away ----------
+  "rolePage.gone.title": "Seu cargo não tem mais isto",
+  "rolePage.gone.text": "Alguém mudou seu cargo em {org} com esta página aberta. O que você não tinha salvo se perdeu.",
+  "rolePage.gone.home": "Ir para o Início",
+  "rolePage.loadFailed.title": "Não deu para carregar esta página",
+  "rolePage.loadFailed.text": "O Kinbot não respondeu. Nada foi mudado.",
+  "rolePage.tryAgain": "Tentar de novo",
+
+  // ---------- refusals ----------
+  "rolePage.error.other": "O Kinbot não conseguiu fazer isso agora. Tente de novo.",
+  "rolePage.error.not-found": "Isto não está mais aqui, ou seu cargo não alcança mais.",
+  "rolePage.error.not-shareable": "Este bot ainda não pode trabalhar para outras pessoas. Fale com um admin.",
+  "rolePage.error.spend-limit": "Você chegou ao limite deste mês. Um admin pode aumentar.",
+
+  // ---------- routines ----------
+  "rolePage.error.room-read-only": "Esta rotina responde em uma sala que você só lê.",
+  "rolePage.error.hidden-secret":
+    "Este texto tem uma senha que você não vê. Tire a marca dela ou deixe o texto como está.",
+  "rolePage.error.owners": "Esta rotina é do dono do servidor. Só ele a apaga.",
+  "rolePage.error.owner-paused": "O dono do servidor pausou esta rotina. Só ele a liga de novo.",
+  "rolePage.error.limit": "Um limite de gasto do bot está segurando esta rotina.",
+  "rolePage.error.paused": "Esta rotina está pausada: quem a pediu perdeu o acesso.",
+  "rolePage.error.too-often": "Uma rotina executa no máximo a cada 15 minutos.",
+  "rolePage.error.bad-schedule": "Escolha quando ela executa.",
+  "rolePage.error.bad-title": "Dê um nome de até 120 caracteres.",
+  "rolePage.error.bad-prompt": "Escreva instruções de até 8.000 caracteres.",
+  "roleRoutines.hidden":
+    "{count, plural, one {Há mais # rotina que seu cargo não alcança.} other {Há mais # rotinas que seu cargo não alcança.}}",
+  "roleRoutines.first.title": "Deixe um bot cuidar disso",
+  "roleRoutines.first.body":
+    "Rotinas executam sozinhas, todo dia ou toda semana, com o que você pode fazer. Você lê cada resposta no histórico da rotina.",
+  "roleRoutines.first.noBots":
+    "Nenhum bot que você alcança pode trabalhar para outras pessoas ainda. Fale com um admin.",
+  "roleRoutines.where.history": "No histórico desta rotina",
+  "roleRoutines.where.historyHint": "Abra o Histórico para ler o que o bot respondeu em cada vez.",
+  "roleRoutines.where.room": "Na sala {room}",
+  "roleRoutines.runsForYou": "executa com o que você pode fazer",
+  "roleRoutines.readOnly.title": "Esta você só pode ver",
+  "roleRoutines.readOnly.body": "Ela responde em {room}, uma sala que você lê, mas onde não escreve.",
+  "roleRoutines.owners.title": "Rotina do dono do servidor",
+  "roleRoutines.owners.body": "Se você mudar o que ela faz, passa a ser sua: executa com o que você pode fazer.",
+  "roleRoutines.owners.paused": "Pausada pelo dono do servidor",
+  "roleRoutines.owners.pausedBody": "Só ele a liga de novo. Se você mudar o que ela faz, passa a ser sua.",
+  "roleRoutines.others.body": "Ela executa com o que {name} pode fazer. Se você mudar o que ela faz, passa a ser sua.",
+  "roleRoutines.placeholder": "Liste as notas que vencem nesta semana, as mais urgentes primeiro.",
+  "roleRoutines.clock.zone": "No fuso {zone}, o do Kinbot.",
+  "roleRoutines.clock.server": "No relógio do Kinbot, que muda sozinho no horário de verão.",
+  "roleRoutines.zoneHint": "Os horários estão no fuso {zone}, o do Kinbot.",
+  "roleRoutines.answer": "O que respondeu",
+  "roleRoutines.noAnswer": "A resposta não fica guardada aqui.",
+};

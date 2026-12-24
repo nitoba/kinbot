@@ -33,17 +33,42 @@ type Selection =
   | { kind: "new"; serial: number; idea?: RoutineIdea["draft"]; bot?: string }
   | null;
 
-export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
-  const { views, unlinked, now, zone, zoneNote, loaded } = useRoutines();
-  const week = useApp((s) => s.routinesWeek);
+type PageProps = { narrow: boolean; onBack: () => void };
+/** The server owner's page: every routine of every bot, from T3. */
+export function RoutinesPage(props: PageProps) {
+  const data = useRoutines();
   const allBots = useApp((s) => s.bots);
-  const connection = useApp((s) => s.connection);
-  const offline = connection !== "open";
   // A routine needs a project of the bot's to live in.
   const bots = useMemo(
     () => Object.values(allBots).filter((bot): bot is Bot => !!bot.projectId && !bot.hidden),
     [allBots],
   );
+  return <RoutinesScreen {...props} {...data} bots={bots} />;
+}
+
+/** The page itself, over whichever routines it is given. */
+export function RoutinesScreen({
+  narrow,
+  onBack,
+  views,
+  bots,
+  unlinked,
+  now,
+  zone,
+  zoneNote,
+  loaded,
+  hidden,
+}: PageProps &
+  Pick<ReturnType<typeof useRoutines>, "views" | "unlinked" | "now" | "zone" | "zoneNote" | "loaded"> & {
+    bots: Bot[];
+    /** (custom roles) How many more there are that a role doesn't reach; absent on the owner's page. */
+    hidden?: number;
+  }) {
+  const role = hidden !== undefined;
+  const openWeek = useApp((s) => s.routinesWeek);
+  const week = openWeek && !role; // the full week reads every routine's runs, which are the owner's
+  const connection = useApp((s) => s.connection);
+  const offline = connection !== "open";
   // The phone's round "+" wears the main bot's colour (the accent follows the active bot, and none is active here).
   const mainBot = bots.find((bot) => bot.primary) ?? bots[0];
   // Another page (Home's next-routine card) may have sent the person to one routine.
@@ -218,7 +243,9 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           sub={
             <>
               <span className="truncate">{summaryText(views, now)}</span>
-              {zoneNote && <ZoneHint note={t("routines.zoneHint", { zone: zoneNote })} />}
+              {zoneNote && (
+                <ZoneHint note={t(role ? "roleRoutines.zoneHint" : "routines.zoneHint", { zone: zoneNote })} />
+              )}
             </>
           }
           narrow={narrow}
@@ -261,8 +288,16 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         </div>
       ) : empty && !editing ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <RoutinesFirstTime bots={bots} onNew={() => start()} onIdea={(idea, bot) => start(idea.draft, bot.slug)} />
+          <RoutinesFirstTime
+            bots={bots}
+            role={role}
+            onNew={() => start()}
+            onIdea={(idea, bot) => start(idea.draft, bot.slug)}
+          />
           <Unlinked count={unlinked} />
+          {!!hidden && (
+            <p className="px-5 pt-4 pb-3 text-[12px] text-muted">{t("roleRoutines.hidden", { count: hidden })}</p>
+          )}
         </div>
       ) : (
         <div className="relative flex min-h-0 flex-1">
@@ -274,7 +309,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                 zone={zone}
                 selectedId={view?.id ?? null}
                 onSelect={(id) => id !== view?.id && leave(() => setSelection({ kind: "routine", id }))}
-                onOpen={() => leave(() => showRoutinesWeek(true))}
+                onOpen={role ? null : () => leave(() => showRoutinesWeek(true))}
               />
               <RoutineList
                 groups={groups}
@@ -291,7 +326,12 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
               {unlinked > 0 && (
                 <p className="px-1.5 pt-4 text-[12px] text-muted">{t("routines.unlinked", { count: unlinked })}</p>
               )}
-              <KeepAwakeCard />
+              {!!hidden && (
+                <p data-testid="routines-hidden" className="px-1.5 pt-4 text-[12px] text-muted">
+                  {t("roleRoutines.hidden", { count: hidden })}
+                </p>
+              )}
+              {!role && <KeepAwakeCard />}
             </div>
           )}
           {sheet && editing && (

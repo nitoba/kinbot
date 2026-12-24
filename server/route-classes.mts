@@ -8,6 +8,7 @@
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
 import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
 import { PRIVATE_CHAT_ROUTES } from "./private-chat-route-classes.mts";
+import { ROLE_ROUTES } from "./role-route-classes.mts";
 import { PEOPLE_ACTIONS, type PeopleAction } from "./people-rules.mts";
 import type { OrgRole } from "./principal.mts";
 import type { Perm } from "../shared/permissions.mts";
@@ -394,6 +395,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/vault\/([\w-]{1,64})\/ask$/u, ofVaultItem("vault.manage")], // ("Acesso fino") a login that asks before each use
   // Private chats (private-chat-route-classes.mts).
   ...PRIVATE_CHAT_ROUTES,
+  // The pages a custom role opens (role-route-classes.mts).
+  ...ROLE_ROUTES,
   // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.
   ...PEOPLE_ROUTES.filter((route) => route.class === "org").map(
     (route) =>

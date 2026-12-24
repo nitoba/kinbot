@@ -14,11 +14,12 @@ import {
   saveRoutine,
   setRoutineModel,
   testRoutine,
-  type RoutineTask,
 } from "../routines";
 import { draftErrors, sameModel, scheduleOf, triggerOf, type RoutineDraft } from "./routineDraft";
 import { clearTrigger, runTriggered, saveTrigger, useRoutineTriggers } from "./routineTriggers";
 import { t } from "../i18n.ts";
+import { inPersonMode } from "./people/mode.ts";
+import { deleteRoleRoutine, enableRoleRoutine, runRoleRoutine, saveRoleRoutine } from "./people/roleRoutines.ts";
 
 /** What the "When it finishes" switch holds for a routine: its saved choice, else the default for where it runs. */
 export function finishedAlert(
@@ -50,9 +51,10 @@ export async function saveDraft({
   bot: Bot;
   base: Pick<RoutineDraft, "model" | "notifyFinished">;
   now: number;
-}): Promise<RoutineTask & { alertUnsaved?: true }> {
+}): Promise<ScheduledTask & { alertUnsaved?: true }> {
   const problem = Object.values(draftErrors(draft, now))[0];
   if (problem) throw new Error(problem);
+  if (inPersonMode()) return saveRoleRoutine(draft, task, now);
   const schedule = scheduleOf(draft, now);
   if (!schedule) throw new Error(t("ra.checkSchedule"));
   const input = routineInput({
@@ -127,6 +129,7 @@ export async function saveDraft({
 
 /** Run now. A routine another program calls has no button for this; one Kinbot starts is started by Kinbot. */
 export const runNow = async (task: ScheduledTask) => {
+  if (inPersonMode()) return void (await runRoleRoutine(task.id));
   if (useRoutineTriggers.getState().views[task.id] && task.schedule.type === "webhook") await runTriggered(task.id);
   else await testRoutine(task);
 };
@@ -134,8 +137,10 @@ export const runNow = async (task: ScheduledTask) => {
 export const canRun = (task: Pick<ScheduledTask, "id" | "schedule">, views: Readonly<Record<string, unknown>>) =>
   task.schedule.type !== "webhook" || task.id in views;
 /** The switch: pause or resume. A paused routine keeps its schedule and runs again when resumed. */
-export const setPaused = (task: ScheduledTask, paused: boolean) => changeRoutineEnabled(task, !paused);
+export const setPaused = (task: ScheduledTask, paused: boolean): Promise<ScheduledTask> =>
+  inPersonMode() ? enableRoleRoutine(task.id, !paused) : changeRoutineEnabled(task, !paused);
 export const deleteRoutine = async (task: ScheduledTask) => {
+  if (inPersonMode()) return deleteRoleRoutine(task.id);
   await removeRoutine(task);
   void forgetRoutineModel(task.id);
 };

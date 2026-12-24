@@ -333,6 +333,8 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
+import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
 import {
@@ -1982,6 +1984,7 @@ const keepAwake = createKeepAwake({
   // The fixture's: a computer that can be kept awake, with nothing really held (the developer's own computer sleeps as usual).
   dry: process.env.KINBOT_KEEP_AWAKE_DRY === "1",
 });
+let routineZoneNow: string | null = null;
 let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
 const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
   const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));
@@ -2003,7 +2006,17 @@ const routineGate = createRoutineGate({
 });
 // (custom roles) Whose each routine is, and what a person started that is still going: a bot's tools ask before each call.
 const botProject = async (slug: string) => (await getBot(slug))?.projectId ?? null;
+/** The private chats' conversations, each with the person whose it is. */
+const privateThreads = async () =>
+  new Map(
+    ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
+      [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) =>
+        threadId && chat.privateChat ? [[threadId, chat.privateChat.personId] as const] : [],
+      ),
+    ),
+  );
 const routineAuthors = createRoutineAuthors({
+  privateThreads,
   file: path.join(appDir, "routine-authors.json"),
   rights: (personId, slug) => botRights(personId, slug),
   orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -2236,6 +2249,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   onLink: (up) => awakeJournal.link(up),
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
+    routineZoneNow = zone ?? null;
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
@@ -4901,7 +4915,10 @@ const t3Tools = createT3ToolsProxy({
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
-  routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
+  routineCall: async (slug, name, args, turns) =>
+    routineAuthors.calling(name, args, callingPerson(slug, turns), {
+      alone: turns.some(({ privateChat }) => privateChat),
+    }),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
@@ -6542,6 +6559,7 @@ const roomRoutines = createRoomRoutines({
   },
   nameOf: async (slug) => (await getBot(slug).catch(() => null))?.name ?? slug,
   isPersons: (id) => routineAuthors.authorOf(id) !== null,
+  keepAlone: (id, personId) => routineAuthors.keepAlone(id, personId),
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
@@ -7627,7 +7645,7 @@ async function deletePrivateChat(chat: Room) {
   const threads = [...chat.members, ...chat.formerMembers].flatMap(({ threadId, slug }) =>
     threadId ? [{ threadId, slug }] : [],
   );
-  await roomRoutines.moveOut(threads, { personal: true });
+  await roomRoutines.moveOut(threads, { personal: chat.privateChat!.personId });
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
@@ -7777,6 +7795,50 @@ const dmRoutes = createDmRoutes({
   readBody,
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+// (custom roles) The pages a role opens in a person's app: what each reaches, and the routines.
+const roleReach = createRoleReach({
+  rights: (personId, orgId) => peopleWire?.people.store.rights(personId, orgId) ?? null,
+  bots: async () => (await listBots()) as Awaited<ReturnType<Parameters<typeof createRoleReach>[0]["bots"]>>,
+  rooms: () => rooms.list(),
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+});
+const roleRoutines = createRoleRoutines({
+  reach: roleReach,
+  authors: routineAuthors,
+  tasks: () => routineTasks as unknown as T3Task[],
+  freshTasks: async () => (await listScheduledTasks(await t3rpc())) as unknown as T3Task[],
+  zone: () => routineZoneNow,
+  botOf: async (task) => (await routineOwnerOf(task as unknown as (typeof routineTasks)[number]))?.slug ?? null,
+  dashboards: (id) => dashboard.owns(id),
+  privateThreads,
+  blockers: botGuestBlockers,
+  runsAs: async (slug) => {
+    const bot = await getBot(slug);
+    if (!bot) throw new Error("the bot is gone");
+    const settings = await settingsOrDefaults();
+    return {
+      modelSelection: await modelGuard.launchModelOf(slug, bot.model ?? settings.defaultModel),
+      runtimeMode: runtimeModeFor(bot, settings),
+    };
+  },
+  call: async (tag, input) => (await t3rpc()).call(tag, input, { timeoutMs: 15_000 }),
+  // The owner isn't told of each run of somebody else's routine.
+  made: (id, slug) => routinePrefs.set(id, { bot: slug, alerts: { finished: false } }),
+  runs: (id) => routineHistoryRoutes.runsOf(id),
+  dots: (ids) => routineHistoryRoutes.dotsOf(ids),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  mayRun: async (id) => (await spendGuard.mayRun(id)).ok,
+  restore: masker.restore,
+  spend: teamSpend,
+  nameOf: async (req) => (await viewerOf(req))?.name ?? null,
+  mask: masker.maskValue,
+  send,
+  readBody,
+  requireJson,
   log: (line) => console.log(line),
 });
 await Promise.all([privateRules.load(), privateChats.start()]).catch((error) =>
@@ -8545,6 +8607,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;

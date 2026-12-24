@@ -1,0 +1,15 @@
+// The routes of the pages a custom role opens in a person's app (docs/internals.md, "The pages a role opens"), and what the gatekeeper
+// asks for each: the organization the path names, and the switch of the role. Kept in a file of its own, like the people's, so
+// `route-classes.mts` takes its rows from here and the handlers match the same patterns. Which bots and rooms are in it is the
+// handler's to say (role-reach.mts).
+import type { OrgRoute } from "./route-classes.mts";
+
+export const ROLE_ROUTINES = /^\/api\/organizations\/(org_[a-f0-9]{12})\/routines$/;
+export const ROLE_ROUTINE =
+  /^\/api\/organizations\/(org_[a-f0-9]{12})\/routines\/([\w:.-]{1,200})(?:\/(run|history))?$/;
+
+const inOrg = { of: "org", from: "path" } as const;
+export const ROLE_ROUTES: ReadonlyArray<readonly [RegExp, OrgRoute]> = [
+  [ROLE_ROUTINES, { action: "routines.manage", about: inOrg }],
+  [ROLE_ROUTINE, { action: "routines.manage", about: inOrg }],
+];

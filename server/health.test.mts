@@ -18,15 +18,18 @@ import {
 import { tmpdir } from "./testdirs.mts"; // The real path: macOS's /var is a link
 import path from "node:path";
 import { afterEach, test } from "node:test";
-import { healthNeeds, issueCount, summaryLine, worstState, type HealthCheck } from "../shared/health.mts";
+import { healthNeeds, isCheckId, issueCount, summaryLine, worstState, type HealthCheck } from "../shared/health.mts";
 import { guardBinaries } from "./binaries.mts";
 import { addFolderToService, createHealthRoutes, type ServiceControl } from "./health-routes.mts";
 import { candidateDirs, dropInSettingPath, searchCommand, withDirOnPath } from "./health-path.mts";
 import { macReloadScript, scheduleRestart } from "./health-service.mts";
 import { createGatewayHealth } from "./health-wire.mts";
 import { requestIsRemote } from "./providers-routes.mts";
+import { ACTION_LOG_DB } from "./action-log.mts";
+import { setAsideFiles } from "./health-aside.mts";
 import {
   createHealth,
+  foldersChecks,
   providerChecks,
   pushChecks,
   remoteChecks,
@@ -658,6 +661,27 @@ test("every row agrees with itself: a ✓ never has a button, a warning or probl
   );
   assert.equal(late.state, "warn");
   assert.deepEqual(late.action, { id: "recheck", label: "Check again" });
+});
+
+test("each damaged file that started again is a row with what to do, and goes with its copy", () => {
+  const keys = temp();
+  const app = temp();
+  const names = ["access.json", "push.json", "oauth-signins.json", ACTION_LOG_DB];
+  const others = ["private-chat-memory.json", "telemetry.json", "routine-triggers.json", "left-threads.json"];
+  for (const name of names) writeFileSync(path.join(keys, `${name}.broken-1766500000000`), "x");
+  for (const name of others) writeFileSync(path.join(app, `${name}.broken-1766500000000`), "x");
+  const rows = () => foldersChecks({ keysDir: keys, lost: null, leftovers: [], setAside: setAsideFiles([keys, app]) });
+  assert.equal(rows().length, 8);
+  assert.equal(new Set(rows().map((row) => row.message)).size, 8);
+  for (const row of rows()) {
+    assert.ok(isCheckId(row.id) && row.id.startsWith("set-aside:"));
+    assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [true, "guide", 2]);
+    assert.doesNotMatch(row.message + row.guide!.join(), /T3/);
+    const keep = row.id.endsWith("left-threads.json");
+    assert.equal(row.guide![1]!.includes(row.detail!), !keep, "the copy that keeps Kinbot careful isn't to be deleted");
+  }
+  rmSync(path.join(keys, "push.json.broken-1766500000000"));
+  assert.equal(rows().length, 7);
 });
 
 test("the page's summary counts what isn't fine", () => {

@@ -262,9 +262,9 @@ import {
 import { TICKET_PARAM } from "../shared/page-ticket.mts";
 import {
   createAccessStore,
+  lockedPassword,
   createRemoteAccess,
   createTailscale,
-  hashPassword,
   remoteAppOrigin,
 } from "./remote-access.mts";
 import {
@@ -424,7 +424,10 @@ import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
 import { createPrivateChats, mayOpenChat } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
-import { createPrivateMemory } from "./private-memory.mts";
+import { createPrivateMemory, KEEP_MS as PRIVATE_MEMORY_KEEP_MS } from "./private-memory.mts";
+import { keepTrying } from "./first-read.mts";
+import { dropSetAside } from "./set-aside.mts";
+import { setAsideFiles } from "./health-aside.mts";
 import { createDmRoutes } from "./dm-routes.mts";
 import { createPrivateNotifier } from "./private-chat-push.mts";
 import { createAnswerStore } from "./request-answers.mts";
@@ -2359,6 +2362,7 @@ async function closeTailnet() {
   });
 }
 const tailscale = createTailscale();
+const privateMemoryFile = path.join(appDir, "private-chat-memory.json");
 const accessStore = createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }); // keysDir
 const remoteAccess = createRemoteAccess({
   store: accessStore,
@@ -2662,17 +2666,28 @@ const refusedEntry = () =>
  * this it asks for a password instead of opening. `kinbot password` of that older version sets a new one.
  */
 async function lockAppPassword() {
-  await accessStore.update({ password: await hashPassword(randomBytes(32).toString("hex")) });
+  await accessStore.update({ password: await lockedPassword() });
   account!.store.setMeta("app-password", "locked");
   await replaceFile(hadAccountFile, "This Kinbot's account is in ~/.config/kinbot/keys.\n");
 }
-if (
-  account?.status() === "ready" &&
-  (account.store.meta("app-password") !== "locked" ||
-    !existsSync(hadAccountFile) ||
-    !(await accessStore.read()).password)
-)
-  await lockAppPassword(); // a stop between making the account and this, or an older version that took it off
+// The file can't always be read at the start: nothing is written over it then, and this is tried again.
+await keepTrying(
+  async () => {
+    if (await accessStore.repair())
+      console.warn(
+        `[access] ${PRODUCT_NAME} is locked: set a password with \`kinbot password\`, or sign in to your account`,
+      );
+    // A stop between making the account and this, or an older version that took it off.
+    if (
+      account?.status() === "ready" &&
+      (account.store.meta("app-password") !== "locked" ||
+        !existsSync(hadAccountFile) ||
+        !(await accessStore.read()).password)
+    )
+      await lockAppPassword();
+  },
+  (error) => console.warn("[access] The app password couldn't be looked at:", error.message),
+);
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
@@ -5773,6 +5788,7 @@ const gatewayHealth = createGatewayHealth({
   folders: () => ({
     keysDir,
     lost: readStartedEmpty(keysDir),
+    setAside: setAsideFiles([keysDir, appDir]),
     leftovers: isolationEnabled(dataRoot) ? findLeftovers(isolationPlan(isolationPaths)) : [],
     above: filesAbove(),
   }),
@@ -7638,7 +7654,7 @@ const privateLive = createRoomLive({
   log: (line) => console.warn(line),
 });
 const privateMemory = createPrivateMemory({
-  file: path.join(appDir, "private-chat-memory.json"),
+  file: privateMemoryFile,
   chats: () => privateChats.list(),
   // (security) The tool server isn't told which thread called: a call is the chat's only when the bot runs nothing else, by T3's
   // active runs (a room's, its main thread, a routine, another chat) and the rooms' own running turns.
@@ -7725,6 +7741,13 @@ const sweepPrivateChats = () =>
     .sweep(deletePrivateChat)
     .catch((error) => console.warn("[private-chats]", (error as Error).message));
 setInterval(sweepPrivateChats, 60 * 60_000).unref();
+/** A damaged private memory's copy holds what people said in private: it goes when the memories would have. */
+const dropOldPrivateMemory = () =>
+  void dropSetAside(privateMemoryFile, PRIVATE_MEMORY_KEEP_MS).catch((error: Error) =>
+    console.warn("[private-chats] an old copy wasn't deleted:", error.message),
+  );
+dropOldPrivateMemory();
+setInterval(dropOldPrivateMemory, 60 * 60_000).unref();
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
@@ -9264,7 +9287,7 @@ if (!remoteOnly) {
   routineTriggers.start();
   setInterval(() => void routineAuthors.enforce(), 15_000).unref(); // a person's access may change with no request here
 } // The history watches T3 from the start, so a missed run is found when the service comes back
-void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
+void keepTrying(pushStore.start, (error) => console.error("push: couldn't start", error.message)); // What a stopped gateway left held is sent when no desktop is active
 void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now
 void whatsappChannel
   ?.start()
@@ -9275,7 +9298,7 @@ if (envTailnet) {
   await openTailnet(exposure.tailnetPort, [...exposure.tailnetUsers]);
 }
 // Tailscale and Cloudflare links switched on in Settings come back with the gateway.
-if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
+if (!secondaryProfile) void keepTrying(remoteAccess.boot, (error) => console.error("remote access", error.message));
 const pidFile = path.join(dataRoot, "gateway.pid");
 async function stopGateway() {
   providerRoutes.closeStreams(); // No sign-in or install the app started outlives the gateway

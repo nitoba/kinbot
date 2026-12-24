@@ -163,6 +163,31 @@ export const EN_SETTINGS_SYSTEM = {
   "health.above.yoursTitle": "Your files that bots also read",
   "health.above.yours":
     "{count, plural, one {A file in your own folders is read by bots too, because it is above theirs.} other {# files in your own folders are read by bots too, because they are above theirs.}} If you put {count, plural, one {it} other {them}} there, there is nothing to do.",
+  "health.aside.title": "A damaged file started again",
+  "health.aside.message": "{what} couldn’t be read on {date}. {product} kept a copy and started a new file.",
+  "health.aside.show": "What to do",
+  "health.aside.keep":
+    "Leave the copy where it is: while it is there, {product} is more careful with those conversations.",
+  "health.aside.access": "The file with the app password and the remote access",
+  "health.aside.accessDo":
+    "Nothing was left open: the app password became one nobody knows. If you don’t sign in with an account, set another with “kinbot password”. Then turn on again, in Settings › Remote access, the links you used.",
+  "health.aside.push": "The file with the devices that get notifications",
+  "health.aside.pushDo":
+    "On each phone and computer, open Settings › Notifications and turn them on again. Until then they get none.",
+  "health.aside.oauth": "The file with your connectors’ sign-ins",
+  "health.aside.oauthDo": "In Connectors, sign in again to the ones that ask for it.",
+  "health.aside.memory": "The file with the memories waiting for a yes in private chats",
+  "health.aside.memoryDo":
+    "There is nothing to do: a bot may propose them again. The copy deletes itself after 7 days.",
+  "health.aside.stats": "The file with your choice about usage stats",
+  "health.aside.statsDo": "Nothing is sent until you choose again, in Settings › Usage stats.",
+  "health.aside.triggers": "The file with what starts routines",
+  "health.aside.triggersDo": "Open the routines that start when something happens and set that again.",
+  "health.aside.left": "The list of conversations left by deleted rooms",
+  "health.aside.leftDo":
+    "There is nothing to do. A bot may say it can’t use the Vault while an old conversation is still running.",
+  "health.aside.log": "The log of who did what",
+  "health.aside.logDo": "There is nothing to do: the log goes on from that day. What came before is only in the copy.",
   "health.copies.title": "Copies of hidden folders",
   "health.copies.message":
     "{count, plural, one {A copy of a folder Kinbot hides from bots is still where bots can read it.} other {# copies of folders Kinbot hides from bots are still where bots can read them.}}",

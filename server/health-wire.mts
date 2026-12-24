@@ -26,6 +26,7 @@ import {
   type SourceDeps,
 } from "./health.mts";
 import { createHealthRoutes } from "./health-routes.mts";
+import { ASIDE_CHECK } from "./health-aside.mts";
 import { guiDomain } from "./launchd.mts";
 import { MEMORY_SEARCH_CHECK, memorySearchCheck } from "./memory-health.mts"; // issue #112
 import type { MemorySearchStatus } from "../shared/memory.mts";
@@ -265,7 +266,9 @@ export function createGatewayHealth({
     ...(folders
       ? [
           {
-            owns: (id: string) => ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
+            owns: (id: string) =>
+              id.startsWith(ASIDE_CHECK) ||
+              ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
             get title() {
               return tr("hl.srcFolders");
             },

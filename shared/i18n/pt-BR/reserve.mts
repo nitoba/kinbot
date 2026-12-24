@@ -23,7 +23,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.plan.paid": "Pago por uso, até {limit} por mês.",
   "reserve.plan.gone": "O {model} não está mais disponível. Os bots esperam o plano voltar.",
   "reserve.plan.signIn": "O {name} pediu para entrar de novo. Os bots esperam o plano voltar.",
-  "reserve.plan.isolation": "Seus bots estão isolados, e isso só cobre o Claude. Escolha outra conta do Claude.",
+  "reserve.plan.isolation":
+    "Seus bots estão isolados, e o isolamento não cobre esta conta. Escolha outra conta do Claude.",
   "reserve.bots.count":
     "{follow, plural, =0 {Nenhum segue a regra} one {# segue a regra} other {# seguem a regra}}, {own, plural, =0 {nenhum usa outro modelo} one {# usa outro modelo} other {# usam outro modelo}}, {never, plural, =0 {todos podem trocar} one {# nunca troca} other {# nunca trocam}}.",
   "reserve.bots.see": "Ver bots",

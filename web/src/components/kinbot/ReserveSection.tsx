@@ -42,9 +42,9 @@ function PlanRow({
   onChoose: () => void;
   onSignIn: (id: string) => void;
 }) {
-  const { settings, isolated } = useReserve((state) => state.view)!;
+  const { settings, covered } = useReserve((state) => state.view)!;
   const choice = settings.plans[plan.instanceId];
-  const line = planLine(plan, choice, plans, { isolated, at: settings.at });
+  const line = planLine(plan, choice, plans, { covered, at: settings.at });
   const name = planName(plan, plan.instanceId);
   return (
     <Row
@@ -227,7 +227,7 @@ export function ReserveSection() {
           target={{ plan: picking, model: usualModel(picking) }}
           settings={view.settings}
           plans={plans}
-          isolated={view.isolated}
+          covered={view.covered}
           onClose={() => setPicking(null)}
         />
       )}

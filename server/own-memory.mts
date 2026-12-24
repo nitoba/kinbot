@@ -77,6 +77,11 @@ const KEPT_FILE = "kept-here.json";
 const PART_CHARS = 20_000;
 /** Claude cuts a hook's text past 10,000 characters: this leaves room for the words around it. */
 const SNAPSHOT_CHARS = 7_500;
+/** T3 not answering costs a try up to a minute: the next ones within this are answered by the last. */
+const NO_ANSWER_MS = 55_000;
+/** One conversation T3 never tells about, while it tells about others: after this many tries over this long, it is no evidence. */
+const GIVE_UP = { tries: 4, ms: 5 * 60_000 };
+class NoAnswer extends Error {}
 /** A session that never asked for its part, this long after its start. */
 const LATE_MS = 30_000;
 export const OWN_PAGE = "own/";
@@ -113,6 +118,17 @@ const hashed = (key: string) => createHash("sha256").update(key).digest("hex");
 const staysIn = (notes: RoutineNotes | undefined) => (name: string, text: string) =>
   notes?.[name]?.includes(hashed(text.trim())) === true;
 
+/** A memory's saved lines, as a session's hook may give them. */
+async function linesOf(bot: LedgerBot, judge: Awaited<ReturnType<MemoryLedger["judge"]>>): Promise<string> {
+  const { bot: text } = await readSnapshot({
+    botDir: bot.botDir,
+    sharedFile: null,
+    judge: { bot: judge?.main ?? (() => "") },
+    limits: { snapshotBotChars: SNAPSHOT_CHARS },
+  });
+  return text.replace("read memory/MEMORY.md for the rest", "memory_search finds the rest");
+}
+
 /** What a conversation of the owner's reads at its start. */
 export function ownMemoryText(lines: string): string {
   return [
@@ -139,6 +155,7 @@ export function createOwnMemory({
   isCommon = async () => false,
   heard,
   routinesOf = async () => [],
+  answers = async () => false,
   rewrite,
   talks,
   routines = { take: async () => {}, giveBack: async () => {} },
@@ -167,6 +184,8 @@ export function createOwnMemory({
   heard: (slug: string, threadId: string) => Promise<Heard | null>;
   /** The bot's routines that run in a conversation of theirs, each with it. */
   routinesOf?: (slug: string) => Promise<{ id: string; threadId: string }[]>;
+  /** Whether T3 answers at all now, about the conversations it has. */
+  answers?: () => Promise<boolean>;
   /** Writes the bot's `AGENTS.md` for the memory as it is now. */
   rewrite: (slug: string) => Promise<void>;
   /** The bot's conversations that hold the memory as it was: the ones with people, and the owner's. */
@@ -290,11 +309,14 @@ export function createOwnMemory({
   }
 
   // ---------- the split ----------
+  /** The conversations T3 didn't tell about while it answered: how many tries, and since when. */
+  const mute = new Map<string, { tries: number; since: number }>();
 
   /**
    * What stays common at the split: only what is on record as saved with the bot's own tool in a conversation people read, every time its
    * words were saved. Where the ledger says a line came from isn't proof: for one the bot wrote in its file, that is a guess. Throws when
-   * T3 doesn't answer: that is no word on where a line was saved, and what went to the owner's part on it would stay there.
+   * T3 doesn't answer: that is no word on where a line was saved, and what went to the owner's part on it would stay there. One conversation
+   * alone it keeps failing on doesn't hold the split for good (`GIVE_UP`): what was saved there is the owner's.
    */
   async function provenCommon(bot: OwnBot): Promise<{ lines: string[]; notes: RoutineNotes }> {
     const { entries } = await common.snapshot(bot);
@@ -303,6 +325,31 @@ export function createOwnMemory({
       if (!asked.has(id)) asked.set(id, heard(bot.slug, id));
       return asked.get(id)!;
     };
+    // All of them at once, so one that takes its time, or fails, hides nothing of the others.
+    const tasks = await routinesOf(bot.slug).catch((error: Error) => Promise.reject(new NoAnswer(error.message)));
+    for (const { threadId } of tasks) void record(threadId).catch(() => {});
+    for (const { author, source } of entries)
+      if (author === "bot" && source.threadId) void record(source.threadId).catch(() => {});
+    await Promise.allSettled(asked.values());
+    let error: Error | null = null;
+    const silent: string[] = [];
+    for (const [id, answer] of asked)
+      await answer.then(
+        () => mute.delete(`${bot.slug}/${id}`),
+        (failed: Error) => (silent.push(id), (error = failed)),
+      );
+    const answering = silent.length > 0 && (await answers().catch(() => false));
+    const left = silent.filter((id) => {
+      if (!answering) return true; // T3 as a whole is away: that says nothing of this one
+      const key = `${bot.slug}/${id}`;
+      const { tries, since } = mute.get(key) ?? { tries: 0, since: now().getTime() };
+      mute.set(key, { tries: tries + 1, since });
+      if (tries + 1 < GIVE_UP.tries || now().getTime() - since < GIVE_UP.ms) return true;
+      log(`memory: T3 never tells about one of ${bot.slug}'s conversations: what was saved there is only its owner's`);
+      asked.set(id, Promise.resolve(null));
+      return false;
+    });
+    if (left.length) throw new NoAnswer(error!.message);
     const known = new Map<string, boolean>();
     for (const entry of entries) {
       if (entry.scope === "shared" && entry.status === "active") continue;
@@ -312,7 +359,7 @@ export function createOwnMemory({
       known.set(key, (known.get(key) ?? true) && proven);
     }
     const notes: RoutineNotes = {};
-    for (const { id, threadId } of await routinesOf(bot.slug)) {
+    for (const { id, threadId } of tasks) {
       const said = (await record(threadId))?.notes.filter((note) => note.routineId === id) ?? [];
       if (said.length) notes[noteFile(id)] = [...new Set(said.map((note) => hashed(note.content.trim())))];
     }
@@ -474,11 +521,28 @@ export function createOwnMemory({
     return at === "separating" ? doSeparate(slug) : at === "joining" ? doJoin(slug) : Promise.resolve();
   };
 
+  const unanswered = new Map<string, { at: number; error: Error }>();
+  /**
+   * `finish`, in the bot's turn. After one that T3 didn't answer, those that were waiting for the turn and the ones of the next minute get
+   * the same error at once. `asked`: when the owner said to try again: only a try since then counts for them.
+   */
+  async function tryFinish(slug: string, asked: number | null = null) {
+    const last = unanswered.get(slug);
+    if (last && (asked === null ? now().getTime() - last.at < NO_ANSWER_MS : last.at > asked)) throw last.error;
+    try {
+      await finish(slug);
+      unanswered.delete(slug);
+    } catch (error) {
+      if (error instanceof NoAnswer) unanswered.set(slug, { at: now().getTime(), error });
+      throw error;
+    }
+  }
+
   const steady = <T,>(slug: string, work: () => Promise<T>): Promise<T> =>
     inTurn(slug, async () => {
       const at = phase(slug);
       if (at === "unreadable") throw new Error(`${slug}'s memory can't be read`);
-      if (at !== null && at !== "separate") await finish(slug);
+      if (at !== null && at !== "separate") await tryFinish(slug);
       return work();
     });
 
@@ -509,8 +573,9 @@ export function createOwnMemory({
      * Has the bot's memory in two parts: done already, or done now. `who` came in. Throws when it can't be, and then what is common is
      * nothing until it can.
      */
-    separate: (slug: string, who: readonly string[]): Promise<void> =>
-      inTurn(slug, async () => {
+    separate: (slug: string, who: readonly string[], { again = false }: { again?: boolean } = {}): Promise<void> => {
+      const asked = again ? now().getTime() : null;
+      return inTurn(slug, async () => {
         if (phase(slug) === "unreadable") await mend(slug);
         const at = phase(slug);
         if (at === "separate") return;
@@ -537,8 +602,9 @@ export function createOwnMemory({
           }
           changed(slug);
         }
-        await finish(slug);
-      }),
+        await tryFinish(slug, asked);
+      });
+    },
 
     /** Puts the two back together: the bot is only the owner's again. The caller knows that nobody else reaches it. */
     join: (slug: string): Promise<void> =>
@@ -656,10 +722,24 @@ export function createOwnMemory({
     },
     /** The conversation of the owner's a call comes from: the key's, while it still is one. Null for anything else. */
     async conversation(slug: string, key: string | null | undefined): Promise<string | null> {
-      if (!key || !KEY.test(key) || phase(slug) !== "separate") return null;
+      return phase(slug) === "separate" ? this.holder(slug, key) : null;
+    },
+    /** Whose key it is, whatever is on with the parts. */
+    async holder(slug: string, key: string | null | undefined): Promise<string | null> {
+      if (!key || !KEY.test(key)) return null;
       const found = (await readKeys().catch(() => null))?.get(hashed(key));
       if (found?.slug !== slug) return null;
       return (await isOwners(slug, found.threadId).catch(() => false)) ? found.threadId : null;
+    },
+    /** All the bot remembers, for a conversation of the owner's while nothing of it has moved yet; null for any other, and after that. */
+    async uncut(slug: string, key: string): Promise<{ threadId: string; text: string } | null> {
+      const state = stateOf(slug);
+      if (state?.phase !== "separating" || state.copy) return null;
+      const threadId = await this.holder(slug, key);
+      const bot = threadId && (await botOf(slug));
+      if (!bot) return null;
+      const text = await linesOf(bot, await common.judge(bot, { whole: true }));
+      return stateOf(slug) === state ? { threadId: threadId!, text } : null; // it began to move meanwhile
     },
     /** The conversations that ever had the owner's part. */
     keyed: async (slug: string) => [
@@ -668,6 +748,13 @@ export function createOwnMemory({
     /** What a session of the owner's reads at its start: nothing (`""`) where only what is common is heard; null when it isn't one, or it can't be read. */
     async atStart(slug: string, key: string, threadId: string): Promise<string | null> {
       if (states.has(slug) && (await isCommon(slug, threadId).catch(() => false))) return "";
+      // Still waiting to be made (T3 may take its time to say what was saved where), the parts are one, and the owner's own chat hears it all.
+      const whole = await this.uncut(slug, key).catch(() => null);
+      if (whole) {
+        waiting.delete(whole.threadId);
+        if (missed.delete(whole.threadId)) changed(slug);
+        return ownMemoryText(whole.text);
+      }
       if (states.has(slug)) await this.settled(slug).catch(() => {});
       const found = await this.conversation(slug, key);
       if (!found) {
@@ -701,14 +788,7 @@ export function createOwnMemory({
     /** The saved lines, as a session reads them. */
     async snapshot(slug: string): Promise<string> {
       const bot = ownBot(slug);
-      const judge = await mine.judge(bot);
-      const { bot: text } = await readSnapshot({
-        botDir: bot.botDir,
-        sharedFile: null,
-        judge: { bot: judge?.main ?? (() => "") },
-        limits: { snapshotBotChars: SNAPSHOT_CHARS },
-      });
-      return text.replace("read memory/MEMORY.md for the rest", "memory_search finds the rest");
+      return linesOf(bot, await mine.judge(bot));
     },
     /**
      * One page: `own/main.md`, `own/log.md`, `own/notes/<name>.md`, or another file the bot had written. A long one is given in parts
@@ -809,7 +889,7 @@ export function createOwnMemory({
       for (const slug of states.keys()) {
         await inTurn(slug, async () => {
           if (phase(slug) === "separate") await settleIncoming(ownDir(slug));
-          await finish(slug);
+          await tryFinish(slug);
         }).catch((error: Error) => log(`memory: ${slug}'s couldn't be finished: ${error.message}`));
       }
     },

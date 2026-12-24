@@ -49,6 +49,11 @@ function setup() {
   const bot = { slug: "atlas", botDir };
   const record = {
     away: false,
+    /** The one conversation T3 doesn't tell about. */
+    mute: null as string | null,
+    /** How often it was asked, and how far the clock is ahead. */
+    asked: 0,
+    later: 0,
     lines: new Set<string>(),
     notes: [{ routineId: "scheduled-task:room", content: "Posted up to #60" }],
   };
@@ -73,9 +78,12 @@ function setup() {
       isOwners: async (_slug, id) => id === "t-owner",
       isCommon: async (_slug, id) => id === "t-tidy",
       heard: async (_slug, id) => {
-        if (record.away) throw new Error("T3 is away");
+        record.asked += 1;
+        if (record.away || record.mute === id) throw new Error("T3 is away");
         return PEOPLES.has(id) ? record : null;
       },
+      answers: async () => !record.away,
+      now: () => new Date(Date.now() + record.later),
       routinesOf: async () => [
         { id: "scheduled-task:room", threadId: "t-room" },
         { id: "scheduled-task:own", threadId: "t-owner" },
@@ -558,6 +566,67 @@ test("with no answer from T3 the split waits, and nothing is taken for the owner
   await next.resume();
   assert.equal(next.phase("atlas"), "separate");
   assert.deepEqual(texts((await s.common.snapshot(s.bot)).entries), ["Invoices go to Ana by the 5th"]);
+});
+
+test("a try T3 didn't answer is shared, and answers the next minute at once; the owner's own asks again", async () => {
+  const s = await filled();
+  const own = s.open();
+  s.record.away = true;
+  await own.open(KEY, "atlas", "t-owner");
+  const all = await Promise.allSettled([
+    own.separate("atlas", ["Ana"]),
+    own.separate("atlas", ["Ana"]),
+    own.settled("atlas"),
+    own.steady("atlas", async () => {}),
+  ]);
+  assert.ok(all.every(({ status }) => status === "rejected"));
+  const once = s.record.asked;
+  await assert.rejects(own.separate("atlas", []));
+  assert.equal(s.record.asked, once, "one try for all of them, and none within the minute");
+  await assert.rejects(own.separate("atlas", [], { again: true }));
+  assert.equal(s.record.asked, once * 2, "but for who says to try again");
+  s.record.later = 60_000;
+  await assert.rejects(own.separate("atlas", []));
+  assert.equal(s.record.asked, once * 3);
+
+  // Meanwhile nothing has moved: the owner's own chat hears it all, and nobody else's any of it.
+  await own.open(KEY, "atlas", "t-owner");
+  const heard = (await own.atStart("atlas", KEY, "t-owner"))!;
+  assert.match(heard, /The accountant is Paulo[\s\S]*Invoices go to Ana/);
+  assert.equal(own.missed("t-owner"), false);
+  await own.open("d".repeat(64), "atlas", "t-room");
+  for (const key of ["d".repeat(64), "e".repeat(64), ""]) assert.equal(await own.atStart("atlas", key, "t-room"), null);
+  s.record.away = false;
+  await own.separate("atlas", [], { again: true });
+  assert.doesNotMatch((await own.atStart("atlas", KEY, "t-owner"))!, /Invoices go to Ana/, "from then on, its part");
+});
+
+test("one conversation T3 never tells about holds the split for some minutes, not for good", async () => {
+  const s = await filled();
+  PEOPLES.add("t-other");
+  try {
+    await s.remember("Said in the other room", "t-other");
+    const own = s.open();
+    s.record.mute = "t-other";
+    const minutes = async (from: number, to: number) => {
+      for (let at = from; at <= to; at++) {
+        s.record.later = at * 60_000;
+        await assert.rejects(own.separate("atlas", ["Ana"]), `after ${at} min`);
+      }
+    };
+    await minutes(0, 4);
+    // T3 away altogether is no word on that one.
+    s.record.away = true;
+    await minutes(5, 14);
+    s.record.away = false;
+    s.record.later = 15 * 60_000;
+    await own.separate("atlas", ["Ana"]);
+    assert.equal(own.phase("atlas"), "separate");
+    assert.deepEqual(texts((await s.common.snapshot(s.bot)).entries), ["Invoices go to Ana by the 5th"]);
+    assert.match(await own.snapshot("atlas"), /Said in the other room/, "the safe side");
+  } finally {
+    PEOPLES.delete("t-other");
+  }
 });
 
 test("in the bot's folder a routine's note stays only as Kinbot saved it", async () => {

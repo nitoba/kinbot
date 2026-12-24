@@ -3895,6 +3895,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
  * project's AGENTS.md, whose text is copied in when the override is the Bot's own file).
  */
 async function writeAdoptedInstructions(adoption: AdoptedBot, block: string) {
+  // A project from before a line was added to what git doesn't look at gets it too.
+  if (adoption.git) await writeExcludeBlock(adoption.path, adoption.slug, excludePatterns(adoption), { only: true });
   for (const name of [CLAUDE_FILE, CODEX_FILE]) {
     const entry = adoption.files.find((file) => file.path === name);
     if (!entry || entry.mode === "skipped") continue;

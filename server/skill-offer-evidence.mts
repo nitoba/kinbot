@@ -131,7 +131,15 @@ export function createOfferEvidence({
         continue;
       }
       outside.push(...context.outside.map(({ outside: kind, label }) => ({ kind, label })));
-      const messages = itemsOf(found).filter((item: Item) => item.type === "user_message" && !item.senderThreadId);
+      // A routine's run and another bot's message ask for nothing in the owner's name.
+      const scheduled = new Set((found.messages ?? []).filter((one) => one?.scheduledTaskId).map((one) => one.id));
+      const messages = itemsOf(found).filter(
+        (item: Item) =>
+          item.type === "user_message" &&
+          !item.senderThreadId &&
+          !item.scheduledTaskId &&
+          !scheduled.has(item.messageId ?? item.id),
+      );
       times += messages.length;
       const last = messages.at(-1);
       const at = String(last?.startedAt ?? last?.createdAt ?? last?.updatedAt ?? "");

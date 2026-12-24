@@ -667,12 +667,18 @@ test("each damaged file that started again is a row with what to do, and goes wi
   const keys = temp();
   const app = temp();
   const names = ["access.json", "push.json", "oauth-signins.json", ACTION_LOG_DB];
-  const others = ["private-chat-memory.json", "telemetry.json", "routine-triggers.json", "left-threads.json"];
+  const others = [
+    "private-chat-memory.json",
+    "telemetry.json",
+    "routine-triggers.json",
+    "left-threads.json",
+    "person-marks.json",
+  ];
   for (const name of names) writeFileSync(path.join(keys, `${name}.broken-1766500000000`), "x");
   for (const name of others) writeFileSync(path.join(app, `${name}.broken-1766500000000`), "x");
   const rows = () => foldersChecks({ keysDir: keys, lost: null, leftovers: [], setAside: setAsideFiles([keys, app]) });
-  assert.equal(rows().length, 8);
-  assert.equal(new Set(rows().map((row) => row.message)).size, 8);
+  assert.equal(rows().length, 9);
+  assert.equal(new Set(rows().map((row) => row.message)).size, 9);
   for (const row of rows()) {
     assert.ok(isCheckId(row.id) && row.id.startsWith("set-aside:"));
     assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [true, "guide", 2]);
@@ -681,7 +687,7 @@ test("each damaged file that started again is a row with what to do, and goes wi
     assert.equal(row.guide![1]!.includes(row.detail!), !keep, "the copy that keeps Kinbot careful isn't to be deleted");
   }
   rmSync(path.join(keys, "push.json.broken-1766500000000"));
-  assert.equal(rows().length, 7);
+  assert.equal(rows().length, 8);
 });
 
 test("the page's summary counts what isn't fine", () => {

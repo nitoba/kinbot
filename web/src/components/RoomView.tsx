@@ -70,6 +70,7 @@ import "../mobile-chat.css";
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what starting over does to the routines there
 import { t } from "../lib/i18n";
 import { lostWriter } from "../lib/kinbot/people/model";
+import { RoomOffers } from "./kinbot/SkillOfferCard";
 import { CallRequests } from "./kinbot/CallApprovalCard";
 import { openBotApps } from "../store";
 
@@ -601,6 +602,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           place={{ roomId: room.id }}
           onOpenAccess={openBotApps}
         />
+        {/* (section 51) What a bot offers here to learn: its owner's alone, no part of the room */}
+        <RoomOffers roomId={room.id} />
       </div>
       <RoomComposer
         roomId={room.id}

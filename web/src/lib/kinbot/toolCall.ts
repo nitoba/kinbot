@@ -341,6 +341,10 @@ function toolWords(name: string, server: string): CallWords {
           : "dash.tool.refresh";
     return { done: t(words), live: t(words), wants: t(words), stopped: t(words) };
   }
+  if (name === "skill_offer") {
+    const offered = t("offer.tool");
+    return { done: offered, live: offered, wants: offered, stopped: offered };
+  }
   if (name === "app_connect")
     return {
       done: t("appc.tool.done"),
@@ -421,9 +425,11 @@ function toolOf(item: TurnItem): CallDescription {
     target:
       (name.startsWith("self_change_")
         ? text(input?.name)
-        : name.startsWith("dashboard_")
-          ? ""
-          : mainArgument(input)) || null,
+        : name === "skill_offer"
+          ? text(input?.title)
+          : name.startsWith("dashboard_")
+            ? ""
+            : mainArgument(input)) || null,
     error: state === "failed" ? firstErrorLine(failure) : null,
     body: body(state === "failed" ? failure : ""),
   };

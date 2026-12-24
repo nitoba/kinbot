@@ -6,10 +6,20 @@ import { useApp } from "../store";
 import { SkillsNoBot, SkillsShell } from "./kinbot/SkillsShell"; // The Skills dialog, with the store (#120)
 import { isRemoteBot } from "../lib/kinbot/remoteBot";
 
-export function SkillsDialog({ onClose, initialQuery = "" }: { onClose: () => void; initialQuery?: string }) {
+export function SkillsDialog({
+  onClose,
+  initialQuery = "",
+  slug,
+}: {
+  onClose: () => void;
+  initialQuery?: string;
+  /** The bot whose skills these are, when it isn't the one open now. */
+  slug?: string;
+}) {
   // (#120) The bot open now, else the lead, else the first: the store needs a bot to add to, and Settings opens this with none selected.
   const bot = useApp(
     (s) =>
+      (slug ? s.bots[slug] : null) ??
       (s.selected ? s.bots[s.selected] : null) ??
       Object.values(s.bots).find((candidate) => candidate.primary) ??
       Object.values(s.bots)[0] ??

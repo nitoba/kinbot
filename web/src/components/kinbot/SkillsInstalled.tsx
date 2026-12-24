@@ -11,6 +11,7 @@ import type { ProviderSkill } from "../../lib/skillsApi";
 import { copyText } from "../../lib/t3";
 import { toast } from "../../store";
 import { Pill } from "../ui";
+import { SkillOfferSettings } from "./SkillOfferSettings";
 import { SkillIcon } from "./SkillIcon";
 import { SearchField } from "./SkillsParts";
 import { SkillRow } from "./Skills";
@@ -239,6 +240,7 @@ export function SkillsInstalled({
             </Pill>
           </p>
         )}
+        {!remote && !text && <SkillOfferSettings slug={slug} botName={botName} />}
         {(installed === null || provider === null) && !error && (
           <div className="shimmer-container flex flex-col gap-2" aria-hidden="true">
             {[0, 1, 2, 3].map((n) => (

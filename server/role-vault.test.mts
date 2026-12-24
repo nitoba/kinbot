@@ -33,7 +33,10 @@ async function setup() {
     items: () => vault.list(),
     typedBy: (id) => vault.typedBy(id),
     madeBy: (id) => vault.madeBy(id),
-    holdsEarlier: async (id) => (await vault.earlier()).has(id),
+    holdsOthers: async (id, personId) => {
+      const kept = (await vault.earlier()).get(id);
+      return kept !== undefined && kept.whose !== personId;
+    },
     itemOrg: (id) => itemOrg.get(id) ?? null,
     grant: (slug) => access.itemsFor(slug),
     setGrant: async (slug, id, on) => void (await (on ? access.add(slug, id) : access.take(slug, [id]))),
@@ -345,6 +348,28 @@ test("a login she made isn't deleted with a version of the owner's kept in it", 
   assert.equal((await call("ana", "DELETE", at)).body.code, "delete-not-yours");
   assert.equal((await call("server-owner", "POST", `${at}/earlier`, { back: false })).status, 200);
   assert.equal(await mayDelete(), true, "once the owner let it go");
+  assert.equal((await call("ana", "DELETE", at)).status, 200);
+});
+
+test("an import with the password there already is keeps the owner's version", async () => {
+  const { vault, ids } = await setup();
+  await vault.update(ids.bank, { password: HERS }, { by: "ana" });
+  await vault.importItems([
+    { type: "login", website: "https://bank.test", username: "u", password: HERS, hints: "conta 2" },
+  ]);
+  assert.equal((await vault.get(ids.bank))!.hints, "conta 2");
+  await vault.settleEarlier(ids.bank, true);
+  assert.equal((await vault.get(ids.bank, { reveal: true }))!.password, OLD);
+});
+
+test("who made a login deletes it when the version kept in it is their own", async () => {
+  const { kit, access, call } = await setup();
+  for (const who of ["ana", "bia"]) kit.give(who, VAULT);
+  const made = await call("ana", "POST", `/api/vault?org=${ORG_A}`, { type: "login", title: "nova", password: HERS });
+  const at = `/api/vault/${made.body.id}`;
+  await access.add("fin", made.body.id);
+  assert.equal((await call("bia", "PUT", at, { password: "bia's" })).status, 200);
+  assert.equal((await call("ana", "PUT", at, { password: HERS })).status, 200);
   assert.equal((await call("ana", "DELETE", at)).status, 200);
 });
 

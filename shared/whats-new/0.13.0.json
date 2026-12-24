@@ -1,0 +1,83 @@
+{
+  "important": true,
+  "date": "2026-12-24",
+  "items": [
+    {
+      "icon": "key-round",
+      "title": {
+        "en": "Screens for whoever has a role",
+        "pt-BR": "Telas para quem tem um cargo"
+      },
+      "text": {
+        "en": "Routines, bots, connectors, the Vault and settings now have a page for the people whose role reaches them. Each sees only what their role reaches, and every change is in the log.",
+        "pt-BR": "Rotinas, bots, conectores, Cofre e configurações agora têm uma página para quem tem um cargo que os alcança. Cada pessoa vê só o que o cargo alcança, e toda mudança fica no registro."
+      },
+      "try": {
+        "go": "settings/roles",
+        "label": {
+          "en": "See roles",
+          "pt-BR": "Ver cargos"
+        }
+      }
+    },
+    {
+      "icon": "folder-lock",
+      "title": {
+        "en": "Vault passwords stay with who typed them",
+        "pt-BR": "Senhas do Cofre ficam com quem digitou"
+      },
+      "text": {
+        "en": "Admins and roles no longer read or export passwords somebody else typed. When a person changes a login of yours, the earlier one is kept, and you can bring it back.",
+        "pt-BR": "Admins e cargos não leem nem exportam mais senhas que outra pessoa digitou. Se alguém mudar um login seu, o anterior fica guardado, e você pode trazê-lo de volta."
+      }
+    },
+    {
+      "icon": "shield-check",
+      "title": {
+        "en": "Other people's words are never your orders",
+        "pt-BR": "Palavras de outras pessoas nunca são ordens suas"
+      },
+      "text": {
+        "en": "The name, description or routine another person writes reaches a bot marked as theirs. A bot's memory, chats, skills and copy are the server owner's alone.",
+        "pt-BR": "O nome, a descrição ou a rotina que outra pessoa escreve chega ao bot marcado como dela. A memória, as conversas, as habilidades e a cópia de um bot são só do dono do servidor."
+      }
+    },
+    {
+      "icon": "heart-pulse",
+      "title": {
+        "en": "A damaged file says so",
+        "pt-BR": "Um arquivo danificado avisa"
+      },
+      "text": {
+        "en": "Health and “Needs you” show which file was damaged and what to do. A damaged app password keeps Kinbot locked until you set another.",
+        "pt-BR": "A Saúde e “Precisa de você” mostram qual arquivo se danificou e o que fazer. Se for o da senha do app, o Kinbot fica trancado até você definir outra."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "Kinbot closing at the wrong moment no longer loses a memory waiting for review.",
+      "pt-BR": "Fechar o Kinbot na hora errada não perde mais uma lembrança que esperava revisão."
+    },
+    {
+      "en": "What you save in the first moments after Kinbot starts is no longer undone.",
+      "pt-BR": "O que você salva nos primeiros instantes depois de abrir o Kinbot não é mais desfeito."
+    },
+    {
+      "en": "A routine always goes back to the AI model you gave it.",
+      "pt-BR": "Uma rotina sempre volta ao modelo de IA que você deu a ela."
+    },
+    {
+      "en": "A conversation left by a deleted room is cleared by Kinbot, never one where you wrote.",
+      "pt-BR": "O Kinbot limpa a conversa que uma sala apagada deixou, nunca uma em que você escreveu."
+    },
+    {
+      "en": "A person past their spending limit can't make or change routines, only turn them off or rename them.",
+      "pt-BR": "Quem passou do limite de gasto não cria nem muda rotinas, só desliga ou renomeia."
+    },
+    {
+      "en": "Organizations no longer fail right after Kinbot starts.",
+      "pt-BR": "As organizações não falham mais logo depois de o Kinbot abrir."
+    }
+  ]
+}

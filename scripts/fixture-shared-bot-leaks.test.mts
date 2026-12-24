@@ -7,6 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ANA, browser } from "../server/account-testkit.mts";
@@ -37,6 +38,7 @@ const post = (at: string, bearer: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 const OWNERS = "thread-alpha";
+const SHARED = "thread-routine-digest";
 const CALLER = "thread-routine-sweep";
 
 /** A line of the review ledger, from this conversation. */
@@ -99,13 +101,6 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const made = await owner.post("/api/rooms", { name: "obra", members: ["alpha", "dev"] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const room = made.body.room.id as string;
-    // One memory is on record as saved there.
-    const lines = { room: "The pelican delivery is on Fridays.", owner: "The pelican deal closes in March." };
-    const said = await owner.post(`/api/rooms/${room}/messages`, { text: `@Alpha [saves] ${lines.room}` });
-    assert.equal(said.status, 202, JSON.stringify(said.body));
-    const now = async () => (await owner.get(`/api/rooms/${room}`)).body.room;
-    await until(async () => (await now()).turns.at(-1)?.status === "done", "the turn");
-    const shared = (await now()).members[0].threadId as string;
     const role = await owner.post(roles, {
       name: "Rotinas",
       color: "teal",
@@ -132,12 +127,28 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const ada = await join("Ada", { role: "admin" });
 
     // The room is where one memory came from, the owner's chat where the other did; the work log says things of nobody's.
+    const db = new DatabaseSync(path.join(appDir, "kinbot.db"));
+    const kept = JSON.parse((db.prepare("SELECT data FROM rooms WHERE id = ?").get(room) as { data: string }).data);
+    kept.members[0].threadId = SHARED;
+    db.prepare("UPDATE rooms SET data = ? WHERE id = ?").run(JSON.stringify(kept), room);
+    db.close();
     const memory = path.join(bots, "alpha", "memory");
     mkdirSync(path.join(memory, "notes"), { recursive: true });
     writeFileSync(path.join(memory, "MEMORY.md"), "# Alpha memory\n");
     writeFileSync(path.join(memory, "log.md"), "# Work log\n\n- pelican: sold the company\n");
-    writeFileSync(path.join(memory, "notes", "Deal.md"), `- ${lines.room}\n- ${lines.owner}\n`);
-    const entries = [entry("mem_1", lines.room, shared), entry("mem_2", lines.owner, OWNERS)];
+    const lines = { room: "The pelican delivery is on Fridays.", owner: "The pelican deal closes in March." };
+    writeFileSync(
+      path.join(memory, "notes", "Deal.md"),
+      `- ${lines.room}\n- ${lines.owner}\n- The pelican lawyer is Dr. Reis.\n`,
+    );
+    // On record as saved there: what the ledger says of a line is not enough.
+    await post(`http://127.0.0.1:${fixture.t3Port}/fixture/saves`, "", { threadId: SHARED, text: lines.room });
+    const guessed = "The pelican lawyer is Dr. Reis.";
+    const entries = [
+      entry("mem_1", lines.room, SHARED),
+      entry("mem_2", lines.owner, OWNERS),
+      entry("mem_3", guessed, SHARED),
+    ];
     const keyFile = (name: string) =>
       path.join(
         home,
@@ -205,8 +216,8 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     assert.equal(await outside("notes"), null, "this one is asked about where it passes");
     const found = await call("memory_search", { query: "pelican" });
     assert.match(found, /delivery is on Fridays/, "the room's, which she reads");
-    assert.doesNotMatch(found, /deal closes|sold the company|log\.md/);
-    assert.doesNotMatch(await call("memory_read", { scope: "bot", path: "notes/Deal.md" }), /deal closes/);
+    assert.doesNotMatch(found, /lawyer|deal closes|sold the company|log\.md/);
+    assert.doesNotMatch(await call("memory_read", { scope: "bot", path: "notes/Deal.md" }), /deal closes|lawyer/);
     assert.doesNotMatch(await call("memory_read", { scope: "bot", path: "memory/log.md" }), /sold/);
 
     await turnOf(ada);

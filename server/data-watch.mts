@@ -27,6 +27,7 @@ import {
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { ownerLocale, tr } from "./owner-language.mts";
 import { runTask, type DataTask, type DataTaskResult } from "./data-worker.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import { backupsDir } from "./update-paths.mts";
 
@@ -167,15 +168,15 @@ export function createDataWatch({
   let loaded = false;
   let writes: Promise<unknown> = Promise.resolve();
 
-  async function load() {
-    if (loaded) return;
-    loaded = true;
+  const load = firstRead(() => loaded || null, readLog);
+  async function readLog(): Promise<boolean> {
     try {
       const parsed = JSON.parse(await fs.readFile(logFile, "utf8"));
       if (Array.isArray(parsed?.checkpoints)) entries = parsed.checkpoints.slice(-KEEP_LOG);
     } catch {
       /* no log yet, or one that can't be read: start a new one */
     }
+    return (loaded = true);
   }
 
   function remember(entry: CheckpointEntry) {

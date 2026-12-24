@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { fold } from "../shared/fold.mts";
 
@@ -312,22 +313,10 @@ export function createProjects({
 
   // (#145) One read of the file, shared by every caller that came before it ended. Two reads at once (the live stream's
   // hello and a save) each set `state`, and the one that ended last put back the board it had read over the save made meanwhile.
-  let loading: Promise<BoardState> | null = null;
-  function load(): Promise<BoardState> {
-    if (state) return Promise.resolve(state);
-    if (db) {
-      state = fromDatabase(db);
-      return Promise.resolve(state);
-    }
-    loading ??= readBoardFile().then(
-      (read) => (state = read),
-      (error) => {
-        loading = null;
-        throw error;
-      },
-    );
-    return loading;
-  }
+  const load = firstRead(
+    () => state ?? (db ? (state = fromDatabase(db)) : null),
+    async () => (state = await readBoardFile()),
+  );
 
   async function readBoardFile(): Promise<BoardState> {
     try {

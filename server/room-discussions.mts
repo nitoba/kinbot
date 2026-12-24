@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { MAX_MEMBERS, MAX_NAME, RoomsError, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
+import { firstRead } from "./first-read.mts";
 import { writeInside } from "./safe-write.mts";
 import { lastAttentionAt } from "../shared/room-attention.mts";
 import { channelHint, DISCUSSION_HINT } from "./room-preamble.mts";
@@ -325,8 +326,8 @@ export function createRoomDiscussions({
   /** Opening a discussion and removing a channel's discussions run one at a time per channel. */
   const channelQueues = new Map<string, Promise<unknown>>();
 
-  async function load(): Promise<RoomDiscussionsFile> {
-    if (cache) return cache;
+  const load = firstRead(() => cache, readStore);
+  async function readStore(): Promise<RoomDiscussionsFile> {
     let text: string | null = null;
     try {
       text = await fs.readFile(file, "utf8");

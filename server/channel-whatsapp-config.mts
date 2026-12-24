@@ -154,6 +154,7 @@ export function createWhatsAppConfig({
     if (!stored.sealed) return (secret = structuredClone(NO_SECRET));
     try {
       const opened = decrypt(await loadOrCreateKey(keyFile, { create: false }), stored.sealed) as unknown as Secret;
+      if (secret) return secret; // a new link made while the key was read: what this read found is the old one (#387)
       secret = {
         session: typeof opened.session === "string" ? opened.session : null,
         media: opened.media && typeof opened.media === "object" ? opened.media : {},
@@ -165,6 +166,7 @@ export function createWhatsAppConfig({
           : [],
       };
     } catch {
+      if (secret) return secret;
       unreadable = true;
       secret = structuredClone(NO_SECRET);
     }

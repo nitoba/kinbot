@@ -5,9 +5,12 @@ import type { ReserveView } from "../../../../shared/reserve.mts";
 import type { ThreadShell } from "../types.ts";
 
 type Waits = Pick<ReserveView, "threads"> | null | undefined;
-const kept = (view: Waits, thread: ThreadShell) => {
-  const waiting = view?.threads[thread.id]?.waiting;
-  return waiting && waiting.runId === thread.latestRunId ? waiting : null;
+/** `plan-wait`, `plan-ask`, or `interrupted` for one the person cancelled: they stopped it, and nothing went wrong. */
+const kept = (view: Waits, thread: ThreadShell): "plan-wait" | "plan-ask" | "interrupted" | null => {
+  const here = view?.threads[thread.id];
+  if (here?.waiting?.runId === thread.latestRunId) return here!.waiting!.unsure ? "plan-ask" : "plan-wait";
+  const last = here?.events.at(-1);
+  return last?.kind === "cancelled" && last.runId === thread.latestRunId ? "interrupted" : null;
 };
 
 /** The threads as the app shows them, or the same object when nothing changes. `ask`: what one that needs a person says. */
@@ -19,16 +22,14 @@ export function withWaits(threads: Record<string, ThreadShell>, view: Waits, ask
   };
   for (const id of Object.keys(view?.threads ?? {})) {
     const thread = threads[id];
-    const waiting = thread && kept(view, thread);
-    if (!waiting || (thread.status !== "failed" && !thread.planWait)) continue;
-    const status = waiting.unsure ? "plan-ask" : "plan-wait";
-    if (thread.status === status) continue;
+    const status = thread && kept(view, thread);
+    if (!status || (thread.status !== "failed" && !thread.planWait) || thread.status === status) continue;
     const was = thread.planWait ?? { error: thread.lastError ?? null, errorClass: thread.lastErrorClass ?? null };
     put({
       ...thread,
       status,
       activityRunStatus: thread.activityRunStatus ? status : thread.activityRunStatus,
-      lastError: waiting.unsure ? ask : null,
+      lastError: status === "plan-ask" ? ask : null,
       lastErrorClass: null,
       planWait: was,
     });
@@ -37,7 +38,7 @@ export function withWaits(threads: Record<string, ThreadShell>, view: Waits, ask
     if (!thread.planWait || kept(view, thread)) continue;
     const { planWait: was, ...rest } = thread;
     // T3 said something newer: only its own words stay. Otherwise it is what T3 had said, a stop.
-    const still = thread.status === "plan-wait" || thread.status === "plan-ask";
+    const still = ["plan-wait", "plan-ask", "interrupted"].includes(thread.status);
     put(
       still
         ? {

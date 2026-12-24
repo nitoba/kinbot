@@ -419,7 +419,7 @@ export type BuildInput = {
   /** The gateway was reached but the check failed (a 404, a 500): nothing is checked, and it isn't called "offline". */
   checkFailed?: boolean;
   /** (#423) Its AI plan stopped it: it went on in another run, or waits for the plan. */
-  plan?: "went" | "waits";
+  plan?: "went" | "waits" | "asks";
 };
 
 const FAILED = new Set(["failed", "interrupted", "cancelled", "canceled", "stopped", "aborted"]);
@@ -650,7 +650,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
 
   let tone: Tone;
   if (turnFailed) tone = "stopped";
-  else if (input.plan === "waits") tone = "unchecked";
+  else if (input.plan === "waits" || input.plan === "asks") tone = "unchecked";
   else if (checking && rows.some((row) => row.status === "pending")) tone = "checking";
   else if (looks > 0) tone = "look";
   else if (checkFailed) tone = "error";
@@ -679,7 +679,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
     summary,
     parts: parts.join(", "),
     tone,
-    badge: input.plan === "waits" ? t("reserve.waitLine") : badge[tone],
+    badge: input.plan === "waits" ? t("reserve.waitLine") : input.plan === "asks" ? t("reserve.askBadge") : badge[tone],
     looks,
     opensItself: tone === "look" || tone === "unchecked" || tone === "stopped",
     flagged,

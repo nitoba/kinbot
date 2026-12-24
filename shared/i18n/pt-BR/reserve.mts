@@ -158,6 +158,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.back.needsLimit": "O {model} agora é pago por uso e está sem limite.",
   "reserve.card.back.noMeter": "O {model} não diz quanto gasta enquanto responde, então o seu limite não seguraria.",
   "reserve.card.back.noCost": "Agora não dá para ver quanto o {model} já gastou no mês, então ele não é usado.",
+  "reserve.askBadge": "Confira",
+  "reserve.reply.asks": "{name} parou no meio de uma ação. Confira antes de continuar.",
   "reserve.phoneWait": "esperando o plano",
   "reserve.phoneLine": "no reserva, {model}",
   "reserve.room.on": "{names} {count, plural, one {está} other {estão}} no reserva",

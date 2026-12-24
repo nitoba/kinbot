@@ -207,7 +207,7 @@ function TurnBlock({
   const plan = useReserve((state) => {
     const here = state.view?.threads[threadId];
     if (!here || !run) return undefined;
-    if (here.waiting?.runId === run.id) return "waits" as const;
+    if (here.waiting?.runId === run.id) return here.waiting.unsure ? ("asks" as const) : ("waits" as const);
     return here.events.some((event) => "runId" in event && event.runId === run.id && event.kind !== "cancelled")
       ? ("went" as const)
       : undefined;

@@ -103,6 +103,12 @@ test("one that needs a person asks, and T3's own words come back when it is over
   assert.equal(withWaits(other, view(WAITS), ""), other, "another run's failure is a failure");
 });
 
+test("one the person cancelled was stopped by them: nothing went wrong", () => {
+  const cancelled = view(undefined, { events: [{ id: "wait:r1", kind: "cancelled", runId: "r1" }] });
+  const thread = withWaits({ main: shown(WAITS) }, cancelled, "").main!;
+  assert.deepEqual([thread.status, chatLive(thread).kind], ["interrupted", null]);
+});
+
 test("a limit the reserve deals with is said by its card alone", () => {
   assert.equal(limitTaken(view(undefined, { took: "r1" }), "main", "r1"), true);
   assert.equal(limitTaken(view(undefined, { took: "r1" }), "main", "r2"), false);
@@ -119,7 +125,7 @@ test("'What I did' of a half the plan stopped waits, or went on: nobody stopped 
     bases: [],
     root: "",
   };
-  const block = (plan?: "went" | "waits") =>
+  const block = (plan?: "went" | "waits" | "asks") =>
     buildBlock({
       evidence,
       answer: "",
@@ -132,6 +138,7 @@ test("'What I did' of a half the plan stopped waits, or went on: nobody stopped 
     } as never);
   assert.equal(block()?.tone, "stopped");
   assert.equal(block("waits")?.badge, "Esperando o plano");
+  assert.equal(block("asks")?.badge, "Confira");
   assert.notEqual(block("went")?.tone, "stopped");
 });
 

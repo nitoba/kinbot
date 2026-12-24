@@ -156,6 +156,8 @@ export const EN_RESERVE = {
   "reserve.card.back.needsLimit": "{model} is paid by use now and has no limit set.",
   "reserve.card.back.noMeter": "{model} doesn't say what it spends while it answers, so your limit wouldn't hold it.",
   "reserve.card.back.noCost": "What {model} spent this month can't be read now, so it isn't used.",
+  "reserve.askBadge": "Look at it",
+  "reserve.reply.asks": "{name} stopped in the middle of an action. Look at it before going on.",
   "reserve.phoneWait": "waiting for the plan",
   "reserve.phoneLine": "on the reserve, {model}",
   "reserve.room.on": "{names} {count, plural, one {is} other {are}} on the reserve",

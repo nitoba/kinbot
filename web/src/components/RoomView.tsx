@@ -197,16 +197,19 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           text: t("roomView.restarted"),
         });
       // (#423) One whose message is kept until its AI plan is back waits: the card above the composer says until when.
-      const kept = (run: { slug: string; runId?: string | null }) => {
+      const waitOf = (run: { slug: string; runId?: string | null }) => {
         const threadId = historyMembers.find((member) => member.slug === run.slug)?.threadId;
-        return !!threadId && !!run.runId && reserve?.threads[threadId]?.waiting?.runId === run.runId;
+        const waiting = threadId ? reserve?.threads[threadId]?.waiting : undefined;
+        return waiting && waiting.runId === run.runId ? waiting : undefined;
       };
+      const kept = (run: Parameters<typeof waitOf>[0]) => !!waitOf(run);
+      const asks = (run: Parameters<typeof waitOf>[0]) => !!waitOf(run)?.unsure;
       for (const run of (turn.runs ?? []).filter(kept))
         rows.push({
           kind: "event",
           id: `event:${turn.id}:plan:${run.runId}`,
           at: run.at ?? turn.at,
-          text: t("reserve.reply.waits", { name: nameOf(run.slug) }),
+          text: t(asks(run) ? "reserve.reply.asks" : "reserve.reply.waits", { name: nameOf(run.slug) }),
           tone: "warn",
         });
       const failedRuns = (turn.runs ?? []).filter((run) => run.status === "failed" && !kept(run));
@@ -444,7 +447,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               ) : row.kind === "event" ? (
                 <p
                   role="status"
-                  className={`room-event ${row.tone === "danger" ? "room-event-danger" : row.tone === "warn" ? "text-warn-text" : ""}`}
+                  className={`room-event ${row.tone === "danger" ? "room-event-danger" : row.tone === "warn" ? "room-event-warn" : ""}`}
                 >
                   {row.text}
                 </p>

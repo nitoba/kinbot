@@ -365,6 +365,7 @@ export function MemoryTwo({
             {notice && (
               <Said
                 notice={notice}
+                stale={stale}
                 name={name}
                 onClose={() => setNotice(null)}
                 onAgain={(again) => void move(again.entries, again.to, { again: again.kind === "unknown" })}
@@ -625,12 +626,15 @@ function More({ left, older = false, onMore }: { left: number; older?: boolean; 
 /** What came of a change of sides. */
 function Said({
   notice,
+  stale,
   name,
   onClose,
   onUndo,
   onAgain,
 }: {
   notice: Notice;
+  /** Kinbot doesn't answer: the card above says so and has the button to try again. */
+  stale: boolean;
   name: string;
   onClose: () => void;
   onUndo: (notice: Extract<Notice, { kind: "did" }>) => void;
@@ -665,9 +669,11 @@ function Said({
               : "memTwo.failed.mine",
         )}
         actions={
-          <Pill variant="tonal" onClick={() => onAgain(notice)}>
-            {t("words.tryAgain")}
-          </Pill>
+          notice.kind === "unknown" && stale ? undefined : (
+            <Pill variant="tonal" onClick={() => onAgain(notice)}>
+              {t("words.tryAgain")}
+            </Pill>
+          )
         }
       >
         {t(
@@ -676,7 +682,8 @@ function Said({
             : notice.to === "common"
               ? "memTwo.failed.common.body"
               : "memTwo.failed.mine.body",
-        )}
+          { quote: notice.entries.length === 1 ? quoted(notice.entries[0]!.text) : "" },
+        ).trim()}
       </StateCard>
     );
   const { entries, to } = notice;

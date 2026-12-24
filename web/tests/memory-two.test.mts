@@ -97,11 +97,13 @@ let root: any,
   calls: string[],
   fail: string,
   elsewhere: boolean,
-  lost: boolean;
+  lost: boolean,
+  away: string[];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
   fail = "";
   elsewhere = lost = false;
+  away = [];
   calls = [];
   lines = [
     line("a", "The accountant is Paulo.", "mine", { kind: "chat", label: "Contracts", threadId: "t-1" }),
@@ -120,7 +122,8 @@ beforeEach(() => {
     if (path.endsWith("/memory/review")) {
       const stats = { remembered: lines.length, writtenByYou: 0, pending: 0, lastAt: null };
       const settings = { mode: "auto", showInChat: true };
-      return json({ settings, entries: lines, stats, revision: calls.length + 1, ...(split ? { split } : {}) });
+      const more = { ...(split ? { split } : {}), ...(away.length ? { elsewhere: away } : {}) };
+      return json({ settings, entries: lines, stats, revision: calls.length + 1, ...more });
     }
     if (path.endsWith("/memory/entries")) {
       if (body.text.startsWith("ghp_")) return json({ error: "secret", code: "secret", found: "••••••••" }, 400);
@@ -232,12 +235,29 @@ test("when the answer to a move is lost, who knows is said only after looking", 
   fail = "/";
   await click(button("Make common"));
   await click(button("Make common", dialog()!));
-  assert.match(words(), /I don't know if it changed/);
+  assert.match(words(), /I don't know if it changed ?“The accountant is Paulo\.” I couldn't check/);
+  const again = [...host.querySelectorAll("button")].filter((one) => one.textContent === "Try again");
+  assert.equal(again.length, 1, "one thing to do about it, not two");
   assert.doesNotMatch(words(), /Still only with you|Nobody else/);
   fail = "";
   lost = false;
   await click(button("Try again"));
   assert.match(words(), /It is common now/);
+});
+
+test("a bot whose memory another computer keeps says so, and keeps the page it had", async () => {
+  split = null;
+  away = ["Air M5"];
+  await render();
+  assert.match(words(), /Atlas's memory is kept separately on Air M5 ?Other people talk to Atlas there/);
+  assert.ok(!host.querySelector(".mem2"));
+});
+
+test("the split says what stayed common by what is on record", async () => {
+  split.card = true;
+  await render();
+  assert.match(words(), /They were saved in rooms with other people/);
+  assert.match(words(), /no telling where from/);
 });
 
 test("who will know is said whole, and an e-mail isn't cut in two", async () => {

@@ -7,6 +7,7 @@ import {
   BrainIcon,
   CheckIcon,
   ChevronRightIcon,
+  LaptopIcon,
   PlusIcon,
   SearchIcon,
   SearchXIcon,
@@ -33,7 +34,8 @@ import { AboutYou, HowItWorks, KeepButton, KeepCard, MemoryHero, WaitingList } f
 import { MemoryRecent, type Ghost, type RowOps } from "./MemoryRecent";
 import { MemorySettingsSheet } from "./MemorySettingsSheet";
 import { MemoryTwo, type Toolbar } from "./MemoryTwo";
-import { t } from "../../lib/i18n";
+import { StateCard } from "./MemoryTwoParts";
+import { fmt, t } from "../../lib/i18n";
 
 const NARROW_PX = 640;
 
@@ -491,6 +493,14 @@ function MemoryViewFor({
         <div className="kin-mr-grid">
           <div className="kin-mr-main flex min-w-0 flex-col gap-3.5">
             {!narrow && <MemoryHero bot={bot} stats={review.stats} mode={mode} onSettings={() => setSheet(true)} />}
+            {!!review.elsewhere?.length && (
+              <StateCard
+                icon={LaptopIcon}
+                title={t("memTwo.elsewhere", { name: bot.name, computers: fmt.list(review.elsewhere) })}
+              >
+                {t("memTwo.elsewhere.body", { name: bot.name })}
+              </StateCard>
+            )}
             <p className="text-[12.5px] leading-[18px] text-pretty text-muted">{t("memory.shown.one")}</p>
             {stale && (
               <div

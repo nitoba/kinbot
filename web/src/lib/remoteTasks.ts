@@ -1,6 +1,7 @@
 // Routines from every machine in one list. A routine on a paired machine carries that machine's
 // `environmentId`, so its calls go to the T3 that owns it; this machine's own routines carry none.
 import { withoutTriggerTail } from "../../../shared/routine-triggers.mts";
+import { withoutRoutineFrame } from "../../../shared/prompt-words.mts";
 import type { ScheduledTask } from "./types";
 
 /**
@@ -33,11 +34,13 @@ export function mergeTasks(
 
 /**
  * A routine as the list keeps it: tagged with its machine, or with no tag at all when it is this one's, and with the person's own words
- * alone (Kinbot adds a line for the bot to one it starts).
+ * alone (Kinbot adds a line for the bot to one it starts, and one over a routine somebody else wrote: `framed` keeps that whole).
  */
 export function tagTask<T extends ScheduledTask>(given: T, environmentId: string | undefined): T {
-  const prompt = withoutTriggerTail(given.prompt ?? "");
-  const task = prompt === (given.prompt ?? "") ? given : { ...given, prompt };
+  const whole = withoutTriggerTail(given.prompt ?? "");
+  const prompt = withoutRoutineFrame(whole);
+  const task =
+    prompt === (given.prompt ?? "") ? given : { ...given, prompt, ...(prompt === whole ? {} : { framed: whole }) };
   if (environmentId) return task.environmentId === environmentId ? task : { ...task, environmentId };
   if (task.environmentId === undefined) return task;
   const { environmentId: _other, ...own } = task;

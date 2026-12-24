@@ -376,6 +376,8 @@ export type ScheduledTask = {
   environmentId?: string;
   title: string;
   prompt: string;
+  /** What T3 keeps as the prompt, when somebody of the organization wrote it: the line that says so, then `prompt`. Kinbot adds it. */
+  framed?: string;
   enabled: boolean;
   schedule:
     | { type: "interval"; everyMs: number }

@@ -25,7 +25,7 @@ type World = Awaited<ReturnType<typeof world>>;
 async function world(
   t: TestContext,
   settings: Partial<ReserveSettings> = {},
-  over: { inRoom?: boolean; isolated?: boolean } = {},
+  over: { inRoom?: boolean; covered?: string[]; people?: string[]; startsOver?: () => boolean } = {},
 ) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-reserve-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -83,7 +83,9 @@ async function world(
       refreshLimits: async () => {},
       ownerOf: async (projectId) => (projectId === "p" ? { slug: "atlas" } : null),
       verdict: async () => ({ ok: true }),
-      isolated: () => over.isolated ?? false,
+      covered: () => over.covered ?? null,
+      withPeople: async (_slug, threadId) => over.people?.includes(threadId) ?? false,
+      startsOver: async () => over.startsOver?.() ?? false,
       dispatch: async (command) => {
         const sent = command as Record<string, any>;
         if (t3.refuse === sent.type) throw new Error("T3 said no");
@@ -413,7 +415,7 @@ test("paid by use: only with an accepted limit, never past it, never with an unk
 });
 
 test("isolated bots stay on Claude", async (t) => {
-  const w = await world(t, {}, { isolated: true });
+  const w = await world(t, {}, { covered: ["claude"] });
   w.plan("claude", 100);
   assert.deepEqual(await w.ask(), OPUS);
   await w.ask();
@@ -785,4 +787,45 @@ test("what is made from a conversation on its reserve isn't left there: a side c
   assert.deepEqual(await w.ask("side"), GPT);
   w.pass(3 * HOUR);
   assert.deepEqual(await w.ask("side"), OPUS);
+});
+
+test("isolated: another Claude account its wrapper isn't on is refused as much as another provider", async (t) => {
+  const over = { covered: ["claude"] };
+  const w = await world(t, { plans: { claude: { model: { instanceId: "work", model: "opus" } } } }, over);
+  w.plans.work = { ...w.plans.claude!, instanceId: "work", usageLimits: { windows: [w.window(10)] } };
+  w.plan("claude", 95);
+  assert.deepEqual(await w.ask(), OPUS);
+  over.covered.push("work");
+  assert.equal((await w.ask()).instanceId, "work");
+});
+
+test("people are never answered on a reserve the isolation doesn't cover, not even when T3 refuses the way back", async (t) => {
+  const over: { covered?: string[]; people: string[] } = { people: ["t1"] };
+  const w = await world(t, {}, over);
+  w.plan("claude", 95);
+  await w.ask();
+  await w.add("mine");
+  await w.ask("mine");
+  over.covered = ["claude"]; // the owner turns the isolation on
+  w.t3.refuse = "thread.model-selection.set";
+  await assert.rejects(w.ask(), { status: 409 });
+  await w.ask("mine");
+  w.t3.refuse = null;
+  assert.deepEqual(await w.ask(), OPUS);
+});
+
+test("a conversation that has to start over never goes on from what was said there: not now, nor kept", async (t) => {
+  let over = true;
+  const w = await world(t, { at: 100 }, { startsOver: () => over });
+  await w.stops();
+  assert.equal(w.t3.sent.size, 0);
+  over = false;
+  w.plan("codex", 100, START + 3 * HOUR);
+  await w.stops("r2");
+  assert.ok((await w.reserve.view()).threads.t1?.waiting);
+  over = true; // somebody joined while it waited
+  await w.tick(4 * HOUR);
+  assert.equal(w.t3.sent.size, 0);
+  assert.deepEqual((await w.store.state()).kept, {});
+  assert.deepEqual(await kinds(w), []);
 });

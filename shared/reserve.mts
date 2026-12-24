@@ -195,7 +195,12 @@ export function modelName(providers: readonly PlanProvider[], selection: ModelSe
   return model?.shortName ?? model?.name ?? selection.model;
 }
 
-/** Why a reserve can't be used. `isolation`: bots are isolated, and that covers only Claude. */
+/**
+ * The accounts the bots' isolation covers, by instance id; null while bots aren't isolated. It covers only Claude, and of Claude's
+ * accounts only those its wrapper is on.
+ */
+export type Covered = readonly string[] | null;
+/** Why a reserve can't be used. `isolation`: bots are isolated, and that doesn't cover the account. */
 export type ReserveProblem =
   "same-model" | "not-allowed" | "gone" | "sign-in" | "isolation" | "other-company" | "needs-limit" | "no-price";
 
@@ -204,13 +209,19 @@ export function choiceProblem(
   from: PlanProvider | undefined,
   choice: ReserveChoice,
   providers: readonly PlanProvider[],
-  isolated: boolean,
+  covered: Covered,
 ): ReserveProblem | null {
   const to = providers.find((provider) => provider.instanceId === choice.model.instanceId);
   if (!to || to.enabled === false || to.installed === false) return "gone";
   if (to.models?.length && !to.models.some((model) => model.slug === choice.model.model)) return "gone";
   if (to.auth?.status === "unauthenticated") return "sign-in";
-  if (isolated && to.driver !== "claudeAgent" && from?.driver !== to.driver) return "isolation";
+  // From an account that isn't covered to another of the same kind, the bot is held no less than before.
+  if (
+    covered &&
+    !covered.includes(to.instanceId) &&
+    (!from || covered.includes(from.instanceId) || from.driver !== to.driver)
+  )
+    return "isolation";
   return null;
 }
 
@@ -250,7 +261,7 @@ export type ReserveRun = {
 };
 export type ReserveView = {
   settings: ReserveSettings;
-  isolated: boolean;
+  covered: Covered;
   threads: Record<string, ReserveThread>;
   runs: ReserveRun[];
 };

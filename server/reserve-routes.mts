@@ -34,7 +34,7 @@ const WORDS: Record<ReserveProblem, string> = {
   "not-allowed": "The bot may not use that model.",
   gone: "That model isn't available.",
   "sign-in": "That account asks you to sign in again.",
-  isolation: "Your bots are isolated, and that covers only Claude.",
+  isolation: "Your bots are isolated, and that doesn't cover this account.",
   "other-company": "The conversations would also go to another company. Accept it first.",
   "needs-limit": "That account is paid by use. Set a limit a month first.",
   "no-price": "What that model costs isn't known yet, so a limit couldn't hold it.",

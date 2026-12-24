@@ -2020,11 +2020,13 @@ const reserve = createReserve({
     return bot ? { slug: bot.slug, adopted: !!bot.adopted, mainThreadId: bot.mainThreadId ?? null } : null;
   },
   verdict: (slug, selection) => modelGuard.verdictFor(slug, selection),
-  isolated: () => isolationEnabled(dataRoot),
+  covered: () => isolatedInstances(dataRoot),
+  withPeople: async (slug, threadId) => (await whoseConversation(slug, threadId)) !== "owner",
+  startsOver: (slug, threadId) => startsOver.needs(slug, threadId), // what a room or a chat may not hear never goes on in it
   dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  withAccess: (slug, threadId, send) => withThreadAccess(slug, threadId, send),
   setTaskModel: (taskId, model) => modelGuard.setTaskModel(taskId, model),
   pins: {
     get: async (taskId) => (await routineModelPins.get())[taskId]?.modelSelection ?? null,

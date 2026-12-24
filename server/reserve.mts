@@ -29,6 +29,7 @@ import {
   renewed,
   sameChoice,
   type BackWhy,
+  type Covered,
   type PlanProvider,
   type PlanReading,
   type ReserveChoice,
@@ -108,8 +109,14 @@ export type ReserveDeps = {
   ownerOf: (projectId: string) => Promise<ReserveOwner | null>;
   /** Whether a bot may run on a model: on, not hidden, and of its organization's accounts. */
   verdict: (slug: string, selection: ModelSelection) => Promise<ModelVerdict>;
-  /** Bots are isolated, which covers only Claude. */
-  isolated: () => boolean;
+  covered: () => Covered;
+  /** Whether a conversation has anybody in it but the server's owner, or that can't be told. */
+  withPeople?: (slug: string, threadId: string) => Promise<boolean>;
+  /**
+   * Whether a conversation still holds what the ones in it may not hear (a bot's memory from before it was put in two parts,
+   * own-memory.mts): it starts over at its next message, so nothing goes on from what was said there.
+   */
+  startsOver?: (slug: string, threadId: string) => Promise<boolean>;
   dispatch: (command: object) => Promise<unknown>;
   projection: (threadId: string) => Promise<StoppedProjection | null>;
   /** Sends into a bot's conversation with its access level acknowledged first. */
@@ -189,12 +196,19 @@ export function createReserve(deps: ReserveDeps) {
     return readPlan(provider, selection.model, at, now(), state.seen[seenKey(selection)]);
   }
 
-  async function usable(bot: string, from: ModelSelection, choice: ReserveChoice): Promise<Usable> {
+  /** Whether people would be answered on an account the isolation doesn't cover. With no isolation at all, no bot answers them. */
+  const openToPeople = async (bot: string, threadId: string, instanceId: string) =>
+    deps.covered()?.includes(instanceId) === false &&
+    (await (deps.withPeople?.(bot, threadId) ?? Promise.resolve(false)).catch(() => true));
+
+  async function usable(bot: string, from: ModelSelection, choice: ReserveChoice, threadId?: string): Promise<Usable> {
     if (sameModel(from, choice.model)) return { ok: false, problem: "same-model" };
     const all = await providers();
     const find = (id: string) => all.find((entry) => entry.instanceId === id);
-    const problem = choiceProblem(find(from.instanceId), choice, all, deps.isolated());
+    const problem = choiceProblem(find(from.instanceId), choice, all, deps.covered());
     if (problem) return { ok: false, problem };
+    if (threadId && (await openToPeople(bot, threadId, choice.model.instanceId)))
+      return { ok: false, problem: "isolation" };
     if (!(await deps.verdict(bot, choice.model)).ok) return { ok: false, problem: "not-allowed" };
     const plan = await reading(choice.model);
     if (paidByUse(find(choice.model.instanceId)!)) {
@@ -357,7 +371,7 @@ export function createReserve(deps: ReserveDeps) {
       if (over)
         await comeBack(thread, move, choice ? "renewed" : "off", !!choice && !sameChoice({ model: move.to }, choice));
       else {
-        const still = await usable(owner.slug, from, choice);
+        const still = await usable(owner.slug, from, choice, thread.id);
         if (still.ok) return;
         // The reserve ran out (its plan, or the money accepted for it): what is left of the plan is used, never a third model.
         await comeBack(thread, move, "reserve-out");
@@ -366,7 +380,7 @@ export function createReserve(deps: ReserveDeps) {
       }
     }
     if (!choice || !nearEnd(plan, settings.at) || (state.held[thread.id] && !plan.out)) return;
-    const can = await usable(owner.slug, from, choice);
+    const can = await usable(owner.slug, from, choice, thread.id);
     if (can.ok)
       await go(
         thread,
@@ -426,6 +440,8 @@ export function createReserve(deps: ReserveDeps) {
       await deps.withAccess(bot, thread.id, async () => {
         // Somebody wrote again, or took it back, while it waited for the bot's queue: it isn't sent after that.
         if ((await store.state()).kept[threadId]?.runId !== runId) return;
+        // Kept for hours, it may be read by people who weren't there: what it would go on from isn't theirs to hear.
+        if (await mustStartOver(bot, threadId)) return forget(threadId, runId);
         await deps.dispatch({
           commandId: id,
           type: "message.dispatch",
@@ -483,6 +499,9 @@ export function createReserve(deps: ReserveDeps) {
     changed();
   }
 
+  const mustStartOver = async (slug: string, threadId: string) =>
+    (await deps.startsOver?.(slug, threadId).catch(() => true)) ?? false;
+
   type Outcome = "go" | "wait" | "none";
   /**
    * A plan (or the reserve's) stopped an answer: the conversation is put where it can go on, or its message is kept. Under its
@@ -510,6 +529,7 @@ export function createReserve(deps: ReserveDeps) {
     const projection = await deps.projection(thread.id);
     const routine = routineOf(projection, runId);
     if (routine && deps.personsRoutine?.(routine)) return "none";
+    if (await mustStartOver(owner.slug, thread.id)) return "none";
     await takeOverFromT3(thread, runId);
     const work = await workOf(thread.id, projection, runId);
     const plan = await reading(from);
@@ -523,7 +543,7 @@ export function createReserve(deps: ReserveDeps) {
         (error) => (swallow(thread.id)(error), "none" as const),
       );
     } else if (!move && choice) {
-      const can = await usable(owner.slug, from, choice);
+      const can = await usable(owner.slug, from, choice, thread.id);
       if (can.ok && (await go(thread, owner.slug, from, choice, { kind: "stopped" }, plan, runId))) place = "here";
       else if (!can.ok && can.problem !== "out" && can.problem !== "same-model")
         await tellProblem(thread.id, from, choice, can.problem);
@@ -546,6 +566,15 @@ export function createReserve(deps: ReserveDeps) {
     return "wait";
   }
 
+  /** A kept message that won't be sent any more, and its card. */
+  const forget = (threadId: string, runId: string) =>
+    store
+      .change((saved) => {
+        delete saved.kept[threadId];
+        saved.events[threadId] = (saved.events[threadId] ?? []).filter((entry) => entry.id !== `wait:${runId}`);
+      })
+      .then(changed);
+
   /** A kept message is sent when the plan or the reserve can answer it. Under its queue. */
   async function release(threadId: string): Promise<Send | void> {
     const state = await store.state();
@@ -554,11 +583,7 @@ export function createReserve(deps: ReserveDeps) {
     if (!kept || !thread || busy(thread)) return;
     if (thread.latestRunId && thread.latestRunId !== kept.runId) {
       // Somebody wrote again, or it already went on: the kept message is part of that conversation now.
-      await store.change((saved) => {
-        delete saved.kept[threadId];
-        saved.events[threadId] = (saved.events[threadId] ?? []).filter((entry) => entry.id !== `wait:${kept.runId}`);
-      });
-      return changed();
+      return forget(threadId, kept.runId);
     }
     if (kept.unsure) return; // a person says it goes on
     const settings = await store.settings();
@@ -569,7 +594,7 @@ export function createReserve(deps: ReserveDeps) {
       if (move) await comeBack(thread, move, "renewed");
     } else {
       const choice = ruleFor(settings, kept.bot, from);
-      if (!choice || !(await usable(kept.bot, from, choice)).ok) return;
+      if (!choice || !(await usable(kept.bot, from, choice, threadId)).ok) return;
       if (!move && !(await go(thread, kept.bot, from, choice, { kind: "stopped" }, await reading(from), kept.runId)))
         return;
     }
@@ -938,13 +963,21 @@ export function createReserve(deps: ReserveDeps) {
         }
       })().catch(swallow("routines"));
     },
-    /** Before a message goes to a conversation. Never fails a send: the conversation answers on the model it has. */
+    /**
+     * Before a message goes to a conversation. It answers on the model it has when this fails, but for one: people's, on a reserve
+     * the isolation doesn't cover (it was turned on meanwhile) that couldn't go back. That message isn't sent.
+     */
     async beforeAnswer(threadId: string) {
       if (sending.has(threadId)) return;
       await serial(threadId, async () => {
         const thread = threads.get(threadId) ?? (await justMade(threadId));
         if (thread) await settle(thread);
       }).catch(swallow(threadId));
+      const move = (await store.state()).moves[threadId];
+      if (move && (await openToPeople(move.bot, threadId, move.to.instanceId)))
+        throw Object.assign(new Error("This bot can't answer people right now. Try again in a moment."), {
+          status: 409,
+        });
     },
     /** Before a routine starts by hand or by an event. */
     async beforeRoutine(taskId: string) {
@@ -1041,7 +1074,7 @@ export function createReserve(deps: ReserveDeps) {
     async problemOf(fromInstance: string | null, choice: ReserveChoice): Promise<ReserveProblem | null> {
       const all = await providers();
       const from = all.find((entry) => entry.instanceId === fromInstance);
-      return choiceProblem(from, choice, all, deps.isolated());
+      return choiceProblem(from, choice, all, deps.covered());
     },
     providers,
     /** The conversations on their reserve now, for who reads a room and doesn't look after Kinbot. */
@@ -1091,7 +1124,7 @@ export function createReserve(deps: ReserveDeps) {
             : {}),
         };
       }
-      return { settings, isolated: deps.isolated(), threads: out, runs: state.runs };
+      return { settings, covered: deps.covered(), threads: out, runs: state.runs };
     },
     /** Every half minute: plans read again, routines near their time moved, kept messages sent. */
     async tick() {

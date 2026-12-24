@@ -28,10 +28,11 @@ import {
   type BwrapStatus,
   type IsolationPlan,
   type T3Relay,
+  ownMemoryCommand,
   relayStep,
 } from "./isolation.mts";
 import { claudeFolderStep } from "./own-files.mts";
-import { peopleSettings } from "./people-lock.mts";
+import { ownSettings, peopleSettings } from "./people-lock.mts";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** The profile a wrapper runs its sessions in, beside it in `bin/` (read-only in every session). */
@@ -62,9 +63,17 @@ export const wrapperStatus = (platform: NodeJS.Platform = process.platform): Bwr
 export function renderPlatformWrapper(
   platform: NodeJS.Platform,
   args: { bwrap: string; claude: string; plan: IsolationPlan; relay?: T3Relay; name: string; binDir: string },
-): { script: string; profile?: string; people?: string } {
-  if (platform !== "darwin")
-    return { script: renderWrapper(args), people: peopleSettings(canonicalPath(args.plan.botsRoot)) };
+): { script: string; profile?: string; people?: string; own?: string } {
+  if (platform !== "darwin") {
+    const { relay, binDir } = args;
+    const botsRoot = canonicalPath(args.plan.botsRoot);
+    return {
+      script: renderWrapper(args),
+      people: peopleSettings(botsRoot),
+      // Without the relay no conversation has a key to ask with.
+      ...(relay ? { own: ownSettings(botsRoot, (file) => ownMemoryCommand(relay.runtime, binDir, file)) } : {}),
+    };
+  }
   const profile = macProfile(args.plan);
   return {
     script: renderMacWrapper(

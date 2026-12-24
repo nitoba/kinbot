@@ -190,6 +190,8 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   // Avisos, na folha e no resultado
   "org.move.note.chats": "As conversas ficam no T3 Code do perfil. Os bots chegam com conversas novas.",
   "org.move.note.room-history": "As salas chegam vazias: as conversas delas ficam no T3 Code do perfil.",
+  "org.move.note.own-memory":
+    "O que {name} lembra só com você fica no perfil. Se quiser levar, junte antes a memória dele na aba Memória.",
   "org.move.note.adopted": "{name} trabalha numa pasta de projeto sua, então fica com o perfil.",
   "org.move.note.other-machine": "{name} mora em outra máquina, então fica com o perfil.",
   "org.move.note.unreadable-bot": "O arquivo de {name} não pôde ser lido, então ele fica com o perfil.",

@@ -231,3 +231,17 @@ function describeCause(cause: RpcValue): string {
 }
 
 export { randomUUID };
+
+// By the error class names (`name` or `_tag`) T3 keeps in the wire cause, never its message text.
+export const causeHas = (error: unknown, names: string[]) => {
+  const seen = new Set<unknown>();
+  const has = (value: unknown): boolean => {
+    if (!value || typeof value !== "object" || seen.has(value)) return false;
+    seen.add(value);
+    const { name, _tag } = value as { name?: unknown; _tag?: unknown };
+    return names.includes(name as string) || names.includes(_tag as string) || Object.values(value).some(has);
+  };
+  return has((error as { cause?: unknown })?.cause);
+};
+// T3 answers this for a thread that was never created and for one that was deleted (it hides deleted threads).
+export const threadNotFound = (error: unknown) => causeHas(error, ["ProjectionStoreThreadNotFoundError"]);

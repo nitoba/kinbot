@@ -26,17 +26,25 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
-import { renderAgentsMd, mergeManaged, type BotIsolation, type TemplateSettings } from "./bot-template.mts";
+import {
+  renderAgentsMd,
+  memoryIs,
+  mergeManaged,
+  onlyOwnMemory,
+  type BotIsolation,
+  type TemplateSettings,
+} from "./bot-template.mts";
 import {
   listMemoryNotes,
   readMemoryNote,
   memorySignature,
   readMemoryFiles,
   readSnapshot,
+  renderMemoryBlock,
   saveMemoryFile,
   type MemorySnapshot,
 } from "./memory.mts";
-import { memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
+import { MEMORY_TIDY_TITLE, memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
 import {
   ADOPTED_INSTRUCTIONS,
   instructionTextError,
@@ -96,6 +104,7 @@ import { useBotGitSandbox } from "./git-sandbox.mts";
 import {
   activeEnvironmentOf,
   buildContextSnapshot,
+  CONTEXT_SNAPSHOT_FILE,
   executeBotFailover,
   pickFailoverTarget,
   writeContextSnapshot,
@@ -303,9 +312,10 @@ import { adoptedMayJoin, linkConnections, serverScope } from "./organization-con
 import { parseModelSelection } from "../shared/model.mts";
 import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import type { McpOrgScope } from "./routes/mcp.mts";
-import { requestClass, t3Socket } from "./route-classes.mts";
+import { requestClass, SUBJECT_PATHS, t3Socket } from "./route-classes.mts";
 import {
   createGate,
+  askedByOwner,
   gatePrincipalOf,
   gateScopeOf,
   chatsInScope,
@@ -344,7 +354,7 @@ import { createRoleVault } from "./role-vault.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
-import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
+import { createGuestReads, guestReadRefusal, keptSince } from "./guest-reads.mts"; // which conversations a bot reads for a person
 import {
   createGuestToolGuard,
   EXECUTOR_NEED,
@@ -507,6 +517,7 @@ import { createSkillOffers } from "./skill-offers.mts"; // (section 51) A bot of
 import { createOfferEvidence } from "./skill-offer-evidence.mts";
 import { createOfferSkills } from "./skill-offer-skills.mts";
 import { createSkillOfferTools } from "./skill-offer-mcp.mts";
+import { createOfferParts } from "./skill-offer-parts.mts";
 import { createSkillOfferRoutes } from "./routes/skill-offers.mts";
 import { createSkillsRunner } from "./skills-runner.mts"; // (#120) The skills store
 import { createSkillsCatalog } from "./skills-catalog.mts";
@@ -521,8 +532,16 @@ import { createProviderAccounts } from "./provider-accounts.mts";
 import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
+import { createMemoryLedger } from "./memory-ledger.mts";
+import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
+import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
+import { createMemorySide, createOwnMemoryWire, routinesFrom } from "./own-memory-wire.mts";
+import { createMemoryElsewhere, forOthers } from "./own-memory-elsewhere.mts";
+import { CONVERSATION_KEY } from "./people-lock.mts";
+import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
+import type { MemoryReader } from "../shared/memory-review.mts";
 import { createMemoryReview, type MemoryLimits } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
-import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS, recordOf, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
 import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
@@ -1348,7 +1367,20 @@ if (!botMcpToken) {
   await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // Never through a link
   await settleKeysAgain();
 }
+/** The computers of the cluster that keep a bot's memory to themselves, as they last said. */
+const memoryElsewhere = createMemoryElsewhere({
+  file: path.join(appDir, "machines", "memory-elsewhere.json"),
+  changed: (slug) => events.emit("memory", { slug, action: "synced" }),
+});
 const nodeSync = createNodeSync({
+  apart: (slug) => ownMemory.kept(slug),
+  // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.
+  offer: async (slug, text) => {
+    const bot = ownMemory.phase(slug) === "separate" ? await getBot(slug) : null;
+    const common = bot && !(await ownPartInFile(bot)) ? renderMemoryBlock(await judgedSnapshot(bot)) : null;
+    return forOthers(text, common);
+  },
+  onApart: (peer, slugs) => memoryElsewhere.heard(peer, slugs),
   botsRoot: cfg.botsRoot,
   appDir,
   vaultFile: cfg.vaultFile,
@@ -1797,9 +1829,11 @@ const botNames = new Map<string, string>();
 /** (stage 2.11) Why a bot can't run for a person in a room (`shareBlockers`); a bot that can't be read can't. */
 async function botGuestBlockers(slug: string): Promise<string[]> {
   const bot = await getBot(slug).catch(() => null);
-  if (!bot) return ["not-checked"];
-  return shareBlockers(shareFacts(bot), { platform: process.platform, isolated: await botIsolated(slug) });
+  return bot ? blockersOf(bot) : ["not-checked"];
 }
+/** The same of a bot already read: whoever holds the bots' queue can't ask for one. */
+const blockersOf = async (bot: Bot) =>
+  shareBlockers(shareFacts(bot), { platform: process.platform, isolated: await isolatedBot(bot) });
 /** The people who may read a room now, the server owner not among them; null when that can't be told. */
 async function roomReaders(room: { id: string; parentId?: string | null }) {
   const org = organizationsLink.store()?.roomOrganization(room.parentId ?? room.id);
@@ -1836,6 +1870,11 @@ const withThreadAccess: WithThreadAccess = (slug, threadId, send) =>
       // One T3 couldn't answer for is asked about again: as people's, it would lose what its session has running.
       let whose = await whoseConversation(slug, threadId);
       if (whose === "unknown") whose = await whoseConversation(slug, threadId);
+      // The wrapper keeps the memory out of a session that opens before this is done.
+      if (whose !== "owner")
+        await ownMemoryWire
+          .ensure(slug)
+          .catch((error: Error) => console.warn(`[memory] ${slug}'s isn't in two parts yet: ${error.message}`));
       if (whose !== "owner") await botSessions.settle(slug, threadId, whose !== "people");
     }
     return send(mode);
@@ -1845,8 +1884,9 @@ writeOver(
   createWriteOver({
     which: (file) =>
       withInstructionsHeld() &&
-      path.basename(file) === "AGENTS.md" &&
-      path.dirname(path.dirname(file)) === path.resolve(cfg.botsRoot),
+      ["AGENTS.md", CONTEXT_SNAPSHOT_FILE].includes(
+        path.relative(path.resolve(cfg.botsRoot), file).split(path.sep).slice(1).join(path.sep),
+      ),
     keep: savesDir,
   }),
 );
@@ -1873,6 +1913,11 @@ const roomEngine = createRoomEngine({
   },
   // (stage 2.11) A person's message runs only the bots that can be shared with people; the server owner's own run them all.
   guestBlockers: botGuestBlockers,
+  startsOver: {
+    needs: (...of) => startsOver.needs(...of),
+    can: () => startsOver.can(),
+    done: (...of) => startsOver.done(...of),
+  },
   spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
   rooms,
   rpc: roomRpc,
@@ -2040,6 +2085,8 @@ const keepAwake = createKeepAwake({
 });
 let routineZoneNow: string | null = null;
 let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
+/** Whether T3 sent the list yet: until then, none in it is no word on there being none. */
+let routinesListed = false;
 const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
   const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));
   return found && found !== "ambiguous" ? found : null;
@@ -2303,6 +2350,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   onLink: (up) => awakeJournal.link(up),
   onTasks: (tasks, zone) => {
     routineTasks = tasks;
+    routinesListed = true;
     routineZoneNow = zone ?? null;
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
@@ -3711,6 +3759,12 @@ async function writeMcpConfig(
   mcp.mcpServers = { ...(mcp.mcpServers ?? {}) };
   delete mcp.mcpServers.executor;
   for (const [name, definition] of Object.entries(servers)) mcp.mcpServers[name] = definition;
+  // Claude fills it in: only a conversation of the owner's has one (people-lock.mts `ownStep`).
+  if (ownMemory.apart(slug))
+    mcp.mcpServers.bot = {
+      ...servers.bot,
+      headers: { ...servers.bot!.headers, [CONVERSATION_HEADER]: `\${${CONVERSATION_KEY}:-}` },
+    };
   // These files are in the Bot's folder, so every write here refuses a link the Bot planted.
   await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
@@ -3868,7 +3922,9 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
           limited: await fineAccess.access.limitedNow(bot.slug).catch(() => false), // ("Acesso fino") no programs, only its apps' tools
         }
       : null;
-  const memory = snapshot ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
+  // A snapshot from before the memory was split has all of it.
+  const memory = (ownMemory.apart(bot.slug) ? null : snapshot) ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
+  const commonOnly = ownMemory.apart(bot.slug) && !(await ownPartInFile(bot));
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
   const block = renderAgentsMd({
     bot,
@@ -3886,8 +3942,18 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   if (adoption) return writeAdoptedInstructions(adoption, block);
   const file = path.join(dir, "AGENTS.md");
   const existing = await readTextIfExists(file);
-  const content = mergeManaged(existing, block);
+  const merged = mergeManaged(existing, block);
+  // Everybody's conversations read it: what it says of the memory is what is common, and nothing another hand left in it.
+  const content = commonOnly ? onlyOwnMemory(merged) : merged;
+  if (commonOnly && !memoryIs(content, renderMemoryBlock(memory)))
+    throw new Error(
+      `${bot.slug}'s instructions would have more of its memory than what is common, so they weren't written`,
+    );
+  // The owner's own words may have been beside what came out: the file as it was is kept with their part.
+  if (content !== merged) await ownMemory.keepAside(bot.slug, "AGENTS.md", existing);
+  if (!commonOnly) await ownMemory.fileIsCommon(dir, false);
   await writeInside(dir, file, content);
+  if (commonOnly) await ownMemory.fileIsCommon(dir, true);
   if (Buffer.byteLength(content, "utf8") > 24_000)
     console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
   await pointClaudeAtAgents(dir);
@@ -3899,6 +3965,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
  * project's AGENTS.md, whose text is copied in when the override is the Bot's own file).
  */
 async function writeAdoptedInstructions(adoption: AdoptedBot, block: string) {
+  // A project from before a line was added to what git doesn't look at gets it too.
+  if (adoption.git) await writeExcludeBlock(adoption.path, adoption.slug, excludePatterns(adoption), { only: true });
   for (const name of [CLAUDE_FILE, CODEX_FILE]) {
     const entry = adoption.files.find((file) => file.path === name);
     if (!entry || entry.mode === "skipped") continue;
@@ -3944,11 +4012,27 @@ async function writeBotInstructions(bot: Bot, text: string) {
 /** (#66) The memory snapshot a fresh session reads, with only what the review ledger judged (a bot's heading, comment or unjudged shared line left out). */
 async function judgedSnapshot(bot: Bot): Promise<MemorySnapshot> {
   const judge = await memoryReview.judge({ slug: bot.slug, botDir: bot.dataDir });
-  return readSnapshot({
+  const phase = ownMemory.phase(bot.slug);
+  const snapshot = await readSnapshot({
     botDir: bot.dataDir,
     sharedFile: sharedMemoryPlaces.pathFor(bot.slug), // (#306) its organization's
-    judge: { bot: judge.main, shared: judge.shared },
+    // Until the memory is in two parts, or one again, nobody's conversation has any of it.
+    judge: { bot: phase === null || phase === "separate" ? judge.main : () => "", shared: judge.shared },
   });
+  if (!(await ownPartInFile(bot))) return snapshot;
+  const own = await ownMemory.snapshot(bot.slug);
+  return { ...snapshot, bot: [snapshot.bot, own].filter(Boolean).join("\n"), revision: `${snapshot.revision}+${own}` };
+}
+/** Whether a split bot's `AGENTS.md` has of its memory exactly what is common, whoever wrote it last. True for any other bot's. */
+async function saysOnlyCommon(bot: Bot, snapshot?: MemorySnapshot): Promise<boolean> {
+  if (!ownMemory.apart(bot.slug) || bot.adopted || (await ownPartInFile(bot))) return true;
+  const block = renderMemoryBlock(snapshot ?? (await judgedSnapshot(bot)));
+  return memoryIs(await readTextIfExists(path.join(bot.workspaceRoot, "AGENTS.md")), block);
+}
+/** A bot that can't work for people any more (another AI account, isolation off) and that nobody else reaches has both parts in its file: there is no hook to bring the owner's. */
+async function ownPartInFile(bot: Bot): Promise<boolean> {
+  if (ownMemory.phase(bot.slug) !== "separate" || (await blockersOf(bot)).length === 0) return false;
+  return (await memoryReaders(bot.slug).catch(() => null))?.length === 0;
 }
 /**
  * Runs the memory watcher's next round soon. A save from the Memory tab calls it: an adopted Bot's memory is in its project,
@@ -3984,7 +4068,7 @@ function startMemoryWatcher() {
                   .update(await fs.readFile(path.join(bot.dataDir, ADOPTED_INSTRUCTIONS), "utf8").catch(() => ""))
                   .digest("hex")
               : "");
-          if (seen.get(bot.slug) === signature) continue;
+          if (seen.get(bot.slug) === signature && (await saysOnlyCommon(bot, snapshot))) continue;
           await writeAgentsMd(bot, settings, snapshot);
           seen.set(bot.slug, signature);
         } catch (error) {
@@ -4533,6 +4617,9 @@ async function t3rpc() {
   requireLocalT3(); // upstream: a remote-only gateway has no local T3
   return t3Link.get();
 }
+/** A conversation as T3 has it on record: null when it has none, and an error when it doesn't answer. */
+const t3RecordOf = (threadId: string) =>
+  recordOf(async () => (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }));
 async function environmentForThread(threadId: string): Promise<string | null> {
   return environmentForRoomPayload({ threadId });
 }
@@ -4663,6 +4750,15 @@ const routineProgressTools = {
       if (!auth) return false;
       const people = peopleOf(await turnsOf(auth));
       return people.every(({ personId }) => personId === routineAuthors.authorOf(routineId)?.personId);
+    },
+    ownDir: async (auth) =>
+      auth && (await ownMemory.conversation(auth.botSlug, auth.conversation)) ? ownMemory.ownDir(auth.botSlug) : null,
+    // In the bot's folder a note stays only where Kinbot knows it saved it for a conversation people read, on T3's own record of the call.
+    saving: async (_auth, { slug, routineId, content }, save) => {
+      if (!ownMemory.apart(slug)) return save();
+      const from = (await memoryEvidence(slug, { note: { routineId, content } }).catch(() => null))?.origin?.threadId;
+      const common = from ? (await memorySideOf(slug, from).catch(() => null)) === "common" : false;
+      return common ? ownMemory.commonNote(slug, { routineId, content }, save) : save();
     },
   }),
   instructions:
@@ -4805,6 +4901,15 @@ const offerPush = (offer: SkillOffer, kind: "waiting" | "resolved") => {
     .send(payload as Parameters<typeof pushStore.send>[0], { audience: { people: new Set(), owner: true } })
     .catch((error: Error) => console.warn(`[skill offers] push: ${error.message}`));
 };
+const offerParts = createOfferParts({
+  own: () => ownMemory,
+  common: () => memoryReview.ledger,
+  botOf: async (slug) => {
+    const bot = await getBot(slug);
+    return bot && { slug, botDir: bot.dataDir };
+  },
+  peopleTalk: async (slug) => (await hearsFrom(slug)).people,
+});
 const skillOffers = createSkillOffers({
   file: path.join(keysDir, "skill-offers.json"),
   beforeWrite: checkKeys,
@@ -4818,7 +4923,7 @@ const skillOffers = createSkillOffers({
       .toSorted((a, b) => Number(b.slug === slug) - Number(a.slug === slug))
       .map((bot) => ({ slug: bot.slug, name: bot.name, remote: isRemoteBot(bot, here) }));
   },
-  heardBy: async (slug) => (await hearsFrom(slug)).people,
+  heardBy: offerParts.heardBy,
   mask: masker.mask,
   words: (_offer, title, improved) => ({
     summary: tr(improved ? "offer.change.improved" : "offer.change.learned", { title }),
@@ -4838,20 +4943,14 @@ const skillOfferTools = createSkillOfferTools({
     ownerOf: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
     rooms: () => threadRooms(),
     readers: async (room) => (onlyOwner() ? [] : roomReaders(room)),
-    flags: async (slug) => {
-      const bot = await getBot(slug);
-      return bot ? (await memoryReview.ledger.snapshot({ slug, botDir: bot.dataDir })).threads : {};
-    },
-    memory: async (slug) => {
-      const bot = await getBot(slug);
-      if (!bot) throw new Error("Bot not found");
-      return memoryReview.ledger.sources({ slug, botDir: bot.dataDir });
-    },
+    flags: offerParts.flags,
+    memory: offerParts.memory,
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null,
   }),
   bot: async (slug) => ((await changingBot(slug)) ? { slug, name: (await getBot(slug))?.name ?? slug } : null),
   similar: offerSkills.similar,
   answersPeople: async (auth) => peopleOf(await turnsOf(auth)).length > 0,
+  commonOnly: offerParts.commonOnly,
   async chats(slug) {
     const projectId = await botProject(slug);
     const inRooms = new Set(roomThreadIds(await threadRooms()));
@@ -5073,7 +5172,17 @@ const t3Tools = createT3ToolsProxy({
   upGate: fineAccess.upGate,
   reader: guestReads,
   boundTo: routineBoundTo,
-  ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
+  ownersAlone: async (slug, threadId, key) => {
+    const owner = (await whoseConversation(slug, threadId)) === "owner";
+    const side = key && owner ? await memorySideOf(slug, threadId) : null;
+    if (side === "common") return "common";
+    if (key && side === "mine")
+      // Without its key the session starts with what is common, and the owner's page says so.
+      await ownMemory
+        .open(key, slug, threadId)
+        .catch((error: Error) => console.warn(`[memory] ${slug}: a conversation's key: ${error.message}`));
+    return owner;
+  },
   routineCall: async (slug, name, args, turns) =>
     routineAuthors.calling(name, args, callingPerson(slug, turns), {
       alone: turns.some(({ privateChat }) => privateChat),
@@ -5135,8 +5244,23 @@ const memoryWire = createMemoryWire({
   sharedFor: sharedMemoryPlaces.searchable, // (#306) the searchable copy is the first organization's
   beforeKeysWrite: checkKeys,
   guest: async (slug) => {
+    // With the memory in two parts, what is common is for everybody; and nothing the copy still has from before is.
+    if (ownMemory.apart(slug)) {
+      // While the parts aren't made, which of them a line is in can't be told: that isn't finding none.
+      if (ownMemory.phase(slug) !== "separate") throw new Error(`${slug}'s memory isn't in two parts yet`);
+      const bot = await getBot(slug);
+      const judged = bot && (await memoryReview.judge({ slug, botDir: bot.dataDir }));
+      return (text) => judged?.main?.(text) ?? "";
+    }
     const reader = await guestReads(slug, null, await guestToolGuard.working(slug));
-    return reader && memoryReview.forPerson(slug, async (threadId) => (await reader.conversation(threadId)) !== null);
+    return (
+      reader &&
+      memoryReview.forPerson(slug, async (threadId) => {
+        if ((await reader.conversation(threadId)) === null) return null;
+        const found = await t3RecordOf(threadId);
+        return found && savedIn(found, reader.since(threadId)).lines;
+      })
+    );
   },
   judge: {
     // (#66) The search copy holds only what the review ledger judged
@@ -5189,7 +5313,76 @@ async function botThreadsNow(slug: string) {
     .filter((thread) => thread.live || thread.at > recent)
     .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
 }
+/** A bot's places in the rooms and the private chats (whoever is in them now), for its memory in two parts: never the owner's own. */
+const memoryRooms = async (slug?: string) =>
+  roomThreadIds(
+    (await threadRooms()).map((room) => ({
+      members: [...room.members, ...room.formerMembers].filter((member) => !slug || member.slug === slug),
+    })),
+  );
+/** (docs/design/MEMORY-ORIGIN.md) Which part of a bot's memory a conversation hears and saves to: only the owner's own have the owner's. */
+const memorySideOf = createMemorySide({
+  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
+  rooms: () => memoryRooms(),
+  whose: whoseConversation,
+  mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
+  tidies: async (slug) => {
+    const bot = await getBot(slug);
+    const byTitle = routineTasks.filter(
+      (task) => task.title === MEMORY_TIDY_TITLE && task.projectId === bot?.projectId,
+    );
+    return [bot?.memoryTidyRoutineId, ...byTitle.map((task) => task.id)].filter((id) => typeof id === "string");
+  },
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+});
+/** Who besides the owner reaches a bot, its rooms and its memory's page; null when that can't be told now. */
+async function memoryReaders(slug: string): Promise<MemoryReader[] | null> {
+  if (onlyOwner()) return [];
+  const store = organizationsLink.store();
+  if (!store || !peopleWire || !account) return null;
+  const org = store.botOrganization(slug);
+  if (!org) return [];
+  const places = (await rooms.list()).filter((room) => room.members.some((member) => member.slug === slug));
+  return peopleWire.people.store.roster(org).flatMap((row) => {
+    const read = places.filter((room) => [room.id, room.parentId].some((id) => id && can(row, "rooms.read", id)));
+    // A member talks alone only with the bots of the rooms they have (private-chats.mts).
+    const alone = can(row, "bots.private", slug) && (Boolean(row.custom) || row.role !== "member" || read.length > 0);
+    const manages = can(row, "bots.manage", slug);
+    const user = account.store.user(row.personId);
+    if (!user || !(read.length || alone || manages)) return [];
+    return [
+      {
+        id: row.personId,
+        name: user.name,
+        color: user.color ?? null,
+        rooms: read.filter((room) => !room.parentId).map((room) => room.name),
+        alone,
+        manages,
+      },
+    ];
+  });
+}
+const memoryEvidence = createEvidenceProvider({
+  threadsOf: botThreadsNow,
+  projection: async (threadId) =>
+    (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+  botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
+});
 const memoryReview = createMemoryReview({
+  own: {
+    memory: () => ownMemory,
+    place: memorySideOf,
+    alone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
+    // Other people's conversations hear what every bot of the organization reads.
+    sharedAsks: async (slug) => {
+      const org = organizationsLink.store()?.botOrganization(slug);
+      return !onlyOwner() && (!org || !peopleWire || peopleWire.people.store.roster(org).length > 0);
+    },
+    asks: askedByOwner,
+    split: (slug) => ownMemoryWire.split(slug),
+    elsewhere: async (slug) => memoryElsewhere.of(slug, (await nodeSync.status()).peers),
+  },
   keysDir,
   privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },
   // (security) Not held for a chat: the guard again without the private chat's exception, every person's running turn counted.
@@ -5203,12 +5396,7 @@ const memoryReview = createMemoryReview({
     const bot = await getBot(slug).catch(() => null);
     return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
   },
-  evidence: createEvidenceProvider({
-    threadsOf: botThreadsNow,
-    projection: async (threadId) =>
-      (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
-    botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
-  }),
+  evidence: memoryEvidence,
   emit: (event) => events.emit("memory", event),
   mask: masker.maskValue, // (#180) the review, its answers and its live event; an edit puts the value back where its mark was
   restore: masker.restore,
@@ -5218,6 +5406,113 @@ const memoryReview = createMemoryReview({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+const splitRoutines = routinesFrom(
+  () => (routinesListed ? routineTasks : null),
+  async () => listScheduledTasks(await t3rpc()),
+);
+/** The part of a bot's memory only the owner's own conversations hear, once somebody else reaches the bot (own-memory.mts). */
+const ownMemory: OwnMemory = createOwnMemory({
+  dir: path.join(keysDir, "bot-memory"),
+  apartFile: isolationPlan(isolationPaths).memoryApart,
+  beforeWrite: checkKeys,
+  common: memoryReview.ledger,
+  mine: createMemoryLedger({
+    dir: path.join(keysDir, "bot-memory-ledger"),
+    sharedFile: path.join(appDir, "shared-memory.md"),
+    sharedFileFor: (slug) => sharedMemoryPlaces.fileFor(slug),
+    beforeWrite: checkKeys,
+    onChange: ({ slug, action, entry }) =>
+      events.emit("memory", { slug, action, id: entry?.id ?? null, text: masker.maskValue(entry?.text ?? null) }),
+  }),
+  botOf: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return bot && !bot.adopted
+      ? { slug: bot.slug, botDir: bot.dataDir, name: bot.name, folder: bot.workspaceRoot }
+      : null;
+  },
+  isOwners: async (slug, threadId) => (await memorySideOf(slug, threadId)) === "mine",
+  isCommon: async (slug, threadId) =>
+    (await whoseConversation(slug, threadId)) === "owner" && (await memorySideOf(slug, threadId)) === "common",
+  heard: async (slug, threadId) => {
+    const room = (await threadRooms()).find((one) =>
+      [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
+    );
+    if (!room) return null;
+    const found = await t3RecordOf(threadId);
+    if (!found) return null;
+    const whose = await whoseConversation(slug, threadId);
+    if (whose !== "people" && whose !== "owner") throw new Error("Kinbot can't tell now whose a conversation is.");
+    return whose === "people" ? savedIn(found, keptSince(room)) : null;
+  },
+  routinesOf: async (slug) => splitRoutines(await botProject(slug)),
+  answers: async () => Boolean(await t3Adapter.getShellSnapshot()),
+  rewrite: async (slug) => {
+    const bot = await getBot(slug);
+    if (bot) await writeAgentsMd(bot, await getSettings());
+  },
+  talks: async (slug) => {
+    const people = await memoryRooms(slug); // a room only the owner reads now too: somebody may join it later
+    const open = await botSessions.open(slug).catch(() => [] as string[]);
+    return { people, owners: open.filter((id) => !people.includes(id)) };
+  },
+  routines: ownRoutineNotes,
+  separated: async (slug) => {
+    await memoryWire.forget(slug); // the search's copy of the memory as it was goes, and is made again of what is common
+    memorySnapshotsSoon();
+    void ownMemoryWire.sweep();
+  },
+  changed: (slug) => events.emit("memory", { slug, action: "synced" }),
+  log: (line) => console.log(line),
+});
+const ownMemoryWire = createOwnMemoryWire({
+  own: ownMemory,
+  world: {
+    bots: async () => (await listBots()).filter((bot) => !bot.adopted),
+    readers: memoryReaders,
+    serves: async (slug) => (await botGuestBlockers(slug)).length === 0,
+    place: memorySideOf,
+    sessions: { open: (slug) => botSessions.open(slug), rest: (slug, threadId) => botSessions.rest(slug, threadId) },
+    tasks: async (slug) => (await usageRoutines((await environmentOfBot(slug)) ?? "local")) as unknown as BoundTask[],
+    upsert: async (slug, task) =>
+      environmentPool.call(await environmentOfBot(slug), "scheduledTasks.upsert", {
+        ...task,
+        threadId: task.threadId ?? null,
+      }),
+  },
+  // The rooms only: a private chat has nobody of the owner's in it.
+  exchange: (roomId) => roomEngine.lastExchange(roomId),
+  commonOf: async (slug) => {
+    const bot = await getBot(slug);
+    return bot ? (await memoryReview.ledger.snapshot({ slug, botDir: bot.dataDir })).entries : [];
+  },
+  mask: masker.maskValue,
+  changed: () => memorySnapshotsSoon(),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+/** For the rooms and the private chats: a bot's place there that holds its memory as it was before the split starts over. */
+const startsOver = {
+  // The split comes first, or the conversation would go on with what it had loaded. One that can't be made leaves it nothing to go on with.
+  needs: async (slug: string, threadId: string) => {
+    if (!withInstructionsHeld() || (await whoseConversation(slug, threadId)) === "owner")
+      return ownMemoryWire.startsOver.needs(slug, threadId);
+    return ownMemoryWire
+      .ensure(slug)
+      .then(async () => {
+        const bot = await getBot(slug);
+        if (bot && !(await saysOnlyCommon(bot))) await writeAgentsMd(bot, await getSettings());
+      })
+      .then(
+        () => ownMemoryWire.startsOver.needs(slug, threadId),
+        () => true,
+      );
+  },
+  done: ownMemoryWire.startsOver.done,
+  can: async () => (await localDescriptor())?.capabilities?.freshContext === true,
+};
 // (#64) The file half of "What I did": stat the files a turn touched or claimed, inside the bot's own folder.
 const evidenceRoutes = createEvidenceRoutes({
   workspaceOf: async (slug) => (await getBot(slug).catch(() => null))?.workspaceRoot ?? null,
@@ -5242,6 +5537,7 @@ const botTools = createBotTools({
   // The owner's MCP servers that don't go through this gateway: nothing here says what one gives, so only in the owner's turns.
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
+  ownMemory: (slug, conversation, threadId) => ownMemory.atStart(slug, conversation, threadId),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
   savingFor: async (auth) => {
     const people = peopleOf(await turnsOf(auth));
@@ -5284,7 +5580,8 @@ const botTools = createBotTools({
       // (#306) Any organization's Executor: the proxy sends a bot's file to its own organization's.
       connectionsLink.executors().some((config) => config.profile) ? sendFileTools : null,
       helperBotTools,
-      memoryWire.enabled() ? memoryWire.tools : null,
+      // The owner's part of a split memory is searched here, whether or not memory search is on.
+      memoryWire.enabled() || ownMemory.slugs().length > 0 ? withOwnMemory(memoryWire.tools, () => ownMemory) : null,
       memoryReview.tools,
     ), // the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
@@ -6528,6 +6825,10 @@ const peopleSweep = () =>
       if (held !== toldHeld) await refreshAllAgentsMd(); // the bots' instructions say it from the first person on
       toldHeld = held;
       if (held) await botSessions.sweep();
+      if (held || ownMemory.slugs().length) {
+        await ownMemoryWire.look();
+        await ownMemoryWire.sweep();
+      }
     })
     .catch((error) =>
       console.warn("[isolation] couldn't check the conversations with people:", (error as Error).message ?? error),
@@ -6985,14 +7286,11 @@ async function botOfBearer(req: IncomingMessage): Promise<string | null> {
 /** Isolation is on and working, and the provider the bot runs on is wrapped by it (what lets a bot be shared with people). */
 async function botIsolated(slug: string): Promise<boolean> {
   const bot = await getBot(slug).catch(() => null);
+  return bot !== null && isolatedBot(bot);
+}
+async function isolatedBot(bot: Bot): Promise<boolean> {
   const status = await isolation.status();
-  return (
-    Boolean(bot) &&
-    status.enabled &&
-    status.active === true &&
-    !status.error &&
-    (await uncoveredInstance(bot!)) === null
-  );
+  return status.enabled && status.active === true && !status.error && (await uncoveredInstance(bot)) === null;
 }
 const peopleWire =
   account &&
@@ -7244,6 +7542,7 @@ async function removeBotWithLevel(slug: string) {
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
   void skillOffers.forget(slug).catch(() => {}); // nor what it offered to learn, and the answers
+  void ownMemory.forget(slug).catch((error: Error) => console.warn(`[memory] ${error.message}`));
   organizationsLink.forgetBot(slug); // (#306) a bot made later with this name starts where it is made
   forgetInRoles({ bot: slug }); // (stage 4) a bot made later with this name is in no custom role's scope
   // Upstream: the tools T3 holds for this Bot's project go with it.
@@ -7344,8 +7643,12 @@ const botRoutes = () =>
     readMemoryFiles: async (opts: Parameters<typeof readMemoryFiles>[0]) => {
       // (#66) The shared file's lines no one judged yet, for the editor's marker
       const files = await readMemoryFiles(opts);
+      const slug = path.basename(opts.botDir);
+      const own = ownMemory.phase(slug) === "separate" ? await ownMemory.mine.snapshot(ownMemory.ownBot(slug)) : null;
       return {
         ...files,
+        // How many are in the owner's part, for the count of what the bot remembers (this route is the server owner's alone).
+        ...(own ? { own: own.entries.filter((entry) => entry.status === "active").length } : {}),
         shared: {
           ...files.shared,
           unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text, opts.sharedFile).catch(() => []),
@@ -7371,7 +7674,10 @@ const botRoutes = () =>
     }),
     memoryTidyPrompt,
     setMemoryTidy,
-    loadInstructions,
+    loadInstructions: async (bot: Bot) => {
+      const away = memoryElsewhere.of(bot.slug, (await nodeSync.status()).peers);
+      return { ...(await loadInstructions(bot)), ...(away.length ? { elsewhere: away } : {}) };
+    },
     instructionsTarget,
     saveInstructions: syncAfter(saveInstructions),
     writeAgentsMd,
@@ -7942,6 +8248,7 @@ const privateEngine = createRoomEngine({
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
   spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
   notify: notifyPrivateChat,
+  startsOver,
   withAccess: withThreadAccess,
   log: (line) => console.log(line),
 });
@@ -8246,7 +8553,10 @@ const server = http.createServer(async (req, res) => {
     }
     // People, roles and invites of an organization: each route asks who the request is, and checks the role itself.
     if (peopleWire && (await peopleWire.peopleRoutes.handle(req, res, url))) {
-      if (req.method !== "GET") void routineAuthors.enforce(); // (custom roles) who left, or lost routines, has none running
+      if (req.method !== "GET") {
+        void routineAuthors.enforce(); // (custom roles) who left, or lost routines, has none running
+        sweepSoon(); // somebody may reach a bot from now on
+      }
       return;
     }
     // With an account, the app's old sign-in asks the new one: it has no field for an e-mail, so only a known device gets in by it.
@@ -9093,6 +9403,7 @@ const server = http.createServer(async (req, res) => {
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
     if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files
     if (await memoryWire.routes.handle(req, res, url)) return; // (#112) /api/memory/status, /api/bots/:slug/memory/search and /page
+    if (await ownMemoryWire.handle(req, res, url)) return; // /api/own-memory/:slug/sides, /split and /start: the server owner's
     if (await memoryReview.handle(req, res, url)) return; // (#66) /api/bots/:slug/memory/review, /settings, /entries and /turn
     if (await onboardingRoutes.handle(req, res, url)) return;
     const person = pushOwner(req);
@@ -9660,6 +9971,7 @@ setInterval(settleBots, 60_000).unref();
 // Bot instructions may have changed with this version of the gateway.
 refreshAllAgentsMd().catch((e) => console.error("refreshing AGENTS.md failed", e));
 startMemoryWatcher();
+void ownMemory.resume();
 void memoryWire.start(); // (#112) Never throws; without it the bots keep their memory files
 startMachineMonitor();
 

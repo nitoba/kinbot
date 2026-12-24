@@ -130,15 +130,31 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const db = new DatabaseSync(path.join(appDir, "kinbot.db"));
     const kept = JSON.parse((db.prepare("SELECT data FROM rooms WHERE id = ?").get(room) as { data: string }).data);
     kept.members[0].threadId = SHARED;
+    // It started over since: what was saved in its thread before the first message it has is nobody's to read.
+    kept.turns = [{ id: "turn-1", at: "2026-12-20T10:00:00.000Z", text: "hello", status: "done", runs: [] }];
     db.prepare("UPDATE rooms SET data = ? WHERE id = ?").run(JSON.stringify(kept), room);
     db.close();
     const memory = path.join(bots, "alpha", "memory");
     mkdirSync(path.join(memory, "notes"), { recursive: true });
     writeFileSync(path.join(memory, "MEMORY.md"), "# Alpha memory\n");
     writeFileSync(path.join(memory, "log.md"), "# Work log\n\n- pelican: sold the company\n");
+    const before = "The pelican was sold off before.";
+    const guessed = "The pelican lawyer is Dr. Reis.";
     const lines = { room: "The pelican delivery is on Fridays.", owner: "The pelican deal closes in March." };
-    writeFileSync(path.join(memory, "notes", "Deal.md"), `- ${lines.room}\n- ${lines.owner}\n`);
-    const entries = [entry("mem_1", lines.room, SHARED), entry("mem_2", lines.owner, OWNERS)];
+    writeFileSync(
+      path.join(memory, "notes", "Deal.md"),
+      `- ${lines.room}\n- ${lines.owner}\n- ${guessed}\n- ${before}\n`,
+    );
+    // On record as saved there: what the ledger says of a line is not enough.
+    await post(`http://127.0.0.1:${fixture.t3Port}/fixture/saves`, "", { threadId: SHARED, text: lines.room });
+    const old = { threadId: SHARED, text: before, at: "2026-12-19T10:00:00.000Z" };
+    await post(`http://127.0.0.1:${fixture.t3Port}/fixture/saves`, "", old);
+    const entries = [
+      entry("mem_1", lines.room, SHARED),
+      entry("mem_2", lines.owner, OWNERS),
+      entry("mem_3", guessed, SHARED),
+      entry("mem_4", before, SHARED),
+    ];
     const keyFile = (name: string) =>
       path.join(
         home,
@@ -200,14 +216,35 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
       );
 
     await turnOf(rita);
+    // Written under a gateway that was running: if that one had saved over it, this is why nothing would be found below.
+    assert.match(readFileSync(path.join(ledgers, "alpha.json"), "utf8"), /mem_1/);
     assert.match(await notes(), /only an admin/);
     assert.deepEqual(reached, [], "the server never got the call");
     assert.match(await outside("claude_ai_Gmail"), /only the server's owner/);
     assert.equal(await outside("notes"), null, "this one is asked about where it passes");
     const found = await call("memory_search", { query: "pelican" });
     assert.match(found, /delivery is on Fridays/, "the room's, which she reads");
-    assert.doesNotMatch(found, /deal closes|sold the company|log\.md/);
-    assert.doesNotMatch(await call("memory_read", { scope: "bot", path: "notes/Deal.md" }), /deal closes/);
+    assert.doesNotMatch(found, /lawyer|deal closes|sold|log\.md/);
+    // T3 not answering for a moment is asked again; for longer, the bot is told that it couldn't look, never that there is nothing.
+    const faults = (times: number) =>
+      post(`http://127.0.0.1:${fixture.t3Port}/fixture/faults`, "", {
+        tag: "orchestration.getThreadProjection",
+        threadId: SHARED,
+        times,
+      });
+    await faults(1);
+    assert.match(await call("memory_search", { query: "pelican" }), /delivery is on Fridays/);
+    await faults(100);
+    for (const [name, args] of [
+      ["memory_search", { query: "pelican" }],
+      ["memory_read", { scope: "bot", path: "notes/Deal.md" }],
+    ] as const) {
+      const answer = await call(name, args);
+      assert.match(answer, /couldn't search your memory[\s\S]*"isError":true/, name);
+      assert.doesNotMatch(answer, /hits|Fridays|lawyer|sold/);
+    }
+    await faults(0);
+    assert.doesNotMatch(await call("memory_read", { scope: "bot", path: "notes/Deal.md" }), /deal closes|lawyer/);
     assert.doesNotMatch(await call("memory_read", { scope: "bot", path: "memory/log.md" }), /sold/);
 
     await turnOf(ada);

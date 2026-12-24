@@ -648,6 +648,8 @@ O bot continua salvando pelas ferramentas do Kinbot (`memory_remember`, `self_ch
 
 **O custo.** Medido com um `claude` de mentira, mediana de 21: 337 ms onde só o dono tem conta, 433 ms numa conversa do dono e 456 ms numa de pessoas.
 
+**A memória, os registros das rotinas e o histórico do git ficam vazios nessas conversas** (`memory/`, `.bot/routines/`, `.git`), porque guardam o que o dono contou ao bot. O que o bot pode dizer ali está no `AGENTS.md` e nas ferramentas. Ver "O que foi construído na parte 1" em [MEMORY-ORIGIN.md](MEMORY-ORIGIN.md).
+
 **O que o bot perde nessas conversas:** o diário (`memory/log.md`) e as notas (`memory/notes/`), que não têm ferramenta; editar ou apagar linhas da memória; mudar o próprio desenho. Um link no lugar de `memory/`, `.bot/`, `.agents/`, `AGENTS.md` ou `CLAUDE.md` impede a sessão de subir (126), e a frase diz qual é.
 
 **O que fica aberto.**

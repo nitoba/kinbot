@@ -5,6 +5,8 @@
 // In the bots' folder it also runs before a call to any MCP server that doesn't go through the gateway (`--outside <the bot's .mcp.json>`):
 // the owner's own servers in `~/.claude.json`, their claude.ai account's connectors. It asks the gateway whether the bot works for a
 // person of an organization right then; an answer that doesn't come is a no.
+// With `--memory <the bot's .mcp.json>` it is a SessionStart hook instead: in a conversation of the owner's, the part of the bot's memory
+// that only those hear (`own-memory.mts`), which the gateway gives for the conversation's own key.
 // No imports beyond Node's: it runs from that copy.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -20,6 +22,19 @@ const GATEWAY_SERVERS = ["bot", "executor", "t3-code"];
 export const OUTSIDE_TOOL_MATCHER = `^mcp__(?!(?:${GATEWAY_SERVERS.join("|")})__)|McpResource`;
 /** The gateway's answer to that question, on the bots' own tool server. */
 export const OUTSIDE_METHOD = "kinbot/outside_server";
+/** The gateway's answer to `--memory`, on the same server. */
+export const OWN_MEMORY_METHOD = "kinbot/own_memory";
+const context = (text: string) =>
+  JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } });
+/**
+ * What the bot reads instead when that part of its memory doesn't come. It says nothing of there being parts: with no answer, nobody can
+ * tell this conversation from a room of the owner's that others may join later.
+ */
+export const OWN_MEMORY_MISSING = context(
+  "Kinbot couldn't read all of your memory just now, so you started without some of it. Nothing was lost. " +
+    "Say so in one short sentence at the start of your next answer: you started without some of your memory, and it can be read again in this chat. " +
+    "Don't guess what it said, and don't save a guess.",
+);
 
 const PREVIEW_TOOLS = [
   "t3_preview_list",
@@ -300,9 +315,41 @@ async function askGateway(configFile: string, event: HookEvent, threadId: string
   }
 }
 
+/** The session waits for this at its start. */
+const MEMORY_MS = 6_000;
+/** The owner's part of the memory, for a conversation's key. A gateway that is restarting is asked again for a while; null without an answer. */
+async function askMemory(configFile: string, conversation: string, threadId: string, source: string) {
+  const { url, headers } = JSON.parse(readFileSync(configFile, "utf8")).mcpServers.bot;
+  const params = { conversation, threadId, source };
+  const until = Date.now() + MEMORY_MS;
+  for (;;) {
+    try {
+      const answer = await fetch(url, {
+        method: "POST",
+        headers: { authorization: headers.Authorization, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: OWN_MEMORY_METHOD, params }),
+        signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
+      });
+      const said = ((await answer.json()) as { result?: { text?: unknown } }).result?.text;
+      if (typeof said === "string") return said;
+    } catch {
+      // Asked again below.
+    }
+    if (Date.now() + 500 > until) return null;
+    await new Promise((next) => setTimeout(next, 500));
+  }
+}
+
 async function main() {
   let text = "";
   for await (const chunk of process.stdin) text += chunk;
+  if (process.argv[2] === "--memory") {
+    const source = String((JSON.parse(text) as { source?: unknown }).source ?? "");
+    const { KINBOT_CONVERSATION = "", T3CODE_THREAD_ID = "" } = process.env;
+    const said = await askMemory(process.argv[3]!, KINBOT_CONVERSATION, T3CODE_THREAD_ID, source);
+    process.stdout.write(said === null ? OWN_MEMORY_MISSING : said && context(said), () => process.exit(0));
+    return;
+  }
   const event = JSON.parse(text) as HookEvent;
   if (process.argv[2] === "--outside") {
     const refused = await askGateway(process.argv[3]!, event, process.env.T3CODE_THREAD_ID ?? "");

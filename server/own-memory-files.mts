@@ -4,10 +4,13 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { judgedText, memorySegments } from "./memory-doc.mts";
-import { createFileOnce, folderInside, openNoLink, writeInside } from "./safe-write.mts";
+import { createFileOnce, folderInside, openNoLink, replaceFile, writeInside } from "./safe-write.mts";
 
 export const WORK_LOG = "# Work log\n\n";
 const INCOMING = "incoming";
+/** What a note said before it was written again, out of the way of every search: the last few of each. */
+const OLDER = "older";
+const KEEP_OLDER = 5;
 /** Two texts are put together up to here; past it, each stays a file of its own. */
 const MAX_MERGED = 8 << 20;
 const TEMPORARY = /^\..*\.tmp$/u;
@@ -40,6 +43,20 @@ export function addText(had: string, next: string): string {
   const body = next.replace(/^# Work log\s*/u, "").trim();
   if (!body || had.trimEnd().endsWith(body)) return had;
   return `${had.replace(/\n*$/u, "\n")}\n${body}\n`;
+}
+
+const titleOf = (text: string) => /^\s*(#+ .*)/u.exec(text)?.[1]!.trim().replace(/\s+/gu, " ") ?? null;
+/** A note written again whole, not added to: it begins with the title the one there has. */
+export function rewrites(name: string, had: string, next: string): boolean {
+  return path.dirname(name) === "notes" && titleOf(had) !== null && titleOf(had) === titleOf(next);
+}
+
+async function keepOlder(ownDir: string, name: string, text: string, stamp: string) {
+  const dir = path.join(ownDir, OLDER, name);
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  await replaceFile(path.join(dir, `${stamp}.md`), text, 0o600);
+  const names = (await fs.readdir(dir)).toSorted();
+  for (const old of names.slice(0, -KEEP_OLDER)) await fs.rm(path.join(dir, old), { force: true });
 }
 
 async function readText(file: string): Promise<string | null> {
@@ -95,7 +112,9 @@ export async function settleIncoming(ownDir: string) {
       if (had === null && !(await fs.lstat(target).catch(missing))) {
         await move(path.join(from, name), target);
       } else if (had !== null && next !== null) {
-        const both = together(name, had, next);
+        const again = rewrites(name, had, next);
+        if (again && had !== next) await keepOlder(ownDir, name, had, batch);
+        const both = again ? next : together(name, had, next);
         if (both !== had) await writeInside(ownDir, target, both, 0o600);
         await fs.unlink(path.join(from, name));
       } else {

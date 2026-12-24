@@ -136,6 +136,11 @@ export type MoveDeps = {
   access: { set: (slug: string, grant: VaultGrant) => Promise<unknown> };
   /** ("Acesso fino") The moved logins that asked before each use in the profile ask here too. */
   carryVaultAsks?: (profileId: string, ids: readonly string[]) => Promise<void>;
+  /** (custom roles) Whose words of a bot or a room these are (`person-marks.mts`), before they are here. */
+  carryWords?: (
+    profileId: string,
+    words: readonly { from: string; to: string; was: string; now: string }[],
+  ) => Promise<void>;
   /** ("Acesso fino") What a bot might do in each app in the profile holds for the bot it becomes. */
   carryToolLevels?: (profileId: string, from: string, to: string) => Promise<void>;
   rooms: {
@@ -663,6 +668,15 @@ export function createProfileMove(deps: MoveDeps) {
         store.placeBot(entry.slug, orgId, { fresh: true });
         // Before the bot is here: it never works with more than it had.
         await deps.carryToolLevels?.(journal.profile.id, entry.old, entry.slug);
+        await deps.carryWords?.(
+          journal.profile.id,
+          (["name", "label"] as const).map((what) => ({
+            from: `bot:${entry.old}:${what}`,
+            to: `bot:${entry.slug}:${what}`,
+            was: source[what],
+            now: source[what],
+          })),
+        );
         await fs.rename(building, target);
       } catch (error) {
         await fs.rm(building, { recursive: true, force: true }).catch(() => {});
@@ -714,6 +728,16 @@ export function createProfileMove(deps: MoveDeps) {
       const source = roomSources.get(entry.old);
       if (!source) throw new MoveError(`The room ${entry.name} is no longer in the profile.`);
       store.placeRoom(entry.id, orgId);
+      await deps.carryWords?.(
+        journal.profile.id,
+        (["name", "description", "guidance"] as const).map((what) => ({
+          from: `room:${entry.old}:${what}`,
+          to: `room:${entry.id}:${what}`,
+          was: source.room[what] ?? "",
+          // The name may have more to it here, as one of its own was taken.
+          now: what === "name" ? entry.name : (source.room[what] ?? ""),
+        })),
+      );
       await deps.rooms.create(roomInput(source.room, entry, source.members, journal));
       entry.state = "made";
       await writeJournal(journal);

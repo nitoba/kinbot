@@ -44,6 +44,9 @@ export function quiet(text: string, { codex = false } = {}): string {
   const said = quietAt(text).replace(CONTEXT, MARK).replace(SKILL, MARK).replace(COMMAND, `$&${MARK}`);
   return codex ? said.replace(SKILL_CODEX, `$&${MARK}`) : said;
 }
+/** The line over a person's routine that says whose words follow (`server/person-words.mts` writes it). */
+const ROUTINE_FRAME = /^\[Routine of [\p{L}\p{N} .'_-]{1,80}, a person of the organization\. [^\]\n]*\]\n\n/u;
+export const withoutRoutineFrame = (prompt: string): string => prompt.replace(ROUTINE_FRAME, "");
 /** Whether a bot or a thread with this model runs on Codex, for `quiet`. */
 export const onCodex = (model: unknown): { codex: boolean } => ({
   codex: /^codex(_|$)/.test(String((model as { instanceId?: unknown } | null | undefined)?.instanceId ?? "")),

@@ -407,7 +407,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "roles.perm.log": "Ver o registro",
   "roles.perm.log.help": "Quem fez o quê e quando, nunca o que foi dito.",
   "roles.perm.settings": "Configurações da organização",
-  "roles.perm.settings.help": "Muda salas e as chaves das conversas a sós.",
+  "roles.perm.settings.help": "Muda o nome e a aparência, as salas e as chaves das conversas a sós.",
   "roles.perm.manageAdmins": "Mudar admins",
   "roles.perm.manageAdmins.help": "Cria e muda Admins e Donos.",
   "roles.perm.notYours": "Você não tem isto, então não pode dar.",

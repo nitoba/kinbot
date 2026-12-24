@@ -234,6 +234,7 @@ export function createMemoryLedger({
   newId = () => `mem_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
   beforeWrite = () => {},
   onChange = () => {},
+  apart = () => false,
 }: {
   dir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`: where facts for every bot go. Null: a bot can't save one. */
@@ -253,6 +254,12 @@ export function createMemoryLedger({
     action: "saved" | "pending" | "kept" | "declined" | "forgotten" | "restored" | "edited" | "added" | "synced";
     entry?: MemoryEntry;
   }) => void;
+  /**
+   * Whether this is the common part of a memory in two (`own-memory.mts`). Then what is in the file is common only where the gateway put it
+   * there (`MemoryEntry.common`): a line or a block found in it otherwise is nobody's to read here, whichever conversation ran, and goes
+   * to the owner's part.
+   */
+  apart?: (slug: string) => boolean;
 }) {
   const chains = new Map<string, Promise<unknown>>();
   /** One job at a time per name: only for what no bot file's turn covers (a bot's ledger going away, the shared list). */
@@ -471,6 +478,7 @@ export function createMemoryLedger({
       if (owner && waiting) {
         // They typed it again in their own editor: it is theirs now, the same as adding it.
         makeOwner(waiting, line.key, at);
+        if (apart(bot.slug)) waiting.common = true;
         created.push(waiting);
         text = replaceLine(text, line.key, entryLine(waiting));
         changed = true;
@@ -509,6 +517,7 @@ export function createMemoryLedger({
           source: { kind: "owner", label: "You", quoteAt: at },
           createdAt: at,
           updatedAt: at,
+          ...(apart(bot.slug) ? { common: true as const } : {}), // the editor is over the common part's file
         };
         ledger.entries.push(entry);
         created.push(entry);
@@ -536,7 +545,7 @@ export function createMemoryLedger({
       }
       // A heading, a comment or a fenced block isn't a memory to keep or decline: it stays if a line would, and goes if not.
       if (ask) for (const key of freshBlocks) drop.add(key);
-      else ledger.blocks.push(...freshBlocks);
+      else if (!apart(bot.slug)) ledger.blocks.push(...freshBlocks); // or it is the owner's (`takeBlocks`)
       changed = true;
     }
     // The person's lines go back where the bot's rewordings of them were; any other at the end.
@@ -982,13 +991,44 @@ export function createMemoryLedger({
         await persist(bot, state, { file: dropLines(state.fileText, new Set(lines.filter((key) => !kept.has(key)))) });
       }),
 
-    /** Says of entries that they are for everybody. */
-    markCommon: (bot: LedgerBot, ids: ReadonlySet<string>) =>
+    /** The memory is one again: nothing of it is said to be for everybody, so the next split looks at each line anew. */
+    unmark: (bot: LedgerBot) =>
       open(bot, async (state) => {
-        const found = state.ledger.entries.filter((entry) => ids.has(entry.id) && !entry.common);
-        if (!found.length) return;
-        for (const entry of found) entry.common = true;
+        const marked = state.ledger.entries.filter((entry) => entry.common);
+        if (!marked.length) return;
+        for (const entry of marked) delete entry.common;
         await persist(bot, state);
+      }),
+
+    /** The bot takes out a line of its own (`memory_remember` with `instead`), as when it edits its file. */
+    drop: (bot: LedgerBot, id: string) =>
+      open(bot, async (state) => {
+        const entry = find(state.ledger, id);
+        if (!entry || entry.status !== "active" || !ownScope(entry) || isLocked(entry)) return false;
+        entry.status = "removed";
+        entry.updatedAt = stamp();
+        await persist(bot, state, { file: dropLines(state.fileText, new Set([lineKey(entry.text)])) });
+        onChange({ slug: bot.slug, action: "synced" });
+        return true;
+      }),
+
+    /** Takes out of the file the blocks nobody judged, once `keep` has their text. */
+    takeBlocks: (bot: LedgerBot, keep: (text: string) => Promise<void>) =>
+      open(bot, async (state) => {
+        const known = new Set(state.ledger.blocks);
+        const strange = memoryBlocks(state.fileText).filter((key) => !known.has(key));
+        if (!strange.length) return;
+        await keep(judgedText(state.fileText, ({ kind, key }) => kind === "block" && !known.has(key)).trim());
+        await persist(bot, state, { file: dropLines(state.fileText, new Set(strange)) });
+      }),
+    /** Puts the blocks of `text` in the file, each once. */
+    addBlocks: (bot: LedgerBot, text: string) =>
+      open(bot, async (state) => {
+        const had = new Set(memoryBlocks(state.fileText));
+        const fresh = judgedText(text, ({ kind, key }) => kind === "block" && !had.has(key)).trim();
+        if (!fresh) return;
+        state.ledger.blocks.push(...memoryBlocks(fresh));
+        await persist(bot, state, { file: `${withNewline(state.fileText)}\n${fresh}\n` });
       }),
 
     /** Leaves in the file and in the ledger only these entries and this heading: the split of a bot's memory (`own-memory.mts`). */
@@ -1047,10 +1087,12 @@ export function createMemoryLedger({
     judge: async (bot: LedgerBot): Promise<{ main: Judge; note: Judge } | null> => {
       const ledger = await readLedger(bot.slug);
       if (!ledger) return null;
+      const two = apart(bot.slug);
+      const entries = two ? ledger.entries.filter((entry) => entry.common) : ledger.entries;
       const blocks = new Set(ledger.blocks ?? memoryBlocks(await readIfExists(memoryFilePath(bot.botDir, "", "bot"))));
       const keys = (statuses: MemoryEntry["status"][]) =>
         new Set(
-          ledger.entries
+          entries
             .filter((entry) => ownScope(entry) && statuses.includes(entry.status))
             .map((entry) => lineKey(entry.text)),
         );
@@ -1066,7 +1108,7 @@ export function createMemoryLedger({
               (segment.kind === "line" ? lines.has(segment.key) : blocks.has(segment.key)),
           );
       // A note is read as it was before reviews; past that, only what was a saved memory (a tidy-up moves lines word for word).
-      const earlierNotes = new Set(ledger.notes ?? (await notesAsTheyAre(bot.botDir)));
+      const earlierNotes = new Set(two ? [] : (ledger.notes ?? (await notesAsTheyAre(bot.botDir))));
       return { main: by(saved), note: by(ever, earlierNotes) };
     },
 

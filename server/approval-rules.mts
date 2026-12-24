@@ -207,7 +207,10 @@ export function createApprovalRuleRoutes({
   knowsBot = async () => true,
   isRemote = async () => false,
   apply = async () => {},
+  told = () => {},
 }: {
+  /** (custom roles) A bot's rules were changed, for the action log. */
+  told?: (req: IncomingMessage, slug: string) => void;
   store: ApprovalRuleStore;
   decisions: DecisionLog;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -255,6 +258,7 @@ export function createApprovalRuleRoutes({
         // A change that touches a bot with a Never rule moves its threads to (or back from) the mode where T3 asks, before the
         // answer: a rule that isn't active yet is never shown as active.
         const done = async (status: number, rules: readonly ApprovalRule[]) => {
+          told(req, slug);
           if (hasNever(before) || hasNever(rules)) {
             try {
               await apply(slug);

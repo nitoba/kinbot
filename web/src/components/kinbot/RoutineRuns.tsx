@@ -33,6 +33,7 @@ import { useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { BoneList } from "./finish";
 import { RoutineHealth } from "./RoutineHealth";
 import { RetryRoutine } from "./RetryRoutine";
+import { PersonMarkdown } from "./people/PersonMarkdown";
 import { ShimmerText } from "./Shimmer";
 
 const trigger = (kind: RoutineHistoryRow["trigger"]) =>
@@ -85,6 +86,19 @@ function RunState({ kind, day, title, note }: { kind: RunKind; day: string; titl
       </span>
       {note && <span className="block text-[12.5px] text-muted">{note}</span>}
     </span>
+  );
+}
+
+/** (custom roles) What a run answered, for somebody with no conversation to open: folded, so the list stays a list. */
+function RunAnswer({ text }: { text: string | undefined }) {
+  if (!text) return <span className="block text-[12.5px] text-muted">{t("roleRoutines.noAnswer")}</span>;
+  return (
+    <details className="kin-disclosure run-answer">
+      <summary>{t("roleRoutines.answer")}</summary>
+      <div className="run-answer-body">
+        <PersonMarkdown>{text}</PersonMarkdown>
+      </div>
+    </details>
   );
 }
 
@@ -190,9 +204,14 @@ export function RoutineRuns({
                           : t("routines.history.noUsage")}
                       </span>
                     )}
+                    {result.answers &&
+                      row.runId &&
+                      (result.answers[row.runId] || kind === "ok" || kind === "failed") && (
+                        <RunAnswer text={result.answers[row.runId]} />
+                      )}
                   </span>
                   {/* (#299) The missed run nobody has answered yet: run it now, as Needs you offers. */}
-                  {row.id === openId && (
+                  {row.id === openId && !result.answers && (
                     <RetryRoutine missed taskId={task.id} botName={botName} className="run-row-now" />
                   )}
                   {row.threadId && row.runId && (

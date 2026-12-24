@@ -253,6 +253,74 @@ A role is a set of permissions per resource. The four built-in ones are fixed se
 - **The app.** Settings › Roles (`RolesSettings.tsx`, `RoleEditor.tsx`, `ScopePicker.tsx`, words and editor rules in `lib/kinbot/people/roles.ts`) for the server's owner and whoever has `org.people`; the role menus of People and the invite sheet; a person's screens follow `memberships[].permissions`; "Your role changed" (`RoleChanged.tsx`) compares with what this device last saw.
 - **Tests.** `server/gate-roles.test.mts`, `people-roles.test.mts`, `custom-roles-rules.test.mts`, `routine-authors.test.mts` and `scripts/fixture-routine-authors.test.mts` (work that outlives the turn), `roles-gateway.test.mts` (a "Financeiro júnior" through the real gateway, and the pruning wiring), `roles-hardening.test.mts` (the security reviews' ceiling, links, older rows, hidden ids, the log), `web/tests/roles-screens.test.mts`.
 
+## The pages a role opens
+
+A custom role's switches for the organization's work (Routines, Manage and Delete bots, Connectors, Vault, Settings) open a page in that person's app: the owner's page of the same name, drawn over what the role reaches. The editor's `COMING_SOON` (`web/src/lib/kinbot/people/roles.ts`) names the switches that still have none; one leaves it with its page.
+
+- **The routes** are rows of `server/role-route-classes.mts`, about the organization the path names, each asking its switch of the gatekeeper. The server's owner has their own routes (and T3) for the same things, and gets 404 on these. An access key reaches none of them.
+- **What a role reaches** (`server/role-reach.mts`): a ready-made admin, every bot and room of the organization; a custom role, the bots it manages, talks alone with, or meets in a room it reads. It is read after everything else a request waits for and again right before a change, so a right taken away on the way stops the change. What isn't reached is counted, never named, and asking for it by its id is the same 404 as for nothing.
+- **In the app** (`components/kinbot/people/RolePages.tsx`, `lib/kinbot/people/roleRequest.ts`): the owner's components with the owner's data swapped (`inPersonMode()` in the few functions that ask T3). A page whose switch is taken away while it is open is replaced by "Your role no longer has this" (`RightGone`), once the session said so: the gateway ends a person's streams at each change of a role, and any 403 or 404 of these routes asks the session again. A page never held is "Not found".
+- **What a person writes** on these pages and a bot reads by itself goes through `server/person-words.mts`: nothing in it acts (`shared/prompt-words.mts`), and it is said to be that person's, not the server owner's. A page shows the words alone.
+- **T3 is never named** on these pages, and no conversation of T3's is linked.
+- **Tests.** `server/fake-roles.mts` is the door the server tests share (the real gate, people of each kind of role, two organizations), `web/tests/role-app.mts` the whole app as a role holder, `scripts/fixture-role-pages.test.mts` the real gateway.
+
+### Routines
+
+`server/role-routines.mts`, `shared/role-routines.mts`, `web/src/lib/kinbot/people/roleRoutines.ts`. The gateway reads and changes T3's routines for the person.
+
+- **Seen:** the person's own; other people's of the organization, unless it was born in or ran from somebody's private chat; the server owner's only when it answers in a room the role reads. Never a dashboard card's, nor one that something other than the clock starts (the owner's mail or calendar, another program's address). The rest is a count.
+- **Whose it is** stays with `routine-authors.mts` (`calling`, as for a bot's own tool): one made or changed here is the person's and each run is judged by what they hold then; a new name or the switch leaves it whose it was. A routine that was the server owner's is not deleted here, even once changed, and one they paused is turned on or run only by them, unless what it does is changed (it is then the person's, and its runs have the bot's level now, not the one it was saved with).
+- **Made:** on the clock, every 15 minutes at most, for a bot that can work for people (`shareBlockers`), in a conversation of its own each run (the bot's chat is the owner's), within the person's limit. The answer is read in the routine's history (`answers`), which leaves out the owner's runs from before and what the owner's computer was doing.
+- **A private chat's** is its person's alone for good (`alone` in `routine-authors.mts`), written down when it is asked for there, while it is bound there, and before it leaves a chat that is deleted (`room-routines.mts`). A run in somebody's private chat never shows its answer to others.
+- **A password in the text** is shown as a mark. Who wrote it may save the text with the mark in it; anybody else gets `409 hidden-secret`.
+- **One that answers in a room** is changed, run or switched only by who writes there.
+
+### Bots
+
+`server/role-bots.mts`, `shared/role-bots.mts`, `web/src/lib/kinbot/people/roleBots.ts`, `components/kinbot/people/RoleBots.tsx`. Settings › Bots of a person: the bots their role manages (`GET /api/organizations/<org>/bots`, action `bot.list`, whose handler keeps to the scope), and for each its name and what it does, its level, Apps and tools (`BotAppsPage`), and Delete where `bots.delete` reaches.
+
+- **Its level** is only made to ask more than the server's owner set, or given back to what they set (`403 asks-less`). `server/person-marks.mts` keeps the owner's, so no number of steps passes it, and any change the owner makes is the new limit.
+- **Its name and what it does** are in the instructions of every conversation, the owner's too. `person-marks.mts` keeps whose they are: a mark is there before the words are, and goes only once other words were saved and read back, so in doubt (a save refused or cut, two at once, marks that can't be read) they are somebody's, never the owner's. A bot's ZIP and a profile's move take the marks along; a ZIP that doesn't say has somebody's words. While they are the ones that person wrote, the instructions say so: a description by that person, not the owner's order (`person-words.mts`). A name a person gives is a name (`plainName`): no quote, bracket, colon or sign that acts.
+- **Changes** go through the routes the owner's page uses, held by the gate to the role's bots. More freedom stays the server owner's (`403 server-owner-only`) and isn't offered: Full access and "No limits" show only while the owner has them on, to be turned off.
+- **A person is told of a bot** what they may change and its level (`forPeople`, `routes/bots.mts`), never its folder, project, conversation or model.
+- **The server owner's alone**, whoever manages the bot, an admin included: its memory, chats, chat links and titles, `thread-meta`, skills, commands (`/api/audit`), evidence files and ZIP, which hold what the owner said and did with it (`unscoped` in `route-classes.mts`). A person's own chats are `/api/dm`.
+- **The log** has a kind for each: `bot.changed`, `bot.level`, `bot.rules`, `bot.deleted` (category `bots`), whoever did it.
+
+### Connectors
+
+`server/role-connectors.mts`, `shared/role-connectors.mts`, `components/kinbot/people/RoleConnectors.tsx`. Settings › Connectors of a person: `GET /api/organizations/<org>/connectors`, and the owner's Connect apps dialog over `/api/executor/*`, which the gate opens to a person only for an organization with an Executor of its own.
+
+- **The server owner's own Executor** (the first organization's, or one shared) is `state: "shared"`: the page says whose the apps are and names none.
+- **A person is told of accounts in use only** (`appForPeople`), and puts none to use (`accountRefusal`): one that isn't in use is one somebody else signed in to, so it is 404. They sign in to a new one, sign in again to one in use, or take one away; after that it is gone for them. Executor's address and organization are left out of what they are answered.
+- **A first app starts limited** for every bot when a person connects it (`limitFirst`), and the bots a new app would limit are named only when the role reaches them.
+- **The log** has a line for an app that starts working with no sign-in and for an account taken away, besides the sign-ins it had.
+- **Which bots use Executor**, its address and token, MCP servers and automatic approval stay the server owner's.
+- **A person's requests always carry `x-kinbot-organization`** (`organizations.ts`), also with one organization: the gate lets them in only for the one a request names.
+
+### Vault
+
+`server/role-vault.mts`, `shared/role-vault.mts`, `web/src/lib/kinbot/people/roleVault.ts`, `components/kinbot/people/RoleVault.tsx`. Settings › Vault of a person: `GET /api/organizations/<org>/vault` in the owner's page (`VaultSection`), which leaves out what isn't theirs. Changes go through `/api/vault…`; `routes/vault.mts` asks `forRequest(req)` what a person may do of each item, after the body is read. This holds for every person, a ready-made admin and an organization's owner included.
+
+- **Told of:** the logins the bots in reach may use, and the ones they typed (an admin: every login). A contact is never told; anything else is 404.
+- **A password is shown to who typed it.** The mark is in the encrypted item (`vault.mts` `typed`: who, and a digest of that password), so any other way it changes (the server's owner, a bot, an import, another person) ends it. `?reveal=1` of any other is `403 not-typed`; `export.csv` and `import` are `403 server-owner-only`.
+- **An old password goes to no new place.** With a password they didn't type, a new site (`site-needs-password`) or "bots may read it" (`read-needs-password`) takes typing a new one in the same change: otherwise a bot would type the old one at a site of theirs. `onlyTypedBy` checks it again under the Vault's lock.
+- **Bots:** `PUT …/vault/<id>/bots` names the bots in reach that use a login. Giving one takes having typed it; taking away doesn't. `PUT /api/bots/<slug>/vault` only takes away, for a person.
+- **Deleting:** what they made, while its password is the one they typed and no version of somebody else's is kept in it; an admin too.
+- **Nothing of somebody else's is lost.** A person's change over words that weren't theirs, a bot's save for them included, keeps the login as it was (`vault.mts` `earlier`, sealed again inside the encrypted file, so an older Kinbot hands no bot a password it doesn't know). The server owner's version is never pushed out by later changes. The owner's list says who changed it, and `POST /api/vault/<id>/earlier` (theirs alone) brings it back or lets it go; a new password that isn't a person's (the owner's, one of their bots', an import's) settles it too.
+- **Taken from a bot that uses every login,** one is the only one it goes without (`except` in `vault-access.mts`): the ones saved later are still its, and the owner's dialog says so (`later`).
+- **Asking before each use** is turned on by them and off by the server's owner, as before.
+
+### Settings
+
+`components/kinbot/people/RoleOrganization.tsx`: Settings › Organization of a person whose role has `org.settings`.
+
+- **Name, colour and logo:** `PATCH /api/organizations/<org>/look` and `PUT`/`DELETE …/look/logo` (action `organization.look`), the same handlers as the server owner's `/api/organizations/<org>`, which also deletes and stays theirs. The right is asked again (`mayLook`) once the body arrived. A person is answered `{ ok: true }`; a name another organization has is `409 name-unavailable`, which never says there is another.
+- **Names** a person gives the organization or a room are names (`plainName`, `400 plain-name`). A room's name, description and guidance reach its bots: what a person wrote of them is said to be theirs in the prompt (`roomNamedBy`, `roomAboutBy`), as a bot's own words are. An organization's name reaches no prompt.
+- **Rooms:** the names of the rooms the role reads (`PATCH /api/rooms/<id>`, as before). A room made, changed or deleted is in the action log as `room.created`, `room.changed` or `room.deleted`, whoever did it; a reader who doesn't read the room is told "a room". Being pinned or put in a section isn't logged.
+- **Private chats and approvals:** `GET`/`PUT …/private-chats`, with `more`, how many rooms and bots the role doesn't reach. For a person these switches are here and no longer in Settings › People. "Members approve" shows only where the role approves, or while it is on.
+
+Making, switching and deleting organizations, the AI account and the connections have no way in for a person.
+
 ## People in rooms
 
 Organizations stage 2, PRs 2.4, 2.5, 2.7, 2.8, 2.9, the server half of 2.6 and the server part of 2.11 (the screens are `feat/org-web`). Types the app reads are in `shared/room-people.mts`; the rules are in `server/room-author.mts`, `room-requests.mts`, `room-requests-routes.mts`, `request-answers.mts`, `person-seen.mts` and `push.mts`. Everything below is `server/`; "the owner" is the server owner, whose behaviour does not change.

@@ -23,6 +23,7 @@ function world(tasks: BoundTask[], over: Partial<Parameters<typeof createRoomRou
     },
     mainThread: async (slug) => (slug === "atlas" ? "atlas-main" : null),
     isPersons: (id) => id === "anas",
+    keepAlone: async (id, personId) => void it.saves.push(`${id} is ${personId}'s alone`),
     ...over,
   });
   return { it, routines };
@@ -68,6 +69,7 @@ test("when one can't be moved the others go back, and it says so", async () => {
     upsert,
     mainThread: async () => "atlas-main",
     isPersons: () => false,
+    keepAlone: async () => {},
   });
   await assert.rejects(failing.moveOut(room), { status: 409 });
   assert.deepEqual(
@@ -83,7 +85,12 @@ test("a move T3 said it made and didn't is no move", async () => {
 
 test("what is bound to a person's own chat never goes to the owner's, even when nothing says whose it is", async () => {
   const { it, routines } = world([task("anas", "dm"), task("nobodys", "dm")]);
-  await routines.moveOut([{ threadId: "dm", slug: "atlas" }], { personal: true });
+  await routines.moveOut([{ threadId: "dm", slug: "atlas" }], { personal: "ana" });
+  assert.deepEqual(
+    it.saves,
+    ["anas is ana's alone", "anas", "nobodys is ana's alone", "nobodys"],
+    "said before it moves",
+  );
   assert.deepEqual(
     it.tasks.map((one) => [one.threadId, one.threadMode]),
     [

@@ -526,8 +526,8 @@ test("No limits warns louder when other people or a chat app reach the bot; some
     await env.unmount();
     seen.person = true;
     await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
-    await until(() => text().includes("Only the server's owner can turn this on."), "why not");
-    assert.equal((switchOf() as HTMLButtonElement).disabled, true);
+    await until(() => text().includes("You can take access away"), "the page");
+    assert.equal(switchOf(), null, "what only the server's owner turns on isn't there while it is off");
     await heard.setNoLimits("atlas", true, "Bruno");
     await env.unmount();
     await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));

@@ -86,4 +86,32 @@ export const EN_ROLE_PAGES = {
   "roleBots.delete": "Delete {bot}",
   "roleBots.deleteOwners": "What the server owner has with it goes too.",
   "roleBots.deleteText": "Its chats, memory and routines go with it, the server owner's too.",
+
+  // ---------- connectors ----------
+  "roleConnectors.sub": "The apps this organization's bots use. The bots never see a password.",
+  "roleConnectors.loading": "Reading the apps",
+  "roleConnectors.shared.title": "These apps are the server owner's",
+  "roleConnectors.shared.text":
+    "This organization's bots use the server owner's own apps, so only they change them. They can give the organization its own.",
+  "roleConnectors.off.title": "Nothing to connect apps with yet",
+  "roleConnectors.off.text": "The server owner sets that up for the organization. Then you connect the apps here.",
+  "roleConnectors.silent.title": "The apps didn't answer",
+  "roleConnectors.silent.text": "Nothing was changed. Try again in a moment.",
+  "roleConnectors.empty.title": "No app connected yet",
+  "roleConnectors.empty.text":
+    "Connect the first one: you sign in to it, and the bots ask before they send, pay or delete.",
+  "roleConnectors.connect": "Connect an app",
+  "roleConnectors.apps": "Apps",
+  "roleConnectors.again": "Sign in again",
+  "roleConnectors.signIn": "Sign-in missing",
+  "roleConnectors.loginsThere": "The sign-ins stay with Kinbot's server",
+  "roleConnectors.search": "Search apps",
+  "roleConnectors.noAccount": "No account yet",
+  "roleConnectors.noSignIn": "Works with no sign-in",
+  "roleConnectors.unknown": "Didn't answer just now",
+  "roleConnectors.open": "Open {app}",
+  "roleConnectors.bots": "Who uses them",
+  "roleConnectors.more":
+    "{count, plural, one {And # more bot your role doesn't reach.} other {And # more bots your role doesn't reach.}}",
+  "roleConnectors.noBots": "No bot you reach uses them.",
 } as const;

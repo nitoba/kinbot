@@ -307,7 +307,6 @@ import { requestClass, t3Socket } from "./route-classes.mts";
 import {
   createGate,
   gatePrincipalOf,
-  askedByPerson,
   gateScopeOf,
   chatsInScope,
   threadBotIn,
@@ -319,6 +318,7 @@ import {
   threadRoomIn,
   threadRoomsOf,
   readsRoom,
+  askedByPerson,
   type GateScope,
   type GateVerdict,
   type ThreadClaims,
@@ -338,6 +338,8 @@ import type { LogAccess } from "../shared/action-log.mts";
 import { createPersonMarks, SOMEBODY } from "./person-marks.mts";
 import type { BotWriters } from "./person-words.mts";
 import { createRoleBots } from "./role-bots.mts";
+import type { ExecutorApp } from "./executor-client.mts";
+import { accountRefusal as appAccountRefusal, appForPeople, createRoleConnectors } from "./role-connectors.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
@@ -1619,6 +1621,13 @@ const actionLogWire = createActionLogWire({
         .catch((error) => console.error("routine authors:", (error as Error).message));
   },
 });
+/** (custom roles) An app of the organization's got an account to work with, or lost one. */
+const noteApp = (req: IncomingMessage, app: { id: string; name: string }, connected: boolean) =>
+  actionLogWire.note(req, requestOrganization(req), {
+    kind: connected ? "connection.connected" : "connection.disconnected",
+    subject: { id: app.id, name: app.name },
+    details: { connection: "app" },
+  });
 /** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
 const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
 const writersOfBot = ({ slug, name, label }: Pick<Bot, "slug" | "name" | "label">): BotWriters => ({
@@ -7859,6 +7868,18 @@ const roleReach = createRoleReach({
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
 });
+const roleConnectors = createRoleConnectors({
+  reach: roleReach,
+  own: (orgId) => connectionsLink.ownsExecutor(orgId),
+  apps: async (orgId) => {
+    const config = connectionsLink.executorOfOrg(orgId);
+    const { configured, hasToken } = publicExecutorConfiguration(config);
+    return configured && hasToken ? executorClient(config.active, config).apps() : null;
+  },
+  uses: (slug) => connectorBots.executorFor(slug) && Boolean(connectionsLink.executorFor(slug).profile),
+  mask: masker.maskValue,
+  send,
+});
 const roleBots = createRoleBots({
   reach: roleReach,
   facts: async (slug) => {
@@ -8340,17 +8361,32 @@ const server = http.createServer(async (req, res) => {
         adds ? connectionsLink.executorOfOrg(requestOrganization(req)).profile : null,
       );
       if (!ready) return send(res, 503, { error: tr("tools.notReady.apps"), code: "not-ready" });
+      // (custom roles) The first app of an Executor with no limit is the server owner's to give.
+      if (adds && askedByPerson(req))
+        await fineAccess.limitFirst(connectionsLink.executorOfOrg(requestOrganization(req)).profile);
       res.once("finish", () => (fineAccess.access.invalidate(), appsChanged())); // and what there is after it is read again
     }
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
-    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
+    // (custom roles) A person is told of the accounts in use alone (role-connectors.mts).
+    const shownApp = (app: ExecutorApp) => (askedByPerson(req) ? appForPeople(app) : app);
+    if (p === "/api/executor" && req.method === "GET") {
+      const status = await executorStatus(orgExecutor!);
+      return send(res, 200, {
+        ...status,
+        // Where the server owner's token opens is theirs.
+        ...(askedByPerson(req) ? { url: null, organization: null } : {}),
+        connections: (status.connections as ExecutorApp[]).map(shownApp),
+      });
+    }
     // ("Acesso fino") The bots that connecting this app would limit, said before it is connected.
-    if (p === "/api/executor/programs" && req.method === "GET")
-      return send(
-        res,
-        200,
-        await fineAccess.connecting(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5)),
-      );
+    if (p === "/api/executor/programs" && req.method === "GET") {
+      const means = await fineAccess.connecting(orgExecutor!.profile, url.searchParams.getAll("app").slice(0, 5));
+      if (!askedByPerson(req)) return send(res, 200, means);
+      return send(res, 200, {
+        bots: await roleConnectors.named(req, requestOrganization(req), means.bots),
+        free: [],
+      });
+    }
     // The first app of an Executor with none is limited for the bots there are only when asked for here.
     if (p === "/api/executor/programs" && req.method === "POST") {
       await fineAccess.limitFirst(orgExecutor!.profile);
@@ -8362,14 +8398,16 @@ const server = http.createServer(async (req, res) => {
         200,
         await executorClient(orgExecutor!.active, orgExecutor!).catalog(url.searchParams.get("search") ?? ""),
       );
-    if (p === "/api/executor/install" && req.method === "POST")
-      return send(res, 200, await executorClient(orgExecutor!.active, orgExecutor!).install(await readBody(req)));
-    if (p === "/api/executor/resolve-link" && req.method === "POST")
-      return send(
-        res,
-        200,
-        await executorClient(orgExecutor!.active, orgExecutor!).resolveLink((await readBody(req)).url),
-      );
+    if (p === "/api/executor/install" && req.method === "POST") {
+      const { app } = await executorClient(orgExecutor!.active, orgExecutor!).install(await readBody(req));
+      // One that takes no account works from now on; the others are written down once their sign-in is done.
+      if (app.status === "ready") noteApp(req, app, true);
+      return send(res, 200, { app: shownApp(app) });
+    }
+    if (p === "/api/executor/resolve-link" && req.method === "POST") {
+      const link = await executorClient(orgExecutor!.active, orgExecutor!).resolveLink((await readBody(req)).url);
+      return send(res, 200, link.kind === "app" ? { ...link, app: shownApp(link.app) } : link);
+    }
     const executorAppRoute = p.match(/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/);
     if (executorAppRoute) {
       let id;
@@ -8379,11 +8417,19 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: "Invalid app identifier" });
       }
       const client = executorClient(orgExecutor!.active, orgExecutor!);
-      if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: await client.app(id) });
-      if (executorAppRoute[2] === "accounts" && req.method === "POST")
-        return send(res, 200, await client.link(id, await readBody(req)));
+      if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: shownApp(await client.app(id)) });
+      const asked = req.method === "POST" ? await readBody(req) : null;
+      if (askedByPerson(req) && req.method === "POST") {
+        const refused = appAccountRefusal(await client.app(id), asked, executorAppRoute[2] === "connections");
+        if (refused) return send(res, refused.status, refused.body);
+      }
+      if (executorAppRoute[2] === "accounts" && req.method === "POST") {
+        const { app } = await client.link(id, asked);
+        noteApp(req, app, asked?.linked === true);
+        return send(res, 200, { app: shownApp(app) });
+      }
       if (executorAppRoute[2] === "connections" && req.method === "POST") {
-        const started = await client.connect(id, await readBody(req));
+        const started = await client.connect(id, asked);
         // (stage 4) in the action log once its sign-in is done
         await actionLogWire.appConnection(
           req,
@@ -8678,6 +8724,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleConnectors.handle(req, res, url)) return; // (custom roles) its apps
       if (await roleBots.handle(req, res, url)) return; // (custom roles) the bots a role manages
       if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves

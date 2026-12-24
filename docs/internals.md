@@ -286,6 +286,17 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 - **The server owner's alone**, whoever manages the bot, an admin included: its memory, chats, chat links and titles, `thread-meta`, skills, commands (`/api/audit`), evidence files and ZIP, which hold what the owner said and did with it (`unscoped` in `route-classes.mts`). A person's own chats are `/api/dm`.
 - **The log** has a kind for each: `bot.changed`, `bot.level`, `bot.rules`, `bot.deleted` (category `bots`), whoever did it.
 
+### Connectors
+
+`server/role-connectors.mts`, `shared/role-connectors.mts`, `components/kinbot/people/RoleConnectors.tsx`. Settings › Connectors of a person: `GET /api/organizations/<org>/connectors`, and the owner's Connect apps dialog over `/api/executor/*`, which the gate opens to a person only for an organization with an Executor of its own.
+
+- **The server owner's own Executor** (the first organization's, or one shared) is `state: "shared"`: the page says whose the apps are and names none.
+- **A person is told of accounts in use only** (`appForPeople`), and puts none to use (`accountRefusal`): one that isn't in use is one somebody else signed in to, so it is 404. They sign in to a new one, sign in again to one in use, or take one away; after that it is gone for them. Executor's address and organization are left out of what they are answered.
+- **A first app starts limited** for every bot when a person connects it (`limitFirst`), and the bots a new app would limit are named only when the role reaches them.
+- **The log** has a line for an app that starts working with no sign-in and for an account taken away, besides the sign-ins it had.
+- **Which bots use Executor**, its address and token, MCP servers and automatic approval stay the server owner's.
+- **A person's requests always carry `x-kinbot-organization`** (`organizations.ts`), also with one organization: the gate lets them in only for the one a request names.
+
 ## People in rooms
 
 Organizations stage 2, PRs 2.4, 2.5, 2.7, 2.8, 2.9, the server half of 2.6 and the server part of 2.11 (the screens are `feat/org-web`). Types the app reads are in `shared/room-people.mts`; the rules are in `server/room-author.mts`, `room-requests.mts`, `room-requests-routes.mts`, `request-answers.mts`, `person-seen.mts` and `push.mts`. Everything below is `server/`; "the owner" is the server owner, whose behaviour does not change.

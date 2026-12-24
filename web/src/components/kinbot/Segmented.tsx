@@ -6,7 +6,7 @@ import { clsx } from "clsx";
 import { useRef } from "react";
 import { useThumb } from "./finish/useThumb";
 
-export type SegmentedItem<T extends string> = { id: T; label: string; count?: number };
+export type SegmentedItem<T extends string> = { id: T; label: string; count?: number; icon?: React.ReactNode };
 
 export function Segmented<T extends string>({
   items,
@@ -53,6 +53,11 @@ export function Segmented<T extends string>({
               value === item.id ? "text-fg" : "text-muted hover:text-fg",
             )}
           >
+            {item.icon && (
+              <span aria-hidden="true" className="inline-flex">
+                {item.icon}
+              </span>
+            )}
             {item.label}
             {item.count !== undefined && (
               <span

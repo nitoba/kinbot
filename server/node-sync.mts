@@ -2,6 +2,9 @@
 // Replicates portable Bot state (bot.json, AGENTS.md, memory/, library/, last-context.md),
 // .botapp/ shared JSON files, and vault.enc (encrypted ciphertext only!) between Kinbot nodes so
 // any online node (e.g. Air M5) can take over seamlessly if the NAS goes down.
+// A bot whose memory was put in two parts (own-memory.mts) keeps its instructions and its memory to that computer, for good: they are
+// neither given nor taken (`apart`), and the others are told so. Each of them goes on with what it had. One that has no instructions of the
+// bot's yet (linked later) is given them once, with only what everybody may know of the memory (`offer`), or it would be a bot with none.
 // Conflict rule:
 // - For `.bot/bot.json`: higher `placementEpoch` always wins, then `updatedAt`, then `mtimeMs`.
 // - For all other files: different SHA-256 -> newer `mtimeMs` wins.
@@ -92,6 +95,11 @@ export function isAllowedSyncPath(rel: string): boolean {
   return false;
 }
 
+/** Whose instructions or memory a path is; null for anything else of a bot's, which is synced all the same. */
+export function memoryPathOf(rel: string): string | null {
+  return /^([^/]+)\/(?:AGENTS\.md|memory\/.+)$/u.exec(rel)?.[1] ?? null;
+}
+
 function resolveSyncTarget(botsRoot: string, vaultFile: string, rel: string): string {
   if (rel === "vault.enc") return vaultFile;
   return path.join(botsRoot, ...rel.split("/"));
@@ -150,6 +158,9 @@ export function createNodeSync({
   beforeManifest,
   applyFile,
   onApplied,
+  apart = () => false,
+  offer = async () => null,
+  onApart = () => {},
   fetcher = fetch,
   now = Date.now,
 }: {
@@ -163,6 +174,12 @@ export function createNodeSync({
   /** SQLite stores serialize compare, replacement, and cache reload with their local writers. */
   applyFile?: (path: string, write: () => Promise<boolean>) => Promise<boolean>;
   onApplied?: (paths: string[]) => Promise<unknown> | unknown;
+  /** Whether a bot's instructions and memory are this computer's alone. */
+  apart?: (slug: string) => boolean;
+  /** What another computer may have of such a bot's `AGENTS.md`, given the file; null: nothing now. */
+  offer?: (slug: string, text: string) => Promise<string | null>;
+  /** Told, at each sync, which bots a peer keeps so. */
+  onApart?: (peer: ClusterPeer, slugs: readonly string[]) => void;
   fetcher?: FetchFn;
   now?: () => number;
 }) {
@@ -325,6 +342,7 @@ export function createNodeSync({
       const full = resolveSyncTarget(botsRoot, vaultFile, rel);
       const hashed = await hashFile(full);
       if (!hashed) continue;
+      if (!hashed.size && rel.endsWith("/last-context.md")) continue; // nothing said yet (people-lock.mts makes it)
       let epoch: number | undefined;
       if (rel.endsWith("/.bot/bot.json")) {
         try {
@@ -340,13 +358,45 @@ export function createNodeSync({
         ...(epoch !== undefined ? { epoch } : {}),
       });
     }
-    return entries;
+    return entries.filter((entry) => !keptHere(entry.path)); // a split may have begun since the first was read
   }
 
-  async function readSyncFile(rel: string): Promise<{ bytes: Buffer; mtimeMs: number; sha256: string } | null> {
+  const keptHere = (rel: string) => {
+    const slug = memoryPathOf(rel);
+    return slug !== null && apart(slug);
+  };
+  /** The bots here that are so. */
+  async function apartHere(): Promise<string[]> {
+    const dirs = await readdir(botsRoot, { withFileTypes: true }).catch(() => []);
+    return dirs.filter((entry) => entry.isDirectory() && apart(entry.name)).map((entry) => entry.name);
+  }
+
+  type SyncFile = { bytes: Buffer; mtimeMs: number; sha256: string };
+  /** The instructions of a bot kept here, for a computer that has none. */
+  async function offered(slug: string): Promise<SyncFile | null> {
+    const file = await hashFile(path.join(botsRoot, slug, "AGENTS.md"));
+    const text = file && (await offer(slug, file.bytes.toString("utf8")).catch(() => null));
+    if (!text) return null;
+    const bytes = Buffer.from(text);
+    return { bytes, mtimeMs: file.mtimeMs, sha256: createHash("sha256").update(bytes).digest("hex") };
+  }
+  /** Those, as a manifest lists files: beside it, since an older Kinbot would take one over its own. */
+  async function offers(): Promise<SyncFileEntry[]> {
+    const found: SyncFileEntry[] = [];
+    for (const slug of await apartHere()) {
+      const file = existsSync(path.join(botsRoot, slug, ".bot", "bot.json")) ? await offered(slug) : null;
+      if (file)
+        found.push({ path: `${slug}/AGENTS.md`, sha256: file.sha256, size: file.bytes.length, mtimeMs: file.mtimeMs });
+    }
+    return found;
+  }
+
+  async function readSyncFile(rel: string): Promise<SyncFile | null> {
     if (!isAllowedSyncPath(rel)) throw failure("Forbidden sync path", 403);
+    if (keptHere(rel) && rel.endsWith("/AGENTS.md")) return offered(rel.split("/")[0]!);
     const full = resolveSyncTarget(botsRoot, vaultFile, rel);
     const hashed = await hashFile(full);
+    if (keptHere(rel)) return null; // asked after the read: a split that began meanwhile counts
     return hashed ? { bytes: hashed.bytes, mtimeMs: hashed.mtimeMs, sha256: hashed.sha256 } : null;
   }
 
@@ -370,16 +420,25 @@ export function createNodeSync({
     return incoming.mtimeMs > local.mtimeMs;
   }
 
-  async function applyIncomingFile(rel: string, bytes: Buffer, mtimeMs: number, epoch?: number): Promise<boolean> {
+  /** `first`: only where there is none. */
+  async function applyIncomingFile(
+    rel: string,
+    bytes: Buffer,
+    mtimeMs: number,
+    epoch?: number,
+    { first = false }: { first?: boolean } = {},
+  ): Promise<boolean> {
     if (!isAllowedSyncPath(rel)) throw failure("Forbidden sync path", 403);
     if (bytes.length > MAX_SYNC_FILE_BYTES) throw failure("File exceeds sync size limit", 413);
     const full = resolveSyncTarget(botsRoot, vaultFile, rel);
-    const write = () => writeIncomingFile(full, rel, bytes, mtimeMs, epoch);
+    const write = async () =>
+      !(first && existsSync(full)) && (await writeIncomingFile(full, rel, bytes, mtimeMs, epoch));
     return withFileLock(full, () => (applyFile ? applyFile(rel, write) : write()));
   }
 
   async function writeIncomingFile(full: string, rel: string, bytes: Buffer, mtimeMs: number, epoch?: number) {
     const local = await hashFile(full);
+    if (keptHere(rel)) return false; // an older Kinbot still sends its own
     let localEpoch: number | undefined;
     if (local && rel.endsWith("/.bot/bot.json")) {
       try {
@@ -398,9 +457,9 @@ export function createNodeSync({
     await mkdir(path.dirname(full), { recursive: true });
     // The sender's time even then: a newer one would push this machine's default back to it.
     const time = new Date(mtimeMs);
-    if (path.basename(full) === "AGENTS.md") {
+    if (rel.endsWith("/AGENTS.md") || rel.endsWith("/.bot/last-context.md")) {
       // The open sessions of its conversations with people have it mounted: written over then, not replaced.
-      await writeInside(path.dirname(full), full, bytes, 0o600);
+      await writeInside(path.join(botsRoot, rel.split("/")[0]!), full, bytes, 0o600);
       await utimes(full, time, time);
       return true;
     }
@@ -423,8 +482,17 @@ export function createNodeSync({
       headers,
     });
     if (!manifestRes.ok) throw new Error(`Peer manifest HTTP ${manifestRes.status}`);
-    const remoteList = ((await manifestRes.json())?.files ?? []) as SyncFileEntry[];
-    const localList = await manifest();
+    const said = (await manifestRes.json()) as {
+      files?: SyncFileEntry[];
+      apart?: unknown;
+      offers?: SyncFileEntry[];
+    } | null;
+    const theirs = new Set(Array.isArray(said?.apart) ? said.apart.filter((one) => typeof one === "string") : []);
+    onApart(peer, [...theirs]);
+    /** Kept by either of the two: not a word of it goes over. */
+    const stays = (rel: string) => keptHere(rel) || theirs.has(memoryPathOf(rel) ?? "");
+    const remoteList = (said?.files ?? []).filter((entry) => !stays(entry.path));
+    const localList = (await manifest()).filter((entry) => !stays(entry.path));
     const localMap = new Map(localList.map((e) => [e.path, e]));
     const remoteMap = new Map(remoteList.map((e) => [e.path, e]));
 
@@ -432,10 +500,26 @@ export function createNodeSync({
     let pushed = 0;
     const appliedPaths: string[] = [];
 
-    // Pull files where remote wins.
-    for (const remote of remoteList) {
+    /** The instructions of a bot one of the two keeps, where the other has none. */
+    const isFirst = (entry: SyncFileEntry) => memoryPathOf(entry.path) !== null && entry.path.endsWith("/AGENTS.md");
+    const firstHere = (said?.offers ?? []).filter(
+      (entry) =>
+        isFirst(entry) &&
+        isAllowedSyncPath(entry.path) &&
+        theirs.has(memoryPathOf(entry.path)!) &&
+        !keptHere(entry.path) &&
+        !existsSync(resolveSyncTarget(botsRoot, vaultFile, entry.path)),
+    );
+    const firstThere = (await offers()).filter(
+      (entry) =>
+        !theirs.has(memoryPathOf(entry.path)!) && !(said?.files ?? []).some((there) => there.path === entry.path),
+    );
+
+    // Pull files where remote wins. The first instructions before the bot itself: once it is there, this computer writes some of its own.
+    for (const remote of [...firstHere, ...remoteList]) {
+      const first = firstHere.includes(remote);
       if (!isAllowedSyncPath(remote.path)) continue;
-      if (!incomingWins(localMap.get(remote.path), remote)) continue;
+      if (!first && !incomingWins(localMap.get(remote.path), remote)) continue;
       const res = await fetcher(`${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}`, {
         redirect: "error",
         signal: AbortSignal.timeout(20_000),
@@ -444,7 +528,7 @@ export function createNodeSync({
       if (!res.ok) continue;
       const bytes = Buffer.from(await res.arrayBuffer());
       if (createHash("sha256").update(bytes).digest("hex") !== remote.sha256) continue;
-      const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch);
+      const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch, { first });
       if (wrote) {
         pulled++;
         appliedPaths.push(remote.path);
@@ -452,7 +536,7 @@ export function createNodeSync({
     }
 
     // Push files where local wins.
-    for (const local of localList) {
+    for (const local of [...firstThere, ...localList]) {
       const remote = remoteMap.get(local.path);
       if (remote && !incomingWins(remote, local)) continue;
       const data = await readSyncFile(local.path);
@@ -466,6 +550,7 @@ export function createNodeSync({
           path: local.path,
           mtimeMs: local.mtimeMs,
           epoch: local.epoch,
+          ...(firstThere.includes(local) ? { first: true } : {}),
           contentBase64: data.bytes.toString("base64"),
         }),
       });
@@ -542,6 +627,8 @@ export function createNodeSync({
     redeemJoinCode,
     joinPeer,
     manifest,
+    apartHere,
+    offers,
     readSyncFile,
     applyIncomingFile,
     syncWithPeer,

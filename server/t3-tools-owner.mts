@@ -57,9 +57,9 @@ export function createT3Ownership({
     (reading ??= shell()
       .then(({ threads = [], archivedThreads = [], projects = [] }) => {
         known = { threads: new Map([...archivedThreads, ...threads].map((thread) => [thread.id, thread])), projects };
+        readAt = now(); // only then: after a read that failed, what isn't known isn't missing, and is asked again
       })
       .finally(() => {
-        readAt = now();
         reading = undefined;
       }));
   /** `find` in what T3 has, read again when that is old or the answer isn't there. */

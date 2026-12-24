@@ -81,7 +81,7 @@ const safeHref = (url: string | null | undefined) =>
   url && /^https?:\/\//iu.test(url) && !hidesSecret(url) ? url : null;
 
 /** What the opened row shows: what was said where it came from, with the way back to it. */
-function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () => void }) {
+export function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () => void }) {
   const { source } = entry;
   const href = safeHref(source.url);
   const showChat =
@@ -144,7 +144,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
   );
 }
 
-function EditField({
+export function EditField({
   entry,
   onCancel,
   onSave,

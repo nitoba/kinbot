@@ -342,7 +342,7 @@ export function createBotSessions({
         type: "provider-session.detach",
         threadId,
         providerSessionId: id,
-        reason: "Restarted in Kinbot for the isolation in use now.",
+        reason: "Restarted in Kinbot for the settings in use now.",
       });
     return live.length > 0;
   }
@@ -439,7 +439,24 @@ export function createBotSessions({
     if (left.length)
       await restartAll(left.map(({ threadId, work }) => ({ id: threadId!, stop: !work?.turn && !work?.asking })));
   }
-  return { list: () => list(), restart: restartAll, settle, sweep };
+  /** The bot's conversations with a session now. Throws when that can't be read. */
+  async function open(slug: string): Promise<string[]> {
+    const running = (await sessions()).flatMap(({ threadId }) => threadId ?? []);
+    const [all, known, places] = await Promise.all([threads(running), bots(), rooms()]);
+    const ownerOf = createOwnerOf(known, places, all);
+    return all
+      .filter((thread) => running.includes(thread.id) && ownerOf(thread)?.bot.slug === slug)
+      .map(({ id }) => id);
+  }
+  /** Ends a conversation's session while it does nothing, so the next message opens another. Whether it has none now. */
+  function rest(slug: string, threadId: string): Promise<boolean> {
+    return inTurn(slug, async () => {
+      if (await working(threadId)) return false;
+      await detach(threadId);
+      return true;
+    });
+  }
+  return { list: () => list(), restart: restartAll, settle, sweep, open, rest };
 }
 
 const MAX_THREADS = 200;

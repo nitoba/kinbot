@@ -120,6 +120,7 @@ export function createSkillOfferTools({
   bot: botOf,
   similar,
   answersPeople,
+  commonOnly,
   chats,
   mask,
   log = () => {},
@@ -136,6 +137,8 @@ export function createSkillOfferTools({
   ) => Promise<{ name: string; title: string } | null>;
   /** Whether somebody besides the server's owner is being answered in this call. It throws when that can't be told. */
   answersPeople: (auth: { botSlug: string }) => Promise<boolean>;
+  /** Whether this conversation hears only the common part of a memory in two (skill-offer-parts.mts): a room of the owner's alone too. */
+  commonOnly: (auth: { botSlug: string; conversation?: string | null }) => Promise<boolean>;
   /** The bot's own chats, for one that can't list them itself; never a room's, nor a person's private chat. */
   chats: (slug: string) => Promise<{ id: string; title: string }[]>;
   mask: (value: string) => string;
@@ -168,6 +171,7 @@ export function createSkillOfferTools({
             note: `Offer only what you were asked for at least ${L.times} times, and name the conversations.`,
           });
         const people = await answersPeople(context.auth);
+        const apart = await commonOnly(context.auth);
         const found = await look(slug, {
           title: String(args.title),
           words: [text.title, text.when, gist, ...text.steps].join("\n"),
@@ -178,14 +182,14 @@ export function createSkillOfferTools({
         if ("refuse" in found) {
           if (found.refuse === "not-yours")
             return fail("One of those conversations isn't yours. Pass only thread ids of your own conversations.");
-          if (people || !("inRoom" in found)) return json({ offered: false, note: `Not offered. ${SILENT}` });
+          if (people || apart || !("inRoom" in found)) return json({ offered: false, note: `Not offered. ${SILENT}` });
           return json({
             offered: false,
             ...(found.inRoom ? {} : { yourConversations: await chats(slug).catch(() => []) }),
             note: `Those conversations hold fewer than ${times} requests. Name the ones you were asked in; if there aren't that many, don't offer this yet.`,
           });
         }
-        const quietly = people || found.place.people;
+        const quietly = people || apart || found.place.people;
         const outside =
           people && !found.outside.some((one) => one.kind === "person")
             ? [{ kind: "person" as const, label: "" }, ...found.outside]

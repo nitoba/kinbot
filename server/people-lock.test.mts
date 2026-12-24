@@ -121,7 +121,7 @@ test("the gateway says whose a new conversation is; without its answer the list 
     return { held: could(out).length === 0, said };
   };
   assert.deepEqual(await held("t-new"), { held: false, said: "" }, "the owner's, though not on the list yet");
-  assert.deepEqual(l.asked, [{ key: "Bearer relay-key", url: "/mcp/t3/whose", cwd: l.bot, threadId: "t-new" }]);
+  assert.deepEqual(l.asked, [{ bearer: "Bearer relay-key", url: "/mcp/t3/whose", cwd: l.bot, threadId: "t-new" }]);
   answer = false;
   assert.deepEqual(await held("t-known"), { held: true, said: "" }, "somebody joined since it was written");
   answer = undefined;

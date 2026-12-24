@@ -616,6 +616,7 @@ function tool(
     bot: async (slug) => ({ slug, name: "Atlas" }),
     similar: async () => null,
     answersPeople: async () => people,
+    commonOnly: async () => false,
     chats: async () => [{ id: "a", title: "Fatura de outubro" }],
     mask: (value) => value,
   });

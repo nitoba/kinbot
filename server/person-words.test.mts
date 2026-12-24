@@ -61,3 +61,10 @@ test("a name is a name: no quote, bracket, colon, line or sign that acts", () =>
   ])
     assert.equal(plainName(name), false, String(name));
 });
+
+test("marks that can't be read now are never saved over, and until then every word may be a person's", async () => {
+  const file = testDir("person-words-dir-"); // a folder where the file should be: there, and not to be read
+  const marks = createPersonMarks({ file, log: () => {} });
+  assert.equal(marks.writer("bot:fin:label", "Contas"), "somebody");
+  await assert.rejects(marks.wrote("bot:fin:label", "x", "Ana"), { status: 503 });
+});

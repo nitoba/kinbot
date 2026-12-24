@@ -279,9 +279,11 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 
 `server/role-bots.mts`, `shared/role-bots.mts`, `web/src/lib/kinbot/people/roleBots.ts`, `components/kinbot/people/RoleBots.tsx`. Settings › Bots of a person: the bots their role manages (`GET /api/organizations/<org>/bots`, action `bot.list`, whose handler keeps to the scope), and for each its name and what it does, its level, Apps and tools (`BotAppsPage`), and Delete where `bots.delete` reaches.
 
+- **Its level** is only made to ask more than the server's owner set, or given back to what they set (`403 asks-less`). `server/person-marks.mts` keeps the owner's, so no number of steps passes it, and any change of the owner's is the new limit.
+- **Its name and what it does** are in the instructions of every conversation, the owner's too. `person-marks.mts` keeps whose they are while they are the ones that person wrote, and the instructions then say so: a description by that person, not the owner's order (`person-words.mts`). A name a person gives is a name (`plainName`): no quote, bracket, colon or sign that acts.
 - **Changes** go through the routes the owner's page uses, held by the gate to the role's bots. More freedom stays the server owner's (`403 server-owner-only`) and isn't offered: Full access and "No limits" show only while the owner has them on, to be turned off.
 - **A person is told of a bot** what they may change and its level (`forPeople`, `routes/bots.mts`), never its folder, project, conversation or model.
-- **Not on the page**, though the API allows some of it to who manages a bot: its chats, memory, skills and ZIP, which hold what the owner said and did with it.
+- **The server owner's alone**, whoever manages the bot, an admin included: its memory, chats, chat links and titles, `thread-meta`, skills, commands (`/api/audit`), evidence files and ZIP, which hold what the owner said and did with it (`unscoped` in `route-classes.mts`). A person's own chats are `/api/dm`.
 - **The log** has a kind for each: `bot.changed`, `bot.level`, `bot.rules`, `bot.deleted` (category `bots`), whoever did it.
 
 ## People in rooms

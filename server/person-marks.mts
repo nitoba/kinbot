@@ -8,6 +8,7 @@
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import type { AccessLevel } from "../shared/access-level.mts";
+import { setAside } from "./set-aside.mts";
 import { replaceFile } from "./safe-write.mts";
 
 type Level = AccessLevel | null;
@@ -25,15 +26,21 @@ export function createPersonMarks({
   log?: (line: string) => void;
 }) {
   let state: State = { version: 1, words: {}, levels: {} };
+  let unread = false;
   try {
     const read = JSON.parse(readFileSync(file, "utf8")) as State;
     if (read?.version !== 1 || !read.words || !read.levels) throw new Error("not a file of marks");
     state = read;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") log(`person marks: ${(error as Error).message}`);
+    const { code, message } = error as NodeJS.ErrnoException;
+    // Not to be read now (a busy disk) isn't empty: nothing is saved over it, and every word may be a person's.
+    if (code !== undefined && code !== "ENOENT") unread = true;
+    if (code === undefined) log(`person marks: ${message}; kept as ${setAside(file)}, and a new one started`);
+    else if (unread) log(`person marks: couldn't be read (${message})`);
   }
   let writes: Promise<void> = Promise.resolve();
   const save = () => {
+    if (unread) throw Object.assign(new Error("Kinbot can't save this right now. Try again later."), { status: 503 });
     const text = `${JSON.stringify(state, null, 2)}\n`;
     writes = writes
       .catch(() => {})
@@ -57,6 +64,7 @@ export function createPersonMarks({
     },
     /** Who wrote the words that are there now; null: the server's owner. */
     writer: (what: string, now: string): string | null => {
+      if (unread) return "somebody";
       const mark = state.words[what];
       return mark && mark.text === now.trim() ? mark.by : null;
     },
@@ -66,8 +74,10 @@ export function createPersonMarks({
       return mark && mark.now === now ? mark.owner : now;
     },
     async levelSet(slug: string, owner: Level, now: Level): Promise<void> {
-      if (owner === now) delete state.levels[slug];
-      else state.levels[slug] = { owner, now };
+      if (owner === now) {
+        if (!state.levels[slug]) return;
+        delete state.levels[slug];
+      } else state.levels[slug] = { owner, now };
       await save();
     },
     /** The bot is gone: one made later with its name starts with nothing. */

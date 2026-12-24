@@ -46,7 +46,7 @@ export const EN_OFFERS = {
   "offer.outside.a.other": "another tool or conversation",
   "offer.outside.a.unknown": "something Kinbot couldn't check",
 
-  "offer.learned.title": "I learned “{title}”",
+  "offer.learned.title": "I learned {verb, select, yes {“{title}”} other {“{title}”}}",
   "offer.learned.text": "It counts from the next conversation on, for {bots}.",
   "offer.learned.see": "See skill",
   "offer.learned.undo": "Undo",

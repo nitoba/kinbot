@@ -11,7 +11,7 @@ import { createTelegramConfig } from "./channel-config.mts";
 import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
 import { createDashboard } from "./dashboard.mts";
 import { createDataWatch } from "./data-watch.mts";
-import { firstRead, readJson } from "./first-read.mts";
+import { firstRead, keepTrying } from "./first-read.mts";
 import { createOAuthSignIn, type OAuthSignInDeps } from "./oauth-signin.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { createPlanUsage, createRateSource } from "./plan-usage.mts";
@@ -22,6 +22,7 @@ import { createAnswerStore } from "./request-answers.mts";
 import { createRoomDiscussions } from "./room-discussions.mts";
 import { createRooms, type BotIdentity, type Room } from "./rooms.mts";
 import { createRoutinePrefs } from "./routine-alerts.mts";
+import { dropSetAside } from "./set-aside.mts";
 import { createSpendGuard } from "./spend.mts";
 import { createTelemetry } from "./telemetry.mts";
 import { createThreadMeta } from "./thread-meta.mts";
@@ -464,14 +465,78 @@ for (const name of ["push subscriptions", "remote access", "sign-ins by OAuth", 
     assert.deepEqual(await (await open(file)).kept(), expected);
   });
 
-test("a damaged file is kept beside its place, never saved over; none is nothing", async (t) => {
-  const dir = await folder(t);
-  const file = path.join(dir, "access.json");
-  assert.equal(await readJson(file), null);
-  await fs.writeFile(file, '{"password":');
-  const store = createAccessStore(file);
-  await store.update({ tunnel: { enabled: true } });
-  assert.deepEqual(await createAccessStore(file).read(), { tunnel: { enabled: true } });
-  const [kept] = (await fs.readdir(dir)).filter((name) => name.startsWith("access.json.broken-"));
-  assert.equal(await fs.readFile(path.join(dir, kept!), "utf8"), '{"password":');
+const asideOf = async (file: string) =>
+  (await fs.readdir(path.dirname(file))).filter((name) => name.startsWith(`${path.basename(file)}.broken-`));
+
+for (const name of ["push subscriptions", "sign-ins by OAuth", "private memory", "usage stats"])
+  test(`${name}: a damaged file is kept beside its place, never saved over`, async (t) => {
+    for (const text of ['{"version":', "", "null", "[1]"]) {
+      const file = path.join(await folder(t), "store.json");
+      await fs.writeFile(file, text);
+      const store = await STORES[name]!.open(file);
+      await store.save(1);
+      const [kept, ...more] = await asideOf(file);
+      assert.deepEqual(more, []);
+      assert.equal(await fs.readFile(path.join(path.dirname(file), kept!), "utf8"), text);
+    }
+  });
+
+test("a damaged access.json is a locked one: reading leaves it there, repairing keeps a copy, and there is never no file", async (t) => {
+  for (const text of ['{"password":', "", "null", "[]", '"open"']) {
+    const file = path.join(await folder(t), "access.json");
+    await fs.writeFile(file, text, { mode: 0o644 });
+    const reads = createAccessStore(file);
+    assert.ok((await reads.read()).password, text);
+    assert.equal(reads.damaged(), true);
+    assert.deepEqual([await fs.readFile(file, "utf8"), await asideOf(file)], [text, []], "only read");
+    const store = createAccessStore(file);
+    assert.equal(await store.repair(), true);
+    const [kept] = await asideOf(file);
+    assert.equal(await fs.readFile(path.join(path.dirname(file), kept!), "utf8"), text);
+    if (process.platform !== "win32")
+      assert.equal((await fs.stat(path.join(path.dirname(file), kept!))).mode & 0o777, 0o600);
+    const next = createAccessStore(file);
+    assert.ok((await next.read()).password, "locked at the next start too");
+    assert.equal(await next.repair(), false);
+    assert.equal((await asideOf(file)).length, 1);
+  }
+  const none = createAccessStore(path.join(await folder(t), "access.json"));
+  assert.deepEqual([await none.repair(), await none.read()], [false, {}], "no file is nothing");
+});
+
+test("a private memory's copy goes after its days, and only it", async (t) => {
+  const file = path.join(await folder(t), "private-chat-memory.json");
+  for (const name of [`${file}.broken-1000`, `${file}.broken-5000`, file]) await fs.writeFile(name, "x");
+  await dropSetAside(file, 5_000, 6_000);
+  assert.deepEqual((await fs.readdir(path.dirname(file))).toSorted(), [
+    "private-chat-memory.json",
+    "private-chat-memory.json.broken-5000",
+  ]);
+});
+
+test("a job that fails at the start is tried again until it goes through, and then no more", async () => {
+  let tries = 0;
+  const failed: string[] = [];
+  let done!: () => void;
+  const through = new Promise<void>((resolve) => (done = resolve));
+  const job = async () => {
+    if (++tries < 3) throw new Error(`try ${tries}`);
+    done();
+  };
+  const alive = setInterval(() => {}, 5); // its own timer never keeps a process alive
+  await keepTrying(job, (error) => failed.push(error.message), 5);
+  assert.deepEqual([tries, failed], [1, ["try 1"]], "the start goes on after the first");
+  await through;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  clearInterval(alive);
+  assert.deepEqual([tries, failed], [3, ["try 1", "try 2"]]);
+});
+
+test("the gateway tries remote access, the held notices and the app password again, and drops the old private copies", async () => {
+  const gateway = await fs.readFile(new URL("./gateway.mts", import.meta.url), "utf8");
+  assert.match(gateway, /keepTrying\(remoteAccess\.boot,/);
+  assert.match(gateway, /keepTrying\(pushStore\.start,/);
+  assert.match(gateway, /await keepTrying\(\s*async \(\) => \{\s*if \(await accessStore\.repair\(\)\)/);
+  assert.match(gateway, /dropSetAside\(privateMemoryFile, PRIVATE_MEMORY_KEEP_MS\)/);
+  assert.match(gateway, /setAside: setAsideFiles\(\[keysDir, appDir\]\)/);
 });

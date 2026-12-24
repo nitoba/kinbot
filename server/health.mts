@@ -13,6 +13,7 @@ import { twinNames, type TwinState } from "./loopback-twin.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { formatDate } from "../shared/i18n/index.mts";
 import { ownerLocale, tr } from "./owner-language.mts";
+import { setAsideChecks, type SetAsideFile } from "./health-aside.mts";
 import type { FoundAbove } from "./above-folders.mts";
 import { STARTED_EMPTY, type StartedEmpty } from "./keys-kept.mts";
 import type { MessageKey } from "../shared/i18n/index.mts";
@@ -491,6 +492,8 @@ export type FoldersReport = {
   lost: StartedEmpty | null;
   /** (#175) Copies of hidden folders and files a bot can read (leftovers.mts); only while bots are isolated. */
   leftovers: string[];
+  /** Damaged files that had to start again (health-aside.mts). */
+  setAside?: SetAsideFile[];
   /** Files above the bots' folders that their sessions read or run (`findAbove`). */
   above?: { planted: FoundAbove[]; yours: FoundAbove[] };
 };
@@ -548,6 +551,7 @@ export function foldersChecks(report: FoldersReport | null): HealthCheck[] {
       needsYou: true,
     });
   }
+  rows.push(...setAsideChecks(report.setAside ?? []));
   if (report.leftovers.length)
     rows.push({
       id: "hidden-copies",

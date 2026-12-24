@@ -40,7 +40,7 @@ function folder(t: TestContext) {
   return { root, home, env: path.join(home, ".env"), saving: path.join(home, "profiles", ".saving-.env") };
 }
 
-const inode = (file: string) => statSync(file).ino;
+const inode = (file: string) => statSync(file, { bigint: true }).ino;
 
 test("with bots isolated a save writes over the file, and with the switch off it replaces it", async (t) => {
   const { home, env } = folder(t);

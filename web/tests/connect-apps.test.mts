@@ -83,7 +83,7 @@ test("the dialog is for this bot, in a sentence", async () => {
   assert.ok(title.querySelector(".kin-apps-to")!.textContent === " to Atlas");
   assert.match(
     document.querySelector(".kin-apps-note")!.textContent!,
-    /Atlas can read and act in these apps\. Each one asks you to sign in once\./,
+    /Atlas can read and act in these apps\. If one asks you to sign in, you do it once\./,
   );
 });
 

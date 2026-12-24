@@ -99,7 +99,7 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
           </span>
           <h2 className="kin-modal-title">{t("words.deleteAsk", { name: bot.name })}</h2>
           <p className="text-[13.5px] leading-5 text-pretty text-muted">
-            {t(mayArchive ? "newBotDialog.deleteText" : "roleBots.deleteText")}
+            {t(mayArchive ? "newBotDialog.deleteText" : "roleBots.deleteOwners")}
           </p>
         </div>
         <div className="flex min-h-0 flex-col gap-2 overflow-y-auto px-[22px] pb-4">

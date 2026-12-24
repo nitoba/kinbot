@@ -540,7 +540,7 @@ test("what the bot took from its memory carries where each line came from, and t
     ],
     blocks: new Set(["heading:# Memória"]),
   };
-  const spoke = room({ id: "room-2", members: [{ slug: "atlas", threadId: "r" }], turns: [{ author: ana }] });
+  const spoke = room({ id: "room-2", members: [{ slug: "atlas", threadId: "r" }], turns: [{ author: ana }, asksHere] });
   const kinds = async (item: object) => {
     const chats = { ...quiet, c: { items: [item, ...calling.items] } };
     const found = await evidence(chats, { memory, rooms: [spoke], readers: [ana] })("atlas", ask(["a", "b"]));
@@ -583,12 +583,15 @@ test("in doubt it says so: a call T3 has no record of, a conversation that can't
   assert.deepEqual("outside" in unread && unread.outside, [{ kind: "unknown", label: "" }]);
 });
 
+/** The owner asks this bot in a room: the room's own record says who, as every message reaches the bot's thread like `sentByRoom`. */
+const asksHere = { status: "done", at: "2026-12-10T10:00:00Z", runs: [{ slug: "atlas" }] };
+const sentByRoom = (text: string) => message(text, { createdBy: "agent", creationSource: "server" });
 const room = (over: Partial<OfferRoom> = {}): OfferRoom => ({
   id: "room-1",
   name: "Financeiro",
   members: [{ slug: "atlas", threadId: "c" }],
   spokeBefore: [],
-  turns: [],
+  turns: [asksHere],
   ...over,
 });
 const ana = { personId: "ana", name: "Ana", serverOwner: false, role: "member" };
@@ -599,7 +602,7 @@ test("another person's words are said, and an offer from a room people read is m
   assert.ok("place" in alone);
   assert.deepEqual(alone.place, { threadId: "c", roomId: "room-1", people: false });
   assert.deepEqual(alone.outside, []);
-  const spoke = room({ turns: [{ author: ana }] });
+  const spoke = room({ turns: [{ author: ana }, asksHere] });
   const withAna = await evidence(chats, { rooms: [spoke], readers: [ana] })("atlas", ask(["a", "b"]));
   assert.ok("place" in withAna);
   assert.equal(withAna.place.people, true);
@@ -670,6 +673,27 @@ test("a helper's conversation, a copy's or a deleted room's is the owner's only 
   assert.deepEqual(told, [{ id: "mine", title: "Sobre mine" }], "the bot is told no title of the others");
 });
 
+test("what the owner asked in a room counts, by the room's record: nobody else's message does, nor one to another bot", async () => {
+  const here = {
+    items: [sentByRoom("User: confere"), sentByRoom("User: confere"), sentByRoom("User: confere"), offered(TEXT.title)],
+  };
+  const count = async (...turns: OfferRoom["turns"][number][]) => {
+    const found = await evidence({ c: here }, { rooms: [room({ turns })] })("atlas", ask(["c"]));
+    return "place" in found;
+  };
+  const bruno = { ...asksHere, author: { personId: "bruno", name: "Bruno", serverOwner: true, role: null } };
+  assert.equal(await count(bruno, bruno, asksHere), true, "the owner's, and one from before accounts");
+  for (const turn of [
+    { ...asksHere, author: ana },
+    { ...asksHere, author: { broken: true } },
+    { ...asksHere, fromKey: "n8n" },
+    { ...asksHere, routine: { taskId: "t" }, fromKey: "Resumo" },
+    { ...asksHere, runs: [{ slug: "dev" }] },
+    { ...asksHere, runs: [{ slug: "atlas", viaBot: true }] },
+  ])
+    assert.equal(await count(bruno, bruno, turn), false, JSON.stringify(turn));
+});
+
 test("only what the owner typed is counted as asked for", async () => {
   const agent = { items: [message("confere", { createdBy: "agent" })] };
   const automation = { items: [message("From n8n: confere", { creationSource: "server" })] };
@@ -710,6 +734,17 @@ test("the owner's ordinary use carries no notice: the diary says so only for wha
     await kindsWhenRead({ ...readFrom("memory/log.md"), toolName: "Glob", input: { pattern: "memory/**" } }),
     [],
   );
+  assert.deepEqual(await kindsWhenRead(ran("ls memory/ 2>/dev/null && find memory -name '*.md' 2>&1", "log.md")), []);
+  for (const command of [
+    "ls memory & cat MEMORY.md",
+    "ls memory <(cat MEMORY.md)",
+    "ls memory; find memory -ok cat {} +",
+    "cd memory; cat a.md",
+    "cd memory&& cat a.md",
+    "ls memory | xargs cat",
+    "ls memory $(cat MEMORY.md)",
+  ])
+    assert.deepEqual(await kindsWhenRead(ran(command, "- Uma linha qualquer")), ["unknown"], command);
   assert.deepEqual(await kindsWhenRead(ran("find memory -exec cat {} +", "- Uma linha qualquer")), ["unknown"]);
   assert.deepEqual(await kindsWhenRead(ran("cat memory/log.md memory/notes/x.md", "- Uma linha qualquer")), [
     "unknown",

@@ -26,7 +26,7 @@ const UNKNOWN: OfferOutside = { kind: "unknown", label: "" };
 /** The bot's work log. Nobody keeps where its lines came from, and a bot opens it to add one: only a line about this work is said. */
 const DIARY: OfferOutside = { kind: "diary", label: "" };
 /** A path or a command that reaches the bot's memory: its folder, its main file, the file every bot shares. */
-const MEMORY_FILE = /(?:^|[\s"'=:/\\])memory(?:[/\\\s"']|$)|MEMORY\.md|shared-memory/u;
+const MEMORY_FILE = /(?:^|[\s"'=:/\\])memory(?:[/\\\s"';&|)]|$)|MEMORY\.md|shared-memory/u;
 /** The work log's page, in the bot's folder or in the owner's part (`own/log.md#2`). */
 const LOG_PAGE = /(?:memory|own)\/log\.md/u;
 /** The start of a line a search printed: its file, and its number. */
@@ -35,8 +35,13 @@ const FOUND_AT = /^\s*((?:\S*[/\\])?memory[/\\]\S*?\.\w{1,5})[:-](?:\d+[:-])?/u;
 const ONLY_NAME = /^\s*(?:\S*[/\\])?memory[/\\]\S*\.\w{1,5}\s*$/u;
 /** Programs that say which files there are, never what is in them. */
 const LISTS = /^\s*(?:(?:sudo\s+)?(?:ls|tree|find|stat|du|wc|cd|pwd|mkdir|touch|test|\[)\b|$)/u;
+/** A command inside another, or one a program runs for each file, may read; and so may anything that isn't plainly one of those. */
 const onlyLists = (command: string) =>
-  !/-exec|[`$]\(|`/u.test(command) && command.split(/&&|\|\||[;|\n]/u).every((part) => LISTS.test(part));
+  !/-(?:exec|ok)|[$<>]\(|`/u.test(command) &&
+  command
+    .replace(/\d*>&\d+|\d*&?>+\s*\/dev\/null/gu, " ")
+    .split(/[;&|\n]+/u)
+    .every((part) => LISTS.test(part));
 /** The bot's own tools whose answer is what an earlier run wrote, wherever that came from. */
 const NOTES = new Set(["routine_progress_read", "dashboard_card_read"]);
 const LISTINGS = new Set(["glob", "ls", "list_directory"]);

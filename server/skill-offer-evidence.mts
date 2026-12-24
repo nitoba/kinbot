@@ -28,7 +28,14 @@ export type OfferRoom = {
   privateChat?: unknown;
   /** Who wrote the messages the room no longer has. Missing: a room from before this was kept. */
   spokeBefore?: readonly unknown[];
-  turns: ReadonlyArray<{ author?: unknown; fromKey?: string; status?: string }>;
+  turns: ReadonlyArray<{
+    author?: unknown;
+    fromKey?: string;
+    routine?: unknown;
+    status?: string;
+    at?: string;
+    runs?: ReadonlyArray<{ slug: string; viaBot?: boolean }>;
+  }>;
 };
 
 export type OfferFound = Pick<SkillOffer, "sources" | "outside" | "place" | "since">;
@@ -41,6 +48,21 @@ const MAX_OUTSIDE = 6;
 const JUST_NOW_MS = 2 * 60_000;
 /** A title as the bot meant it: what it copied from its prompt may carry marks there (prompt-words.mts). */
 const said = (title: unknown) => unquiet(typeof title === "string" ? title : "").trim();
+
+/**
+ * When the owner asked this bot for something in a room. The bot's own thread can't say: a room sends every message as `agent`, the
+ * owner's too (room-turn.mts), so its record is who wrote. One with no author is from before accounts, when only the owner could.
+ */
+const askedInRoom = (room: OfferRoom, slug: string): string[] =>
+  room.turns
+    .filter(
+      (turn) =>
+        !turn.fromKey &&
+        !turn.routine &&
+        (turn.author === undefined || turn.author === null || readAuthor(turn.author)?.serverOwner === true) &&
+        turn.runs?.some((run) => run.slug === slug && !run.viaBot),
+    )
+    .map((turn) => turn.at ?? "");
 
 /** What is said first: what is known to be of outside, then what isn't, and last the bot's own diary. */
 const RANK: Partial<Record<OfferOutside["kind"], number>> = { other: 1, unknown: 2, diary: 3 };
@@ -197,12 +219,16 @@ export function createOfferEvidence({
       outside.push(...context.outside.map(({ outside: kind, label }) => ({ kind, label })));
       // A routine's run and another bot's message ask for nothing in the owner's name.
       const scheduled = new Set((found.messages ?? []).filter((one) => one?.scheduledTaskId).map((one) => one.id));
-      const messages = itemsOf(found).filter(
-        (item: Item) => item.type === "user_message" && fromPerson(item) && !scheduled.has(item.messageId ?? item.id),
-      );
-      times += messages.length;
-      const last = messages.at(-1);
-      const at = String(last?.startedAt ?? last?.createdAt ?? last?.updatedAt ?? "");
+      const requests = room
+        ? askedInRoom(room, slug)
+        : itemsOf(found)
+            .filter(
+              (item: Item) =>
+                item.type === "user_message" && fromPerson(item) && !scheduled.has(item.messageId ?? item.id),
+            )
+            .map((item: Item) => String(item.startedAt ?? item.createdAt ?? item.updatedAt ?? ""));
+      times += requests.length;
+      const at = requests.at(-1);
       if (at) asked.push(at);
       outside.push(...(await saidIn(id)));
       for (const item of itemsOf(found)) {

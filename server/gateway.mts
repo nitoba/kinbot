@@ -1708,7 +1708,11 @@ const threadRoomsStore = {
 };
 const launchDefaults = async () => {
   const settings = await settingsOrDefaults();
-  return { runtimeMode: globalRuntimeMode(settings), model: settings.defaultModel ?? undefined };
+  return {
+    runtimeMode: globalRuntimeMode(settings),
+    model: settings.defaultModel ?? undefined,
+    leftBy: async (threadId: string) => (await reserve.standIn({ threadId }))?.from ?? null, // (#423)
+  };
 };
 const {
   botsByEnvironment,
@@ -1985,7 +1989,7 @@ const reserve = createReserve({
   },
   paidUse: async (instanceId, model) => {
     const { zone, day } = await spendToday();
-    const ids = await reserve.runningOn(instanceId);
+    const ids = await reserve.recentOn(instanceId);
     const running = await Promise.all(
       ids.map(async (id) => {
         const projection = await spendProjection(id);

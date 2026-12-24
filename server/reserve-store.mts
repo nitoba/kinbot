@@ -3,6 +3,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
+import type { Money } from "../shared/plan-usage.mts";
 import {
   readReserve,
   type ReserveEvent,
@@ -26,6 +27,8 @@ export type Move = {
   lastRun?: string;
   /** The routine whose own conversation this is, when its adopted pin was made the owner's for the move. */
   pinned?: string;
+  /** What the owner accepted to spend a month when it went: it holds this answer also when the choice changes meanwhile. */
+  limit?: Money;
 };
 /** A routine that opens a new conversation each run: its task holds the reserve meanwhile. */
 export type TaskMove = {
@@ -36,6 +39,7 @@ export type TaskMove = {
   renewsAt: number | null;
   percent: number | null;
   adopted: boolean;
+  limit?: Money;
 };
 /** A message nothing could answer. */
 export type Kept = {
@@ -61,6 +65,8 @@ export type ReserveState = {
   seen: Record<string, SeenOut>;
   /** Runs a plan stopped that were already dealt with. */
   stopped: string[];
+  /** Runs stopped at the money accepted for a reserve, by conversation, until they go on or wait. */
+  money: Record<string, string>;
   events: Record<string, ReserveEvent[]>;
   runs: ReserveRun[];
 };
@@ -93,6 +99,7 @@ function readState(raw: unknown): ReserveState {
     held: Object.fromEntries(Object.keys((saved.held as object) ?? {}).map((id) => [id, true as const])),
     seen: record<SeenOut>(saved.seen, (entry) => typeof entry.at === "number"),
     stopped: list<string>(saved.stopped).filter((id) => typeof id === "string"),
+    money: Object.fromEntries(Object.entries((saved.money as object) ?? {}).filter(([, id]) => typeof id === "string")),
     events: record<ReserveEvent[]>(saved.events, Array.isArray),
     runs: list<ReserveRun>(saved.runs).filter((run) => !!run && moved(run)),
   };

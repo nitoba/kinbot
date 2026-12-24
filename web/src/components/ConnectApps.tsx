@@ -402,7 +402,7 @@ export function ConnectApps({
   const connectedCount =
     !status?.hasToken || statusPending || statusError || incompleteStatus
       ? null
-      : status.connections.filter((app) => app.status === "connected").length;
+      : status.connections.filter((app) => appTone(app) === "connected").length;
   const installedFor = (entry: CatalogEntry) =>
     status?.connections.find((app) => app.id === entry.id || app.slug === entry.id) ??
     ((catalog ?? []).filter((item) => item.name.toLocaleLowerCase() === entry.name.toLocaleLowerCase()).length === 1
@@ -701,18 +701,19 @@ export function ConnectApps({
               {connectedOnly || installedOnly ? (
                 <section className="apps-section">
                   <h2 className="apps-section-title">{t("apps.installed")}</h2>
-                  {installed.filter((app) => installedOnly || app.status === "connected").map(installedRow)}
-                  {connectedCount !== null && !installed.some((app) => installedOnly || app.status === "connected") && (
-                    <Empty
-                      className="apps-empty"
-                      art={
-                        <Tile size={48}>
-                          <PlugIcon size={22} />
-                        </Tile>
-                      }
-                      title={query ? t("apps.noneMatch") : t("apps.noneYet")}
-                    />
-                  )}
+                  {installed.filter((app) => installedOnly || appTone(app) === "connected").map(installedRow)}
+                  {connectedCount !== null &&
+                    !installed.some((app) => installedOnly || appTone(app) === "connected") && (
+                      <Empty
+                        className="apps-empty"
+                        art={
+                          <Tile size={48}>
+                            <PlugIcon size={22} />
+                          </Tile>
+                        }
+                        title={query ? t("apps.noneMatch") : t("apps.noneYet")}
+                      />
+                    )}
                 </section>
               ) : query.trim() || category ? (
                 <section className="apps-section">

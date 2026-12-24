@@ -22,6 +22,7 @@ const full = {
   ],
 };
 let view: object;
+let connections: object[] = [full];
 function serve(state: object = {}) {
   view = { state: "ready", apps: [gmail], bots: [face], moreBots: 1, ...state };
   page.answer = ({ path, method }) => {
@@ -34,7 +35,7 @@ function serve(state: object = {}) {
         organization: null,
         hasToken: true,
         backupAvailable: false,
-        connections: [full],
+        connections,
       });
     if (path.startsWith("/api/executor/catalog")) return Response.json({ entries: [] });
     if (path.startsWith("/api/executor/programs")) return Response.json({ bots: [], free: [] });
@@ -101,4 +102,16 @@ test("Connectors taken from the role while the page is open", async () => {
   await changeRole(permits(["usage"]));
   assert.ok(document.querySelector("[data-testid=right-gone]"));
   assert.doesNotMatch(text(), /Gmail/);
+});
+
+test("an app that needs no sign-in counts as working in the dialog, with no way to connect it again", async () => {
+  page.permissions = HOLDER;
+  connections = [{ ...full, id: "notes", slug: "notes", name: "Notes", status: "ready", requirements: [] }];
+  serve({ apps: [{ ...gmail, id: "notes", name: "Notes", status: "ready", accounts: [] }] });
+  await open("?page=settings&section=connectors");
+  assert.doesNotMatch(text(), /sign-ins stay in the app/i, "where they are is said once, in the dialog");
+  await click(button(/Connect an app/));
+  assert.match(document.querySelector(".connected-count")!.textContent!, /^1 connected$/);
+  assert.equal(document.querySelectorAll(".apps-row button:not(.apps-row-main)").length, 0);
+  connections = [full];
 });

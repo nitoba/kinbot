@@ -68,6 +68,9 @@ export function effectiveAccessLevel(level: unknown, globalDefault: string): Acc
   return levelOfRuntimeMode(effectiveRuntimeMode(level, globalDefault)) ?? "auto-review";
 }
 
+/** Whether a bot at `level` asks more than one at `than`. */
+export const asksMore = (level: AccessLevel, than: AccessLevel): boolean => RANK[level] < RANK[than];
+
 /** The levels above the current one: what "Always for <bot>" can raise it to. */
 export function levelsAbove(level: AccessLevel): AccessLevel[] {
   return ACCESS_LEVELS.filter((candidate) => RANK[candidate] > RANK[level]);

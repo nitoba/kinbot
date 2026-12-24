@@ -6,7 +6,8 @@
 //   - a password is shown only to who typed it (`vault.mts` `typedBy`). It is never enough to be an admin.
 //   - a login whose password they didn't type keeps its sites, and stays unreadable to the bots, unless they type a new password with
 //     the change: a site of their own would have a bot type the old one there.
-//   - a custom role deletes what it typed; a ready-made admin, any login.
+//   - they delete what they made, while the password is still the one they typed; an admin too. What they write over somebody else's
+//     words is kept for the server's owner to bring back (`vault.mts` `earlier`).
 //   - exporting, importing (it writes over passwords by name) and "stop asking before each use" are the server owner's.
 //   - giving a bot a login takes having typed it; taking it away doesn't.
 // Asked after the body is read, so a right taken away while the request was on its way stops it.
@@ -38,6 +39,8 @@ export type RoleVaultDeps = {
   items: () => Promise<readonly RedactedItem[]>;
   /** The person who typed the password an item has now, or null. */
   typedBy: (id: string) => Promise<string | null>;
+  /** The person who made an item, or null. */
+  madeBy: (id: string) => Promise<string | null>;
   itemOrg: (id: string) => string | null;
   /** What a bot may use, inside its organization. */
   grant: (slug: string) => Promise<VaultGrant>;
@@ -110,7 +113,7 @@ export function createRoleVault(deps: RoleVaultDeps) {
         createdAt: item.createdAt ?? "",
         updatedAt: item.updatedAt ?? "",
         mine,
-        mayDelete: mine || !now.reach.held.custom,
+        mayDelete: mine && (await deps.madeBy(item.id)) === personId,
         bots: reached.map(({ slug }) => slug),
         others: using.length > reached.length,
       });
@@ -178,13 +181,9 @@ export function createRoleVault(deps: RoleVaultDeps) {
         return false;
       },
       async deletes(id) {
-        const { now, mine } = await itemOf(id);
-        if (!mine && now.reach.held.custom)
-          throw new VaultRefusal(
-            403,
-            "delete-not-yours",
-            "Only who typed this login, an admin or the server's owner deletes it.",
-          );
+        const { mine } = await itemOf(id);
+        if (!mine || (await deps.madeBy(id)) !== personId)
+          throw new VaultRefusal(403, "delete-not-yours", "Only who made this login or the server's owner deletes it.");
       },
     };
   }

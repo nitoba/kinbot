@@ -135,6 +135,7 @@ export const EN_ORG_LOG = {
   "orgLog.routine.ownDeleted": "{actor} deleted one of its routines",
 
   "orgLog.bot.changed": "{actor} changed how {bot} looks",
+  "orgLog.bot.words": "{actor} changed the name or what {bot} does",
   "orgLog.bot.level": "{actor} set {bot} to {level}",
   "orgLog.bot.levelDefault": "{actor} put {bot} back on the default access level",
   "orgLog.bot.rules": "{actor} changed what {bot} may always or never do",

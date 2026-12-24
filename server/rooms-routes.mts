@@ -314,7 +314,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     const refused = new Set(failed.map(({ threadId }) => threadId));
     await leftThreads(
       [...room.members, ...room.formerMembers].flatMap(({ threadId, slug }) =>
-        threadId && refused.has(threadId) ? [{ threadId, slug }] : [],
+        threadId && refused.has(threadId) ? [{ threadId, slug, name: `#${room.name}` }] : [],
       ),
     );
     return { deleted, failed };

@@ -9,7 +9,8 @@ import { HandIcon } from "../../icons";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { t, useLocale } from "../../lib/i18n";
 import { goTo } from "../../lib/kinbot/whatsNewGo";
-import { isUnseen, RELEASES_URL, viewEntry } from "../../lib/kinbot/whatsNew";
+import { useAccount } from "../../lib/kinbot/account/accountStore";
+import { isUnseen, RELEASES_URL, viewEntry, withoutAccount } from "../../lib/kinbot/whatsNew";
 import { readSystem, useSystemInfo } from "../../lib/kinbot/systemInfo";
 import { forgetOpened, loadWhatsNew, rememberOpened, useWhatsNew, wantRefocus } from "../../lib/kinbot/whatsNewStore";
 import { openDialog, openNeeds, saveSettings, useApp } from "../../store";
@@ -104,10 +105,11 @@ export function WhatsNew({ auto = false }: { auto?: boolean }) {
     void loadWhatsNew(useApp.getState().settings?.whatsNewSeen ?? null);
   }, []);
 
-  const views = useMemo(
-    () => (answer ? answer.versions.map((version) => viewEntry(version, locale)) : []),
-    [answer, locale],
-  );
+  const noAccount = useAccount((store) => store.state?.status === "none" || store.state?.status === "setup");
+  const views = useMemo(() => {
+    const all = answer ? answer.versions.map((version) => viewEntry(version, locale)) : [];
+    return noAccount ? all.map(withoutAccount) : all;
+  }, [answer, locale, noAccount]);
   const newest = views[0];
   const several = views.length > 1;
   const missing = !several && Boolean(newest?.unreached);

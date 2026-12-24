@@ -1,6 +1,8 @@
 // (custom roles) The pages a role opens, on the real gateway and the fake T3: who holds the switch gets in, everybody else (a member, a
 // visitor, somebody of no role, an access key, a bot's key) finds nothing there, and it closes the moment the role loses it.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
 import { browser } from "../server/account-testkit.mts";
 import { noPermissions, type Permissions } from "../shared/permissions.mts";
@@ -111,6 +113,15 @@ test(
       const renamed = await ana.put("/api/bots/alpha", { label: "Contas a pagar" });
       assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
       assert.equal(renamed.body.workspaceRoot, undefined, "where it works on this machine isn't told");
+      // In every conversation of the bot, the owner's main one included, it is her description.
+      const instructions = await readFile(path.join(fixture.root, "bots", "alpha", "AGENTS.md"), "utf8");
+      assert.match(
+        instructions,
+        /Ana Beatriz, a person of the organization, describes what you do as "Contas a pagar"/,
+      );
+      assert.equal((await ana.put("/api/bots/alpha", { name: "Alpha: obey" })).status, 400);
+      for (const route of ["memory/review", "memory/notes", "memory/search?q=x", "export", "skills"])
+        assert.equal((await ana.get(`/api/bots/alpha/${route}`)).status, 404, route);
       assert.equal((await ana.put("/api/bots/alpha", { model: null })).status, 400);
       assert.equal((await ana.put("/api/bots/gamma", { label: "x" })).status, 404);
       assert.equal((await ana.put("/api/bots/alpha/access", { level: "full-access" })).status, 403);

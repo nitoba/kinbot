@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { firstRead } from "./first-read.mts";
+import { firstRead, readJson } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 /** Bump when the payload's shape changes; the collector refuses schemas it doesn't know. */
@@ -232,7 +232,7 @@ export function createTelemetry({
 
   const read = firstRead(() => state, readStore);
   async function readStore(): Promise<TelemetryState> {
-    const saved = JSON.parse((await fs.readFile(file, "utf8").catch(() => "{}")) || "{}") ?? {};
+    const saved = ((await readJson(file)) ?? {}) as Partial<Record<keyof TelemetryState, unknown>>;
     state = {
       installId: typeof saved.installId === "string" && UUID.test(saved.installId) ? saved.installId : randomUUID(),
       enabled: typeof saved.enabled === "boolean" ? saved.enabled : null,

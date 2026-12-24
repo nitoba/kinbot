@@ -200,6 +200,8 @@ async function copyPassword(item: VaultLogin) {
   }
 }
 
+const changedBy = ({ by }: { by: string }) => t("vaultEarlier.chip", { name: by || t("vaultEarlier.somebody") });
+
 export function VaultSection() {
   const items = useApp((state) => state.vault);
   const role = useServerOwnerOnly();
@@ -368,9 +370,24 @@ export function VaultSection() {
                       {item.title}
                     </button>
                   }
-                  detail={item.username || item.domain || t("vault.noUsername")}
+                  detail={
+                    // One line: an address isn't broken in two on a phone.
+                    <>
+                      <span className="block truncate" title={item.username || item.domain}>
+                        {item.username || item.domain || t("vault.noUsername")}
+                      </span>
+                      {item.earlier && (
+                        <span className="block truncate text-warn-text md:hidden">{changedBy(item.earlier)}</span>
+                      )}
+                    </>
+                  }
                   end={
                     <>
+                      {item.earlier && (
+                        <Chip tone="warn" className="max-md:hidden">
+                          {changedBy(item.earlier)}
+                        </Chip>
+                      )}
                       {asks.asks(item.id) && <VaultAskChip />}
                       <VaultAskToggle
                         id={item.id}

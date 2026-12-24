@@ -338,7 +338,7 @@ export function RoutineEditor({
   const running = status === "running" || task?.lastRunStatus === "running";
   const locked = offline || pending !== null || own?.mayChange === false;
   /** The server owner's routine is not somebody else's to delete. */
-  const mayDelete = !role || own?.author != null;
+  const mayDelete = !role || own?.mayDelete === true;
 
   return (
     <section
@@ -388,7 +388,9 @@ export function RoutineEditor({
           <button
             type="button"
             onClick={run}
-            disabled={locked || running || !!task.blockedByPolicy || !!view?.author?.paused}
+            disabled={
+              locked || running || own?.ownerPaused === true || !!task.blockedByPolicy || !!view?.author?.paused
+            }
             className="routine-run"
           >
             <PlayIcon size={17} aria-hidden="true" />

@@ -45,11 +45,14 @@ export function createVaultRoutes({
   organizations = NO_ORGANIZATIONS,
   note = () => {},
   people = () => null,
+  nameOf = () => "",
   ownersAlone = () => new Error("Only the server's owner does that."),
 }: {
   note?: VaultNote;
   /** (custom roles) What the person asking may do of each item (role-vault.mts); null for the server's owner. */
   people?: (req: IncomingMessage) => PersonVault | null;
+  /** A person's name, by their id. */
+  nameOf?: (personId: string) => string;
   /** The refusal of what no person does. */
   ownersAlone?: () => Error;
   vault: Vault;
@@ -66,10 +69,18 @@ export function createVaultRoutes({
   const placeIn = (org: string | null) => (ids: readonly string[]) => {
     for (const id of ids) organizations.placeOwned(org, id);
   };
+  const withEarlier = <T extends { id: string }>(item: T, earlier: Awaited<ReturnType<Vault["earlier"]>>) => {
+    const was = earlier.get(item.id);
+    return was ? { ...item, earlier: { at: was.at, by: nameOf(was.by) } } : item;
+  };
   router.get("/api/vault", async ({ req, res, url }) => {
     const inScope = organizations.inScope(scopeOf(url));
     const all = (await vault.list()).filter((item) => inScope(item.id));
-    const items = (await people(req)?.only(all)) ?? all;
+    const person = people(req);
+    if (person) return send(res, 200, { items: await person.only(all) }, { "cache-control": "no-store" });
+    // What somebody else wrote over, for the server's owner to bring back.
+    const earlier = await vault.earlier();
+    const items = all.map((item) => withEarlier(item, earlier));
     return send(res, 200, { items }, { "cache-control": "no-store" });
   });
   router.post("/api/vault", async ({ req, res, url }) => {
@@ -130,6 +141,15 @@ export function createVaultRoutes({
       person ? { by: person.personId, onlyTypedBy: onlyMine ? person.personId : null } : {},
     );
     note("vault.changed", { req, org: null, itemId: match![1], ...label(item) });
+    return send(res, 200, person ? item : withEarlier(item, await vault.earlier()));
+  });
+  router.post(/^\/api\/vault\/([\w-]+)\/earlier$/, async ({ req, res, match }) => {
+    if (people(req)) throw ownersAlone();
+    requireJson(req);
+    const { back } = (await readBody(req)) ?? {};
+    if (typeof back !== "boolean") return send(res, 400, { error: "Send back: true or false." });
+    const item = await vault.settleEarlier(match![1], back);
+    if (back) note("vault.changed", { req, org: null, itemId: match![1], ...label(item) });
     return send(res, 200, item);
   });
   router.delete(itemPath, async ({ req, res, match }) => {

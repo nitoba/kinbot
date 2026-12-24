@@ -262,9 +262,9 @@ import {
 import { TICKET_PARAM } from "../shared/page-ticket.mts";
 import {
   createAccessStore,
+  lockedPassword,
   createRemoteAccess,
   createTailscale,
-  hashPassword,
   remoteAppOrigin,
 } from "./remote-access.mts";
 import {
@@ -335,6 +335,7 @@ import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import type { LogAccess } from "../shared/action-log.mts";
+import { createPersonMarks } from "./person-marks.mts";
 import { createRoleBots } from "./role-bots.mts";
 import type { ExecutorApp } from "./executor-client.mts";
 import { accountRefusal as appAccountRefusal, appForPeople, createRoleConnectors } from "./role-connectors.mts";
@@ -418,7 +419,7 @@ import { createPeopleWire } from "./people-wire.mts";
 import { makerOfProvider } from "../shared/plan-usage.mts";
 import { organizationLabel } from "./organization-routes.mts";
 import { createOrgSpend, limitAudience, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
-import { privateChatAttributions, roomAttributions } from "./room-author.mts";
+import { privateChatAttributions, roomAttributions, routineAttributions } from "./room-author.mts";
 import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
 import { shareBlockers, shareFacts } from "./invite-reach.mts";
 import { authorOf, cleanName, type MessageAuthor } from "./room-author.mts"; // who wrote a room's message (organizations stage 2.4)
@@ -432,7 +433,10 @@ import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
 import { createPrivateChats, mayOpenChat } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
-import { createPrivateMemory } from "./private-memory.mts";
+import { createPrivateMemory, KEEP_MS as PRIVATE_MEMORY_KEEP_MS } from "./private-memory.mts";
+import { keepTrying } from "./first-read.mts";
+import { dropSetAside } from "./set-aside.mts";
+import { setAsideFiles } from "./health-aside.mts";
 import { createDmRoutes } from "./dm-routes.mts";
 import { createPrivateNotifier } from "./private-chat-push.mts";
 import { createAnswerStore } from "./request-answers.mts";
@@ -616,7 +620,8 @@ import {
 } from "./isolation-control.mts";
 import { helperSandbox } from "./isolation-macos.mts";
 import { onCodex, quiet } from "../shared/prompt-words.mts";
-import { createLeftThreads } from "./left-threads.mts";
+import { createLeftThreads, type LeftThread } from "./left-threads.mts";
+import { createLeftCleanup, type FoundThread } from "./left-cleanup.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
 type NewBot = {
@@ -1371,6 +1376,7 @@ const vault = {
   ...vaultStore,
   create: maskAfter(syncAfter(vaultStore.create)),
   update: maskAfter(syncAfter(vaultStore.update)),
+  settleEarlier: maskAfter(syncAfter(vaultStore.settleEarlier)),
   remove: maskAfter(syncAfter(vaultStore.remove)),
   importItems: maskAfter(syncAfter(vaultStore.importItems)),
   adoptItems: maskAfter(syncAfter(vaultStore.adoptItems)),
@@ -1388,6 +1394,7 @@ const organizationsLink = linkOrganizations({
     const [bots, roomList] = await Promise.all([listBots(), rooms.list()]);
     return { bots, rooms: roomList };
   },
+  onOpen: () => events.emit("organizations"), // a page that asked before they could be read asks again
 });
 // (#306) Whether the organizations can be told apart now; with two or more that can't (the store not open yet, another
 // machine's), the Vault and the shared memory fail closed (organizations-guard.mts).
@@ -1622,6 +1629,8 @@ const noteApp = (req: IncomingMessage, app: { id: string; name: string }, connec
     subject: { id: app.id, name: app.name },
     details: { connection: "app" },
   });
+/** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
+const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
 /** (custom roles) What somebody changed of a bot, in its organization's log. */
 function noteBot(
   req: IncomingMessage,
@@ -2026,7 +2035,17 @@ const routineGate = createRoutineGate({
 });
 // (custom roles) Whose each routine is, and what a person started that is still going: a bot's tools ask before each call.
 const botProject = async (slug: string) => (await getBot(slug))?.projectId ?? null;
+/** The private chats' conversations, each with the person whose it is. */
+const privateThreads = async () =>
+  new Map(
+    ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
+      [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) =>
+        threadId && chat.privateChat ? [[threadId, chat.privateChat.personId] as const] : [],
+      ),
+    ),
+  );
 const routineAuthors = createRoutineAuthors({
+  privateThreads,
   file: path.join(appDir, "routine-authors.json"),
   rights: (personId, slug) => botRights(personId, slug),
   orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -2060,6 +2079,48 @@ const routineAuthors = createRoutineAuthors({
 /** A routine changed hands: a conversation of the owner's may be a person's now (`peopleLock`, made below). */
 let sweepSoon = () => {};
 const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
+/** Writes them down with the machine each is on, while the room is there to say it, and has them deleted. */
+async function keepLeft(threads: LeftThread[]) {
+  if (!threads.length) return;
+  const all = await listBots().catch(() => []);
+  const machineOf = (slug: string) => {
+    const bot = all.find((one) => one.slug === slug);
+    return bot && (bot.activeEnvironmentId ?? bot.environmentId ?? "local");
+  };
+  await leftThreads.add(threads.map((one) => ({ ...one, machine: machineOf(one.slug) })));
+  leftCleanup.soon();
+}
+const leftCleanup = createLeftCleanup({
+  left: leftThreads,
+  machines: async () => [...new Set([...(remoteOnly ? [] : ["local"]), ...(await botsByEnvironment()).keys()])],
+  threads: async (machine) => {
+    const [now, archived] = await Promise.all([
+      shellThreads(false, machine),
+      environmentPool.call<{ threads?: FoundThread[] }>(machine, "orchestration.getArchivedShellSnapshot", {}),
+    ]);
+    return [...(now as FoundThread[]), ...(archived?.threads ?? [])];
+  },
+  projection: (machine, threadId) =>
+    withTimeout(
+      environmentPool.call(machine, "orchestration.getThreadProjection", { threadId }),
+      15_000,
+      "T3 timed out",
+    ),
+  rooms: async () => {
+    if (!privateChatsRef.current) throw new Error("the private chats aren't open yet");
+    const all = (await threadRooms()).flatMap((room) => [...room.members, ...room.formerMembers]);
+    return new Set(all.flatMap(({ threadId }) => (threadId ? [threadId] : [])));
+  },
+  bots: async () =>
+    new Set(
+      [...(await listBots()), ...(await archivedBotIdentities(path.join(appDir, "trash")))].flatMap(
+        ({ mainThreadId }) => (mainThreadId ? [mainThreadId] : []),
+      ),
+    ),
+  routines: async (machine) => (await usageRoutines(machine)).map((task) => task.threadId),
+  moveRoutines: (threads, personal) => roomRoutines.moveOut(threads, { personal }),
+  dispatch: (machine, command) => environmentPool.dispatch(machine, { commandId: randomUUID(), ...command }),
+});
 const lateWork = createLateWork({
   left: leftThreads,
   mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
@@ -2388,6 +2449,7 @@ async function closeTailnet() {
   });
 }
 const tailscale = createTailscale();
+const privateMemoryFile = path.join(appDir, "private-chat-memory.json");
 const accessStore = createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }); // keysDir
 const remoteAccess = createRemoteAccess({
   store: accessStore,
@@ -2691,17 +2753,28 @@ const refusedEntry = () =>
  * this it asks for a password instead of opening. `kinbot password` of that older version sets a new one.
  */
 async function lockAppPassword() {
-  await accessStore.update({ password: await hashPassword(randomBytes(32).toString("hex")) });
+  await accessStore.update({ password: await lockedPassword() });
   account!.store.setMeta("app-password", "locked");
   await replaceFile(hadAccountFile, "This Kinbot's account is in ~/.config/kinbot/keys.\n");
 }
-if (
-  account?.status() === "ready" &&
-  (account.store.meta("app-password") !== "locked" ||
-    !existsSync(hadAccountFile) ||
-    !(await accessStore.read()).password)
-)
-  await lockAppPassword(); // a stop between making the account and this, or an older version that took it off
+// The file can't always be read at the start: nothing is written over it then, and this is tried again.
+await keepTrying(
+  async () => {
+    if (await accessStore.repair())
+      console.warn(
+        `[access] ${PRODUCT_NAME} is locked: set a password with \`kinbot password\`, or sign in to your account`,
+      );
+    // A stop between making the account and this, or an older version that took it off.
+    if (
+      account?.status() === "ready" &&
+      (account.store.meta("app-password") !== "locked" ||
+        !existsSync(hadAccountFile) ||
+        !(await accessStore.read()).password)
+    )
+      await lockAppPassword();
+  },
+  (error) => console.warn("[access] The app password couldn't be looked at:", error.message),
+);
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
@@ -3090,6 +3163,7 @@ const vaultAccess = createVaultAccess({
     // The folder's birth time: a bot can't set it back (bot.json's createdAt is the bot's to write).
     return folder ? (await fs.stat(folder.dir)).birthtimeMs || null : null;
   },
+  everyItem: async () => (await vaultStore.list()).map((item) => item.id),
   beforeWrite: checkKeys,
   log: (line) => console.warn(line),
 });
@@ -3779,6 +3853,10 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     instructions,
     isolation: await botIsolation(bot),
     heldWithPeople: withInstructionsHeld(),
+    writers: {
+      name: personMarks.writer(`bot:${bot.slug}:name`, bot.name),
+      label: personMarks.writer(`bot:${bot.slug}:label`, bot.label ?? ""),
+    },
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -4868,14 +4946,17 @@ const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   working: (slug, threadId) => guestToolGuard.working(slug, threadId),
-  guard: (slug, name, turns) =>
-    guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns),
+  guard: (slug, name, turns, args) =>
+    guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns, args),
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   upGate: fineAccess.upGate,
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
-  routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
+  routineCall: async (slug, name, args, turns) =>
+    routineAuthors.calling(name, args, callingPerson(slug, turns), {
+      alone: turns.some(({ privateChat }) => privateChat),
+    }),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
@@ -5041,6 +5122,11 @@ const botTools = createBotTools({
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
+  savingFor: async (auth) => {
+    const people = peopleOf(await turnsOf(auth));
+    if (people.length > 1) throw new Error("more than one person is being answered");
+    return people[0]?.personId ?? null;
+  },
   askUse: fineAccess.askUse, // ("Acesso fino") a login that asks before each use
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
@@ -5089,6 +5175,7 @@ const vaultRoutes = createVaultRoutes({
   note: actionLogWire.vaultNote, // (stage 4)
   people: (req) => roleVault.forRequest(req), // (custom roles) what somebody whose role has the Vault may do of each item
   ownersAlone: () => roleVault.ownersAlone(),
+  nameOf: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
 });
 const organizationRoutes = createOrganizationRoutes({
   mayLook: (req, id) => {
@@ -5096,6 +5183,7 @@ const organizationRoutes = createOrganizationRoutes({
     return who?.kind !== "person" || can(peopleWire?.people.store.rights(who.personId, id) ?? null, "org.settings");
   },
   store: organizationsLink.store,
+  opening: organizationsLink.opening,
   send,
   readBody,
   requireJson,
@@ -5606,6 +5694,8 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
   told: (req, slug, level) => noteBot(req, slug, "bot.level", { access: level ?? "default" }),
+  marks: personMarks,
+  levelOf: async (slug) => parseAccessLevel((await getBot(slug))?.accessLevel) ?? null,
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
   // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
   privateThread: async (threadId) =>
@@ -5811,9 +5901,11 @@ const gatewayHealth = createGatewayHealth({
       await routineHistoryRoutes.history.missedSince(Date.now() - 7 * 86_400_000),
       (await settingsOrDefaults()).timezone?.trim() || undefined,
     ),
+  leftChats: leftCleanup,
   folders: () => ({
     keysDir,
     lost: readStartedEmpty(keysDir),
+    setAside: setAsideFiles([keysDir, appDir]),
     leftovers: isolationEnabled(dataRoot) ? findLeftovers(isolationPlan(isolationPaths)) : [],
     above: filesAbove(),
   }),
@@ -5940,11 +6032,15 @@ const orgSpend = createOrgSpend({
   entries: () => usagePass.ledger.entries(),
   prices: spendPrices,
   zone: async () => (await spendToday()).zone,
-  sources: async () => [
-    roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
-    // A person's private chats: their person's spend in their organization, with no room (never a word or a chat id of them).
-    privateChatAttributions((await privateChatsRef.current?.list()) ?? []),
-  ],
+  sources: async () => {
+    const talks = [
+      roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
+      // A person's private chats: their person's spend in their organization, with no room (never a word or a chat id of them).
+      privateChatAttributions((await privateChatsRef.current?.list()) ?? []),
+    ];
+    return [routineAttributions(routineAuthors.spender, talks), ...talks]; // a routine's runs are its author's
+  },
+  ownersRoutine: routineAuthors.isOwners,
   // A plan with a price is a subscription: what a turn on it "cost" is what the same use would cost by the API, so an estimate.
   subscriptionMakers: async () =>
     new Set(Object.keys((await planUsage.settings()).plans).map((id) => makerOfProvider(id, ""))),
@@ -6525,6 +6621,7 @@ const roomRoutines = createRoomRoutines({
   },
   nameOf: async (slug) => (await getBot(slug).catch(() => null))?.name ?? slug,
   isPersons: (id) => routineAuthors.authorOf(id) !== null,
+  keepAlone: (id, personId) => routineAuthors.keepAlone(id, personId),
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
@@ -6556,7 +6653,7 @@ const roomRoutes = createRoomRoutes({
   launch: launchDefaults,
   // Feature-detected: a T3 without fresh sessions gets new threads on Start over instead.
   freshContext: async () => (await localDescriptor().catch(() => null))?.capabilities?.freshContext === true,
-  leftThreads: (left) => leftThreads.add(left),
+  leftThreads: keepLeft,
   send,
   readBody,
   requireJson,
@@ -7001,6 +7098,7 @@ async function removeBotWithLevel(slug: string) {
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
   void fineAccess.forget(slug).catch(() => {}); // nor its tool levels
+  void personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
@@ -7036,8 +7134,13 @@ const botRoutes = () =>
     maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
     restore: masker.restore, // (#180) a save never writes a mark over the secret
     orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
-    told: (req, _slug, what, name, org) =>
-      actionLogWire.note(req, org, { kind: `bot.${what}`, details: { bot: name } }),
+    told: (req, _slug, what, name, org, words) =>
+      actionLogWire.note(req, org, {
+        kind: `bot.${what}`,
+        details: { bot: name, ...(words ? { field: "name" } : {}) },
+      }),
+    writes: async (req, slug, what, text) =>
+      personMarks.wrote(`bot:${slug}:${what}`, text, askedByPerson(req) ? ((await viewerOf(req))?.name ?? "") : null),
     appDir,
     listBots,
     getBot,
@@ -7618,14 +7721,14 @@ async function deletePrivateChat(chat: Room) {
   const threads = [...chat.members, ...chat.formerMembers].flatMap(({ threadId, slug }) =>
     threadId ? [{ threadId, slug }] : [],
   );
-  await roomRoutines.moveOut(threads, { personal: true });
+  await roomRoutines.moveOut(threads, { personal: chat.privateChat!.personId });
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
         console.warn(`[private-chats] a thread wasn't deleted: ${error.message}`);
-        await leftThreads
-          .add([{ threadId: member.threadId!, slug: member.slug }])
-          .catch((failed: Error) => console.warn(`[private-chats] ${failed.message}`));
+        await keepLeft([{ threadId: member.threadId!, slug: member.slug, name: `#${chat.name}` }]).catch(
+          (failed: Error) => console.warn(`[private-chats] ${failed.message}`),
+        );
       });
   await roomFiles.forget(chat.id).catch(() => {});
   await privateMemoryRef.current?.forget(chat.id).catch(() => {});
@@ -7695,7 +7798,7 @@ const privateLive = createRoomLive({
   log: (line) => console.warn(line),
 });
 const privateMemory = createPrivateMemory({
-  file: path.join(appDir, "private-chat-memory.json"),
+  file: privateMemoryFile,
   chats: () => privateChats.list(),
   // (security) The tool server isn't told which thread called: a call is the chat's only when the bot runs nothing else, by T3's
   // active runs (a room's, its main thread, a routine, another chat) and the rooms' own running turns.
@@ -7782,16 +7885,10 @@ const roleVault = createRoleVault({
   reach: roleReach,
   items: () => vault.list(),
   typedBy: (id) => vault.typedBy(id),
+  madeBy: (id) => vault.madeBy(id),
   itemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
   grant: async (slug) => vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug)),
-  // Taken away: this one leaves the list, whatever else the bot has (every item included).
-  setGrant: async (slug, id, on) =>
-    void (on
-      ? await vaultAccess.add(slug, id)
-      : await vaultAccess.set(slug, [], {
-          shown: [id],
-          itemIds: async () => (await vault.list()).map((item) => item.id),
-        })),
+  setGrant: async (slug, id, on) => void (await (on ? vaultAccess.add(slug, id) : vaultAccess.take(slug, [id]))),
   granted: (req, slug, grant) => vaultGranted(slug, grant, req),
   send,
   readBody,
@@ -7817,6 +7914,7 @@ const roleBots = createRoleBots({
       bot && {
         label: bot.label ?? "",
         accessLevel: parseAccessLevel(bot.accessLevel) ?? null,
+        ownersLevel: personMarks.ownersLevel(slug, parseAccessLevel(bot.accessLevel) ?? null),
         primary: bot.primary === true,
       }
     );
@@ -7833,12 +7931,7 @@ const roleRoutines = createRoleRoutines({
   zone: () => routineZoneNow,
   botOf: async (task) => (await routineOwnerOf(task as unknown as (typeof routineTasks)[number]))?.slug ?? null,
   dashboards: (id) => dashboard.owns(id),
-  privateThreads: async () =>
-    new Set(
-      ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
-        [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) => (threadId ? [threadId] : [])),
-      ),
-    ),
+  privateThreads,
   blockers: botGuestBlockers,
   runsAs: async (slug) => {
     const bot = await getBot(slug);
@@ -7857,6 +7950,7 @@ const roleRoutines = createRoleRoutines({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   mayRun: async (id) => (await spendGuard.mayRun(id)).ok,
+  restore: masker.restore,
   spend: teamSpend,
   nameOf: async (req) => (await viewerOf(req))?.name ?? null,
   mask: masker.maskValue,
@@ -7877,6 +7971,13 @@ const sweepPrivateChats = () =>
     .sweep(deletePrivateChat)
     .catch((error) => console.warn("[private-chats]", (error as Error).message));
 setInterval(sweepPrivateChats, 60 * 60_000).unref();
+/** A damaged private memory's copy holds what people said in private: it goes when the memories would have. */
+const dropOldPrivateMemory = () =>
+  void dropSetAside(privateMemoryFile, PRIVATE_MEMORY_KEEP_MS).catch((error: Error) =>
+    console.warn("[private-chats] an old copy wasn't deleted:", error.message),
+  );
+dropOldPrivateMemory();
+setInterval(dropOldPrivateMemory, 60 * 60_000).unref();
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
@@ -9445,7 +9546,7 @@ if (!remoteOnly) {
   routineTriggers.start();
   setInterval(() => void routineAuthors.enforce(), 15_000).unref(); // a person's access may change with no request here
 } // The history watches T3 from the start, so a missed run is found when the service comes back
-void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
+void keepTrying(pushStore.start, (error) => console.error("push: couldn't start", error.message)); // What a stopped gateway left held is sent when no desktop is active
 void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now
 void whatsappChannel
   ?.start()
@@ -9456,11 +9557,12 @@ if (envTailnet) {
   await openTailnet(exposure.tailnetPort, [...exposure.tailnetUsers]);
 }
 // Tailscale and Cloudflare links switched on in Settings come back with the gateway.
-if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
+if (!secondaryProfile) void keepTrying(remoteAccess.boot, (error) => console.error("remote access", error.message));
 const pidFile = path.join(dataRoot, "gateway.pid");
 async function stopGateway() {
   providerRoutes.closeStreams(); // No sign-in or install the app started outlives the gateway
   gatewayHealth.data.stop();
+  leftCleanup.stop();
   void memoryWire.stop(); // (#112) The store goes with the gateway
   void providers.close();
   managedProfiles?.stop();
@@ -9565,6 +9667,7 @@ void privateEngine.recover().catch((err) => console.error("[private-chats]", (er
 // of the start.
 void organizationsLink.place().then((placed) => {
   if (placed) sweepPrivateChats(); // (security) only now does "no such organization" mean one
+  leftCleanup.start();
   void connectionsLink.syncFallback();
   holdToOrganizations();
   sharedMemoryMaybeMoved();

@@ -330,7 +330,7 @@ test("a thread T3 refuses to delete is written down, with its bot, before the ro
   assert.equal((await call("DELETE", `/api/rooms/${channel.id}`)).status, 200);
   assert.equal(await rooms.get(channel.id), null);
   assert.ok(deleted.includes("channel-alpha"));
-  assert.deepEqual(left, [{ threadId: "channel-beta", slug: "beta", room: 0 }]);
+  assert.deepEqual(left, [{ threadId: "channel-beta", slug: "beta", name: `#${channel.name}`, room: 0 }]);
 
   const full = await setup(t, { keeps: ["channel-beta", "unwritable"] });
   const { channel: kept } = await full.channelWithDiscussion();

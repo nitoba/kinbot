@@ -57,7 +57,7 @@ test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", (
   assert.match(gateway, /createExecutorProxy\(\{[\s\S]{0,800}guard: \(slug\) => guestToolGuard\(slug, EXECUTOR_NEED\)/);
   assert.match(
     gateway,
-    /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name, turns\) =>\s*guestToolGuard\(slug, guestToolNeed\(name\), name, undefined, undefined, async \(\) => turns\)/,
+    /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name, turns, args\) =>\s*guestToolGuard\(slug, guestToolNeed\(name\), name, undefined, undefined, async \(\) => turns, args\)/,
   );
 });
 

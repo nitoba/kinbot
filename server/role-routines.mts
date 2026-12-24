@@ -22,6 +22,7 @@ import { inRoom, type Reached, type ReachBot, type ReachRoom, type RoleReach } f
 import { ROLE_ROUTINE, ROLE_ROUTINES } from "./role-route-classes.mts";
 import { routineSave, type BoundTask } from "./room-routines.mts";
 import type { RoutineAuthors } from "./routine-authors.mts";
+import { routinePrompt, routineTitle, routineWordsOf } from "./person-words.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import type { RunMeta } from "../shared/routine-run-state.mts";
 import { spendRefusal } from "./spend-refusal.mts";
@@ -63,7 +64,7 @@ type Runs = { rows: ReadonlyArray<{ threadId: string | null; runId: string | nul
 
 export type RoleRoutinesDeps = {
   reach: RoleReach;
-  authors: Pick<RoutineAuthors, "calling" | "authorOf" | "view" | "author" | "whoseRun">;
+  authors: Pick<RoutineAuthors, "calling" | "authorOf" | "view" | "author" | "whoseRun" | "aloneOf" | "ownersToDelete">;
   /** T3's routines as last heard, and asked now. */
   tasks: () => readonly T3Task[];
   freshTasks: () => Promise<readonly T3Task[]>;
@@ -72,8 +73,8 @@ export type RoleRoutinesDeps = {
   botOf: (task: T3Task) => Promise<string | null>;
   /** Whether it refreshes a card of the owner's dashboard. */
   dashboards: (taskId: string) => Promise<boolean>;
-  /** The private chats' conversations: another person's words. */
-  privateThreads: () => Promise<ReadonlySet<string>>;
+  /** The private chats' conversations, each with the person whose it is. */
+  privateThreads: () => Promise<ReadonlyMap<string, string>>;
   /** Why a bot can't work for people (it isn't isolated); empty when it can. */
   blockers: (slug: string) => Promise<readonly string[]>;
   /** What T3 is told a routine of this bot runs as: its model and level. */
@@ -89,6 +90,8 @@ export type RoleRoutinesDeps = {
   spend: { check: (attribution: TurnAttribution) => Promise<SpendDecision> };
   nameOf: (req: IncomingMessage) => Promise<string | null>;
   mask: <T>(value: T) => T;
+  /** Puts back what `mask` hid, where `original` holds it. */
+  restore: <T>(value: T, original: unknown) => T;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -104,6 +107,8 @@ class Refusal extends Error {
     this.code = code;
   }
 }
+const ownerPaused = () =>
+  new Refusal(403, "owner-paused", "The server owner paused this routine. Only they turn it on again.");
 const notFound = () => new Refusal(404, "not-found", "not found");
 
 export const roleBot = (bot: ReachBot): RoleBot => ({
@@ -170,12 +175,19 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
   }
 
   /** The routine as this role sees it, or null when it isn't theirs to know of. */
-  async function seen(task: T3Task, asker: Asker, reach: Reached, privates: ReadonlySet<string>): Promise<Seen | null> {
+  async function seen(
+    task: T3Task,
+    asker: Asker,
+    reach: Reached,
+    privates: ReadonlyMap<string, string>,
+  ): Promise<Seen | null> {
     const slug = await deps.botOf(task);
     const bot = slug ? reach.bots.find((one) => one.slug === slug) : undefined;
     if (!bot || !onClock(task) || (await deps.dashboards(task.id))) return null;
     const author = deps.authors.authorOf(task.id);
     if (author && author.orgId !== asker.orgId) return null;
+    const alone = deps.authors.aloneOf(task.id) ?? privates.get(task.threadId ?? "") ?? null;
+    if (alone !== null && (alone !== asker.personId || author?.personId !== alone)) return null;
     const threadId = task.threadId ?? null;
     if (threadId && threadId === bot.mainThreadId) return null;
     const room = threadId
@@ -185,7 +197,6 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       : null;
     if (room && !inRoom(reach.held, room)) return null;
     if (author?.personId === asker.personId) return { task, bot, room, author };
-    if (threadId && privates.has(threadId)) return null;
     // The owner's words, unless they were for a room this role reads.
     return author || room ? { task, bot, room, author } : null;
   }
@@ -198,8 +209,8 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
     return deps.mask({
       id: task.id,
       bot: bot.slug,
-      title: String(task.title ?? ""),
-      prompt: String(task.prompt ?? ""),
+      title: routineWordsOf(String(task.title ?? "")),
+      prompt: routineWordsOf(String(task.prompt ?? "")),
       enabled: task.enabled === true,
       schedule: task.schedule as unknown as RoleSchedule,
       nextRunAt: task.nextRunAt ?? null,
@@ -209,6 +220,7 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       author: author && { name: author.name, you: author.personId === asker.personId, paused },
       room: channel ? { id: channel.id, name: channel.name } : null,
       mayChange: mayChange(one, reach),
+      mayDelete: mayChange(one, reach) && !deps.authors.ownersToDelete(task.id),
       ownerPaused: !author && task.enabled !== true,
     });
   }
@@ -340,8 +352,8 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
           () =>
             deps.call("scheduledTasks.upsert", {
               commandId: randomUUID(),
-              title,
-              prompt,
+              title: routineTitle(title, runsAs.modelSelection),
+              prompt: routinePrompt(prompt, author.name, runsAs.modelSelection),
               schedule,
               enabled: true,
               projectId: bot.projectId,
@@ -366,7 +378,7 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       if (action === "history") {
         if (method !== "GET") return reply(405, { error: "Use GET" });
         const { one } = await named(asker, id, false);
-        return reply(200, await historyOf(one));
+        return reply(200, await historyOf(one, asker));
       }
       if (action === "run") {
         if (method !== "POST") return reply(405, { error: "Use POST" });
@@ -377,6 +389,7 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
         if (!(await deps.mayRun(id)))
           throw new Refusal(409, "limit", "A spending limit of the bot's holds this routine.");
         const { one } = await named(asker, id, true);
+        if (!one.author && one.task.enabled !== true) throw ownerPaused();
         await through("run_scheduled_task_now", { taskId: id }, await authorFor(one.bot.slug), () =>
           deps.call("scheduledTasks.runNow", { id }),
         );
@@ -384,7 +397,8 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       }
       if (method === "DELETE") {
         const { one } = await named(asker, id, true);
-        if (!one.author) throw new Refusal(403, "owners", "The server owner made this routine. Only they delete it.");
+        if (deps.authors.ownersToDelete(id))
+          throw new Refusal(403, "owners", "The server owner made this routine. Only they delete it.");
         await through("delete_scheduled_task", { scheduledTaskId: id }, await authorFor(one.bot.slug), () =>
           deps.call("scheduledTasks.delete", { id }),
         );
@@ -393,21 +407,34 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
       }
       if (method !== "PATCH") return reply(405, { error: "Use PATCH or DELETE" });
       const given = await body();
-      const asked = {
+      const asked: { title?: string; prompt?: string; schedule?: RoleSchedule } = {
         ...(given.title === undefined ? {} : { title: words(given.title, MAX_ROUTINE_TITLE, "title") }),
         ...(given.prompt === undefined ? {} : { prompt: words(given.prompt, MAX_ROUTINE_PROMPT, "prompt") }),
         ...(given.schedule === undefined ? {} : { schedule: roleSchedule(given.schedule) }),
       };
       const enabled = typeof given.enabled === "boolean" ? given.enabled : undefined;
-      const before = (await named(asker, id, true)).one;
+      const { one: before, reach } = await named(asker, id, true);
+      const read = shown(before, asker, reach);
+      for (const key of ["title", "prompt"] as const) {
+        if (asked[key] === read[key]) delete asked[key];
+        if (!asked[key]?.includes("⟦")) continue;
+        // A password in the text is shown as a mark. Whoever wrote it may keep it; to anybody else it would hand it over.
+        if (before.author?.personId === asker.personId)
+          asked[key] = deps.restore(asked[key], routineWordsOf(String(before.task[key] ?? "")));
+        if (asked[key]!.includes("⟦"))
+          throw new Refusal(
+            409,
+            "hidden-secret",
+            "This text has a password you can't see. Take its mark out, or leave the text as it is.",
+          );
+      }
       const does = asked.prompt !== undefined || asked.schedule !== undefined;
       if (does || enabled) await works(before.bot.slug);
       if (enabled && !(await deps.mayRun(id)))
         throw new Refusal(409, "limit", "A spending limit of the bot's holds this routine.");
-      const runsAs = does ? await deps.runsAs(before.bot.slug) : null;
+      const runsAs = Object.keys(asked).length ? await deps.runsAs(before.bot.slug) : null;
       const { one } = await named(asker, id, true);
-      if (enabled && !does && !one.author)
-        throw new Refusal(403, "owner-paused", "The server owner paused this routine. Only they turn it on again.");
+      if (enabled && !does && !one.author) throw ownerPaused();
       if (!Object.keys(asked).length && enabled === undefined) return await answer(200, id);
       const author = await authorFor(one.bot.slug);
       await through(
@@ -420,8 +447,12 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
             "scheduledTasks.upsert",
             routineSave(one.task, {
               ...asked,
+              ...(asked.title === undefined ? {} : { title: routineTitle(asked.title, runsAs?.modelSelection) }),
+              ...(asked.prompt === undefined
+                ? {}
+                : { prompt: routinePrompt(asked.prompt, author.name, runsAs?.modelSelection) }),
               // What it may do is the bot's level now, not what whoever made it gave it.
-              ...(runsAs ? { runtimeMode: runsAs.runtimeMode } : {}),
+              ...(runsAs && does ? { runtimeMode: runsAs.runtimeMode } : {}),
               ...(enabled === undefined ? {} : { enabled }),
             }),
           );
@@ -442,12 +473,15 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
    * The runs, with what each answered. Only a run fired for a person of the organization, or in the room: one the owner fired in a
    * conversation of theirs, before the routine changed hands, keeps its words.
    */
-  async function historyOf({ task, bot, room }: Seen) {
+  async function historyOf({ task, bot, room }: Seen, { personId }: Asker) {
     const found = await deps.runs(task.id);
     if (!found) throw notFound();
     const answers: RoleRunAnswers = {};
     const threads = [...new Set(found.rows.flatMap((row) => (row.runId && row.threadId ? [row.threadId] : [])))];
-    for (const threadId of threads.filter((one) => one !== bot.mainThreadId).slice(0, 8)) {
+    const privates = await deps.privateThreads();
+    // A private chat's words are its person's, whatever the routine is now.
+    const readable = threads.filter((one) => one !== bot.mainThreadId && (privates.get(one) ?? personId) === personId);
+    for (const threadId of readable.slice(0, 8)) {
       const read = await deps.projection(threadId).catch(() => null);
       for (const run of read?.runs ?? []) {
         const sent = (read?.messages ?? []).find((one) => one.id === run.userMessageId);

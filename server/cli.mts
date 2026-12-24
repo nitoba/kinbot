@@ -666,7 +666,8 @@ const launchdOf = () =>
 
 async function status(flags: Flags) {
   const h = await health();
-  const saved = await (await accessStore({ read: true })).read();
+  const accessFile = await accessStore({ read: true });
+  const saved = await accessFile.read();
   const launchd = await launchdOf(); // Null off macOS
   const account = accountSummary();
   const out = {
@@ -686,6 +687,7 @@ async function status(flags: Flags) {
       password: Boolean(saved.password) || Boolean(settings().BOT_PASSWORD),
       tailscale: Boolean(saved.tailscale?.enabled),
       tunnel: Boolean(saved.tunnel?.enabled),
+      ...(accessFile.damaged() ? { damaged: true } : {}),
     },
   };
   if (flags.json) return say(JSON.stringify(out, null, 2));
@@ -707,6 +709,10 @@ async function status(flags: Flags) {
             : "none"
     }`,
   );
+  if (accessFile.damaged())
+    say(
+      `Access:    its file is damaged, so ${PRODUCT_NAME} stays locked; set a password with \`${CLI_NAME} password\``,
+    );
   if (!account) say(`Password:  ${out.access.password ? "set" : "none"}`);
   say(
     `Tailscale: ${out.access.tailscale ? `on${saved.tailscale!.httpsPort ? ` (HTTPS port ${saved.tailscale!.httpsPort})` : ""}` : "off"}`,
@@ -1359,7 +1365,7 @@ function requireAccount(why: string) {
 }
 
 async function tailscaleCommand([action = "status"]: string[], { restart = true }: { restart?: boolean } = {}) {
-  const store = await accessStore();
+  const store = await accessStore({ read: action === "status" });
   const ts = createTailscale();
   const state = await ts.status();
   const saved = (await store.read()).tailscale;
@@ -1403,7 +1409,7 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
 }
 
 async function tunnelCommand([action = "status"]: string[]) {
-  const store = await accessStore();
+  const store = await accessStore({ read: action === "status" });
   const saved = await store.read();
   if (action === "status") {
     const url = await fs.readFile(path.join(appDirOf(), "tunnel-url"), "utf8").catch(() => "");

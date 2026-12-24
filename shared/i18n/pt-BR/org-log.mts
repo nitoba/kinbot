@@ -136,6 +136,7 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.routine.ownDeleted": "{actor} apagou uma das próprias rotinas",
 
   "orgLog.bot.changed": "{actor} mudou a aparência de {bot}",
+  "orgLog.bot.words": "{actor} mudou o nome ou o que {bot} faz",
   "orgLog.bot.level": "{actor} pôs {bot} em {level}",
   "orgLog.bot.levelDefault": "{actor} voltou {bot} ao nível de acesso padrão",
   "orgLog.bot.rules": "{actor} mudou o que {bot} pode sempre ou nunca fazer",

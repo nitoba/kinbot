@@ -19,11 +19,17 @@ export const EN_ROLE_PAGES = {
   "rolePage.error.site-needs-password": "To use this login on another site, type its password again.",
   "rolePage.error.read-needs-password": "To let the bots read it, type the password again.",
   "rolePage.error.empty-password": "Type the new password.",
-  "rolePage.error.delete-not-yours": "Only who typed this login, an admin or the server owner deletes it.",
+  "rolePage.error.delete-not-yours": "Only who made this login or the server owner can delete it.",
   "rolePage.error.give-not-yours": "Only who typed this login gives it to another bot.",
 
   // ---------- routines ----------
   "rolePage.error.room-read-only": "This routine answers in a room you only read.",
+  "rolePage.error.hidden-secret":
+    "This text has a password you can't see. Take its mark out, or leave the text as it is.",
+  "rolePage.error.plain-name":
+    "A name takes letters, numbers and simple punctuation, with no quotes, brackets or colons.",
+  "rolePage.error.bad-label": "Say what it does in up to 100 characters.",
+  "rolePage.error.asks-less": "The server owner set how much this bot asks. You can only make it ask more.",
   "rolePage.error.owners": "The server owner made this routine. Only they delete it.",
   "rolePage.error.owner-paused": "The server owner paused this routine. Only they turn it on again.",
   "rolePage.error.limit": "A spending limit of the bot's is holding this routine.",
@@ -74,6 +80,11 @@ export const EN_ROLE_PAGES = {
   "roleBots.saved": "{bot} saved",
   "roleBots.level": "When it asks",
   "roleBots.levelHint": "You can make it ask more. Only the server owner gives full access.",
+  "roleBots.apps.asBefore":
+    "Apps this bot already had keep working as they did until you pick a level. A new app starts at “Read and write”, asking before anything that sends, pays or deletes.",
+  "roleBots.apps.programs": "With a limit on, this bot uses one tool at a time, and each one goes by its level.",
+  "roleBots.apps.off": "The server owner turns apps on for a bot.",
+  "roleBots.apps.unreachable": "The apps didn't answer. The levels stay as they are.",
   "roleBots.apps": "Apps and tools",
   "roleBots.appsText": "What it reads, writes and asks about in each app.",
   "roleBots.noApps": "An admin or the server owner connects the apps.",
@@ -82,8 +93,7 @@ export const EN_ROLE_PAGES = {
   "roleBots.deleteText": "Its chats, memory and routines go with it, the server owner's too.",
 
   // ---------- connectors ----------
-  "roleConnectors.sub":
-    "The apps this organization's bots use. Your sign-ins stay in the app: the bots never see a password.",
+  "roleConnectors.sub": "The apps this organization's bots use. The bots never see a password.",
   "roleConnectors.loading": "Reading the apps",
   "roleConnectors.shared.title": "These apps are the server owner's",
   "roleConnectors.shared.text":
@@ -111,6 +121,14 @@ export const EN_ROLE_PAGES = {
   "roleConnectors.noBots": "No bot you reach uses them.",
 
   // ---------- vault ----------
+  "vaultEarlier.title": "{name} changed this login on {date}",
+  "vaultEarlier.text": "What was there before is kept for you, its password too.",
+  "vaultEarlier.somebody": "Somebody",
+  "vaultEarlier.back": "Bring it back",
+  "vaultEarlier.keep": "Keep the new one",
+  "vaultEarlier.isBack": "The earlier login is back",
+  "vaultEarlier.kept": "Kept the new one",
+  "vaultEarlier.chip": "Changed by {name}",
   "roleVault.sub": "The logins the bots you reach use. You see a password only if you typed it.",
   "roleVault.add": "Add login",
   "roleVault.emptyTitle": "No login yet",

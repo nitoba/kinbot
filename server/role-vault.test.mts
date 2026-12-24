@@ -1,13 +1,15 @@
 // The Vault of somebody whose role has it, over the real Vault, its bots' lists and the real gatekeeper: which logins they are told of,
 // whose password they may see, and how an old password never goes to a new place.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { ORG_A, ORG_B, permits, roleKit } from "./fake-roles.mts";
 import { createRoleVault } from "./role-vault.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { testDir } from "./testdirs.mts";
-import { createVault } from "./vault.mts";
+import { createVault, decrypt, loadOrCreateKey } from "./vault.mts";
 import { createVaultAccess } from "./vault-access.mts";
 
 const OLD = "the owner typed this";
@@ -17,7 +19,11 @@ async function setup() {
   const kit = roleKit();
   const dir = testDir("role-vault-");
   const vault = createVault({ file: path.join(dir, "vault.enc"), keyFile: path.join(dir, "key") });
-  const access = createVaultAccess({ file: path.join(dir, "access.json"), existingBots: async () => [] });
+  const access = createVaultAccess({
+    file: path.join(dir, "access.json"),
+    existingBots: async () => [],
+    everyItem: async () => (await vault.list()).map((one) => one.id),
+  });
   await access.seed();
   const itemOrg = new Map<string, string>();
   kit.world.vaultItemOrg = (id: string) => itemOrg.get(id) ?? null;
@@ -26,12 +32,10 @@ async function setup() {
     reach: kit.reach,
     items: () => vault.list(),
     typedBy: (id) => vault.typedBy(id),
+    madeBy: (id) => vault.madeBy(id),
     itemOrg: (id) => itemOrg.get(id) ?? null,
     grant: (slug) => access.itemsFor(slug),
-    setGrant: async (slug, id, on) =>
-      void (on
-        ? await access.add(slug, id)
-        : await access.set(slug, [], { shown: [id], itemIds: async () => (await vault.list()).map((one) => one.id) })),
+    setGrant: async (slug, id, on) => void (await (on ? access.add(slug, id) : access.take(slug, [id]))),
     granted: (_req, slug, grant) => void granted.push([slug, grant === "all" ? "all" : grant.length]),
     ...kit.http,
   });
@@ -46,6 +50,7 @@ async function setup() {
     },
     note: (kind) => void noted.push(kind),
     people: (req) => role.forRequest(req),
+    nameOf: (id) => `Name of ${id}`,
     ownersAlone: () => role.ownersAlone(),
     ...kit.http,
   });
@@ -213,7 +218,7 @@ test("a login typed is theirs to give to a bot in reach and to delete; one of so
   assert.equal((await call("ana", "DELETE", `/api/vault/${ids.bank}`)).body.code, "delete-not-yours");
   assert.equal((await call("ana", "DELETE", `/api/vault/${id}`)).status, 200);
   assert.equal(await vault.get(id), null);
-  assert.equal((await call("adm", "DELETE", `/api/vault/${ids.bank}`)).status, 200, "a ready-made admin's");
+  assert.equal((await call("adm", "DELETE", `/api/vault/${ids.bank}`)).body.code, "delete-not-yours", "nor an admin");
 });
 
 test("exporting, importing and contacts are the server owner's; a right taken on the way stops the change", async () => {
@@ -238,4 +243,86 @@ test("exporting, importing and contacts are the server owner's; a right taken on
   assert.equal((await call("ana", "PUT", `/api/vault/${ids.bank}`, { password: HERS })).status, 404);
   assert.equal((await vault.get(ids.bank, { reveal: true }))!.password, OLD);
   assert.equal((await call("ana", "GET", V)).status, 404);
+});
+
+test("what somebody writes over the owner's login is kept for the owner, whatever is changed after, and never told to others", async () => {
+  const { kit, vault, call, V, ids } = await setup();
+  for (const who of ["ana", "bia"]) kit.give(who, VAULT);
+  const at = `/api/vault/${ids.bank}`;
+  const before = await vault.get(ids.bank, { reveal: true });
+  assert.equal(
+    (await call("ana", "PUT", at, { password: HERS, username: "ana", website: "https://ana.test" })).status,
+    200,
+  );
+  assert.equal((await call("ana", "DELETE", at)).body.code, "delete-not-yours", "hers to use, not to destroy");
+  for (const password of ["two", "three", "four"]) await call("bia", "PUT", at, { password });
+  await vault.saveLogin({ website: "https://ana.test", username: "ana", password: "five" }, { by: "bia" });
+  assert.ok((await vault.secretValues()).includes(OLD), "masked wherever it shows");
+  for (const said of [
+    await call("ana", "GET", V),
+    await call("bia", "GET", at),
+    await call("adm", "GET", V),
+    { text: JSON.stringify(await vault.list()) },
+    { text: JSON.stringify(await vault.get(ids.bank, { reveal: true })) },
+  ])
+    assert.doesNotMatch(said.text, /earlier|sealed|"made"|"last"|the owner typed/);
+  for (const who of ["ana", "adm"])
+    assert.ok([403, 404].includes((await call(who, "POST", `${at}/earlier`, { back: true })).status), who);
+  const { items } = (await call("server-owner", "GET", `/api/vault?org=${ORG_A}`)).body;
+  assert.equal(items.find((one: any) => one.id === ids.bank).earlier.by, "Name of ana");
+  assert.equal((await call("server-owner", "POST", `${at}/earlier`, { back: true })).status, 200);
+  const { updatedAt: _a, ...now } = (await vault.get(ids.bank, { reveal: true }))!;
+  const { updatedAt: _b, ...was } = before!;
+  assert.deepEqual(now, was);
+  assert.equal((await call("ana", "GET", `${at}?reveal=1`)).status, 403);
+  assert.equal((await call("server-owner", "POST", `${at}/earlier`, { back: true })).status, 404, "settled");
+});
+
+test("a Kinbot from before these fields, which hands on what it doesn't know, finds no password in them", async () => {
+  const { vault, ids } = await setup();
+  await vault.update(ids.bank, { password: HERS }, { by: "ana" });
+  const { items } = decrypt(await loadOrCreateKey(vault.keyFile), JSON.parse(await readFile(vault.file, "utf8")));
+  const [{ password, typed, ...rest }] = items as any[];
+  assert.equal(password, HERS);
+  assert.ok(rest.earlier && !JSON.stringify(rest).includes(OLD));
+  assert.notEqual(
+    typed.of,
+    createHash("sha256").update(`${ids.bank}\n${HERS}`).digest("base64"),
+    "a guess can't be tried on it",
+  );
+});
+
+test("a login she made and the owner typed again is the owner's to lose; the owner's own new password settles the earlier one", async () => {
+  const { kit, vault, call } = await setup();
+  kit.give("ana", VAULT);
+  const made = await call("ana", "POST", `/api/vault?org=${ORG_A}`, { type: "login", title: "nova", password: HERS });
+  const at = `/api/vault/${made.body.id}`;
+  assert.equal((await vault.earlier()).size, 0);
+  await call("ana", "PUT", at, { password: "hers again" });
+  assert.equal((await vault.earlier()).size, 0, "her own words over her own");
+  await call("server-owner", "PUT", at, { password: OLD });
+  assert.equal((await call("ana", "DELETE", at)).status, 404, "no bot of hers uses it, and she didn't type it");
+  await vault.update(made.body.id, { password: HERS }, { by: "ana" });
+  assert.equal((await vault.earlier()).size, 1);
+  await call("server-owner", "PUT", at, { title: "Nova" });
+  assert.equal((await vault.earlier()).size, 1, "another name isn't an answer");
+  await call("server-owner", "PUT", at, { password: "settled" });
+  assert.equal((await vault.earlier()).size, 0);
+});
+
+test("a login taken from a bot that uses them all is the only one it goes without, the ones saved later included", async () => {
+  const { kit, vault, access, call, V, ids } = await setup();
+  kit.give("ana", VAULT);
+  await access.set("fin", "all");
+  assert.equal((await call("ana", "PUT", `${V}/${ids.bank}/bots`, { bots: [] })).status, 200);
+  const later = await vault.create({ type: "login", title: "later" });
+  const has = async () => (await access.itemsFor("fin")) as string[];
+  assert.ok((await has()).includes(later.id));
+  assert.ok(!(await has()).includes(ids.bank));
+  await access.take("fin", [later.id]);
+  assert.ok(!(await has()).includes(later.id) && !(await has()).includes(ids.bank) && (await has()).includes(ids.far));
+  await access.add("fin", ids.bank);
+  assert.ok((await has()).includes(ids.bank) && !(await has()).includes(later.id));
+  await access.set("fin", [ids.bank]);
+  assert.deepEqual(await has(), [ids.bank], "the owner's list is the list");
 });

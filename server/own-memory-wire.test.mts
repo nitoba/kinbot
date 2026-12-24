@@ -8,7 +8,8 @@ import type { Evidence } from "./memory-evidence.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
 import { createMemoryReview } from "./memory-review.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
-import { createMemorySide, createOwnMemoryWire } from "./own-memory-wire.mts";
+import { createMemorySide, createOwnMemoryWire, routinesFrom } from "./own-memory-wire.mts";
+import { forOthers } from "./own-memory-elsewhere.mts";
 import type { BoundTask } from "./room-routines.mts";
 import { testDir } from "./testdirs.mts";
 
@@ -148,6 +149,29 @@ const remember = async (w: ReturnType<typeof world>, text: string, more: object 
   return answer.content[0]!.text;
 };
 const KEY = "a".repeat(64);
+
+test("no list of routines yet isn't having none", async () => {
+  let listed: { id: string; projectId: string; threadId: string | null }[] | null = null;
+  let up = false;
+  const list = [
+    { id: "room", projectId: "p", threadId: "t-room" },
+    { id: "free", projectId: "p", threadId: null },
+    { id: "other", projectId: "q", threadId: "t-q" },
+  ];
+  const routinesOf = routinesFrom(
+    () => listed,
+    async () => {
+      if (!up) throw new Error("T3 is starting");
+      return list;
+    },
+  );
+  await assert.rejects(routinesOf("p"));
+  up = true;
+  assert.deepEqual(await routinesOf("p"), [{ id: "room", threadId: "t-room" }]);
+  up = false;
+  listed = [];
+  assert.deepEqual(await routinesOf("p"), [], "T3 said there are none");
+});
 
 test("the memory stays one while nobody else reaches the bot, or while it can't work for them", async () => {
   const w = world();
@@ -400,4 +424,18 @@ test("what was open before the split starts again: the owner's with a key, the r
   w.state.side = "common";
   await w.wire.sweep();
   assert.equal(await w.wire.startsOver.needs("atlas", "t-mine"), true);
+});
+
+const fileWith = (memory: string) => `Be kind.\n${memory}\nAfter.\n`;
+test("another computer always gets some instructions, never with more of the memory than what is common", () => {
+  const block = "<memory>\n- common\n</memory>";
+  assert.equal(forOthers(fileWith(block), block), fileWith(block));
+  for (const [memory, common] of [
+    [block, null],
+    ["<memory>\n- PRIVATE\n</memory>", block],
+  ] as const) {
+    const given = forOthers(fileWith(memory), common);
+    assert.match(given, /Be kind\.[\s\S]*After\./);
+    assert.doesNotMatch(given, /memory|common|PRIVATE/);
+  }
 });

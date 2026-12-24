@@ -10,6 +10,7 @@ import { parseHealth } from "../routineHealth.ts";
 import { useRoutineHealth } from "../routineHealthStore.ts";
 import { routineViews, routineZone, zoneNote } from "../routines.ts";
 import { scheduleOf, type RoutineDraft } from "../routineDraft.ts";
+import { useMembership } from "./personStore.ts";
 import { orgInView, roleRequest } from "./roleRequest.ts";
 
 type Store = {
@@ -136,8 +137,10 @@ export function useRoleRoutines(now: number) {
   const { org, view: read, failed } = useRoleRoutineStore();
   const here = orgInView();
   const view = org === here ? read : null;
+  // A change of the role is a change of the list.
+  const permissions = JSON.stringify(useMembership()?.permissions);
   useEffect(() => {
-    if (!here) return;
+    if (!here || !permissions) return;
     void loadRoleRoutines();
     const refresh = () => document.visibilityState === "visible" && void loadRoleRoutines();
     const timer = setInterval(refresh, POLL_MS);
@@ -146,7 +149,7 @@ export function useRoleRoutines(now: number) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [here]);
+  }, [here, permissions]);
   const own = displayTimezone("");
   const zone = routineZone(view?.zone, own);
   const note = zoneNote(zone, own, now);

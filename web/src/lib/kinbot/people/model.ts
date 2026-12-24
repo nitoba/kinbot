@@ -112,7 +112,17 @@ export function mayWriteRoom(membership: SessionMembership | null, roomId: strin
   return allows(permissions, "rooms.post", roomId) || (!!parentId && allows(permissions, "rooms.post", parentId));
 }
 
-export type PersonSection = "account" | "appearance" | "people" | "roles" | "team-usage" | "log";
+export type PersonSection =
+  | "account"
+  | "appearance"
+  | "people"
+  | "roles"
+  | "bots"
+  | "connectors"
+  | "vault"
+  | "organization"
+  | "team-usage"
+  | "log";
 
 /** The Settings sections a person has: their account and how the app looks, and what their role runs in the organization. */
 export function personSettingsSections(of: Role | Permissions | null | undefined): readonly PersonSection[] {
@@ -120,6 +130,7 @@ export function personSettingsSections(of: Role | Permissions | null | undefined
   return [
     "account",
     "appearance",
+    ...(permissions?.bots.manage ? (["bots"] as const) : []),
     ...(permissions?.org.people ? (["people", "roles"] as const) : []),
     ...(permissions?.org.usage ? (["team-usage"] as const) : []),
     ...(permissions?.org.log ? (["log"] as const) : []),
@@ -143,7 +154,11 @@ export function personRouteOf(search: string): { page: PersonPage | null; room: 
   const room = /^[A-Za-z0-9_-]{1,64}$/.test(params.get("room")?.trim() ?? "") ? params.get("room")!.trim() : null;
   const asked = params.get("page");
   // A bot, a thread, a project, the vault, the map: nothing of these is theirs, and nothing says it exists.
-  const foreign = ["bot", "thread", "environment", "item", "exchange"].some((name) => params.has(name));
+  // The bot open in Settings › Bots is one the role manages, or the page says it isn't there.
+  const ownBot = asked === "settings" && params.get("section") === "bots";
+  const foreign = [...(ownBot ? [] : ["bot"]), "thread", "environment", "item", "exchange"].some((name) =>
+    params.has(name),
+  );
   const page = asked && isPersonPage(asked) ? asked : null;
   const known = !foreign && (asked === null || page !== null);
   return { page: room ? "room" : page, room, known };

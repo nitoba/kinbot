@@ -153,6 +153,10 @@ test(
       await writeFile(path.join(dir, "memory", "MEMORY.md"), `# ${name} memory\n\nAcme's door code is 4711.\n`);
     }
     await writeFile(
+      path.join(profileBots, ".botapp", "person-marks.json"),
+      JSON.stringify({ version: 1, words: { "bot:alpha:name": [{ text: "Atlas", by: "Ana" }] }, levels: {} }),
+    );
+    await writeFile(
       path.join(profileBots, ".botapp", "shared-memory.md"),
       "# Shared facts (all Bots)\n\nAcme closes at 18h.\n",
     );
@@ -278,6 +282,11 @@ test(
     assert.notEqual(list.placement.bots.home, orgId);
 
     // The bots, whole, in this gateway; their projects in this gateway's T3 (the provisioner's), not the profile's.
+    assert.match(
+      await readFile(path.join(root, "bots", "alpha", "AGENTS.md"), "utf8"),
+      /Ana, a person of the organization, chose your name/,
+      "whose its words were, they still are",
+    );
     assert.equal(
       await readFile(path.join(root, "bots", "alpha", "memory", "MEMORY.md"), "utf8"),
       "# Atlas memory\n\nAcme's door code is 4711.\n",

@@ -20,6 +20,10 @@ export const EN_ROLE_PAGES = {
   "rolePage.error.room-read-only": "This routine answers in a room you only read.",
   "rolePage.error.hidden-secret":
     "This text has a password you can't see. Take its mark out, or leave the text as it is.",
+  "rolePage.error.plain-name":
+    "A name takes letters, numbers and simple punctuation, with no quotes, brackets or colons.",
+  "rolePage.error.bad-label": "Say what it does in up to 100 characters.",
+  "rolePage.error.asks-less": "The server owner set how much this bot asks. You can only make it ask more.",
   "rolePage.error.owners": "The server owner made this routine. Only they delete it.",
   "rolePage.error.owner-paused": "The server owner paused this routine. Only they turn it on again.",
   "rolePage.error.limit": "A spending limit of the bot's is holding this routine.",
@@ -51,4 +55,35 @@ export const EN_ROLE_PAGES = {
   "roleRoutines.zoneHint": "Times are in {zone}, Kinbot's time zone.",
   "roleRoutines.answer": "What it answered",
   "roleRoutines.noAnswer": "Its answer isn't kept here.",
+
+  // ---------- bots ----------
+  "roleBots.sub": "The bots your role manages: how they look, when they ask and which apps they use.",
+  "roleBots.hidden":
+    "{count, plural, one {There is # more bot your role doesn't manage.} other {There are # more bots your role doesn't manage.}}",
+  "roleBots.empty.title": "No bot to manage right now",
+  "roleBots.empty.text": "The bots your role managed are gone. Talk to an admin if you need others.",
+  "roleBots.loading": "Reading the bots",
+  "roleBots.open": "Open {bot}",
+  "roleBots.gone": "This bot isn't here any more, or your role no longer manages it.",
+  "roleBots.back": "Bots",
+  "roleBots.noRooms": "In no room you read",
+  "roleBots.look": "Who it is",
+  "roleBots.name": "Name",
+  "roleBots.label": "What it does",
+  "roleBots.save": "Save",
+  "roleBots.saved": "{bot} saved",
+  "roleBots.level": "When it asks",
+  "roleBots.levelHint": "You can make it ask more. Only the server owner gives full access.",
+  "roleBots.apps.asBefore":
+    "Apps this bot already had keep working as they did until you pick a level. A new app starts at “Read and write”, asking before anything that sends, pays or deletes.",
+  "roleBots.apps.programs": "With a limit on, this bot uses one tool at a time, and each one goes by its level.",
+  "roleBots.apps.off": "The server owner turns apps on for a bot.",
+  "roleBots.apps.unreachable": "The apps didn't answer. The levels stay as they are.",
+  "roleBots.apps": "Apps and tools",
+  "roleBots.appsText": "What it reads, writes and asks about in each app.",
+  "roleBots.noApps": "An admin or the server owner connects the apps.",
+  "roleBots.danger": "Delete",
+  "roleBots.delete": "Delete {bot}",
+  "roleBots.deleteOwners": "What the server owner has with it goes too.",
+  "roleBots.deleteText": "Its chats, memory and routines go with it, the server owner's too.",
 } as const;

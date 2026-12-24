@@ -40,6 +40,7 @@ export const EN_ORG_LOG = {
   "orgLog.kind.privacy": "Private chats and rooms",
   "orgLog.kind.vault": "Vault",
   "orgLog.kind.connections": "Connections",
+  "orgLog.kind.bots": "Bots",
   "orgLog.kind.routines": "Routines",
   "orgLog.kind.organization": "Organization",
 
@@ -130,6 +131,12 @@ export const EN_ORG_LOG = {
   "orgLog.routine.ownResumed": "{actor} turned one of its routines back on",
   "orgLog.routine.ownDeleted": "{actor} deleted one of its routines",
 
+  "orgLog.bot.changed": "{actor} changed how {bot} looks",
+  "orgLog.bot.words": "{actor} changed the name or what {bot} does",
+  "orgLog.bot.level": "{actor} set {bot} to {level}",
+  "orgLog.bot.levelDefault": "{actor} put {bot} back on the default access level",
+  "orgLog.bot.rules": "{actor} changed what {bot} may always or never do",
+  "orgLog.bot.deleted": "{actor} deleted the bot {bot}",
   "orgLog.org.created": "{actor} created the organization",
   "orgLog.org.name": "{actor} changed the organization's name",
   "orgLog.org.color": "{actor} changed the organization's color",

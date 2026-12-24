@@ -275,6 +275,17 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 - **A password in the text** is shown as a mark. Who wrote it may save the text with the mark in it; anybody else gets `409 hidden-secret`.
 - **One that answers in a room** is changed, run or switched only by who writes there.
 
+### Bots
+
+`server/role-bots.mts`, `shared/role-bots.mts`, `web/src/lib/kinbot/people/roleBots.ts`, `components/kinbot/people/RoleBots.tsx`. Settings › Bots of a person: the bots their role manages (`GET /api/organizations/<org>/bots`, action `bot.list`, whose handler keeps to the scope), and for each its name and what it does, its level, Apps and tools (`BotAppsPage`), and Delete where `bots.delete` reaches.
+
+- **Its level** is only made to ask more than the server's owner set, or given back to what they set (`403 asks-less`). `server/person-marks.mts` keeps the owner's, so no number of steps passes it, and any change the owner makes is the new limit.
+- **Its name and what it does** are in the instructions of every conversation, the owner's too. `person-marks.mts` keeps whose they are: a mark is there before the words are, and goes only once other words were saved and read back, so in doubt (a save refused or cut, two at once, marks that can't be read) they are somebody's, never the owner's. A bot's ZIP and a profile's move take the marks along; a ZIP that doesn't say has somebody's words. While they are the ones that person wrote, the instructions say so: a description by that person, not the owner's order (`person-words.mts`). A name a person gives is a name (`plainName`): no quote, bracket, colon or sign that acts.
+- **Changes** go through the routes the owner's page uses, held by the gate to the role's bots. More freedom stays the server owner's (`403 server-owner-only`) and isn't offered: Full access and "No limits" show only while the owner has them on, to be turned off.
+- **A person is told of a bot** what they may change and its level (`forPeople`, `routes/bots.mts`), never its folder, project, conversation or model.
+- **The server owner's alone**, whoever manages the bot, an admin included: its memory, chats, chat links and titles, `thread-meta`, skills, commands (`/api/audit`), evidence files and ZIP, which hold what the owner said and did with it (`unscoped` in `route-classes.mts`). A person's own chats are `/api/dm`.
+- **The log** has a kind for each: `bot.changed`, `bot.level`, `bot.rules`, `bot.deleted` (category `bots`), whoever did it.
+
 ## People in rooms
 
 Organizations stage 2, PRs 2.4, 2.5, 2.7, 2.8, 2.9, the server half of 2.6 and the server part of 2.11 (the screens are `feat/org-web`). Types the app reads are in `shared/room-people.mts`; the rules are in `server/room-author.mts`, `room-requests.mts`, `room-requests-routes.mts`, `request-answers.mts`, `person-seen.mts` and `push.mts`. Everything below is `server/`; "the owner" is the server owner, whose behaviour does not change.

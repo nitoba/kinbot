@@ -10,6 +10,7 @@ import { Pill } from "../../ui";
 import { Empty } from "../finish";
 import { PageBar } from "../PageBar";
 import { RoutinesScreen } from "../Routines";
+import { PageFailed } from "./PageFailed";
 
 /** A right was taken away while its page was open: said in its place, and nothing of the page is left. */
 export function RightGone({ onHome = openHome }: { onHome?: () => void }) {
@@ -24,21 +25,6 @@ export function RightGone({ onHome = openHome }: { onHome?: () => void }) {
         {t("rolePage.gone.text", { org: membership?.name ?? "" })}
       </Empty>
     </section>
-  );
-}
-
-/** The gateway didn't answer: nothing to show yet, and a way to ask again. */
-export function PageFailed({ onRetry }: { onRetry: () => void }) {
-  return (
-    <div className="grid min-h-0 flex-1 place-items-center px-6" role="alert">
-      <Empty
-        mood="surprised"
-        title={t("rolePage.loadFailed.title")}
-        action={<Pill onClick={onRetry}>{t("rolePage.tryAgain")}</Pill>}
-      >
-        {t("rolePage.loadFailed.text")}
-      </Empty>
-    </div>
   );
 }
 

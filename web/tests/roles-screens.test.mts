@@ -280,13 +280,13 @@ test("Roles: the organization's own and the ready-made ones in words, with how m
 
 test("what has no screen yet says Coming soon, is not turned on nor copied, and can still be turned off", async () => {
   const copy = draftFrom({ builtIn: "admin", permissions: builtInPermissions("admin") } as never, mine, "").permissions;
-  assert.deepEqual([copy.bots.manage, copy.bots.delete], [null, null]);
+  assert.deepEqual([copy.bots.manage, copy.bots.delete], [{ all: true }, { all: true }]);
   assert.deepEqual(
     [copy.org.vault, copy.org.connectors, copy.org.routines, copy.org.settings],
     [false, false, true, false],
   );
   assert.deepEqual([copy.org.people, copy.org.log, copy.org.usage], [true, true, true], "what has a screen is copied");
-  assert.equal(COMING_SOON.size, 5);
+  assert.equal(COMING_SOON.size, 3);
 
   seed();
   const had = structuredClone(junior);
@@ -301,8 +301,8 @@ test("what has no screen yet says Coming soon, is not turned on nor copied, and 
   await env.click(
     [...document.querySelectorAll<HTMLButtonElement>("button.kf-row")].find((b) => b.textContent!.includes("júnior"))!,
   );
-  assert.equal(text().match(/Coming soon/g)?.length, 5);
-  for (const label of ["Manage bots", "Delete bots", "Connectors and apps"])
+  assert.equal(text().match(/Coming soon/g)?.length, 3);
+  for (const label of ["Connectors and apps", "Organization settings"])
     assert.equal(switchOf(label).disabled, true, label);
   assert.equal(switchOf("See the log").disabled, false);
   assert.equal(switchOf("Vault").disabled, false, "a role that has it can lose it");
@@ -310,11 +310,7 @@ test("what has no screen yet says Coming soon, is not turned on nor copied, and 
   assert.equal(switchOf("Vault").disabled, true);
 });
 
-test("the editor's Bots group has Delete bots, which starts as the bots managed and is sent with the role", async (t) => {
-  // As it will be once managing bots has a screen in the person's app.
-  const soon = [...mod.COMING_SOON];
-  mod.COMING_SOON.clear();
-  t.after(() => soon.forEach((key) => mod.COMING_SOON.add(key)));
+test("the editor's Bots group has Delete bots, which starts as the bots managed and is sent with the role", async () => {
   seed();
   routes((method) => (method === "PATCH" ? Response.json({ role: custom() }) : undefined));
   await env.mount(h(mod.RolesSection));

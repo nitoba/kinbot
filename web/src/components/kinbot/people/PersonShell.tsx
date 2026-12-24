@@ -7,6 +7,7 @@ import { Component, Suspense, useEffect, useState, type ReactNode } from "react"
 import { ArrowLeftIcon, ChevronLeftIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
 import { LANGUAGE_NAMES, type Locale } from "../../../../../shared/i18n/index.mts";
+import type { MessageKey } from "../../../../../shared/i18n/index.mts";
 import { setLocale, useLocale } from "../../../lib/i18n";
 import { SECTIONS, sectionOf, type SectionId } from "../../../lib/kinbot/settingsModel";
 import { PERSON_THEMES, setPersonTheme, usePersonTheme, type PersonTheme } from "../../../lib/kinbot/people/look";
@@ -40,6 +41,7 @@ import { PersonRoom } from "./PersonRoom";
 import { PrivateChat } from "./PrivateChat";
 import { isPrivateId } from "../../../lib/kinbot/people/privateChats";
 import { PersonSidebar } from "./PersonSidebar";
+import { RoleBotsSection } from "./RoleBots";
 import { RightGone, RoleRoutinesPage } from "./RolePages";
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -86,8 +88,11 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
     const route = personRouteOf(location.search);
     if (!route.known) return;
     if (route.room) selectRoom(route.room);
-    else if (route.page === "settings") openSettings(new URLSearchParams(location.search).get("section"));
-    else if (route.page === "needs") useApp.setState({ page: "needs" });
+    else if (route.page === "settings") {
+      const params = new URLSearchParams(location.search);
+      openSettings(params.get("section"));
+      if (params.get("section") === "bots") useApp.setState({ settingsBot: params.get("bot") });
+    } else if (route.page === "needs") useApp.setState({ page: "needs" });
     else if (route.page === "routines") openRoutines();
   }, []);
   // Without a page the desktop opens Início (a phone shows the menu).
@@ -167,7 +172,9 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
 
 // ---------- Settings ----------
 
-const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection });
+const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection, settingsBot: null });
+/** A section as a person has it: the same name, said for what their role does there. */
+const PERSON_SUBTITLE: Partial<Record<SectionId, MessageKey>> = { bots: "roleBots.sub" };
 
 const PERSON_SECTIONS = (membership: ReturnType<typeof useMembership>) =>
   personSettingsSections(membership && permissionsOf(membership)).flatMap(
@@ -178,6 +185,7 @@ function SectionView({ id, narrow }: { id: SectionId; narrow: boolean }) {
   if (id === "account") return <AccountSection narrow={narrow} />;
   if (id === "people") return <PeopleSection />;
   if (id === "roles") return <RolesSection />;
+  if (id === "bots") return <RoleBotsSection />;
   if (id === "team-usage") return <TeamUsageSection />;
   if (id === "log") return <OrgLogSection />;
   return <PersonAppearance />;
@@ -283,7 +291,12 @@ export function PersonSettingsPage({ narrow, onBack }: { narrow: boolean; onBack
       >
         <div className="mx-auto w-full max-w-[880px] px-10 pt-10 pb-14">
           <div className="kf-enter">
-            {shown && <PageHead title={shown.label} subtitle={shown.subtitle} />}
+            {shown && (
+              <PageHead
+                title={shown.label}
+                subtitle={PERSON_SUBTITLE[shown.id] ? t(PERSON_SUBTITLE[shown.id]!) : shown.subtitle}
+              />
+            )}
             {body}
           </div>
         </div>

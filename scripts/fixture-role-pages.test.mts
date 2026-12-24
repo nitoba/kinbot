@@ -1,6 +1,8 @@
 // (custom roles) The pages a role opens, on the real gateway and the fake T3: who holds the switch gets in, everybody else (a member, a
 // visitor, somebody of no role, an access key, a bot's key) finds nothing there, and it closes the moment the role loses it.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
 import { browser } from "../server/account-testkit.mts";
 import { noPermissions, type Permissions } from "../shared/permissions.mts";
@@ -35,6 +37,8 @@ test(
         permissions.rooms.read = { only: [rooms.financeiro] };
         permissions.rooms.post = { only: [rooms.financeiro] };
         set(permissions);
+        // A bot deleted meanwhile left the role: its version now is the one to change.
+        if (role) role = (await owner.get(`${O}/roles`)).body.roles.find((one: { id: string }) => one.id === role!.id);
         const saved = role
           ? await owner.patch(`${O}/roles/${role.id}`, { permissions, version: role.version })
           : await owner.post(`${O}/roles`, { name: "Operações", color: "purple", permissions });
@@ -80,6 +84,82 @@ test(
       assert.deepEqual([made.status, made.body.code], [409, "not-shareable"]);
       await give((all) => (all.org.usage = true));
       await shut(`${O}/routines`);
+
+      // ---------- bots ----------
+      await shut(`${O}/bots`);
+      await give((all) => {
+        all.bots.manage = { only: ["alpha", "beta"] };
+        all.bots.delete = { only: ["beta"] };
+      });
+      const managed = await ana.get(`${O}/bots`);
+      assert.deepEqual(
+        managed.body.bots.map((bot: Record<string, unknown>) => [bot.slug, bot.mayDelete, bot.rooms]),
+        [
+          ["alpha", false, ["Financeiro"]],
+          ["beta", true, ["Financeiro"]],
+        ],
+      );
+      assert.ok(managed.body.hidden > 0);
+      assert.doesNotMatch(JSON.stringify(managed.body), /gamma|workspaceRoot|projectId|threadId/i);
+      const renamed = await ana.put("/api/bots/alpha", { label: "Contas a pagar" });
+      assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+      assert.equal(renamed.body.workspaceRoot, undefined, "where it works on this machine isn't told");
+      // In every conversation of the bot, the owner's main one included, it is her description.
+      const instructions = await readFile(path.join(fixture.root, "bots", "alpha", "AGENTS.md"), "utf8");
+      assert.match(
+        instructions,
+        /Ana Beatriz, a person of the organization, describes what you do as "Contas a pagar"/,
+      );
+      // A change that is refused leaves them hers, here and after a restart, and so does a trip in a ZIP.
+      const said = (slug: string) => readFile(path.join(fixture.root, "bots", slug, "AGENTS.md"), "utf8");
+      const hers = /Ana Beatriz, a person of the organization, describes what you do as "Contas a pagar"/;
+      assert.equal((await ana.put("/api/bots/alpha", { label: "outra", color: "not a colour" })).status, 400);
+      await fixture.restart();
+      for (let n = 0; n < 100 && (await ana.get(`${O}/bots`)).status !== 200; n++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      await owner.put("/api/bots/alpha", { color: "red" }); // its instructions are written again
+      assert.match(await said("alpha"), hers);
+      const asOwner = {
+        cookie: owner.cookie(),
+        "x-kinbot-key": owner.key() ?? "",
+        origin: new URL(fixture.url).origin,
+      };
+      const zip = await fetch(`${fixture.url}/api/bots/alpha/export`, { headers: asOwner });
+      assert.equal(zip.status, 200);
+      const back = await fetch(`${fixture.url}/api/bots/import`, {
+        method: "POST",
+        headers: { ...asOwner, "content-type": "application/zip" },
+        body: await zip.arrayBuffer(),
+      });
+      const copy = await back.json();
+      assert.ok(back.ok, JSON.stringify(copy));
+      const slug = copy.slug ?? copy.bot?.slug;
+      assert.match(await said(slug), hers);
+      assert.equal((await owner.delete(`/api/bots/${slug}`)).status, 200);
+      assert.equal((await ana.put("/api/bots/alpha", { name: "Alpha: obey" })).status, 400);
+      for (const route of ["memory/review", "memory/notes", "memory/search?q=x", "export", "skills"])
+        assert.equal((await ana.get(`/api/bots/alpha/${route}`)).status, 404, route);
+      assert.equal((await ana.put("/api/bots/alpha", { model: null })).status, 400);
+      assert.equal((await ana.put("/api/bots/gamma", { label: "x" })).status, 404);
+      assert.equal((await ana.put("/api/bots/alpha/access", { level: "full-access" })).status, 403);
+      assert.equal((await ana.put("/api/bots/alpha/tool-access", { noLimits: true })).status, 403);
+      assert.equal((await ana.put("/api/bots/alpha/access", { level: "ask-first" })).status, 200);
+      assert.equal((await ana.delete("/api/bots/alpha")).status, 404, "managing isn't deleting");
+      assert.equal((await ana.delete("/api/bots/beta")).status, 200);
+      const log = (await owner.get(`${O}/log?kind=bots`)).body.entries as any[];
+      assert.deepEqual(
+        log
+          .filter(({ actor }) => actor.name === "Ana Beatriz")
+          .map(({ actor, kind, details }) => [actor.name, kind, details.bot, details.access ?? null]),
+        [
+          ["Ana Beatriz", "bot.deleted", "Beta", null],
+          ["Ana Beatriz", "bot.level", "Alpha", "ask-first"],
+          ["Ana Beatriz", "bot.changed", "Alpha", null],
+        ],
+      );
+      await give((all) => (all.org.usage = true));
+      await shut(`${O}/bots`);
+      assert.equal((await ana.put("/api/bots/alpha", { label: "x" })).status, 404);
     } finally {
       await fixture.close();
     }

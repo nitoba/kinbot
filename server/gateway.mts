@@ -307,6 +307,7 @@ import { requestClass, t3Socket } from "./route-classes.mts";
 import {
   createGate,
   gatePrincipalOf,
+  askedByPerson,
   gateScopeOf,
   chatsInScope,
   threadBotIn,
@@ -333,6 +334,10 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import type { LogAccess } from "../shared/action-log.mts";
+import { createPersonMarks, SOMEBODY } from "./person-marks.mts";
+import type { BotWriters } from "./person-words.mts";
+import { createRoleBots } from "./role-bots.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
@@ -540,7 +545,7 @@ import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } 
 import { createExpiryWarner } from "./approval-expiry.mts";
 import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./approval-enforcer.mts";
 import { hasNever, hasNeverOnCommands } from "../shared/approval-rules.mts";
-import { botsOnDefault, effectiveAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
+import { botsOnDefault, effectiveAccessLevel, parseAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
 import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts";
 import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
@@ -1614,6 +1619,24 @@ const actionLogWire = createActionLogWire({
         .catch((error) => console.error("routine authors:", (error as Error).message));
   },
 });
+/** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
+const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
+const writersOfBot = ({ slug, name, label }: Pick<Bot, "slug" | "name" | "label">): BotWriters => ({
+  name: personMarks.writer(`bot:${slug}:name`, name),
+  label: personMarks.writer(`bot:${slug}:label`, label ?? ""),
+});
+/** (custom roles) What somebody changed of a bot, in its organization's log. */
+function noteBot(
+  req: IncomingMessage,
+  slug: string,
+  kind: "bot.level" | "bot.rules",
+  details: { access?: LogAccess } = {},
+) {
+  actionLogWire.note(req, organizationsLink.store()?.botOrganization(slug), {
+    kind,
+    details: { bot: botNames.get(slug) ?? slug, ...details },
+  });
+}
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
 if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
@@ -3823,6 +3846,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     instructions,
     isolation: await botIsolation(bot),
     heldWithPeople: withInstructionsHeld(),
+    writers: writersOfBot(bot),
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -3998,6 +4022,7 @@ async function createBotUnlocked(
   input: NewBot,
   seed?: (bot: Bot) => Promise<void>,
   origin?: { createdBy: string; brief?: string },
+  writers: BotWriters = { name: null, label: null },
 ) {
   input = objectAvatarPatch(colorPatch(input));
   // Validate before the folder exists: a too-long seed must not leave an orphan Bot behind.
@@ -4023,6 +4048,10 @@ async function createBotUnlocked(
     await createFileOnce(mem, `# ${input.name} memory\n\n`);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
+    // Whose its words are, before they are there: the owner's, or whoever's an import says.
+    await personMarks.forgetBot(slug);
+    await personMarks.made(`bot:${slug}:name`, input.name ?? "", writers.name);
+    await personMarks.made(`bot:${slug}:label`, input.label ?? "", writers.label);
     freshBotDirs.add(path.resolve(dir)); // a running session may have written its .claude already
     const bot = await mainBots.save(
       slug,
@@ -5188,6 +5217,13 @@ const profileMove = createProfileMove({
       fineAccess.vaultAsks,
       ids,
     ),
+  // (custom roles) Whose the profile's words were, they still are.
+  carryWords: async (id, words) => {
+    const theirs = createPersonMarks({
+      file: path.join(profilePlaces(profileRoot, homedir(), id).appDir, "person-marks.json"),
+    });
+    for (const { from, to, was, now } of words) await personMarks.made(to, now, theirs.writer(from, was));
+  },
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
     const { keysDir: theirKeys, appDir: theirData } = profilePlaces(profileRoot, homedir(), id);
@@ -5499,6 +5535,7 @@ async function rejudgeApprovals() {
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }
 const approvalRuleRoutes = createApprovalRuleRoutes({
+  told: (req, slug) => noteBot(req, slug, "bot.rules"),
   store: approvalRules,
   decisions: approvalDecisions,
   send,
@@ -5642,6 +5679,9 @@ const accessRoutes = createAccessRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
+  told: (req, slug, level) => noteBot(req, slug, "bot.level", { access: level ?? "default" }),
+  marks: personMarks,
+  levelOf: async (slug) => parseAccessLevel((await getBot(slug))?.accessLevel) ?? null,
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
   // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
   privateThread: async (threadId) =>
@@ -7031,6 +7071,7 @@ async function removeBotWithLevel(slug: string) {
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
   void fineAccess.forget(slug).catch(() => {}); // nor its tool levels
+  void personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
@@ -7065,6 +7106,19 @@ const botRoutes = () =>
   (cachedBotRoutes ??= createBotRoutes({
     maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
     restore: masker.restore, // (#180) a save never writes a mark over the secret
+    orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+    told: (req, _slug, what, name, org, words) =>
+      actionLogWire.note(req, org, {
+        kind: `bot.${what}`,
+        details: { bot: name, ...(words ? { field: "name" } : {}) },
+      }),
+    writes: async (req, slug, words, save) =>
+      personMarks.writing(
+        words.map(({ what, ...text }) => ({ what: `bot:${slug}:${what}`, ...text })),
+        askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
+        async (what) => (await getBot(slug))?.[what.endsWith(":name") ? "name" : "label"] ?? null,
+        save,
+      ),
     appDir,
     listBots,
     getBot,
@@ -7804,6 +7858,23 @@ const roleReach = createRoleReach({
   rooms: () => rooms.list(),
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+});
+const roleBots = createRoleBots({
+  reach: roleReach,
+  facts: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return (
+      bot && {
+        label: bot.label ?? "",
+        accessLevel: parseAccessLevel(bot.accessLevel) ?? null,
+        ownersLevel: personMarks.ownersLevel(slug, parseAccessLevel(bot.accessLevel) ?? null),
+        primary: bot.primary === true,
+      }
+    );
+  },
+  defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
+  mask: masker.maskValue,
+  send,
 });
 const roleRoutines = createRoleRoutines({
   reach: roleReach,
@@ -8607,6 +8678,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleBots.handle(req, res, url)) return; // (custom roles) the bots a role manages
       if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;
@@ -8863,7 +8935,7 @@ const server = http.createServer(async (req, res) => {
               }),
             )
           : undefined;
-      const archive = await exportBotArchive(bot, routines);
+      const archive = await exportBotArchive(bot, routines, writersOfBot(bot));
       return send(res, 200, archive.bytes, {
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${bot.slug}.zip"`,
@@ -8873,7 +8945,7 @@ const server = http.createServer(async (req, res) => {
     if ((p === "/api/bots/import/preview" || p === "/api/bots/import") && req.method === "POST") {
       if (!/^application\/zip\b/i.test(String(req.headers["content-type"] ?? "")))
         return send(res, 415, { error: "Choose a ZIP file." });
-      const { preview, files } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
+      const { preview, files, writers } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
       const suggest = async (requested: string) => {
         const taken = new Set((await listBots()).map((bot) => bot.name.toLocaleLowerCase()));
         let name = requested,
@@ -8916,6 +8988,9 @@ const server = http.createServer(async (req, res) => {
               if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
                 await install(name, data);
           },
+          undefined,
+          // A name typed now is the owner's; the archive's, whoever's it says.
+          { name: requested === preview.name ? writers.name : null, label: writers.label },
         ),
       );
       events.emit("bots", { action: "created", slug: created.slug });

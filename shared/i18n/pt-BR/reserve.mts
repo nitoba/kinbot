@@ -23,7 +23,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.plan.paid": "Pago por uso, até {limit} por mês.",
   "reserve.plan.gone": "O {model} não está mais disponível. Os bots esperam o plano voltar.",
   "reserve.plan.signIn": "O {name} pediu para entrar de novo. Os bots esperam o plano voltar.",
-  "reserve.plan.isolation": "Seus bots estão isolados, e isso só cobre o Claude. Escolha outra conta do Claude.",
+  "reserve.plan.isolation":
+    "Seus bots estão isolados, e o isolamento não cobre esta conta. Escolha outra conta do Claude.",
   "reserve.bots.count":
     "{follow, plural, =0 {Nenhum segue a regra} one {# segue a regra} other {# seguem a regra}}, {own, plural, =0 {nenhum usa outro modelo} one {# usa outro modelo} other {# usam outro modelo}}, {never, plural, =0 {todos podem trocar} one {# nunca troca} other {# nunca trocam}}.",
   "reserve.bots.see": "Ver bots",
@@ -120,7 +121,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.goOn": "Continuar sem repetir",
   "reserve.card.failed": "Não consegui passar para o {model}",
   "reserve.card.failed.signIn": "A conta do {plan} pediu para entrar de novo. Nada da conversa se perdeu.",
-  "reserve.card.failed.isolation": "Seus bots estão isolados, e isso só cobre o Claude. Nada da conversa se perdeu.",
+  "reserve.card.failed.isolation":
+    "Seus bots estão isolados, e o isolamento não cobre esta conta. Nada da conversa se perdeu.",
   "reserve.card.failed.noPrice":
     "Agora não se sabe quanto ele custa, então o seu limite não seguraria. Nada da conversa se perdeu.",
   "reserve.card.failed.gone": "Ele não está mais disponível. Nada da conversa se perdeu.",

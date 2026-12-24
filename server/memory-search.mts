@@ -132,17 +132,28 @@ export function createMemorySearch({
     return { available: true, status: await store.status(), query, hits };
   }
 
-  async function read(slug: string, scope: unknown, pagePath: unknown): Promise<MemoryPage | null> {
+  /** One page; null when there is none, or (but for `answered`, which throws) when the store doesn't answer. */
+  async function read(
+    slug: string,
+    scope: unknown,
+    pagePath: unknown,
+    { answered = false }: { answered?: boolean } = {},
+  ): Promise<MemoryPage | null> {
+    const silent = () => {
+      if (answered) throw new MemoryError("Memory search isn't answering.", 0);
+      return null;
+    };
     if (scope !== "bot" && scope !== "shared") throw new MemoryQueryError("Which memory: yours, or the shared one?");
     if (!isMemoryPagePath(pagePath)) throw new MemoryQueryError("That isn't a memory page. Use a path from a search.");
     if (scope === "shared" && !sharedFor(slug)) return null;
     const token = await keyFor(slug);
-    if (!token || !(await store.alive())) return null;
+    if (!token || !(await store.alive())) return silent();
     try {
       const page = await store.client.readPage(token, scope === "shared" ? SHARED_PROJECT : botProject(slug), pagePath);
       return { scope, path: pagePath, title: page.title || pagePath, body: String(page.body_markdown ?? "") };
     } catch (error) {
-      if (error instanceof MemoryError && (error.status === 404 || error.status === 0)) return null;
+      if (error instanceof MemoryError && error.status === 404) return null;
+      if (error instanceof MemoryError && error.status === 0) return silent();
       throw error;
     }
   }

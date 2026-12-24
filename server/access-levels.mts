@@ -474,7 +474,7 @@ export function createAccessReconciler({
    * answers for the level (approval-enforcer.mts). Read each time a mode is chosen, so a rule saved a moment ago counts.
    */
   rules?: (slug: string) => Promise<readonly ApprovalRule[]>;
-  /** (#423) Before a message of the gateway's goes to a conversation, in the bot's queue. Never fails. */
+  /** (#423) Before a message of the gateway's goes to a conversation, in the bot's queue. It fails when the message may not be sent. */
   beforeSend?: (threadId: string) => Promise<void>;
 }) {
   const queues = new Map<string, Promise<unknown>>();

@@ -11,12 +11,15 @@ import {
   hardeningRecordFile,
   installWrapper,
   isolationPlan,
-  renderWrapper,
+  installGuard,
+  installRelay,
   syncClaudeHardening,
   type HardeningOptions,
   type IsolationPaths,
 } from "./isolation.mts";
-import { peopleSettings } from "./people-lock.mts";
+import { renderPlatformWrapper } from "./isolation-macos.mts";
+import { CONVERSATION_KEY } from "./people-lock.mts";
+import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import { ownersConversations } from "./people-lock-testkit.mts";
 import { testDir } from "./testdirs.mts";
 
@@ -122,12 +125,15 @@ export async function isolatedBot(
     bwrap,
     hardening,
     places,
+    gateway,
   }: {
     claude: string;
     bwrap: string;
     hardening?: (home: string) => Partial<HardeningOptions>;
     /** The projects bots were made from, and the like. */
     places?: (home: string) => Partial<IsolationPaths>;
+    /** Stands in for the gateway: the wrapper asks it whose a conversation is, and Claude finds the bot's own server there. */
+    gateway?: (asked: { path: string; body: any; headers: http.IncomingHttpHeaders }) => unknown;
   },
 ) {
   const root = testDir("claude-bot-");
@@ -149,6 +155,29 @@ export async function isolatedBot(
     ...places?.(home),
   };
   const plan = isolationPlan(paths);
+  const binDir = path.join(kinbotHome, "bin");
+  let relay;
+  if (gateway) {
+    const server = http.createServer(async (req, res) => {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      const answer = gateway({ path: req.url!, body: text ? JSON.parse(text) : null, headers: req.headers });
+      res.writeHead(answer === undefined ? 503 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify(answer ?? {}));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => (server.closeAllConnections(), server.close()));
+    const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const info = path.join(keysRootOf(home), "t3-tools.json");
+    writeFileSync(info, JSON.stringify({ url: `${at}/mcp/t3`, secret: "relay-key" }));
+    installGuard(binDir);
+    relay = { runtime: process.execPath, script: installRelay(binDir), info, dir: binDir };
+    const headers = { Authorization: "Bearer bot-key", [CONVERSATION_HEADER]: `\${${CONVERSATION_KEY}:-}` };
+    writeFileSync(
+      path.join(bot, ".mcp.json"),
+      JSON.stringify({ mcpServers: { bot: { type: "http", url: `${at}/mcp/bot`, headers } } }),
+    );
+  }
   await syncClaudeHardening({
     enabled: true,
     privacy: true,
@@ -158,9 +187,8 @@ export async function isolatedBot(
     ...hardening?.(home),
   });
   const wrapper = installWrapper({
-    binDir: path.join(kinbotHome, "bin"),
-    script: renderWrapper({ bwrap, claude, plan }),
-    people: peopleSettings(botsRoot),
+    binDir,
+    ...renderPlatformWrapper("linux", { bwrap, claude, plan, relay, name: "kinbot-claude", binDir }),
   });
   ownersConversations(plan);
   const api = await fakeClaudeApi();

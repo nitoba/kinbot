@@ -130,6 +130,7 @@ import { LocationCard } from "./kinbot/LocationCard"; // (#303)
 import { LinkPreviews } from "./kinbot/LinkPreviews"; // (#302)
 import { parseThreadLink } from "../lib/botMessages";
 import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
+import { OwnMemoryMissed } from "./kinbot/OwnMemoryLines"; // the owner's part of the memory didn't come
 import { MemoryChips } from "./kinbot/MemoryChips";
 import { HelperTeam } from "./kinbot/HelperTeam";
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
@@ -890,6 +891,7 @@ export function Chat({
             onEnd={() => setVoiceChat(false)}
           />
         )}
+        {threadId && !embedded && !archived && !frame.archived && <OwnMemoryMissed bot={bot} threadId={threadId} />}
         {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}
         {threadId && !embedded && !archived && !frame.archived && <ReadingBar />}
         {/* (#75) "Reading Atlas's reply aloud · Stop" */}

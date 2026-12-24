@@ -57,7 +57,7 @@ export function BotReserveSheet({ bot, onClose }: { bot: Bot; onClose: () => voi
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   if (!view) return null;
-  const { settings, isolated } = view;
+  const { settings, covered } = view;
   const own = settings.bots[bot.slug] as BotReserve | undefined;
   const mode = own?.mode ?? "follow";
   const from = plans.find((plan) => plan.instanceId === model?.instanceId);
@@ -162,7 +162,7 @@ export function BotReserveSheet({ bot, onClose }: { bot: Bot; onClose: () => voi
           target={{ bot, from, model }}
           settings={settings}
           plans={plans}
-          isolated={isolated}
+          covered={covered}
           onClose={() => setPicking(false)}
         />
       )}

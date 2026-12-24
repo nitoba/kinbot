@@ -11,6 +11,7 @@ import {
   type PlanProvider,
   type ReserveChoice,
   type ReserveSettings,
+  type Covered,
 } from "../../../../shared/reserve.mts";
 import { reserveWhen } from "../../../../shared/reserve-words.mts";
 import { fmt, getLocale, t } from "../i18n.ts";
@@ -37,14 +38,14 @@ export function planLine(
   plan: PlanProvider,
   choice: ReserveChoice | undefined,
   plans: readonly PlanProvider[],
-  { isolated, at }: { isolated: boolean; at: ReserveSettings["at"] },
+  { covered, at }: { covered: Covered; at: ReserveSettings["at"] },
   now = Date.now(),
 ): Line {
   if (!choice) return { text: t("reserve.plan.none") };
   const to = plans.find((entry) => entry.instanceId === choice.model.instanceId);
   const name = planName(to, choice.model.instanceId);
   const model = modelName(plans, choice.model);
-  const problem = choiceProblem(plan, choice, plans, isolated);
+  const problem = choiceProblem(plan, choice, plans, covered);
   if (problem === "sign-in") return { text: t("reserve.plan.signIn", { name }), tone: "danger", fix: "sign-in" };
   if (problem === "isolation") return { text: t("reserve.plan.isolation"), tone: "warn", fix: "other" };
   if (problem || !to) return { text: t("reserve.plan.gone", { model }), tone: "danger", fix: "other" };
@@ -73,7 +74,7 @@ export function candidatesFor(
   from: PlanProvider | undefined,
   chosen: ReserveChoice | null,
   plans: readonly PlanProvider[],
-  isolated: boolean,
+  covered: Covered,
   avoid: ModelSelection | null,
 ): Candidate[] {
   const picks: ReserveChoice[] = [];
@@ -95,19 +96,19 @@ export function candidatesFor(
     const choice = usual(account);
     if (choice) add(choice);
   }
-  return picks.map((choice) => describe(choice, from, plans, isolated));
+  return picks.map((choice) => describe(choice, from, plans, covered));
 }
 
 export function describe(
   choice: ReserveChoice,
   from: PlanProvider | undefined,
   plans: readonly PlanProvider[],
-  isolated: boolean,
+  covered: Covered,
 ): Candidate {
   const to = plans.find((entry) => entry.instanceId === choice.model.instanceId);
   const account = planName(to, choice.model.instanceId);
   const paid = !!to && paidByUse(to);
-  const problem = choiceProblem(from, choice, plans, isolated);
+  const problem = choiceProblem(from, choice, plans, covered);
   const used = to ? usedPercent(to, choice.model.model) : null;
   const line = (): Pick<Candidate, "line" | "tone"> => {
     if (problem === "isolation") return { line: t("reserve.pick.isolation"), tone: "warn" };

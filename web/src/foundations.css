@@ -33,6 +33,7 @@
 @import "./context.css"; /* the context meter (issue #65) */
 @import "./signin.css"; /* signing in to an app from the phone (issue #72) */
 @import "./helper-bots.css"; /* bots making helper bots: the setting and the Needs you card (#169) */
+@import "./memory-two.css"; /* the same, once somebody else reaches the bot: only yours and common */
 @import "./memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
 @import "./onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 @import "./account.css"; /* the owner's account: the door, the guide's first step, Settings › Your account (issue #240) */

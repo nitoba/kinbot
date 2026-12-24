@@ -21,7 +21,8 @@ export const EN_RESERVE = {
   "reserve.plan.paid": "Paid by use, up to {limit} a month.",
   "reserve.plan.gone": "{model} isn't available any more. The bots wait for the plan.",
   "reserve.plan.signIn": "{name} asks you to sign in again. The bots wait for the plan.",
-  "reserve.plan.isolation": "Your bots are isolated, and that covers only Claude. Choose another Claude account.",
+  "reserve.plan.isolation":
+    "Your bots are isolated, and that doesn't cover this account. Choose another Claude account.",
   "reserve.bots.count":
     "{follow, plural, =0 {None follow the rule} one {# follows the rule} other {# follow the rule}}, {own, plural, =0 {none use another model} one {# uses another model} other {# use another model}}, {never, plural, =0 {none stay put} one {# never switches} other {# never switch}}.",
   "reserve.bots.see": "See bots",
@@ -119,7 +120,7 @@ export const EN_RESERVE = {
   "reserve.card.failed": "Couldn't go to {model}",
   "reserve.card.failed.signIn": "{plan}'s account asks you to sign in again. Nothing of the conversation was lost.",
   "reserve.card.failed.isolation":
-    "Your bots are isolated, and that covers only Claude. Nothing of the conversation was lost.",
+    "Your bots are isolated, and that doesn't cover this account. Nothing of the conversation was lost.",
   "reserve.card.failed.noPrice":
     "What it costs isn't known now, so your limit couldn't hold it. Nothing of the conversation was lost.",
   "reserve.card.failed.gone": "It isn't available any more. Nothing of the conversation was lost.",

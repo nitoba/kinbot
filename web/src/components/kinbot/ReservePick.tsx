@@ -7,6 +7,7 @@ import {
   type ReserveAt,
   type ReserveChoice,
   type ReserveSettings,
+  type Covered,
 } from "../../../../shared/reserve.mts";
 import type { ModelSelection } from "../../../../shared/model.mts";
 import { sameModel } from "../../../../shared/model.mts";
@@ -113,7 +114,7 @@ export function ReservePick({
   target,
   settings,
   plans,
-  isolated,
+  covered,
   onClose,
 }: {
   /** A plan, or a bot (with the account it runs on). */
@@ -122,7 +123,7 @@ export function ReservePick({
     | { bot: { slug: string; name: string }; from: PlanProvider | undefined; model: ModelSelection | null };
   settings: ReserveSettings;
   plans: readonly PlanProvider[];
-  isolated: boolean;
+  covered: Covered;
   onClose: () => void;
 }) {
   const from = "plan" in target ? target.plan : target.from;
@@ -141,9 +142,9 @@ export function ReservePick({
   const providers = useApp((state) => state.providers);
   const states = useProviders((state) => state.list);
 
-  const listed = candidatesFor(from, saved, plans, isolated, target.model);
+  const listed = candidatesFor(from, saved, plans, covered, target.model);
   const extra = picked && !listed.some((entry) => sameModel(entry.choice.model, picked.model));
-  const candidates: Candidate[] = extra ? [describe(picked, from, plans, isolated), ...listed] : listed;
+  const candidates: Candidate[] = extra ? [describe(picked, from, plans, covered), ...listed] : listed;
   const current = candidates.find((entry) => picked && sameModel(entry.choice.model, picked.model)) ?? null;
   const company = picked && otherCompany(from, picked, plans);
   const plan = planName(from, from?.instanceId ?? "");

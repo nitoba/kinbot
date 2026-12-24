@@ -139,12 +139,12 @@ const plans: PlanProvider[] = [
 
 test("what the settings say: the other company, a reserve near its end, one that is gone", () => {
   setLocale("pt-BR");
-  const how = { isolated: false, at: 90 } as const;
+  const how = { covered: null, at: 90 } as const;
   assert.equal(planLine(plans[0]!, { model: GPT }, plans, how).text, "As conversas passam a ir também para a OpenAI.");
   const full = plans.with(1, { ...plans[1]!, usageLimits: window(93) });
   assert.equal(planLine(plans[0]!, { model: GPT }, full, how).tone, "warn");
   assert.deepEqual(planLine(plans[0]!, { model: { instanceId: "codex", model: "old" } }, plans, how).fix, "other");
-  assert.match(planLine(plans[0]!, { model: GPT }, plans, { ...how, isolated: true }).text, /isolados/u);
+  assert.match(planLine(plans[0]!, { model: GPT }, plans, { ...how, covered: ["claude"] }).text, /isolados/u);
   assert.equal(otherCompany(plans[0], { model: OPUS }, plans), null);
   assert.deepEqual(
     plansOf(plans, { on: true, at: 90, plans: {}, bots: {} }).map((plan) => plan.instanceId),
@@ -153,7 +153,7 @@ test("what the settings say: the other company, a reserve near its end, one that
 });
 
 test("one model of each account to choose, the plan's own last and never the model in use", () => {
-  const list = candidatesFor(plans[0], null, plans, false, OPUS);
+  const list = candidatesFor(plans[0], null, plans, null, OPUS);
   assert.deepEqual(
     list.map((one) => one.choice.model.model),
     ["gpt", "pro", "sonnet"],
@@ -164,7 +164,7 @@ test("one model of each account to choose, the plan's own last and never the mod
     [false, true, false],
   );
   assert.deepEqual(
-    candidatesFor(plans[0], null, plans, true, OPUS).map((one) => one.blocked),
+    candidatesFor(plans[0], null, plans, ["claude"], OPUS).map((one) => one.blocked),
     [true, true, false],
   );
 });

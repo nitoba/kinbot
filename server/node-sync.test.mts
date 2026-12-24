@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
@@ -178,4 +178,161 @@ test("an AGENTS.md from another machine is written over the one the bot's sessio
     writeOver(null);
     await rm(node.root, { recursive: true });
   }
+});
+
+const peer = (id: string) => ({ id, label: id, url: `https://${id}.test`, lastSyncedAt: null, lastError: null });
+test("a memory in two parts stays on its computer: neither given nor taken, by this Kinbot's peers or an older one's", async () => {
+  for (const older of [false, true]) {
+    const [a, b] = [await makeNode("node-apart-"), await makeNode("node-whole-")];
+    try {
+      let split = false;
+      const told: string[][] = [];
+      const nodeOf = (node: typeof a, fetcher: any, more: object = {}) =>
+        createNodeSync({ botsRoot: node.root, ...node, fetcher, ...more });
+      type Node = ReturnType<typeof createNodeSync>;
+      const nodes: { a?: Node; b?: Node } = {};
+      /** What `to` answers over the network. An older Kinbot takes no notice of the part of the manifest it doesn't know. */
+      const bridge =
+        (to: "a" | "b") =>
+        async (url: string, init: RequestInit = {}) => {
+          const [at, node] = [new URL(url), nodes[to]!];
+          if (at.pathname.endsWith("/manifest"))
+            return Response.json({
+              files: await node.manifest(),
+              ...(older ? {} : { apart: await node.apartHere() }),
+            });
+          if (init.method !== "PUT") {
+            const file = await node.readSyncFile(at.searchParams.get("path")!);
+            return file ? new Response(new Uint8Array(file.bytes)) : new Response("", { status: 404 });
+          }
+          const { path: rel, contentBase64, mtimeMs, epoch } = JSON.parse(String(init.body));
+          const bytes = Buffer.from(contentBase64, "base64");
+          return Response.json({ applied: await node.applyIncomingFile(rel, bytes, mtimeMs, epoch) });
+        };
+      nodes.a = nodeOf(a, bridge("b"), { apart: (slug: string) => split && slug === "ops" });
+      nodes.b = nodeOf(b, bridge("a"), older ? {} : { onApart: (_peer: unknown, slugs: string[]) => told.push(slugs) });
+      const round = async () => [await nodes.a!.syncWithPeer(peer("b")), await nodes.b!.syncWithPeer(peer("a"))];
+      let clock = Date.now() - 100_000;
+      const write = async (node: typeof a, rel: string, text: string) => {
+        const file = path.join(node.root, rel);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, text);
+        const at = new Date((clock += 1000));
+        await utimes(file, at, at);
+      };
+      const read = (node: typeof a, rel: string) => readFile(path.join(node.root, rel), "utf8").catch(() => null);
+      await write(a, "ops/.bot/bot.json", JSON.stringify({ name: "Ops" }));
+      const whole = { "ops/AGENTS.md": "all", "ops/memory/MEMORY.md": "- all\n", "ops/memory/notes/x.md": "- note\n" };
+      for (const [rel, text] of Object.entries(whole)) await write(a, rel, text);
+      await write(a, "ops/library/r.md", "report");
+      await round();
+      assert.equal(await read(b, "ops/memory/MEMORY.md"), "- all\n", "whole, it goes as before");
+
+      split = true;
+      const common = { "ops/AGENTS.md": "common", "ops/memory/MEMORY.md": "- common\n" };
+      for (const [rel, text] of Object.entries(common)) await write(a, rel, text);
+      await rm(path.join(a.root, "ops/memory/notes/x.md"));
+      await round();
+      // The other one goes on: newer than what is here, and still not taken.
+      await write(b, "ops/memory/MEMORY.md", "- all\n- and more there\n");
+      await write(b, "ops/AGENTS.md", "all, and more there");
+      await write(b, "ops/library/r.md", "report, again");
+      for (let times = 0; times < 3; times++) await round();
+      for (const [rel, text] of Object.entries(common)) assert.equal(await read(a, rel), text, rel);
+      assert.equal(await read(a, "ops/memory/notes/x.md"), null);
+      assert.equal(await read(b, "ops/memory/MEMORY.md"), "- all\n- and more there\n");
+      assert.equal(await read(b, "ops/memory/notes/x.md"), "- note\n");
+      assert.equal(await read(a, "ops/library/r.md"), "report, again", "everything else of the bot's still goes");
+      if (!older) {
+        assert.deepEqual(told.at(-1), ["ops"]);
+        assert.deepEqual(
+          await round(),
+          [
+            { pulled: 0, pushed: 0 },
+            { pulled: 0, pushed: 0 },
+          ],
+          "and nothing is sent for nothing",
+        );
+      }
+      assert.deepEqual(
+        (await nodes.a.manifest()).map((one) => one.path),
+        ["ops/.bot/bot.json", "ops/library/r.md"],
+        "nor listed",
+      );
+      assert.equal(
+        await nodes.a.readSyncFile("ops/memory/MEMORY.md"),
+        null,
+        "asked for by name, as one that isn't there",
+      );
+    } finally {
+      await rm(a.root, { recursive: true });
+      await rm(b.root, { recursive: true });
+    }
+  }
+});
+
+test("a computer linked after the split is given the bot's instructions once, as everybody may read them", async () => {
+  for (const older of [false, true])
+    for (const asks of ["a", "c"] as const) {
+      if (older && asks === "c") continue; // an older one takes only what the manifest lists, so this one hands it over
+      const [a, c] = [await makeNode("node-kept-"), await makeNode("node-late-")];
+      try {
+        const nodes: Record<string, ReturnType<typeof createNodeSync>> = {};
+        const bridge =
+          (to: string) =>
+          async (url: string, init: RequestInit = {}) => {
+            const [at, node] = [new URL(url), nodes[to]!];
+            if (at.pathname.endsWith("/manifest"))
+              return Response.json({
+                files: await node.manifest(),
+                ...(older ? {} : { apart: await node.apartHere(), offers: await node.offers() }),
+              });
+            if (init.method !== "PUT") {
+              const file = await node.readSyncFile(at.searchParams.get("path")!);
+              return file ? new Response(new Uint8Array(file.bytes)) : new Response("", { status: 404 });
+            }
+            const { path: rel, contentBase64, mtimeMs, epoch, first } = JSON.parse(String(init.body));
+            const bytes = Buffer.from(contentBase64, "base64");
+            const how = older ? {} : { first };
+            return Response.json({ applied: await node.applyIncomingFile(rel, bytes, mtimeMs, epoch, how) });
+          };
+        let ready = false;
+        nodes.a = createNodeSync({
+          botsRoot: a.root,
+          ...a,
+          fetcher: bridge("c") as never,
+          apart: (slug) => slug === "ops",
+          offer: async (_slug, text) => (ready ? text.replace("PRIVATE", "common") : null),
+        });
+        nodes.c = createNodeSync({ botsRoot: c.root, ...c, fetcher: bridge("a") as never });
+        const sync = () => nodes[asks]!.syncWithPeer(peer(asks === "a" ? "c" : "a"));
+        await mkdir(path.join(a.root, "ops", ".bot"), { recursive: true });
+        await writeFile(path.join(a.root, "ops", "AGENTS.md"), "Be kind. PRIVATE\n");
+        await sync();
+        assert.equal(
+          await stat(path.join(c.root, "ops")).catch(() => null),
+          null,
+          "with no bot there is nothing to give",
+        );
+        await mkdir(path.join(a.root, "ops", "memory"), { recursive: true });
+        await writeFile(path.join(a.root, "ops", "memory", "MEMORY.md"), "- common\n");
+        await writeFile(path.join(a.root, "ops", ".bot", "bot.json"), JSON.stringify({ name: "Ops" }));
+        ready = true;
+        await sync();
+        const file = path.join(c.root, "ops", "AGENTS.md");
+        assert.equal(await readFile(file, "utf8"), "Be kind. common\n");
+        assert.match(await readFile(path.join(c.root, "ops", ".bot", "bot.json"), "utf8"), /Ops/);
+        await assert.rejects(readFile(path.join(c.root, "ops", "memory", "MEMORY.md")), "the memory still stays");
+        // Its own from then on.
+        await writeFile(file, "Mine now\n");
+        const past = new Date(Date.now() - 1_000_000);
+        await utimes(file, past, past);
+        await sync();
+        assert.equal(await readFile(file, "utf8"), "Mine now\n");
+        assert.equal(await readFile(path.join(a.root, "ops", "AGENTS.md"), "utf8"), "Be kind. PRIVATE\n");
+      } finally {
+        await rm(a.root, { recursive: true });
+        await rm(c.root, { recursive: true });
+      }
+    }
 });

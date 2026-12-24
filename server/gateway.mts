@@ -4846,6 +4846,15 @@ const skillOfferTools = createSkillOfferTools({
   bot: async (slug) => ((await changingBot(slug)) ? { slug, name: (await getBot(slug))?.name ?? slug } : null),
   similar: offerSkills.similar,
   answersPeople: async (auth) => peopleOf(await turnsOf(auth)).length > 0,
+  async chats(slug) {
+    const projectId = await botProject(slug);
+    const inRooms = new Set(roomThreadIds(await threadRooms()));
+    type Listed = { id: string; title?: string | null; projectId?: string | null; lineage?: LateThread["lineage"] };
+    return ((await shellThreads(false)) as Listed[])
+      .filter((one) => projectId && one.projectId === projectId && !one.lineage?.parentThreadId && !inRooms.has(one.id))
+      .slice(0, 40)
+      .map((one) => ({ id: one.id, title: masker.maskNotice((one.title ?? "").slice(0, 80)) }));
+  },
   mask: masker.mask,
   log: (line) => console.log(line),
 });

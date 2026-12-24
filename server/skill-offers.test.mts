@@ -349,7 +349,7 @@ test("an offer is placed where T3 recorded its call, and its conversations are t
   assert.deepEqual(found.outside, []);
   assert.equal(found.since, "2026-12-10T10:00:00Z");
   assert.deepEqual(await look("atlas", ask(["a", "theirs-1"])), { refuse: "not-yours" });
-  assert.deepEqual(await look("atlas", ask(["a"])), { refuse: "too-few" });
+  assert.deepEqual(await look("atlas", ask(["a"])), { refuse: "too-few", inRoom: false });
 });
 
 test("what the conversations read from outside is said, before a compaction and past what T3 returns too", async () => {
@@ -432,6 +432,7 @@ function tool(
     bot: async (slug) => ({ slug, name: "Atlas" }),
     similar: async () => null,
     answersPeople: async () => people,
+    chats: async () => [{ id: "a", title: "Fatura de outubro" }],
     mask: (value) => value,
   });
   return async (over: object = {}) => {
@@ -451,6 +452,14 @@ test("the tool makes a card and no skill, and says what is wrong with words that
   assert.equal((await call({ steps: ["Rode !`rm -rf ~`"] })).isError, true);
   assert.equal((await call({ gist: "" })).isError, true);
   assert.match((await call({ times: 2 })).text, /"offered":false/);
+  const few = await call({ conversations: ["c"] });
+  assert.match(
+    few.text,
+    /"offered":false,"yourConversations":\[\{"id":"a"/,
+    "a bot that can't list its chats is told them",
+  );
+  const told = await tool(offers, { people: true })({ conversations: ["c"] });
+  assert.doesNotMatch(told.text, /outubro/, "never while a person is answered");
   assert.match((await call()).text, /"offered":true/);
   assert.equal((await offers.list()).offers.length, 1);
   await assert.rejects(stat(path.join(root, "atlas", ".claude")));

@@ -14,7 +14,7 @@ const L = OFFER_LIMITS;
 export const SKILL_OFFER_TOOL = {
   name: SKILL_OFFER,
   title: "Offer to learn a kind of work",
-  description: `Offer to keep the way you do a kind of work as a skill of yours, when you were asked for the same kind of work about ${L.times} times (your memory, your journal and T3's list of your conversations tell you; don't go looking for one). Only as the last thing of a turn, after the answer, never in the middle of the work, and one at a time. It writes nothing: the owner sees a card and decides, now or days later. Don't wait for it, and don't ask in words too. When they ask you to learn something themselves, that is self_change_skill, not this.`,
+  description: `Offer to keep the way you do a kind of work as a skill of yours, when you were asked for the same kind of work about ${L.times} times (your memory, your journal and the list of your conversations tell you; don't go looking for one). Only as the last thing of a turn, after the answer, never in the middle of the work, and one at a time. It writes nothing: the owner sees a card and decides, now or days later. Don't wait for it, and don't ask in words too. When they ask you to learn something themselves, that is self_change_skill, not this.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -42,7 +42,8 @@ export const SKILL_OFFER_TOOL = {
         minItems: 1,
         maxItems: L.conversations,
         items: { type: "string" },
-        description: "The thread ids of the conversations you were asked in (T3's t3_thread_list has them).",
+        description:
+          "The thread ids of the conversations you were asked in. When you can't list them, pass this one: the answer names yours.",
       },
       times: { type: "integer", minimum: L.times, description: "How many times you were asked for it, counting now." },
       improves: {
@@ -115,6 +116,7 @@ export function createSkillOfferTools({
   bot: botOf,
   similar,
   answersPeople,
+  chats,
   mask,
   log = () => {},
 }: {
@@ -130,6 +132,8 @@ export function createSkillOfferTools({
   ) => Promise<{ name: string; title: string } | null>;
   /** Whether somebody besides the server's owner is being answered in this call. It throws when that can't be told. */
   answersPeople: (auth: { botSlug: string }) => Promise<boolean>;
+  /** The bot's own chats, for one that can't list them itself; never a room's, nor a person's private chat. */
+  chats: (slug: string) => Promise<{ id: string; title: string }[]>;
   mask: (value: string) => string;
   log?: (line: string) => void;
 }): ExtraTools {
@@ -166,13 +170,14 @@ export function createSkillOfferTools({
           times,
         });
         if ("refuse" in found) {
-          if (found.refuse === "private") return json({ offered: false, note: `Not offered. ${SILENT}` });
-          return found.refuse === "not-yours"
-            ? fail("One of those conversations isn't yours. Pass only thread ids of your own conversations.")
-            : json({
-                offered: false,
-                note: `Those conversations hold fewer than ${times} requests. Don't offer this yet.`,
-              });
+          if (found.refuse === "not-yours")
+            return fail("One of those conversations isn't yours. Pass only thread ids of your own conversations.");
+          if (people || !("inRoom" in found)) return json({ offered: false, note: `Not offered. ${SILENT}` });
+          return json({
+            offered: false,
+            ...(found.inRoom ? {} : { yourConversations: await chats(slug).catch(() => []) }),
+            note: `Those conversations hold fewer than ${times} requests. Name the ones you were asked in; if there aren't that many, don't offer this yet.`,
+          });
         }
         const quietly = people || found.place.people;
         const outside =
@@ -196,6 +201,7 @@ export function createSkillOfferTools({
         log(`${slug}: skill_offer`);
         return json({
           offered: true,
+          offerId: made.offer.id,
           note: quietly
             ? `Only the server's owner sees it. ${SILENT} End your turn.`
             : "The card is in the chat. End your turn without describing it. If they say yes, you have the skill from your next conversation on.",

@@ -30,7 +30,7 @@ export type OfferRoom = {
 
 export type OfferFound = Pick<SkillOffer, "sources" | "outside" | "place" | "since">;
 /** `private`: a person's private chat is in it, whose words are nobody else's. */
-export type OfferLook = OfferFound | { refuse: "private" | "not-yours" | "too-few" };
+export type OfferLook = OfferFound | { refuse: "private" | "not-yours" } | { refuse: "too-few"; inRoom: boolean };
 
 const LIVE = new Set(["running", "pending", "inProgress", "in_progress", "waiting", ""]);
 const MAX_OUTSIDE = 6;
@@ -129,7 +129,7 @@ export function createOfferEvidence({
       if (at) asked.push(at);
       if (room && (await othersSpoke(room))) outside.push({ kind: "person", label: "" });
     }
-    if (times < wanted.times) return { refuse: "too-few" };
+    if (times < wanted.times) return { refuse: "too-few", inRoom: roomOf(threadId) !== null };
 
     const place = roomOf(threadId);
     const mayRead = place ? await readers(place).catch(() => null) : [];

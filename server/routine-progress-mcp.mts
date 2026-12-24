@@ -55,10 +55,20 @@ const toolError = (text: string): ToolResult => ({ content: [{ type: "text", tex
 export function createRoutineProgressTools({
   log = (_line: string) => {},
   mayWrite = async () => true,
+  ownDir = async () => null,
+  saving = async (_auth, _note, save) => save(),
 }: {
   log?: (line: string) => void;
   /** Whether this call may write the routine's note, which its next run reads as its own: its author's or the server owner's may. */
   mayWrite?: (routineId: string, auth: McpAuth | undefined) => Promise<boolean>;
+  /** Where the notes of the owner's own routines are for this call (own-memory.mts); null: with the bot's own files. */
+  ownDir?: (auth: McpAuth | undefined) => Promise<string | null>;
+  /** Runs the save of a note that goes with the bot's own files, and keeps that Kinbot made it (own-memory.mts, `commonNote`). */
+  saving?: <T>(
+    auth: McpAuth | undefined,
+    note: { slug: string; routineId: string; content: string },
+    save: () => Promise<T>,
+  ) => Promise<T>;
 } = {}) {
   return async function callRoutineProgressTool(
     name: string,
@@ -69,19 +79,27 @@ export function createRoutineProgressTools({
       if (!context.botFor) return toolError("Progress notes need a Bot's threadId.");
       const bot = await context.botFor(args.threadId);
       if (!bot.workspaceRoot) return toolError("This Bot has no folder to keep a progress note in.");
+      const own = await ownDir(context.auth);
       switch (name) {
-        case "routine_progress_read":
-          return toolJson(await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId }));
+        case "routine_progress_read": {
+          const there = await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId });
+          const kept = own ? await readRoutineProgress({ botDir: own, routineId: args.routineId }) : null;
+          // The last one saved: a run with no key, or one of an older Kinbot, leaves its note in the bot's folder.
+          return toolJson(kept?.progress && (kept.updatedAt ?? "") >= (there.updatedAt ?? "") ? kept : there);
+        }
         case "routine_progress_save": {
           if (!(await mayWrite(String(args.routineId ?? ""), context.auth)))
             return toolError(
               "This routine isn't the person's you are working for, so its progress note stays as it is. Carry on without saving one.",
             );
-          const saved = await saveRoutineProgress({
-            botDir: bot.workspaceRoot,
-            routineId: args.routineId,
-            content: args.content,
-          });
+          const { workspaceRoot } = bot;
+          const save = () =>
+            saveRoutineProgress({ botDir: own ?? workspaceRoot, routineId: args.routineId, content: args.content });
+          const note = { slug: bot.slug, routineId: String(args.routineId ?? ""), content: String(args.content ?? "") };
+          const saved = await (own ? save() : saving(context.auth, note, save));
+          // Cleared, or it would be read again: the one in the bot's folder goes with it.
+          if (own && !saved.progress)
+            await saveRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId, content: "" });
           log(`routine: ${bot.slug} saved a progress note (${saved.bytes} bytes)`);
           return toolJson(saved);
         }

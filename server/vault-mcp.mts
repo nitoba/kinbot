@@ -8,7 +8,8 @@ import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { unquietAll } from "../shared/prompt-words.mts";
-import { OUTSIDE_METHOD } from "./isolation-guard.mts";
+import { OUTSIDE_METHOD, OWN_MEMORY_METHOD } from "./isolation-guard.mts";
+import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
 import { mayUse, type VaultGrant } from "./vault-access.mts";
 
@@ -42,6 +43,8 @@ export interface BotRef {
 /** The authenticated caller of the tool server: the bot whose own bearer it sent (the shared one is refused, #306). */
 export interface McpAuth {
   botSlug: string;
+  /** The key of the owner's conversation it says it comes from (own-memory.mts): worth what the gateway kept of it. */
+  conversation?: string;
 }
 /** More tools served alongside the Vault's (the Projects board and memory). */
 export interface ExtraTools {
@@ -89,6 +92,11 @@ export interface BotToolsDeps {
    * call to one (`isolation-guard.mts`), from that conversation.
    */
   outside?: (slug: string, server: string, threadId: string) => Promise<string | null>;
+  /**
+   * What a conversation of the owner's reads at its start (own-memory.mts), for the key its session shows; null when there is nothing to
+   * give, whoever asks and whatever the reason.
+   */
+  ownMemory?: (slug: string, conversation: string, threadId: string) => Promise<string | null>;
   /**
    * ("Acesso fino") Before a login is used: a login that asks each time waits here for a person's answer for that one use on
    * that one site (vault-asks.mts).
@@ -276,6 +284,7 @@ export function createBotTools({
   extra: extraTools = null,
   guard,
   outside,
+  ownMemory,
   askUse = async () => ({ asked: false }),
 }: BotToolsDeps) {
   /** The token files on disk now, by the login they are of. */
@@ -652,6 +661,13 @@ export function createBotTools({
             : { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown tool: ${name}` } };
         return reply(await callTool(name, msg.params?.arguments ?? {}, auth));
       }
+      case OWN_MEMORY_METHOD: {
+        const { conversation, threadId } = msg.params ?? {};
+        const text = await ownMemory?.(auth.botSlug, String(conversation ?? ""), String(threadId ?? "")).catch(
+          () => null,
+        );
+        return reply({ text: text ?? null });
+      }
       case OUTSIDE_METHOD: {
         if (!outside) return reply({ refused: "Kinbot can't check this tool here." });
         const server = String(msg.params?.server ?? "");
@@ -734,7 +750,9 @@ export async function handleMcpHttp(
   const local = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
   if (viaTunnel || !local) return sendJson(403, { error: "The Bot tool server only accepts local requests." });
   const raw = /^Bearer\s+(.+)$/iu.exec(String(req.headers.authorization ?? ""))?.[1]?.trim();
-  const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
+  const known = raw ? await resolveAuth(raw).catch(() => null) : null;
+  const conversation = req.headers[CONVERSATION_HEADER];
+  const auth = known && typeof conversation === "string" && conversation ? { ...known, conversation } : known;
   if (!auth)
     return sendJson(401, { error: (raw && retired?.(raw)) || "unauthorized" }, { "www-authenticate": "Bearer" }); // a replaced key says so
   if (req.method !== "POST") return sendJson(405, { error: "Method not allowed" }, { allow: "POST" });

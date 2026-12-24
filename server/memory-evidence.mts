@@ -10,7 +10,9 @@
 // (memory-ledger.mts), for a context older than what T3 still returns.
 import path from "node:path";
 import { readFileSync, statSync } from "node:fs";
-import { cleanMemoryText, type MemorySource, type OutsideKind } from "../shared/memory-review.mts";
+import { cleanMemoryText, lineKey, type MemorySource, type OutsideKind } from "../shared/memory-review.mts";
+import { unquiet } from "../shared/prompt-words.mts";
+import { threadNotFound } from "./t3rpc.mts";
 import { programsIn } from "./room-preamble.mts";
 import { outsideOfCommand, type CommandContext } from "./memory-commands.mts";
 
@@ -346,11 +348,72 @@ const isReset = (item: Loose) =>
   item.type === "compaction" && text(item.status) === "completed" && !/nothing to compact/iu.test(text(item.title));
 
 /** `memory_remember` as T3 recorded it: the call of the bot's own server, with the words it was given. */
-export function isRememberCall(item: Loose, wanted: string): boolean {
-  if (item.type !== "dynamic_tool" && item.type !== "mcp_tool_call") return false;
+export function isRememberCall(item: Loose, wanted: string, instead?: string): boolean {
+  if (ownTool(item) !== "memory_remember") return false;
+  const input = toolInput(item);
+  return (
+    cleanMemoryText(input?.text) === cleanMemoryText(wanted) &&
+    (instead === undefined || cleanMemoryText(input?.instead) === cleanMemoryText(instead))
+  );
+}
+/** The tool of the bot's own server an item calls; null for anything else. */
+function ownTool(item: Loose): string | null {
+  if (item.type !== "dynamic_tool" && item.type !== "mcp_tool_call") return null;
   const { server, tool } = splitToolName(text(item.toolName) || text(item.tool) || text(item.name));
-  if (tool !== "memory_remember" || (server && !INWARD_SERVERS.has(server.toLowerCase()))) return false;
-  return cleanMemoryText(toolInput(item)?.text) === cleanMemoryText(wanted);
+  return server && !INWARD_SERVERS.has(server.toLowerCase()) ? null : tool;
+}
+/** A `routine_progress_save` call with this note, whole. */
+const isNoteCall = (item: Loose, note: SavedNote) => {
+  if (ownTool(item) !== "routine_progress_save") return false;
+  const input = toolInput(item);
+  return text(input?.routineId) === note.routineId && text(input?.content).trim() === note.content.trim();
+};
+
+export type SavedNote = { routineId: string; content: string };
+/**
+ * What a conversation is on record for having saved with the bot's own tools: the lines, by what two are compared by, and the routines'
+ * notes. The one proof of where a line was saved: what a ledger says of a line the bot wrote in its file is a guess
+ * (`createEvidenceProvider`, `file`). `since`: only from then on (ms), for a room that started over: its thread keeps what was said
+ * before, which nobody who came in later can read. A call with no time isn't known to be after it.
+ */
+export function savedIn(
+  projection: Projection,
+  since: number | null = null,
+): { lines: Set<string>; notes: SavedNote[] } {
+  const calls = itemsOf(projection).filter(
+    (item) => since === null || (when(item.startedAt) || when(item.updatedAt) || when(item.createdAt)) >= since,
+  );
+  return {
+    lines: new Set(
+      calls
+        .filter((item) => ownTool(item) === "memory_remember")
+        .map((item) => lineKey(cleanMemoryText(unquiet(text(toolInput(item)?.text))))),
+    ),
+    notes: calls
+      .filter((item) => ownTool(item) === "routine_progress_save")
+      .map((item) => ({
+        routineId: text(toolInput(item)?.routineId),
+        content: text(toolInput(item)?.content).trim(),
+      })),
+  };
+}
+
+/** What T3 has on record of a conversation, asked again when it doesn't answer. Null only when T3 says there is none; throws without an answer. */
+export async function recordOf(
+  ask: () => Promise<Projection | null>,
+  { tries = 3, waitMs = 300 }: { tries?: number; waitMs?: number } = {},
+): Promise<Projection | null> {
+  for (let left = tries; ; left--) {
+    try {
+      const found = await ask();
+      if (found) return found;
+      throw new Error("T3 Code answered nothing for a conversation.");
+    } catch (error) {
+      if (threadNotFound(error)) return null;
+      if (left <= 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
 }
 
 /** True when the item writes the bot's memory file (an edit, a patch, a command that names it). */
@@ -547,8 +610,9 @@ export function sourceFromEvidence(evidence: Evidence, now: string): MemorySourc
  * What the save is judged on. `remember` is the text of a `memory_remember` call: only the thread T3 recorded that call in counts,
  * and a call T3 has no record of is asked about. `file` is a write to the bot's memory file: the threads that wrote it count, or
  * every recent thread when none of them says it did.
+ * `instead`: the line a `memory_remember` call corrects, when it does. `note`: the same for a `routine_progress_save` call.
  */
-export type EvidenceTarget = { remember: string } | { file: string };
+export type EvidenceTarget = { remember: string; instead?: string } | { note: SavedNote } | { file: string };
 
 /** A provider of evidence for one bot. */
 export type EvidenceProvider = (slug: string, target: EvidenceTarget) => Promise<Evidence>;
@@ -607,11 +671,13 @@ export function createEvidenceProvider({
     const judge = (entry: { thread: ThreadRef; projection: Projection }, until: Loose | null = null) =>
       readThreadContext(entry.projection, { until, threadTitle: entry.thread.title ?? null, routineTitle, context });
 
-    if ("remember" in target) {
+    if (!("file" in target)) {
+      const isIt = (item: Loose) =>
+        "note" in target ? isNoteCall(item, target.note) : isRememberCall(item, target.remember, target.instead);
       // The thread whose record holds this very call; a call still running beats an older one with the same words.
       const calls = readable.flatMap((entry) =>
         itemsOf(entry.projection)
-          .filter((item) => isRememberCall(item, target.remember))
+          .filter(isIt)
           .map((item) => ({ entry, item, running: LIVE.has(text(item.status)) || !text(item.status) })),
       );
       const running = calls.filter((call) => call.running);

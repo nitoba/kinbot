@@ -65,7 +65,11 @@ function tombstonesOf(text: string | null): Set<string> {
 }
 
 /** What goes into the store from one file: no removed line, no secret, no control character. */
-export function indexable(raw: string, tombstones: Set<string> = new Set()): { text: string; skipped: number } {
+export function indexable(
+  raw: string,
+  tombstones: Set<string> = new Set(),
+  most: number = MEMORY_LIMITS.fileChars,
+): { text: string; skipped: number } {
   let skipped = 0;
   let inKey = false;
   const kept: string[] = [];
@@ -77,7 +81,7 @@ export function indexable(raw: string, tombstones: Set<string> = new Set()): { t
     if (drop) skipped += 1;
     else kept.push(line);
   }
-  return { text: kept.join("\n").slice(0, MEMORY_LIMITS.fileChars), skipped };
+  return { text: kept.join("\n").slice(0, most), skipped };
 }
 
 const titleOf = (text: string, fallback: string) => /^#{1,3}\s+(.+?)\s*$/mu.exec(text)?.[1]?.slice(0, 120) ?? fallback;

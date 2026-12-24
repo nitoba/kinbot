@@ -119,6 +119,7 @@ beforeEach(() => {
         warnAt: 24000,
         maxTotalBytes: 32000,
         managed: true,
+        ...(away.length ? { elsewhere: away } : {}),
       }),
       { status: 200 },
     );
@@ -132,6 +133,7 @@ afterEach(async () => {
   host.remove();
 });
 
+let away: string[] = [];
 const settle = () =>
   act(async () => {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -154,6 +156,18 @@ async function type(textarea: HTMLTextAreaElement, value: string) {
     textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
 }
+
+test("instructions another computer keeps to itself say so", async () => {
+  await act(async () => root.render(h(InstructionsTab, { bot })));
+  await settle();
+  assert.doesNotMatch(host.textContent ?? "", /kept separately/u);
+  away = ["Air M5"];
+  await act(async () => root.render(null));
+  await act(async () => root.render(h(InstructionsTab, { bot })));
+  await settle();
+  away = [];
+  assert.match(host.textContent ?? "", /instructions are kept separately on Air M5[\s\S]*for this computer alone/u);
+});
 
 test("the Instructions tab shows the owner's part and saves an edit", async () => {
   await act(async () => root.render(h(InstructionsTab, { bot })));

@@ -1,0 +1,532 @@
+/* A bot's memory in two parts (components/kinbot/MemoryTwo.tsx, section 50 of the design). Colour comes from tokens: what everybody may
+ * know wears the green of "done", what is only yours is a plain tile. Moves are transform and opacity, and stop with reduced motion. */
+.mem2 {
+  --common-bg: var(--success-bg);
+  --common-text: var(--success-text);
+}
+.mem2-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.mem2-search {
+  width: 300px;
+  min-width: 0;
+  flex: 0 1 300px;
+}
+.mem2-add {
+  height: 38px;
+}
+.mem2[data-narrow] .mem2-search {
+  order: 3;
+  width: 100%;
+  flex-basis: 100%;
+}
+.mem2[data-narrow] .mem2-add {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 14px;
+}
+
+.mem2-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 28px;
+  text-wrap: balance;
+}
+.mem2-lead {
+  margin-top: 4px;
+  color: var(--fg-muted);
+  font-size: 14px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+.mem2-quiet {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.mem2-head {
+  margin-bottom: 12px;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.mem2-label {
+  margin-bottom: 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mem2-hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 22px;
+}
+.mem2-split {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px;
+  border-color: var(--bot);
+}
+.mem2-halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.mem2-half {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--surface-tile);
+}
+.mem2-half > svg {
+  flex: none;
+}
+.mem2-half[data-side="common"] {
+  background: var(--common-bg);
+  color: var(--common-text);
+}
+.mem2[data-narrow] .mem2-half {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+}
+.mem2[data-narrow] .mem2-half .mem2-quiet {
+  display: none;
+}
+
+.mem2[data-narrow] .mem2-seg {
+  flex: 1;
+}
+.mem2-seg .kf-seg-item {
+  gap: 6px;
+  padding-inline: 12px;
+}
+
+.mem2-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: var(--surface-tile);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.mem2-chip[data-side="common"] {
+  background: var(--common-bg);
+  color: var(--common-text);
+}
+
+.mem2-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 8px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mem2-day > span {
+  height: 1px;
+  flex: 1;
+  background: var(--hairline);
+}
+.mem2-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mem2-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  list-style: none;
+}
+.mem2-row[data-open],
+.mem2-row:focus-within {
+  border-color: var(--edge);
+  background: var(--surface-raised);
+}
+@media (hover: hover) {
+  .mem2-row:hover {
+    border-color: var(--edge);
+    background: var(--surface-raised);
+  }
+}
+.mem2-row[data-narrow] {
+  padding: 14px 16px 10px;
+  border-color: var(--edge);
+  background: var(--surface-raised);
+}
+.mem2[data-narrow] .mem2-rows {
+  gap: 10px;
+}
+.mem2-disc {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+}
+.mem2-open {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  text-align: left;
+}
+.mem2-text {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.mem2-from {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  margin-top: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.mem2-row[data-narrow] .mem2-more {
+  margin-left: auto;
+  background: transparent;
+  box-shadow: none;
+}
+.mem2-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  opacity: 0;
+}
+.mem2-row:hover .mem2-actions,
+.mem2-row:focus-within .mem2-actions,
+.mem2-row[data-open] .mem2-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .mem2-actions {
+    opacity: 1;
+  }
+}
+/* Under a pointer they come over the end of the line, so a memory keeps the row's whole width. */
+@media (hover: hover) {
+  .mem2-actions {
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    padding-left: 10px;
+    border-radius: 12px;
+    background: var(--surface-raised);
+    box-shadow: -14px 0 14px 2px var(--surface-raised);
+    pointer-events: none;
+  }
+  .mem2-row:hover .mem2-actions,
+  .mem2-row:focus-within .mem2-actions,
+  .mem2-row[data-open] .mem2-actions {
+    pointer-events: auto;
+  }
+}
+.mem2-older {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 0 14px;
+  color: var(--bot-text);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.mem2-older:hover {
+  text-decoration: underline;
+}
+
+.mem2-marks {
+  padding: 8px 8px 4px;
+}
+.mem2-mark {
+  list-style: none;
+}
+.mem2-mark > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.mem2-mark > label > .kin-check {
+  margin-top: 1px;
+}
+@media (hover: hover) {
+  .mem2-mark > label:hover {
+    background: var(--surface-control);
+  }
+}
+.mem2-marked {
+  position: sticky;
+  z-index: 2;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 12px 20px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface-tile);
+  box-shadow: var(--float);
+}
+.mem2-marked-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  font-size: 14px;
+}
+.mem2-marked-copy > strong {
+  flex: none;
+  font-weight: 600;
+}
+/* Over the page's own room at the end, which a sticky box stops at. */
+.mem2[data-narrow] .mem2-marked {
+  bottom: -84px;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  padding: 14px;
+}
+.mem2[data-narrow] .mem2-marked-copy {
+  order: 1;
+}
+.mem2[data-narrow] .mem2-marked > .kf-btn {
+  height: 48px;
+}
+
+.mem2-people {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mem2-people > li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.mem2-green {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--common-bg, var(--success-bg));
+  color: var(--common-text, var(--success-text));
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.mem2-green > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.mem2-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 16px;
+  padding: 16px 18px;
+}
+.mem2-state[data-ok] svg {
+  color: var(--success);
+}
+.mem2-state[data-tone="danger"] .kf-tile {
+  color: var(--danger);
+}
+.mem2-state[data-tone="warn"] .kf-tile {
+  color: var(--warn-text);
+}
+.mem2-state-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.mem2[data-narrow] .mem2-state-actions,
+.mem2-dialog .mem2-state-actions {
+  flex-basis: 100%;
+}
+.mem2-bar {
+  position: relative;
+  display: block;
+  height: 6px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-tile);
+}
+.mem2-bar::after {
+  position: absolute;
+  width: 45%;
+  border-radius: 3px;
+  background: var(--bot, var(--success));
+  content: "";
+  inset: 0 auto 0 0;
+}
+
+.mem2-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px;
+}
+.mem2-dialog-title {
+  min-width: 0;
+  flex: 1;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 28px;
+}
+.mem2-quotes {
+  display: flex;
+  max-height: 200px;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.mem2-quote {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.mem2-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mem2-foot > .kf-btn {
+  height: 44px;
+}
+@media (max-width: 640px) {
+  .mem2-dialog-close {
+    display: none;
+  }
+  .mem2-foot {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  .mem2-foot > .kf-btn {
+    height: 50px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mem2-actions {
+    transition: opacity var(--motion-fast) ease-out;
+  }
+  .mem2-row {
+    transition:
+      background-color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out;
+  }
+  /* A memory that changed sides turns its mark over. */
+  .mem2-chip {
+    animation: kin-mr-flip 220ms var(--ease-kin, ease-out) both;
+  }
+  .mem2-state {
+    animation: kin-mr-in 220ms var(--ease-kin, ease-out) both;
+  }
+  .mem2-marked {
+    animation: mem2-up 220ms var(--ease-kin, ease-out) both;
+  }
+  .mem2-bar::after {
+    animation: mem2-along 1.6s ease-in-out infinite;
+  }
+}
+@keyframes mem2-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes mem2-along {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(222%);
+  }
+}
+
+/* In a conversation: a line of the owner's own, never a message. */
+.mem2-line {
+  margin-top: 14px;
+}
+.mem2-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-control);
+}
+.mem2-hint > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.mem2-missed {
+  width: calc(100% - 40px);
+  max-width: 720px;
+  flex: none;
+  margin: 0 auto 34px;
+}
+@media (max-width: 640px) {
+  .mem2-missed .mem2-state-actions {
+    flex-basis: 100%;
+  }
+  .mem2-hint .mem2-state-actions {
+    display: grid;
+    flex-basis: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .mem2-hint .mem2-state-actions > .kf-btn {
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mem2-hint {
+    animation: mem2-up 260ms var(--ease-kin, ease-out) both;
+  }
+}

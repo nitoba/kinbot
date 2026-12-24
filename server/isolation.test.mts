@@ -1811,6 +1811,7 @@ test(
       binDir: path.join(l.paths.kinbotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
     });
+    ownersConversations(plan); // with people, its own history reads as empty too (own-memory-sessions.test.mts)
     const files = [
       ...secrets.map((file) => path.join(beta, file)),
       ...secrets.slice(0, 3).map((file) => path.join(l.botDir, file)),

@@ -284,6 +284,9 @@ export function createProfileMove(deps: MoveDeps) {
     }
 
     const { bots, skipped } = await readProfileBots(places);
+    for (const bot of bots)
+      if (existsSync(path.join(places.keysDir, "bot-memory", bot.slug, "state.json")))
+        notes.push({ code: "own-memory", name: bot.name });
     const taken = new Set(await deps.bots.taken());
     const slugs = new Map<string, string>();
     for (const bot of bots) {

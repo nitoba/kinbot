@@ -67,6 +67,7 @@ import {
   type JoinSummary,
 } from "../lib/kinbot/roomDiscussions";
 import "../mobile-chat.css";
+import { OwnMemoryHint } from "./kinbot/OwnMemoryLines"; // what a bot knows only with the owner, for their eyes alone
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what starting over does to the routines there
 import { t } from "../lib/i18n";
 import { lostWriter } from "../lib/kinbot/people/model";
@@ -564,6 +565,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               </span>
             </div>
           ))}
+          {!running && latestTurn && <OwnMemoryHint key={latestTurn.id} roomId={roomId} turnId={latestTurn.id} />}
           {running && answering.length === 0 && (latestTurn?.runs?.length ?? 0) === 0 && (
             <div className="flex items-center gap-2 py-2 pl-1 text-[13px] text-muted">
               <Spinner size={13} /> {t("roomView.waitingMembers")}

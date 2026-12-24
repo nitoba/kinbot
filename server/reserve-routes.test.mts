@@ -48,7 +48,7 @@ async function serve(t: TestContext, isolated = false) {
     refreshLimits: none,
     ownerOf: none,
     verdict: async () => ({ ok: true }),
-    isolated: () => isolated,
+    covered: () => (isolated ? ["claude", "claude2"] : null),
     dispatch: none,
     projection: none,
     withAccess: (_slug, _id, send) => send(),

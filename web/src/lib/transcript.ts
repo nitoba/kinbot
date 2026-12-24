@@ -173,9 +173,9 @@ type Ctx = {
   /** Vault login id → its site, for "Filling vault login for …" lines. */
   vaultSites?: Record<string, string>;
   voiceCalls?: { at: string; seconds: number }[];
-  /** First message on a new model or effort → the divider above it. */
   /** (#423) What the reserve model did here, as the gateway keeps it. */
   reserve?: readonly ReserveEvent[];
+  /** First message on a new model or effort → the divider above it. */
   modelSwitches?: Map<string, string>;
   /** A routine's last report, shown as a line in the Bot's chat without waking it. */
   routineReports?: {

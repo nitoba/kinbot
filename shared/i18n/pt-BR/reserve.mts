@@ -115,6 +115,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.unsure": "O {plan} parou no meio de uma ação",
   "reserve.card.unsureText":
     "{bot} não sabe se {tools} chegou a acontecer. Confira antes de continuar, para nada ser feito duas vezes.",
+  "reserve.card.helper": "um pedido a um ajudante",
+  "reserve.card.tool": "uma ação",
   "reserve.card.goOn": "Continuar sem repetir",
   "reserve.card.failed": "Não consegui passar para o {model}",
   "reserve.card.failed.signIn": "A conta do {plan} pediu para entrar de novo. Nada da conversa se perdeu.",

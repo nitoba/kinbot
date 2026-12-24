@@ -113,6 +113,8 @@ export const EN_RESERVE = {
   "reserve.card.unsure": "{plan} stopped in the middle of an action",
   "reserve.card.unsureText":
     "{bot} doesn't know if {tools} went through. Check it before going on, so nothing happens twice.",
+  "reserve.card.helper": "a helper's work",
+  "reserve.card.tool": "an action",
   "reserve.card.goOn": "Go on without repeating",
   "reserve.card.failed": "Couldn't go to {model}",
   "reserve.card.failed.signIn": "{plan}'s account asks you to sign in again. Nothing of the conversation was lost.",

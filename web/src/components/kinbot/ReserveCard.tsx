@@ -3,7 +3,7 @@
 // routine's history the same facts are one card each.
 import { useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { modelName, type PlanProvider, type ReserveEvent } from "../../../../shared/reserve.mts";
+import { A_HELPER, A_TOOL, modelName, type PlanProvider, type ReserveEvent } from "../../../../shared/reserve.mts";
 import type { ModelSelection } from "../../../../shared/model.mts";
 import {
   ArrowLeftRightIcon,
@@ -53,14 +53,19 @@ function Action({
   action,
   variant = "outline",
   children,
+  going,
+  busyText,
 }: {
   threadId: string;
+  /** What the button says while it is on its way, and why when the bot is answering. */
+  going?: string;
+  busyText?: string;
   action: () => Promise<unknown>;
   variant?: "primary" | "outline";
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<"busy" | "failed" | null>(null);
   const run = async () => {
     setBusy(true);
     setFailed(null);
@@ -81,11 +86,11 @@ function Action({
         aria-busy={busy || undefined}
         onClick={() => void run()}
       >
-        {children}
+        {(busy && going) || children}
       </button>
       {failed && (
         <span role="alert" className="rsv-card-failed">
-          {t("reserve.card.actionFailed")}
+          {(failed === "busy" && busyText) || t("reserve.card.actionFailed")}
         </span>
       )}
     </>
@@ -149,7 +154,7 @@ export function ReserveCard({
                   {t("reserve.card.stop")}
                 </Action>
               ) : (
-                on && <GoBack threadId={threadId} />
+                on && <GoBack threadId={threadId} bot={name} />
               )),
           };
         }
@@ -172,7 +177,7 @@ export function ReserveCard({
           icon: <ArrowLeftRightIcon size={19} />,
           title: t("reserve.card.switched", { bot: name, model }),
           text: says(),
-          actions: acts && on && !running && <GoBack threadId={threadId} />,
+          actions: acts && on && !running && <GoBack threadId={threadId} bot={name} />,
         };
       }
       case "back":
@@ -283,16 +288,24 @@ export function ReserveCard({
 }
 
 /** `gmail.send_email`, as people read it: “gmail · send email”. */
-const toolWords = (tool: string) =>
-  `“${tool
+const toolWords = (tool: string) => {
+  if (tool === A_HELPER) return t("reserve.card.helper");
+  if (tool === A_TOOL) return t("reserve.card.tool");
+  return `“${tool
     .replace(/^mcp__/u, "")
     .split(/__|\./u)
     .map((part) => part.replaceAll("_", " "))
     .join(" · ")}”`;
+};
 
-function GoBack({ threadId }: { threadId: string }) {
+function GoBack({ threadId, bot }: { threadId: string; bot: string }) {
   return (
-    <Action threadId={threadId} action={() => reserveAction(threadId, "back")}>
+    <Action
+      threadId={threadId}
+      action={() => reserveAction(threadId, "back")}
+      going={t("reserve.card.goingBack")}
+      busyText={t("reserve.card.goBackBusy", { bot })}
+    >
       <Undo2Icon size={15} aria-hidden="true" /> {t("reserve.card.goBack")}
     </Action>
   );

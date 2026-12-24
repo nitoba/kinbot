@@ -14,7 +14,7 @@ const L = OFFER_LIMITS;
 export const SKILL_OFFER_TOOL = {
   name: SKILL_OFFER,
   title: "Offer to learn a kind of work",
-  description: `Offer to keep the way you do a kind of work as a skill of yours, when you were asked for the same kind of work about ${L.times} times (your memory, your journal and the list of your conversations tell you; don't go looking for one). Only as the last thing of a turn, after the answer, never in the middle of the work, and one at a time. It writes nothing: the owner sees a card and decides, now or days later. Don't wait for it, and don't ask in words too. When they ask you to learn something themselves, that is self_change_skill, not this.`,
+  description: `Offer to keep the way you do a kind of work as a skill of yours, when you were asked for the same kind of work about ${L.times} times (your memory and the list of your conversations tell you; don't go looking for one). Only as the last thing of a turn, after the answer, never in the middle of the work, and one at a time. It writes nothing: the owner sees a card and decides, now or days later. Don't wait for it, and don't ask in words too. When they ask you to learn something themselves, that is self_change_skill, not this.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -91,10 +91,14 @@ function refusal(refused: OfferRefusal): ToolResult {
     case "off":
       return json({ offered: false, note: "The owner doesn't want offers from you. Don't offer again; carry on." });
     case "waiting":
-    case "full":
       return json({
         offered: false,
         note: "Another offer is already waiting for an answer. Carry on without this one.",
+      });
+    case "resting":
+      return json({
+        offered: false,
+        note: "The owner said no to an offer of yours a short while ago. Don't offer anything for some days; carry on.",
       });
     case "ask":
       return json({
@@ -156,7 +160,8 @@ export function createSkillOfferTools({
         const problem = refusedText(text, mask) ?? refusedText({ ...text, title: "x", steps: [gist] }, mask);
         if (problem) return fail(TEXT_PROBLEMS[problem] ?? "Those words can't be a skill.");
         const times = Number(args.times);
-        const conversations = list(args.conversations);
+        const conversations = [...new Set(list(args.conversations))];
+        if (conversations.length > L.conversations) return fail(`Name at most ${L.conversations} conversations.`);
         if (!Number.isInteger(times) || times < L.times || times > 99 || !conversations.length)
           return json({
             offered: false,
@@ -165,6 +170,7 @@ export function createSkillOfferTools({
         const people = await answersPeople(context.auth);
         const found = await look(slug, {
           title: String(args.title),
+          words: [text.title, text.when, gist, ...text.steps].join("\n"),
           threadId: String(args.threadId),
           conversations,
           times,

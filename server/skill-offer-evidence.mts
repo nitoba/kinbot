@@ -12,6 +12,7 @@ import {
   type Projection,
 } from "./memory-evidence.mts";
 import { unquiet } from "../shared/prompt-words.mts";
+import { createOfferMemory, memoryRead, type MemorySources } from "./skill-offer-memory.mts";
 import { isGuest, readAuthor } from "./room-author.mts";
 import { SKILL_OFFER } from "./guest-turn-tools.mts";
 
@@ -34,6 +35,8 @@ export type OfferLook = OfferFound | { refuse: "private" | "not-yours" } | { ref
 
 const LIVE = new Set(["running", "pending", "inProgress", "in_progress", "waiting", ""]);
 const MAX_OUTSIDE = 6;
+/** A call T3 already calls finished is still this one for as long as its answer can take. */
+const JUST_NOW_MS = 2 * 60_000;
 /** A title as the bot meant it: what it copied from its prompt may carry marks there (prompt-words.mts). */
 const said = (title: unknown) => unquiet(typeof title === "string" ? title : "").trim();
 
@@ -53,6 +56,8 @@ export function createOfferEvidence({
   rooms,
   readers,
   flags = async () => ({}),
+  memory = async () => ({ lines: [], blocks: new Set() }),
+  now = () => Date.now(),
   botDirOf = async () => null,
 }: {
   /** The bot's own conversations that run now, or finished a moment ago. */
@@ -65,13 +70,23 @@ export function createOfferEvidence({
   readers: (room: OfferRoom) => Promise<readonly unknown[] | null>;
   /** What the memory's ledger remembers a conversation read, past what T3 still returns. */
   flags?: (slug: string) => Promise<Record<string, { outside?: OutsideSource[] }>>;
+  /** Where each line of the bot's memory came from (memory-ledger.mts `sources`). */
+  memory?: (slug: string) => Promise<MemorySources>;
   botDirOf?: (slug: string) => Promise<string | null>;
+  now?: () => number;
 }) {
   const read = (id: string) => projection(id).catch(() => null);
 
   return async function look(
     slug: string,
-    wanted: { title: string; threadId: string; conversations: readonly string[]; times: number },
+    wanted: {
+      title: string;
+      /** All the offer says, to tell which of the bot's memories are about it. */
+      words: string;
+      threadId: string;
+      conversations: readonly string[];
+      times: number;
+    },
   ): Promise<OfferLook> {
     const held = new Map<string, Promise<Projection | null>>();
     const projectionOf = (id: string) => {
@@ -79,22 +94,28 @@ export function createOfferEvidence({
       held.set(id, found);
       return found;
     };
-    // The conversation T3 recorded this very call in; a call still running beats an older one with the same words.
-    const calls: { id: string; running: boolean }[] = [];
+    // The conversation T3 recorded this very call in: a call going on now, or one that began a moment ago. An older one with the same
+    // title is another offer, and says nothing of where this one is.
+    const calls = new Set<string>();
     for (const thread of (await threadsNow(slug).catch(() => [])).slice(0, 8)) {
       const found = await projectionOf(thread.id);
       for (const item of found ? itemsOf(found) : [])
-        if (isBotCall(item, SKILL_OFFER, (input) => said(input?.title) === said(wanted.title)))
-          calls.push({ id: thread.id, running: LIVE.has(String(item.status ?? "")) });
+        if (
+          isBotCall(item, SKILL_OFFER, (input) => said(input?.title) === said(wanted.title)) &&
+          (LIVE.has(String(item.status ?? "")) || now() - Date.parse(String(item.startedAt ?? "")) < JUST_NOW_MS)
+        )
+          calls.add(thread.id);
     }
-    const running = [...new Set(calls.filter((call) => call.running).map((call) => call.id))];
-    const recorded = running.length ? (running.length === 1 ? running[0]! : null) : (calls.at(-1)?.id ?? null);
+    const recorded = calls.size === 1 ? [...calls][0]! : null;
     const threadId = recorded ?? wanted.threadId;
 
     const all = await rooms();
     const roomOf = (id: string) =>
       all.find((room) => [...room.members, ...(room.formerMembers ?? [])].some((one) => one.threadId === id)) ?? null;
-    const ids = [...new Set([...wanted.conversations, threadId])].slice(0, OFFER_LIMITS.conversations);
+    // Where it is made, and where the bot says it is, are always looked at, however many conversations it names.
+    const here = [...new Set([...calls, wanted.threadId])];
+    const cited = [...new Set(wanted.conversations)].filter((id) => !here.includes(id));
+    const ids = [...cited.slice(0, OFFER_LIMITS.conversations), ...here];
     if (ids.some((id) => roomOf(id)?.privateChat)) return { refuse: "private" };
     // Not placed for sure while the bot answers a private chat: it may be from there.
     const answering = all.some(
@@ -109,6 +130,11 @@ export function createOfferEvidence({
     const botDir = await botDirOf(slug).catch(() => null);
     const remembered = await flags(slug).catch(() => ({}) as Record<string, { outside?: OutsideSource[] }>);
     const outside: OfferOutside[] = recorded ? [] : [{ kind: "unknown", label: "" }];
+    const remembers = await memory(slug).then(
+      (sources) => createOfferMemory(sources, saidIn),
+      () => null,
+    );
+    outside.push(...(remembers ? await remembers.handed(wanted.words) : [{ kind: "unknown" as const, label: "" }]));
     const sources: SkillOffer["sources"] = [];
     const asked: string[] = [];
     let times = 0;
@@ -144,7 +170,11 @@ export function createOfferEvidence({
       const last = messages.at(-1);
       const at = String(last?.startedAt ?? last?.createdAt ?? last?.updatedAt ?? "");
       if (at) asked.push(at);
-      if (room && (await othersSpoke(room))) outside.push({ kind: "person", label: "" });
+      outside.push(...(await saidIn(id)));
+      for (const item of itemsOf(found)) {
+        const took = memoryRead(item);
+        if (took && remembers) outside.push(...(await remembers.read(took)));
+      }
     }
     if (times < wanted.times) return { refuse: "too-few", inRoom: roomOf(threadId) !== null };
 
@@ -156,6 +186,18 @@ export function createOfferEvidence({
       place: { threadId, roomId: place?.id ?? null, people: Boolean(place) && mayRead?.length !== 0 },
       since: asked.length === ids.length && ids.length >= wanted.times ? (asked.toSorted()[0] ?? null) : null,
     };
+
+    /** Whose words, besides the owner's, a conversation holds: a room's people, and the other bots that are or were in it. */
+    async function saidIn(id: string): Promise<OfferOutside[]> {
+      const room = roomOf(id);
+      if (!room) return [];
+      if (room.privateChat) return [{ kind: "person", label: "" }];
+      const otherBot = [...room.members, ...(room.formerMembers ?? [])].some((one) => one.slug !== slug);
+      return [
+        ...((await othersSpoke(room)) ? [{ kind: "person" as const, label: "" }] : []),
+        ...(otherBot ? [{ kind: "other" as const, label: "another bot" }] : []),
+      ];
+    }
 
     /** Whether somebody besides the owner wrote in this room; one that can't say, and that people read, counts as yes. */
     async function othersSpoke(room: OfferRoom) {

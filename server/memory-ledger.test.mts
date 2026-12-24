@@ -764,3 +764,28 @@ test("notes written before reviews stay searchable as they were; a line added to
     t.done();
   }
 });
+
+test("where each line a bot can read came from: its own, one moved to a note, and what another bot saved for all of them", async () => {
+  const t = setup("# Atlas memory\n\n- Written before reviews\n", "");
+  try {
+    const save = (bot: typeof t.bot, args: { text: string; everyBot?: boolean }, evidence: Evidence) =>
+      t.ledger.remember(bot, args, { settings: t.settings(), evidence: ev(evidence) });
+    await save(t.bot, { text: "Deploys after 6 PM" }, chat);
+    const dev = { slug: "dev", botDir: path.join(t.root, "dev") };
+    mkdirSync(path.join(dev.botDir, "memory"), { recursive: true });
+    await save(dev, { text: "The team is in São Paulo", everyBot: true }, chat);
+    await save(dev, { text: "A thing only Dev knows" }, chat);
+    writeFileSync(t.file, t.read().replace("- Written before reviews\n", ""));
+    await t.ledger.reconcile(t.bot, t.settings(), ev(chat));
+    const { lines, blocks } = await t.ledger.sources(t.bot);
+    assert.deepEqual(lines.map((line) => [line.text, line.source.kind, line.active]).toSorted(), [
+      ["Deploys after 6 PM", "chat", true],
+      ["The team is in São Paulo", "chat", true],
+      ["Written before reviews", "earlier", false],
+    ]);
+    assert.equal(lines.find((line) => line.text === "Deploys after 6 PM")!.source.threadId, "thread-prod");
+    assert.ok(blocks.has("heading:# Atlas memory"));
+  } finally {
+    t.done();
+  }
+});

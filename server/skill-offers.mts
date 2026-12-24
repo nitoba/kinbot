@@ -15,6 +15,7 @@ import {
   skillTextProblem,
   type OfferAccept,
   type OfferPreview,
+  type OffersAnswer,
   type OfferState,
   type SkillOffer,
   type SkillText,
@@ -27,8 +28,8 @@ import { parseFrontmatter } from "./skills-tree.mts";
 import { mayBeSameWork, sameWork, type Work } from "./skill-offer-same.mts";
 
 const DAY = 86_400_000;
-/** What waits at once, of every bot: more is a pile nobody reads. */
-export const MAX_OPEN = 4;
+/** How long after a "Not now" the bot offers nothing at all. */
+export const REST_MS = 3 * DAY;
 /** How long one that nobody answered isn't made again. */
 const QUIET_MS = 30 * DAY;
 /** What was said no to is kept this many times a bot; the oldest goes first. */
@@ -82,7 +83,7 @@ export type NewOffer = Pick<
 >;
 /** Why a bot's offer wasn't made. `declined`: the owner said no to it; `ask`: these were, and only the bot can tell if it is one. */
 export type OfferRefusal =
-  | { reason: "off" | "waiting" | "full" | "declined" | "quiet" }
+  | { reason: "off" | "waiting" | "resting" | "declined" | "quiet" }
   | { reason: "ask"; declined: { id: string; title: string; when: string }[] };
 
 /** An offer as the file should hold it; anything else in it is left out. */
@@ -110,6 +111,7 @@ export function createSkillOffers({
   beforeWrite = () => {},
   skills,
   botsFor,
+  heardBy,
   mask,
   words,
   now = () => Date.now(),
@@ -123,6 +125,8 @@ export function createSkillOffers({
   skills: OfferSkills;
   /** The bots that may learn what this one offers: its organization's, itself first. */
   botsFor: (slug: string) => Promise<OfferBot[]>;
+  /** Whether other people talk with this bot, in a room or a chat of their own; in doubt, yes. */
+  heardBy: (slug: string) => Promise<boolean>;
   mask: (value: string) => string;
   /** The change's one line and what it means, in the owner's language. */
   words: (offer: SkillOffer, title: string, improved: boolean) => { summary: string; detail: string };
@@ -194,6 +198,8 @@ export function createSkillOffers({
     return offer;
   }
 
+  const isHeard = (slug: string) => heardBy(slug).catch(() => true);
+
   /** A name for the skill that is free in this bot. */
   async function freeName(slug: string, title: string): Promise<string> {
     const base = skillNameOf(title);
@@ -219,7 +225,6 @@ export function createSkillOffers({
         if (off.includes(wanted.bot.slug)) return refused({ reason: "off" });
         const own = offers.filter((one) => one.bot.slug === wanted.bot.slug);
         if (own.some((one) => one.state === "open")) return refused({ reason: "waiting" });
-        if (offers.filter((one) => one.state === "open").length >= MAX_OPEN) return refused({ reason: "full" });
         const work = workOf(wanted);
         const declined = own.filter((one) => one.state === "declined" || one.state === "undone");
         if (declined.some((one) => sameWork(workOf(one), work))) return refused({ reason: "declined" });
@@ -230,6 +235,8 @@ export function createSkillOffers({
             sameWork(workOf(one), work),
         );
         if (quiet) return refused({ reason: "quiet" });
+        if (declined.some((one) => one.state === "declined" && now() - Date.parse(one.decidedAt ?? "") < REST_MS))
+          return refused({ reason: "resting" });
         const unsaid = declined.filter((one) => !known.includes(one.id));
         if (quietly) {
           if (declined.some((one) => mayBeSameWork(workOf(one), work))) return refused({ reason: "declined" });
@@ -264,7 +271,7 @@ export function createSkillOffers({
       }),
 
     /** What the page draws: what waits, what was decided a moment ago, and every "no", to change one's mind about. */
-    list: () =>
+    list: (): Promise<OffersAnswer> =>
       exclusive(async () => {
         const { offers, off } = await current();
         const shown = offers.filter(
@@ -273,7 +280,9 @@ export function createSkillOffers({
             one.state === "declined" ||
             (one.state !== "expired" && now() - Date.parse(one.decidedAt ?? "") < RECEIPT_MS),
         );
-        return { offers: shown, off };
+        const open = [...new Set(shown.filter((one) => one.state === "open").map((one) => one.bot.slug))];
+        const heard = await Promise.all(open.map(isHeard));
+        return { offers: shown, off, heard: open.filter((_, index) => heard[index]) };
       }),
 
     async preview(id: string): Promise<OfferPreview> {
@@ -283,7 +292,9 @@ export function createSkillOffers({
       return {
         offer,
         name: await freeName(slug, offer.text.title),
-        bots: await botsFor(slug),
+        bots: await Promise.all(
+          (await botsFor(slug)).map(async (bot) => ({ ...bot, heard: !bot.remote && (await isHeard(bot.slug)) })),
+        ),
         current: offer.similar && similar?.text ? { name: offer.similar.name, text: similar.text } : null,
       };
     },
@@ -297,7 +308,8 @@ export function createSkillOffers({
           throw failure("The offer changed since you opened it. Read it again.", 409, "changed");
         const shown = typeof body.file === "string";
         // From the card alone: its words as the bot wrote them, for this bot only. What came from outside is read first.
-        if (!shown && offer.outside.length) throw failure("Read the steps before you say yes.", 409, "read-first");
+        if (!shown && (offer.outside.length || (await isHeard(offer.bot.slug))))
+          throw failure("Read the steps before you say yes.", 409, "read-first");
         if (!shown && (body.text || body.name || body.bots || body.mode === "improve"))
           throw failure("Send the text you were shown.", 400, "file");
         const text = shown ? cleanSkillText(body.text) : offer.text;
@@ -316,6 +328,11 @@ export function createSkillOffers({
         const wanted = [...new Set(shown && Array.isArray(body.bots) ? body.bots : [slug])];
         const chosen = wanted.map((one) => may.find((bot) => bot.slug === one));
         if (!chosen.length || chosen.some((bot) => !bot)) throw failure("Pick at least one bot.", 400, "bots");
+        // Who can hear it was said when it was read; somebody who came since is said first.
+        if (shown)
+          for (const bot of chosen as OfferBot[])
+            if (!bot.remote && !(body.heard ?? []).includes(bot.slug) && (await isHeard(bot.slug)))
+              throw failure("Other people talk with a bot you chose. Read it again.", 409, "heard");
         const learned: SkillOffer["learned"] = [];
         const missed: SkillOffer["missed"] = [];
         for (const bot of chosen as OfferBot[]) {

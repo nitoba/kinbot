@@ -171,7 +171,7 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.add.power.hooks": "gatilhos",
   "skills.add.power.tools": "ferramentas aprovadas de antemão ({tools})",
   "skills.add.codex":
-    "{name} usa o Codex, que o Kinbot não isola. Os programas desta habilidade rodariam com o acesso do seu usuário.",
+    "{name} usa o Codex, que o Kinbot não isola. Os programas desta habilidade seriam executados com o acesso do seu usuário.",
   "skills.add.risk.high":
     "As verificações de segurança do skills.sh dão risco alto a esta habilidade. Leia a página dela antes de adicionar.",
   "skills.add.risk.medium":

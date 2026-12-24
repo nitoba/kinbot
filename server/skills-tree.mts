@@ -31,8 +31,8 @@ export async function readTree(dir: string): Promise<SkillTree> {
   return { files, truncated };
 }
 
-/** The first `limit` bytes of a plain file as text (never more is read), or null for a link, a folder or a missing file. */
-export async function readText(dir: string, file: string, limit = MAX_TEXT): Promise<string | null> {
+/** The first `limit` bytes of a plain file (never more is read), or null for a link, a folder or a missing file. */
+async function readBytes(dir: string, file: string, limit: number): Promise<Buffer | null> {
   const full = path.join(dir, ...file.split("/"));
   const info = await lstat(full).catch(() => null);
   if (!info?.isFile()) return null;
@@ -41,7 +41,7 @@ export async function readText(dir: string, file: string, limit = MAX_TEXT): Pro
     try {
       const buffer = Buffer.alloc(Math.min(limit, info.size));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      return buffer.subarray(0, bytesRead).toString("utf8");
+      return buffer.subarray(0, bytesRead);
     } finally {
       await handle.close();
     }
@@ -49,6 +49,9 @@ export async function readText(dir: string, file: string, limit = MAX_TEXT): Pro
     return null;
   }
 }
+/** The same, as text. */
+export const readText = async (dir: string, file: string, limit = MAX_TEXT): Promise<string | null> =>
+  (await readBytes(dir, file, limit))?.toString("utf8") ?? null;
 
 export type Frontmatter = {
   name?: string;
@@ -189,16 +192,39 @@ export type Runs = {
 const MAX_SCRIPTS = 40;
 const MAX_SCRIPT_BYTES = 60_000;
 
-/** What an agent runs by itself as it opens a text of a skill: !`command`, and a fence whose first word is "!". */
-const INLINE = /!`[^`\n]+`|(?:`{3,}|~{3,})[ \t]*!/u;
+/** What an agent runs by itself as it opens a text of a skill, as Claude Code tells it (2.1.346): !`command` where a word starts, over several lines too, and a fence whose first word is "!". */
+const INLINE = /(?<=^|\s)!`[^`]+`|(?:`{3,}|~{3,})[ \t]*!/u;
 export const runsWhenOpened = (text: string) => INLINE.test(text);
 const TEXT = /\.(?:md|markdown|mdx|txt)$/iu;
 /** A text longer than this is looked at up to here, and said to be looked at in part. */
 const LOOKED = 1 << 20;
 
+/** Enough of a file to tell what it is. */
+const HEAD = 4096;
+/** Pictures, fonts and PDF, by their first bytes and never by their name: what isn't text and still isn't a program. */
+const DRAWN = [
+  /^89504e47/u, // png
+  /^ffd8ff/u, // jpeg
+  /^47494638/u, // gif
+  /^52494646.{8}57454250/u, // webp
+  /^00000100/u, // ico
+  /^.{8}66747970(?:61766966|68656963|6d696631)/u, // avif, heic
+  /^(?:00010000|4f54544f|74746366|774f4646|774f4632)/u, // ttf, otf, ttc, woff, woff2
+  /^255044462d/u, // pdf
+];
+/** Whether these first bytes are of something built, not written: neither text nor a picture. `named` a text, only an empty byte says so. */
+function isBuilt(head: Buffer, named: boolean): boolean {
+  if (named && !head.includes(0)) return false;
+  // A letter cut at the end of what was read isn't a broken one.
+  const text = head.toString("utf8").slice(0, head.length < HEAD ? undefined : -3);
+  if (!head.includes(0) && !text.includes("\ufffd")) return false;
+  const start = head.subarray(0, 12).toString("hex");
+  return !DRAWN.some((kind) => kind.test(start));
+}
+
 /**
  * What a list of names doesn't show (`scriptFiles` goes by folder and extension): a text that runs a command as it is opened, and a
- * program with no extension, or another one, that says so in its first bytes (`#!`). The store and the owner's own skills both ask here.
+ * program with no extension, or another one: it says so in its first bytes (`#!`), or is neither text nor a picture. The store and the owner's own skills both ask here.
  */
 export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
   const known = new Set(scriptFiles(files.map((file) => file.path)));
@@ -207,16 +233,17 @@ export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
   const unread: string[] = [];
   for (const { path: file, size } of files) {
     const isText = TEXT.test(file);
-    const text = await readText(dir, file, isText ? LOOKED : 2);
-    if (text === null) {
+    const bytes = await readBytes(dir, file, isText ? LOOKED : HEAD);
+    if (bytes === null) {
       unread.push(file);
       continue;
     }
+    const text = bytes.toString("utf8");
     if (isText) {
       if (runsWhenOpened(text)) inline.push(file);
       if (size > LOOKED) unread.push(file);
     }
-    if (text.startsWith("#!") && !known.has(file)) programs.push(file);
+    if (!known.has(file) && (text.startsWith("#!") || isBuilt(bytes.subarray(0, HEAD), isText))) programs.push(file);
   }
   return { inline, programs, unread };
 }

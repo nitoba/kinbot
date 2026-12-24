@@ -16,7 +16,7 @@ import { toast } from "../../store";
 import { Modal, Pill } from "../ui";
 import { ErrorNote, Tile } from "./finish";
 import { Skeleton } from "./Shimmer";
-import { RunsLines } from "./SkillsComputerReview";
+import { MayHear, RunsLines } from "./SkillsComputerReview";
 import { FileChanges, Note } from "./SkillsParts";
 
 type BotName = { slug: string; name: string };
@@ -166,6 +166,7 @@ function OriginalSheet({
             {problem}
           </Note>
         )}
+        {diff?.heard && <MayHear bot={bot.name} />}
         <div className="kin-skill-sheet-actions">
           <Pill variant="soft" onClick={onKeep}>
             {t("comp.original.keep")}

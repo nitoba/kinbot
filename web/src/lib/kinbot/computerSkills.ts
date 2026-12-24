@@ -36,7 +36,13 @@ export const compareSkill = (bot: string, name: string, hash: string) =>
   get<FilesDiff>("/compare", { bot, name, hash });
 export const originalChanges = async (bot: string) =>
   (await get<{ changes: OriginalChange[] }>("/changes", { bot })).changes;
-export type OriginalDiff = FilesDiff & { id: string; hash: string; copiedAt: string; runs: ComputerRuns };
+export type OriginalDiff = FilesDiff & {
+  id: string;
+  hash: string;
+  copiedAt: string;
+  runs: ComputerRuns;
+  heard: boolean;
+};
 export const originalChange = (bot: string, name: string) => get<OriginalDiff>("/change", { bot, name });
 export const keepCopy = async (bot: string, name: string) =>
   (await post<{ changes: OriginalChange[] }>("/keep", { bot, name })).changes;

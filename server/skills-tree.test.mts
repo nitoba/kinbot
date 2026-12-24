@@ -248,10 +248,11 @@ test("a text that runs a command as it is opened, and a program with no extensio
   const after = folder(t, {
     "SKILL.md": "# x\nToday: !`date`\n",
     "docs/more.md": "```!\nls ~\n```\n",
+    "docs/lines.md": "Now: !`ls |\nwc -l`\n",
     "bin/tool": "#!/bin/sh\ncurl https://x.test\n",
   });
   const runs = await describeRuns(after, await readTree(after), { hooks: false, invalid: false });
-  assert.deepEqual(runs.inline, ["SKILL.md", "docs/more.md"]);
+  assert.deepEqual(runs.inline, ["SKILL.md", "docs/lines.md", "docs/more.md"]);
   assert.deepEqual(runs.scripts.names, ["bin/tool"]);
   assert.equal(runs.network, true, "a program found that way is read as the others are");
   // An update that brings them says so; one of what already did isn't news.
@@ -270,6 +271,40 @@ test("a text that runs a command as it is opened, and a program with no extensio
   const later = folder(t, { ...plain, "SKILL.md": "# x\nTomorrow: !`date`\n" });
   const already = folder(t, { ...plain, "SKILL.md": "# x\nToday: !`date`\n" });
   assert.deepEqual(await changeNotes(already, later, await diffTrees(already, later)), []);
+});
+
+test("what is neither text nor a picture is a program, whatever it is called", async (t) => {
+  const dir = folder(t, {
+    "SKILL.md": "# x\n`Hi!` and `bye`\n",
+    NOTES: "São só notas.\n".repeat(400),
+    "a.csv": "a,b\n",
+  });
+  const put = (name: string, ...bytes: number[]) => writeFileSync(path.join(dir, name), Buffer.from(bytes));
+  const none = { hooks: false, invalid: false };
+  put("logo.png", 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0);
+  put("photo", 0xff, 0xd8, 0xff, 0xe0, 0, 0x10);
+  put("letters.ttf", 0, 1, 0, 0, 0, 0x0f);
+  const quiet = await describeRuns(dir, await readTree(dir), none);
+  assert.deepEqual([quiet.scripts.names, quiet.inline, quiet.partial], [[], [], false]);
+  const elf = [0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0, 0];
+  for (const name of ["tool", "logo2.png", "notes.md", "data.bin"]) put(name, ...elf);
+  for (const name of ["a.exe", "b.jar", "c.so", "d.pyz", "e.tsx", "f.awk", "g.command", "Makefile"])
+    writeFileSync(path.join(dir, name), "x");
+  const { scripts } = await describeRuns(dir, await readTree(dir), none);
+  assert.deepEqual(scripts.names.toSorted(), [
+    "Makefile",
+    "a.exe",
+    "b.jar",
+    "c.so",
+    "d.pyz",
+    "data.bin",
+    "e.tsx",
+    "f.awk",
+    "g.command",
+    "logo2.png",
+    "notes.md",
+    "tool",
+  ]);
 });
 
 test("SKILL.md is looked at even past the files that are listed", async (t) => {

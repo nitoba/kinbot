@@ -11,6 +11,7 @@ import {
   GlobeIcon,
   ShieldAlertIcon,
   TerminalIcon,
+  UsersIcon,
   ZapIcon,
 } from "../../icons";
 import { t } from "../../lib/i18n";
@@ -27,7 +28,7 @@ import {
 import { unreadOf } from "../../lib/kinbot/skillsStore";
 import type { Bot } from "../../lib/types";
 import { Modal, Pill } from "../ui";
-import { ErrorNote } from "./finish";
+import { ErrorNote, Note as WideNote } from "./finish";
 import { Skeleton } from "./Shimmer";
 import { SkillIcon } from "./SkillIcon";
 import { FileChanges, Note } from "./SkillsParts";
@@ -197,6 +198,17 @@ function Item({
         </div>
       )}
     </li>
+  );
+}
+
+/** Over the buttons, as in an offer to learn: on the screen whenever the yes is. */
+export function MayHear({ bot }: { bot: string }) {
+  return (
+    <div className="kin-learn-heard">
+      <WideNote tone="warn" icon={<UsersIcon size={16} />} data-heard="">
+        {t("offer.heard", { bots: bot })}
+      </WideNote>
+    </div>
   );
 }
 
@@ -371,6 +383,7 @@ export function SkillsComputerReview({
       <div className="kin-skill-sheet-body kin-comp-body scroll-thin" data-kin-trusted="install-confirm">
         {body}
       </div>
+      {review?.bot.heard && !outcome && !failed && copy.length > 0 && <MayHear bot={name} />}
       {review && !outcome && !failed && (
         <div className="kin-comp-review-foot">
           <Pill variant="soft" onClick={close}>

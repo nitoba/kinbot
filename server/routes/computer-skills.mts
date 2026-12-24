@@ -27,6 +27,7 @@ export function createComputerSkillsRoutes({
   getBot,
   isRemote,
   hasNeverRule,
+  heardBy,
   send,
   readBody,
   requireJson,
@@ -38,12 +39,15 @@ export function createComputerSkillsRoutes({
   getBot: (slug: string) => Promise<Bot | null>;
   isRemote: (bot: Bot) => Promise<boolean>;
   hasNeverRule: (slug: string) => Promise<boolean>;
+  /** Whether what the bot learns may be heard by somebody besides the owner (skill-offer-parts.mts). */
+  heardBy: (slug: string) => Promise<boolean>;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
 }) {
   const router = createRouter();
+  const isHeard = (slug: string) => heardBy(slug).catch(() => true);
   async function localBot(slug: unknown): Promise<Bot> {
     const bot = typeof slug === "string" ? await getBot(slug) : null;
     if (!bot) throw failure(404, "Bot not found");
@@ -91,6 +95,7 @@ export function createComputerSkillsRoutes({
           name: bot.name,
           codex: driverOf(bot) === "codex",
           never: await hasNeverRule(bot.slug),
+          heard: await isHeard(bot.slug),
         },
       };
     }),
@@ -142,7 +147,7 @@ export function createComputerSkillsRoutes({
     "/api/computer-skills/change",
     guarded(false, async ({ url }) => {
       const { bot, name } = await named(url);
-      return store.changed(bot.slug, name);
+      return { ...(await store.changed(bot.slug, name)), heard: await isHeard(bot.slug) };
     }),
   );
   router.post(

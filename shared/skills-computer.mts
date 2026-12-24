@@ -65,7 +65,7 @@ export type ReviewedSkill = {
 export type ComputerReview = {
   ready: ReviewedSkill[];
   failed: { id: string; name: string; problem: ComputerProblem }[];
-  bot: { slug: string; name: string; codex: boolean; never: boolean };
+  bot: { slug: string; name: string; codex: boolean; never: boolean; heard: boolean };
 };
 
 export type CopyOutcome = {

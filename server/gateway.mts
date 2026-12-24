@@ -6186,6 +6186,7 @@ const computerSkillsRoutes = createComputerSkillsRoutes({
   getBot,
   isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
   hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
+  heardBy: offerParts.heardBy,
   send: (res, status, body, headers) => send(res, status, masker.maskValue(body), headers), // (#180) a description is somebody's text
   readBody,
   requireJson,

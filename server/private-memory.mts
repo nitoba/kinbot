@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { Room } from "./rooms.mts";
 import type { PendingMemoryView } from "../shared/private-chats.mts";
@@ -83,8 +84,8 @@ export function createPrivateMemory({
   let state: File | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function read(): Promise<File> {
-    if (state) return state;
+  const read = firstRead(() => state, readStore);
+  async function readStore(): Promise<File> {
     const fresh: File = { version: 1, chats: {} };
     try {
       const raw = JSON.parse(await fs.readFile(file, "utf8")) as Partial<File>;

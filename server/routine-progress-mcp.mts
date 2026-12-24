@@ -75,9 +75,10 @@ export function createRoutineProgressTools({
       const own = await ownDir(context.auth);
       switch (name) {
         case "routine_progress_read": {
+          const there = await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId });
           const kept = own ? await readRoutineProgress({ botDir: own, routineId: args.routineId }) : null;
-          if (kept?.progress) return toolJson(kept);
-          return toolJson(await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId }));
+          // The last one saved: a run with no key, or one of an older Kinbot, leaves its note in the bot's folder.
+          return toolJson(kept?.progress && (kept.updatedAt ?? "") >= (there.updatedAt ?? "") ? kept : there);
         }
         case "routine_progress_save": {
           if (!(await mayWrite(String(args.routineId ?? ""), context.auth)))
@@ -89,6 +90,9 @@ export function createRoutineProgressTools({
             routineId: args.routineId,
             content: args.content,
           });
+          // Cleared, or it would be read again: the one in the bot's folder goes with it.
+          if (own && !saved.progress)
+            await saveRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId, content: "" });
           log(`routine: ${bot.slug} saved a progress note (${saved.bytes} bytes)`);
           return toolJson(saved);
         }

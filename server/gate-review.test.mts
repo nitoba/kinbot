@@ -42,7 +42,7 @@ function answer() {
   };
 }
 
-test("an admin of A lists only A's chat titles; the server's owner still lists every one", async () => {
+test("the server's owner lists every chat title; an admin of A lists none", async () => {
   const store = createChatTitles({ file: path.join(folder(), "chat-titles.json") });
   for (const id of ["thread:a", "thread:b", "thread:room-b", "thread:nobody"]) await store.set(id, "hand");
   const ask = async (principal: Principal) => {
@@ -60,16 +60,15 @@ test("an admin of A lists only A's chat titles; the server's owner still lists e
     await routes.handle(req, {} as ServerResponse, url);
     return Object.keys(said.body.titles).toSorted();
   };
-  assert.deepEqual(await ask(adminA), ["thread:a"]);
+  assert.equal((await gated(adminA, "GET", "/api/chat-titles")).verdict.allow, false);
   assert.deepEqual(await ask(serverOwner), ["thread:a", "thread:b", "thread:nobody", "thread:room-b"]);
-  // A list of chats is an admin's: a member of A is refused before any handler.
   assert.equal(
     (await gateFor(person(membership(ORG_A, "member", ["roomA1"]))).ask("GET", "/api/chat-titles")).allow,
     false,
   );
 });
 
-test("an admin of A lists only links between A's chats", async () => {
+test("the server's owner lists every link between chats; an admin of A lists none", async () => {
   const store = createChatLinksStore({ file: path.join(folder(), "chat-links.json") });
   await store.link({ from: "thread:a", to: "thread:b" }); // half B's: not A's to see
   await store.link({ from: "thread:room-b", to: "thread:a" });
@@ -89,7 +88,7 @@ test("an admin of A lists only links between A's chats", async () => {
     await routes.handle(req, {} as ServerResponse, url);
     return said.body.links;
   };
-  assert.deepEqual(await ask(adminA), { "thread:a2": "thread:a" });
+  assert.equal((await gated(adminA, "GET", "/api/chat-links?thread=thread:a")).verdict.allow, false);
   assert.deepEqual(await ask(serverOwner), {
     "thread:a": "thread:b",
     "thread:room-b": "thread:a",

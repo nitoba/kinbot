@@ -38,6 +38,13 @@ test(
       assert.equal(detail.body.audit.verdict, "passed");
       const sha = detail.body.sha;
 
+      // Commands in its text that run as it is opened, and a program with no extension: shown, and a yes first.
+      const quiet = await fixture.request("/api/skills/detail?repo=vercel-labs/agent-skills&skill=daily-notes");
+      assert.deepEqual([quiet.body.runs.inline, quiet.body.runs.scripts.names], [["docs/today.md"], ["bin/notes"]]);
+      const wanted = { repo: "vercel-labs/agent-skills", skill: "daily-notes", sha: quiet.body.sha, bots: ["alpha"] };
+      const unasked = await fixture.request("/api/skills/install", "POST", wanted);
+      assert.deepEqual([unasked.status, unasked.body.code], [409, "confirm"]);
+
       // A commit the store never showed is not added (a commit of a fork, say).
       const forked = await fixture.request("/api/skills/install", "POST", {
         repo: "anthropics/skills",

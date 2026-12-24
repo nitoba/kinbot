@@ -172,6 +172,8 @@ export function parseFrontmatter(source: string): { meta: Frontmatter; body: str
 
 export type Runs = {
   scripts: { count: number; language: string | null; examples: string[]; names: string[] };
+  /** Texts that run a command as the agent opens them, before anything is asked. */
+  inline: string[];
   hooks: boolean;
   allowedTools: string | null;
   /** True when a script mentions the network; false when none does (it was looked for, not proven absent). */
@@ -183,13 +185,53 @@ export type Runs = {
 const MAX_SCRIPTS = 40;
 const MAX_SCRIPT_BYTES = 60_000;
 
+/** What an agent runs by itself as it opens a text of a skill: !`command`, and a fence whose first word is "!". */
+const INLINE = /!`[^`\n]+`|(?:`{3,}|~{3,})[ \t]*!/u;
+export const runsWhenOpened = (text: string) => INLINE.test(text);
+const TEXT = /\.(?:md|markdown|mdx|txt)$/iu;
+/** A text longer than this is looked at up to here, and said to be looked at in part. */
+const LOOKED = 1 << 20;
+
+/**
+ * What a list of names doesn't show (`scriptFiles` goes by folder and extension): a text that runs a command as it is opened, and a
+ * program with no extension, or another one, that says so in its first bytes (`#!`). The store and the owner's own skills both ask here.
+ */
+export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
+  const known = new Set(scriptFiles(files.map((file) => file.path)));
+  const inline: string[] = [];
+  const programs: string[] = [];
+  let partial = false;
+  for (const { path: file, size } of files) {
+    const isText = TEXT.test(file);
+    const text = await readText(dir, file, isText ? LOOKED : 2);
+    if (text === null) {
+      partial = true;
+      continue;
+    }
+    if (isText) {
+      if (runsWhenOpened(text)) inline.push(file);
+      partial ||= size > LOOKED;
+    }
+    if (text.startsWith("#!") && !known.has(file)) programs.push(file);
+  }
+  return { inline, programs, partial };
+}
+
+/** A folder's files with its SKILL.md among them: past MAX_FILES it may not have been listed, and it is the one that is always opened. */
+const withHeader = ({ files }: SkillTree): TreeFile[] =>
+  files.some((file) => file.path === "SKILL.md") ? files : [{ path: "SKILL.md", size: 0 }, ...files];
+
 /** What the skill can run: its scripts, hooks, pre-approved tools and whether a script reaches for the network. */
 export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatter): Promise<Runs> {
-  const scripts = scriptFiles(tree.files.map((file) => file.path));
+  const hidden = await hiddenPrograms(dir, withHeader(tree));
+  const scripts = [...scriptFiles(tree.files.map((file) => file.path)), ...hidden.programs];
   const sizes = new Map(tree.files.map((file) => [file.path, file.size]));
   let network = false;
   let partial =
-    tree.truncated || scripts.length > MAX_SCRIPTS || scripts.some((file) => (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES);
+    tree.truncated ||
+    hidden.partial ||
+    scripts.length > MAX_SCRIPTS ||
+    scripts.some((file) => (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES);
   for (const file of scripts.slice(0, MAX_SCRIPTS)) {
     const text = await readText(dir, file, MAX_SCRIPT_BYTES);
     if (text === null) partial = true;
@@ -205,6 +247,7 @@ export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatt
       examples: scripts.slice(0, 3).map((file) => file.split("/").pop()!),
       names: scripts,
     },
+    inline: hidden.inline,
     hooks: meta.hooks,
     allowedTools: meta.allowedTools ?? null,
     network,
@@ -287,27 +330,6 @@ export async function diffTrees(before: string, after: string): Promise<FileChan
       });
   }
   return changes;
-}
-
-/** Plain-words notes on a change that matter more than the line counts: new scripts, and scripts that now reach for the network. */
-export async function changeNotes(before: string, after: string, changes: readonly FileChange[]): Promise<string[]> {
-  const notes: string[] = [];
-  const added = changes.filter((change) => change.script && change.change === "added");
-  if (added.length)
-    notes.push(added.length === 1 ? "New: one script was added." : `New: ${added.length} scripts were added.`);
-  let newNetwork = 0;
-  for (const change of changes.filter((c) => c.script && c.change !== "removed")) {
-    const now = await readText(after, change.path, 60_000);
-    const was = change.change === "added" ? null : await readText(before, change.path, 60_000);
-    if (now !== null && usesNetwork(now) && !(was !== null && usesNetwork(was))) newNetwork++;
-  }
-  if (newNetwork)
-    notes.push(
-      newNetwork === 1
-        ? "New: one script now reaches for the network."
-        : `New: ${newNetwork} scripts now reach for the network.`,
-    );
-  return notes;
 }
 
 /** What the `skills` package leaves out of a skill's hash; the copy into a bot leaves the same out (`hashedFiles`). */

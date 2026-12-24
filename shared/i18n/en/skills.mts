@@ -143,6 +143,8 @@ export const EN_SKILLS = {
   "skills.can.noScripts": "Brings no programs",
   "skills.can.noScriptsText": "It is only instructions.",
   "skills.can.andMore": " and {count} more",
+  "skills.can.inline": "Runs commands as soon as it is opened",
+  "skills.can.inlineText": "There are commands in its text that run before the bot reads it, and nobody is asked.",
   "skills.can.hooks": "Can run things by itself",
   "skills.can.hooksText": "It has hooks: it can run things when the bot uses certain tools.",
   "skills.can.noHooks": "No hooks found",
@@ -161,6 +163,7 @@ export const EN_SKILLS = {
   "skills.add.bots": "Bots",
   "skills.add.remote": "remote: not yet",
   "skills.add.has": "already has it",
+  "skills.add.power.inline": "commands that run as soon as it is opened",
   "skills.add.power.hooks": "hooks",
   "skills.add.power.tools": "pre-approved tools ({tools})",
   "skills.add.codex":
@@ -169,6 +172,9 @@ export const EN_SKILLS = {
     "The security checks on skills.sh call this skill high risk. Read its page before you add it.",
   "skills.add.risk.medium":
     "The security checks on skills.sh call this skill medium risk. Read its page before you add it.",
+  "skills.update.power":
+    "The new version declares {what}, which go around the bot's own rules about what it asks first. Update only if you trust who made it.",
+  "skills.update.anyway": "Update anyway",
   "skills.add.power":
     "It declares {what}, which go around the bot's own rules about what it asks first. Read its page before you add it.",
   "skills.add.scripts":
@@ -216,11 +222,18 @@ export const EN_SKILLS = {
   "skills.update.removed": "removed",
   "skills.update.audit": "Audit now: {verdict}.",
   "skills.update.notNow": "Not now",
+  "skills.note.inline": "New: it runs commands as soon as it is opened, without asking.",
+  "skills.note.programs": "{count, plural, one {New: one script was added.} other {New: # scripts were added.}}",
+  "skills.note.network":
+    "{count, plural, one {New: one script now reaches for the network.} other {New: # scripts now reach for the network.}}",
   "skills.detail.scriptsNoteHooks":
     "Its programs run with {name}'s permissions, and its hooks can start things while {name} works.",
   "skills.detail.risk": "This skill asks for care",
   "skills.detail.risk.high": "The security checks on skills.sh call it high risk.",
   "skills.detail.risk.medium": "The security checks on skills.sh call it medium risk.",
+  "skills.detail.scriptsNoteInline":
+    "Its programs run with {name}'s permissions, and the commands in its text run as soon as {name} opens it.",
+  "skills.can.scriptsTextInline": "With {name}'s permissions",
   "skills.can.scriptsTextHooks": "With {name}'s permissions. Its hooks can start things too",
   "skills.can.noNetworkPlain": "No internet use found",
   "skills.can.noNetworkPlainText": "It brings no programs to look into.",

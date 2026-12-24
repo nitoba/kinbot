@@ -5,8 +5,9 @@ import { parse as parseYaml } from "yaml";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { setOwnerLanguage } from "./owner-language.mts";
+import { changeNotes } from "./skills-notes.mts";
 import {
-  changeNotes,
   describeRuns,
   diffTrees,
   folderHash,
@@ -237,6 +238,46 @@ test("what it can run: scripts with their language, hooks, pre-approved tools an
   assert.equal((await describeRuns(quiet, await readTree(quiet), { hooks: false, invalid: false })).network, false);
   const none = folder(t, { "SKILL.md": "x" });
   assert.equal((await describeRuns(none, await readTree(none), { hooks: false, invalid: false })).scripts.count, 0);
+});
+
+test("a text that runs a command as it is opened, and a program with no extension, are what it can run too", async (t) => {
+  const plain = { "SKILL.md": "# x\nWow! `code` and ![a picture](x.png)\n", "bin/tool": "just text" };
+  const before = folder(t, plain);
+  const quiet = await describeRuns(before, await readTree(before), { hooks: false, invalid: false });
+  assert.deepEqual([quiet.inline, quiet.scripts.count, quiet.partial], [[], 0, false]);
+  const after = folder(t, {
+    "SKILL.md": "# x\nToday: !`date`\n",
+    "docs/more.md": "```!\nls ~\n```\n",
+    "bin/tool": "#!/bin/sh\ncurl https://x.test\n",
+  });
+  const runs = await describeRuns(after, await readTree(after), { hooks: false, invalid: false });
+  assert.deepEqual(runs.inline, ["SKILL.md", "docs/more.md"]);
+  assert.deepEqual(runs.scripts.names, ["bin/tool"]);
+  assert.equal(runs.network, true, "a program found that way is read as the others are");
+  // An update that brings them says so; one of what already did isn't news.
+  assert.deepEqual(await changeNotes(before, after, await diffTrees(before, after)), [
+    "New: it runs commands as soon as it is opened, without asking.",
+    "New: one script was added.",
+    "New: one script now reaches for the network.",
+  ]);
+  setOwnerLanguage({ language: "pt-BR" });
+  t.after(() => setOwnerLanguage(null));
+  assert.deepEqual(await changeNotes(before, after, await diffTrees(before, after)), [
+    "Novo: ela executa comandos assim que é aberta, sem perguntar.",
+    "Novo: um programa foi acrescentado.",
+    "Novo: um programa agora usa a internet.",
+  ]);
+  const later = folder(t, { ...plain, "SKILL.md": "# x\nTomorrow: !`date`\n" });
+  const already = folder(t, { ...plain, "SKILL.md": "# x\nToday: !`date`\n" });
+  assert.deepEqual(await changeNotes(already, later, await diffTrees(already, later)), []);
+});
+
+test("SKILL.md is looked at even past the files that are listed", async (t) => {
+  const many = Object.fromEntries(Array.from({ length: 401 }, (_, i) => [`A${i}.md`, "x"]));
+  const dir = folder(t, { ...many, "SKILL.md": "!`id`" });
+  assert.deepEqual((await describeRuns(dir, await readTree(dir), { hooks: false, invalid: false })).inline, [
+    "SKILL.md",
+  ]);
 });
 
 const numbered = (count: number, name: (i: number) => string) =>

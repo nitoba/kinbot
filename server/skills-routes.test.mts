@@ -24,7 +24,7 @@ async function serve(
     audit = { verdict: "passed" } as unknown,
     bots = [bot("atlas"), bot("dev", { model: { instanceId: "codex" } }), bot("vps", { remote: true })],
     sameOrigin = true,
-    power = { hooks: false, allowedTools: null as string | null },
+    power = { inline: false, hooks: false, allowedTools: null as string | null },
     never = [] as string[],
     offered = true,
   } = {},
@@ -289,20 +289,27 @@ test("a bot on Codex is told apart from Claude", () => {
 
 test("a skill that declares hooks or pre-approves tools needs a yes, and a bot with a Never rule refuses allowed-tools outright", async (t) => {
   const body = { repo: "anthropics/skills", skill: "pdf", sha: SHA, bots: ["atlas"] };
-  const tools = await serve(t, { power: { hooks: false, allowedTools: "Bash, Read" } });
+  const tools = await serve(t, { power: { inline: false, hooks: false, allowedTools: "Bash, Read" } });
   const asked = await tools.call("POST", "/api/skills/install", body);
   assert.equal(asked.status, 409);
   assert.equal(asked.body.code, "confirm");
-  assert.deepEqual(asked.body.reasons, [{ kind: "permissions", hooks: false, allowedTools: "Bash, Read" }]);
+  assert.deepEqual(asked.body.reasons, [
+    { kind: "permissions", inline: false, hooks: false, allowedTools: "Bash, Read" },
+  ]);
   assert.equal((await tools.call("POST", "/api/skills/install", { ...body, confirm: true })).status, 202);
-  const hooks = await serve(t, { power: { hooks: true, allowedTools: null } });
+  const inline = await serve(t, { power: { inline: true, hooks: false, allowedTools: null } });
+  const commands = await inline.call("POST", "/api/skills/install", body);
+  assert.deepEqual([commands.status, commands.body.code, commands.body.reasons[0].inline], [409, "confirm", true]);
+  assert.equal(inline.started.length, 0, "commands that run as it is opened need a yes too");
+  assert.equal((await inline.call("POST", "/api/skills/install", { ...body, confirm: true })).status, 202);
+  const hooks = await serve(t, { power: { inline: false, hooks: true, allowedTools: null } });
   assert.equal((await hooks.call("POST", "/api/skills/install", body)).body.reasons[0].hooks, true);
   assert.equal(
     (await hooks.call("POST", "/api/skills/install", { ...body, confirm: true })).status,
     202,
     "hooks alone are a yes, not a refusal",
   );
-  const never = await serve(t, { power: { hooks: false, allowedTools: "Bash" }, never: ["atlas"] });
+  const never = await serve(t, { power: { inline: false, hooks: false, allowedTools: "Bash" }, never: ["atlas"] });
   const refused = await never.call("POST", "/api/skills/install", { ...body, confirm: true });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.code, "never-rules");

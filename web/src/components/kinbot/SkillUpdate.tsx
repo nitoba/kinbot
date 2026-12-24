@@ -3,10 +3,11 @@
 // the audits say now. "Update" adds the new commit the way an add does; "Not now" leaves things as they are.
 import { ArrowRightIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useState } from "react";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 import {
   getDetail,
   getDiff,
+  powersOf,
   verdictWords,
   type Detail,
   type Diff,
@@ -97,6 +98,7 @@ export function SkillUpdate({
 
   const files = diff?.files ?? [];
   const audit = diff?.audit;
+  const power = to && detail ? powersOf(detail.runs) : [];
   return (
     <Modal
       onClose={onClose}
@@ -132,6 +134,11 @@ export function SkillUpdate({
         {audit && (
           <p className="kin-skill-quiet">{t("skills.update.audit", { verdict: verdictWords(audit.verdict) })}</p>
         )}
+        {power.length > 0 && (
+          <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
+            {t("skills.update.power", { what: fmt.list(power) })}
+          </Note>
+        )}
         {problem && (
           <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
             {problem}
@@ -148,6 +155,7 @@ export function SkillUpdate({
           </Pill>
           {to && (
             <Pill
+              variant={power.length > 0 ? "soft" : "primary"}
               disabled={!detail || !diff || install.phase === "starting"}
               onClick={() =>
                 detail &&
@@ -159,12 +167,13 @@ export function SkillUpdate({
                   bots: [slug],
                   confirm:
                     (bot as { model?: { instanceId?: string } } | undefined)?.model?.instanceId?.includes("codex") ||
+                    power.length > 0 ||
                     audit?.verdict === "medium" ||
                     audit?.verdict === "high",
                 })
               }
             >
-              {t("skills.update")}
+              {t(power.length > 0 ? "skills.update.anyway" : "skills.update")}
             </Pill>
           )}
         </div>

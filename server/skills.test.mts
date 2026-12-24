@@ -393,3 +393,32 @@ test("where tells, per bot, whether it has the skill and at which commit", async
     { slug: "beta", has: false, commit: null, upToDate: false },
   ]);
 });
+
+test("a version that starts to run commands as it is opened asks and says so; the one a bot has goes on as it was", async (t) => {
+  const l = lab(t);
+  const quiet = { files: { "SKILL.md": skillMd("today", "Says the day") } };
+  const first = commitRepo(l.base, "a/skills", { today: quiet });
+  const alpha = l.bot("alpha");
+  const jobs = l.jobs();
+  assert.equal((await l.store.permissionsOf("a/skills", "today", first)).inline, false);
+  await finished(jobs, jobs.start({ repo: "a/skills", skill: "today", sha: first, bots: [alpha] }));
+  const loud = {
+    files: { "SKILL.md": `${skillMd("today", "Says the day")}\nNow: !\`date\`\n`, tool: "#!/bin/sh\nls\n" },
+  };
+  const next = commitRepo(l.base, "a/skills", { today: loud });
+  assert.deepEqual(await l.store.permissionsOf("a/skills", "today", next), {
+    inline: true,
+    hooks: false,
+    allowedTools: null,
+  });
+  assert.deepEqual((await l.store.diff("alpha", alpha.cwd, "today", next)).notes, [
+    "New: it runs commands as soon as it is opened, without asking.",
+    "New: one script was added.",
+  ]);
+  const { runs } = await l.store.detail({ repo: "a/skills", skill: "today", sha: next });
+  assert.deepEqual([runs.inline, runs.scripts.names], [["SKILL.md"], ["tool"]]);
+  // Said yes to, it is there as any other: listed, and as it came.
+  await finished(jobs, jobs.start({ repo: "a/skills", skill: "today", sha: next, bots: [alpha] }));
+  const [installed] = await l.store.installed("alpha", alpha.cwd);
+  assert.deepEqual([installed!.name, installed!.origin, installed!.modified], ["today", "store", false]);
+});

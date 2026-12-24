@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fmt, t } from "../../lib/i18n";
 import {
   getWhere,
+  powersOf,
   reportUrl,
   type Confirmation,
   type Detail,
@@ -69,12 +70,7 @@ export function SkillAdd({
       ? detail.audit.verdict
       : null;
   const scripts = detail?.runs.scripts.count ?? 0;
-  const power = detail
-    ? [
-        detail.runs.hooks ? t("skills.add.power.hooks") : null,
-        detail.runs.allowedTools ? t("skills.add.power.tools", { tools: detail.runs.allowedTools }) : null,
-      ].filter((word): word is string => word !== null)
-    : [];
+  const power = detail ? powersOf(detail.runs) : [];
   const strong = codex.length > 0 || risk !== null || power.length > 0;
   const first = bots[chosen[0]?.slug ?? currentSlug];
 

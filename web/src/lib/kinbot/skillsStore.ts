@@ -23,6 +23,8 @@ export type Audit = {
 
 export type Runs = {
   scripts: { count: number; language: string | null; examples: string[]; names: string[] };
+  /** Texts that run a command as they are opened; a gateway from before this says nothing. */
+  inline?: string[];
   hooks: boolean;
   allowedTools: string | null;
   network: boolean;
@@ -252,6 +254,13 @@ export function stepsOf(
     },
   ].map((step) => ({ ...step, state: job.steps[step.id] }));
 }
+
+/** What a skill does without the bot, or its owner, being asked first: each needs a yes of its own before it is added or updated. */
+export const powersOf = (runs: Runs): string[] => [
+  ...(runs.inline?.length ? [t("skills.add.power.inline")] : []),
+  ...(runs.hooks ? [t("skills.add.power.hooks")] : []),
+  ...(runs.allowedTools ? [t("skills.add.power.tools", { tools: runs.allowedTools })] : []),
+];
 
 /** A skill's name as an icon: the few the design shows, then a plain puzzle piece. */
 export function iconKey(

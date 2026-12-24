@@ -14,6 +14,7 @@ import {
   ShieldAlertIcon,
   ShieldIcon,
   TerminalIcon,
+  ZapIcon,
   TriangleAlertIcon,
 } from "../../icons";
 import { useEffect, useState, type ReactNode } from "react";
@@ -209,7 +210,9 @@ export function SkillDetail({
                 <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
                   {runs.hooks
                     ? t("skills.detail.scriptsNoteHooks", { name: botName })
-                    : t("skills.detail.scriptsNote", { name: botName })}
+                    : runs.inline?.length
+                      ? t("skills.detail.scriptsNoteInline", { name: botName })
+                      : t("skills.detail.scriptsNote", { name: botName })}
                 </Note>
               )}
             </>
@@ -374,7 +377,9 @@ function abilities(runs: Runs, botName: string): Ability[] {
       text: programs
         ? runs.hooks
           ? t("skills.can.scriptsTextHooks", { name: botName })
-          : t("skills.can.scriptsText", { name: botName })
+          : runs.inline?.length
+            ? t("skills.can.scriptsTextInline", { name: botName })
+            : t("skills.can.scriptsText", { name: botName })
         : t("skills.can.noScriptsText"),
       more: programs
         ? `${runs.scripts.language ? `${runs.scripts.language}: ` : ""}${runs.scripts.examples.join(", ")}${runs.scripts.count > runs.scripts.examples.length ? t("skills.can.andMore", { count: runs.scripts.count - runs.scripts.examples.length }) : ""}`
@@ -396,6 +401,15 @@ function abilities(runs: Runs, botName: string): Ability[] {
     },
     { id: "network", icon: <GlobeIcon size={20} />, ...network() },
   ];
+  if (runs.inline?.length)
+    list.unshift({
+      id: "inline",
+      tone: "warn",
+      icon: <ZapIcon size={20} />,
+      title: t("skills.can.inline"),
+      text: t("skills.can.inlineText"),
+      more: `${runs.inline.slice(0, 3).join(", ")}${runs.inline.length > 3 ? t("skills.can.andMore", { count: runs.inline.length - 3 }) : ""}`,
+    });
   if (partial)
     list.unshift({
       id: "partial",

@@ -9,8 +9,8 @@ import type { SkillRecords } from "./skills-records.mts";
 import type { Audit, SkillsCatalog } from "./skills-catalog.mts";
 import type { SkillsRunner } from "./skills-runner.mts";
 import { SKILL_FOLDERS, isCommitSha, isOfficialSource, isSkillName, parseGithubSource } from "./skills-source.mts";
+import { changeNotes } from "./skills-notes.mts";
 import {
-  changeNotes,
   describeRuns,
   diffTrees,
   folderHash,
@@ -306,12 +306,12 @@ export function createSkillsStore({
       };
     },
 
-    /** What a skill at a commit can do beyond reading: its hooks and the tools its header pre-approves. */
+    /** What a skill at a commit can do beyond reading: what it runs as it is opened, its hooks and the tools its header pre-approves. */
     async permissionsOf(
       repo: string,
       skill: string,
       sha: string,
-    ): Promise<{ hooks: boolean; allowedTools: string | null }> {
+    ): Promise<{ inline: boolean; hooks: boolean; allowedTools: string | null }> {
       const dir = await stage(repo, skill, sha);
       const { meta } = parseFrontmatter((await readText(dir, "SKILL.md")) ?? "");
       if (meta.invalid)
@@ -319,7 +319,8 @@ export function createSkillsStore({
           new Error("This skill's header can't be read, so Kinbot can't tell what it may run. It wasn't added."),
           { status: 422, code: "cant-add" },
         );
-      return { hooks: meta.hooks, allowedTools: meta.allowedTools ?? null };
+      const { inline, hooks, allowedTools } = await describeRuns(dir, await readTree(dir), meta);
+      return { inline: inline.length > 0, hooks, allowedTools };
     },
 
     async remove(slug: string, cwd: string, name: string): Promise<{ removed: boolean }> {

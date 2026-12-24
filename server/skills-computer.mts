@@ -25,8 +25,8 @@ import { guardBotFolders } from "./skills-bots.mts";
 import type { SkillsPlacer } from "./skills-placer.mts";
 import type { SkillRecords } from "./skills-records.mts";
 import { isSkillName, scriptFiles, SKILL_FOLDERS } from "./skills-source.mts";
+import { changeNotes } from "./skills-notes.mts";
 import {
-  changeNotes,
   describeRuns,
   diffTrees,
   folderHash,
@@ -34,6 +34,7 @@ import {
   MAX_HEADER,
   parseFrontmatter,
   readText,
+  runsWhenOpened,
   type FileChange,
   type TreeFile,
 } from "./skills-tree.mts";
@@ -69,37 +70,6 @@ const within = (root: string, target: string) => {
   const relative = path.relative(root, target);
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 };
-
-/** What an agent runs by itself as it opens a text of a skill: !`command`, and a fence whose first word is "!". */
-const INLINE = /!`[^`\n]+`|(?:`{3,}|~{3,})[ \t]*!/u;
-const TEXT = /\.(?:md|markdown|mdx|txt)$/iu;
-/** A text longer than this is looked at up to here, and said to be looked at in part. */
-const LOOKED = 1 << 20;
-
-/**
- * What a list of names doesn't show (skills-source.mts `scriptFiles` goes by folder and extension): a text that runs a command as it is
- * opened, and a program with no extension, or another one, that says so in its first bytes (`#!`).
- */
-async function hiddenPrograms(dir: string, files: TreeFile[]) {
-  const known = new Set(scriptFiles(files.map((file) => file.path)));
-  const inline: string[] = [];
-  const programs: string[] = [];
-  let partial = false;
-  for (const { path: file, size } of files) {
-    const isText = TEXT.test(file);
-    const text = await readText(dir, file, isText ? LOOKED : 2);
-    if (text === null) {
-      partial = true;
-      continue;
-    }
-    if (isText) {
-      if (INLINE.test(text)) inline.push(file);
-      partial ||= size > LOOKED;
-    }
-    if (text.startsWith("#!") && !known.has(file)) programs.push(file);
-  }
-  return { inline, programs, partial };
-}
 
 /** Every plain file the store's hash covers, without opening one. It stops at a link, and at more than is ever copied. */
 async function listFiles(dir: string): Promise<TreeFile[]> {
@@ -254,7 +224,7 @@ async function look(place: { dir: string; index: number; app: SkillApp }, folder
       files: files.length,
       big: files.length > MANY_FILES,
       runs:
-        INLINE.test(text) ||
+        runsWhenOpened(text) ||
         meta.hooks ||
         Boolean(meta.allowedTools) ||
         scriptFiles(files.map((file) => file.path)).length > 0,
@@ -383,16 +353,14 @@ export function createComputerSkills({
     const { meta } = parseFrontmatter((await readText(dir, "SKILL.md")) ?? "");
     if (meta.invalid) throw stop("header");
     const runs = await describeRuns(dir, { files, truncated: files.length > MANY_FILES }, meta);
-    const hidden = await hiddenPrograms(dir, files);
-    const programs = [...runs.scripts.names, ...hidden.programs];
     return {
-      scripts: programs.slice(0, SHOWN),
-      programs: programs.length,
-      inline: hidden.inline.slice(0, SHOWN),
+      scripts: runs.scripts.names.slice(0, SHOWN),
+      programs: runs.scripts.count,
+      inline: runs.inline.slice(0, SHOWN),
       hooks: runs.hooks,
       allowedTools: runs.allowedTools,
       network: runs.network,
-      partial: runs.partial || hidden.partial,
+      partial: runs.partial,
     };
   }
 

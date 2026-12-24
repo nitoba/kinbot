@@ -110,7 +110,7 @@ export function createSkillsRoutes({
       throw fail(409, "That version isn't one Kinbot has shown you. Open the skill's page again.", {
         code: "stale-commit",
       });
-    // What the skill can do beyond reading: hooks, and tools its header pre-approves. Pre-approved tools go around a Never rule (#62/#110).
+    // What the skill can do beyond reading: commands it runs as it is opened, hooks, and tools its header pre-approves. Pre-approved tools go around a Never rule (#62/#110).
     const power = await store.permissionsOf(repo, body.skill, body.sha);
     if (power.allowedTools) {
       for (const bot of chosen)
@@ -126,6 +126,7 @@ export function createSkillsRoutes({
       kind: "codex" | "risk" | "permissions";
       slug?: string;
       verdict?: string;
+      inline?: boolean;
       hooks?: boolean;
       allowedTools?: string | null;
     }[] = [];
@@ -133,8 +134,8 @@ export function createSkillsRoutes({
     const audit = await catalog.audit(repo, body.skill);
     if (audit && (audit.verdict === "medium" || audit.verdict === "high"))
       reasons.push({ kind: "risk", verdict: audit.verdict });
-    if (power.hooks || power.allowedTools)
-      reasons.push({ kind: "permissions", hooks: power.hooks, allowedTools: power.allowedTools });
+    if (power.inline || power.hooks || power.allowedTools)
+      reasons.push({ kind: "permissions", inline: power.inline, hooks: power.hooks, allowedTools: power.allowedTools });
     if (reasons.length && body?.confirm !== true)
       throw fail(409, "This one needs a yes first.", { code: "confirm", reasons });
     const job = jobs.start({

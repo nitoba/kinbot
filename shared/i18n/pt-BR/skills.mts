@@ -119,7 +119,7 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.detail.readme": "Ler o SKILL.md inteiro",
   "skills.detail.can": "O que ela pode fazer no seu computador",
   "skills.detail.scriptsNote":
-    "Os programas só rodam quando {name} usa a habilidade, dentro do isolamento e com as permissões de {name}.",
+    "Os programas só são executados quando {name} usa a habilidade, dentro do isolamento e com as permissões de {name}.",
   "skills.detail.who": "Quem tem",
   "skills.detail.remote": "Em outro computador",
   "skills.detail.upToDate": "Tem · em dia",
@@ -147,6 +147,8 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.can.noScripts": "Não traz programas",
   "skills.can.noScriptsText": "São só instruções.",
   "skills.can.andMore": " e mais {count}",
+  "skills.can.inline": "Executa comandos assim que é aberta",
+  "skills.can.inlineText": "Há comandos no texto dela que são executados antes de o bot ler, sem ninguém perguntar.",
   "skills.can.hooks": "Pode executar coisas sozinha",
   "skills.can.hooksText": "Ela tem gatilhos: pode executar coisas quando o bot usa certas ferramentas.",
   "skills.can.noHooks": "Nenhum gatilho encontrado",
@@ -165,6 +167,7 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.add.bots": "Bots",
   "skills.add.remote": "em outro computador: ainda não",
   "skills.add.has": "já tem",
+  "skills.add.power.inline": "comandos executados assim que ela é aberta",
   "skills.add.power.hooks": "gatilhos",
   "skills.add.power.tools": "ferramentas aprovadas de antemão ({tools})",
   "skills.add.codex":
@@ -173,10 +176,13 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
     "As verificações de segurança do skills.sh dão risco alto a esta habilidade. Leia a página dela antes de adicionar.",
   "skills.add.risk.medium":
     "As verificações de segurança do skills.sh dão risco médio a esta habilidade. Leia a página dela antes de adicionar.",
+  "skills.update.power":
+    "A versão nova declara {what}, que passam por cima das regras do próprio bot sobre o que ele pergunta antes. Atualize só se confiar em quem fez.",
+  "skills.update.anyway": "Atualizar mesmo assim",
   "skills.add.power":
     "Ela declara {what}, que passam por cima das regras do próprio bot sobre o que ele pergunta antes. Leia a página dela antes de adicionar.",
   "skills.add.scripts":
-    "{count, plural, one {Ela traz # programa. Ele só roda quando o bot usa a habilidade.} other {Ela traz # programas. Eles só rodam quando o bot usa a habilidade.}}",
+    "{count, plural, one {Ela traz # programa. Ele só é executado quando o bot usa a habilidade.} other {Ela traz # programas. Eles só são executados quando o bot usa a habilidade.}}",
   "skills.add.confirm": "O Kinbot quer um sim antes: aperte “Adicionar mesmo assim”.",
   "skills.add.anyway": "Adicionar mesmo assim",
   "skills.add.toBots": "{count, plural, one {Adicionar a # bot} other {Adicionar a # bots}}",
@@ -220,11 +226,19 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.update.removed": "removido",
   "skills.update.audit": "Auditoria agora: {verdict}.",
   "skills.update.notNow": "Agora não",
+  "skills.note.inline": "Novo: ela executa comandos assim que é aberta, sem perguntar.",
+  "skills.note.programs":
+    "{count, plural, one {Novo: um programa foi acrescentado.} other {Novo: # programas foram acrescentados.}}",
+  "skills.note.network":
+    "{count, plural, one {Novo: um programa agora usa a internet.} other {Novo: # programas agora usam a internet.}}",
   "skills.detail.scriptsNoteHooks":
-    "Os programas rodam com as permissões de {name}, e os gatilhos podem começar coisas enquanto {name} trabalha.",
+    "Os programas são executados com as permissões de {name}, e os gatilhos podem começar coisas enquanto {name} trabalha.",
   "skills.detail.risk": "Esta habilidade pede cuidado",
   "skills.detail.risk.high": "As verificações de segurança do skills.sh dão risco alto a ela.",
   "skills.detail.risk.medium": "As verificações de segurança do skills.sh dão risco médio a ela.",
+  "skills.detail.scriptsNoteInline":
+    "Os programas são executados com as permissões de {name}, e os comandos do texto, assim que {name} abre a habilidade.",
+  "skills.can.scriptsTextInline": "Com as permissões de {name}",
   "skills.can.scriptsTextHooks": "Com as permissões de {name}. Os gatilhos dela também podem começar coisas",
   "skills.can.noNetworkPlain": "Nenhum uso da internet encontrado",
   "skills.can.noNetworkPlainText": "Ela não traz programas para olhar.",

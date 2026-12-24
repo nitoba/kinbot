@@ -107,7 +107,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleConnectors.signIn": "Falta entrar",
   "roleConnectors.loginsThere": "Os logins ficam no servidor do Kinbot",
   "roleConnectors.search": "Buscar aplicativos",
-  "roleConnectors.noAccount": "Sem login",
+  "roleConnectors.noAccount": "Nenhuma conta ainda",
   "roleConnectors.noSignIn": "Funciona sem login",
   "roleConnectors.unknown": "Não respondeu agora",
   "roleConnectors.open": "Abrir {app}",

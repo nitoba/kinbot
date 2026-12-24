@@ -107,11 +107,18 @@ test("Connectors taken from the role while the page is open", async () => {
 test("an app that needs no sign-in counts as working in the dialog, with no way to connect it again", async () => {
   page.permissions = HOLDER;
   connections = [{ ...full, id: "notes", slug: "notes", name: "Notes", status: "ready", requirements: [] }];
-  serve({ apps: [{ ...gmail, id: "notes", name: "Notes", status: "ready", accounts: [] }] });
+  serve({
+    apps: [
+      { ...gmail, id: "notes", name: "Notes", status: "ready", accounts: [] },
+      { ...gmail, id: "chat", name: "Chat", status: "needs-connection", accounts: [] },
+    ],
+  });
   await open("?page=settings&section=connectors");
+  assert.match(text(), /Works with no sign-in.*No account yet/);
   assert.doesNotMatch(text(), /sign-ins stay in the app/i, "where they are is said once, in the dialog");
   await click(button(/Connect an app/));
   assert.match(document.querySelector(".connected-count")!.textContent!, /^1 connected$/);
+  assert.match(text(), /If one asks you to sign in, you do it once/, "not every app does");
   assert.equal(document.querySelectorAll(".apps-row button:not(.apps-row-main)").length, 0);
   connections = [full];
 });

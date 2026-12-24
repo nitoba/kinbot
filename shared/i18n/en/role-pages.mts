@@ -106,7 +106,7 @@ export const EN_ROLE_PAGES = {
   "roleConnectors.signIn": "Sign-in missing",
   "roleConnectors.loginsThere": "The sign-ins stay with Kinbot's server",
   "roleConnectors.search": "Search apps",
-  "roleConnectors.noAccount": "Not signed in",
+  "roleConnectors.noAccount": "No account yet",
   "roleConnectors.noSignIn": "Works with no sign-in",
   "roleConnectors.unknown": "Didn't answer just now",
   "roleConnectors.open": "Open {app}",

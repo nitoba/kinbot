@@ -154,6 +154,16 @@ beforeEach(() => {
       if (body.do === "join") split = null;
       return json({ split });
     }
+    if (path === "/api/bots/alpha/skills")
+      return json({
+        skills: ["hand", "store", "hand", "computer"].map((origin, n) => ({
+          name: `s${n}`,
+          description: "",
+          origin,
+          folders: [],
+        })),
+      });
+    if (path.endsWith("/skills/updates")) return json({ updates: [] });
     if (path.includes("/start?")) return json({ missed: true });
     if (path.endsWith("/start")) return json({ ok: true });
     if (path.includes("/own-memory-hints/"))
@@ -305,6 +315,14 @@ test("the split's card has the numbers, and what is marked goes in one move", as
     'POST /api/own-memory/alpha/split {"do":"seen"}',
   ]);
   assert.ok(!host.querySelector(".mem2-split"));
+});
+
+test("the split's card says which skills are there for whoever came in: the learned and the hand-added ones", async () => {
+  split.card = true;
+  await render();
+  assert.match(host.querySelector(".mem2-skills")!.textContent!, /2 skills are also there for whoever came in/);
+  await click(button("See"));
+  assert.ok(dialog(), "their window opens");
 });
 
 test("a memory is added as only the owner's unless they say otherwise, and a password isn't one", async () => {

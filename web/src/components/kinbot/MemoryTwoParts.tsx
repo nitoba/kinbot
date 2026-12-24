@@ -1,7 +1,7 @@
 // The pieces of a bot's memory in two parts (MemoryTwo.tsx): the mark of a memory's side, its row, the card of the split, the cards beside
 // the list and the cards that say what happened.
 import { clsx } from "clsx";
-import { createElement, useState, type ComponentType, type ReactNode } from "react";
+import { createElement, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import {
   ArchiveIcon,
   ChevronRightIcon,
@@ -15,6 +15,7 @@ import {
   PencilIcon,
   RepeatIcon,
   Settings2Icon,
+  SparklesIcon,
   UsersIcon,
 } from "../../icons";
 import type { MemoryEntry } from "../../../../shared/memory-review.mts";
@@ -28,9 +29,11 @@ import {
   type MemorySide,
   type MemorySplit,
 } from "../../lib/kinbot/memoryTwo";
+import { getInstalled } from "../../lib/kinbot/skillsStore";
 import type { Bot } from "../../lib/types";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
 import { botStatus, useApp } from "../../store";
+import { SkillsDialog } from "../SkillsDialog";
 import { Menu, Pill, type MenuItem } from "../ui";
 import { Checkbox } from "./Checkbox";
 import { Card, Count, Tile } from "./finish";
@@ -251,6 +254,32 @@ export function TwoHero({ bot }: { bot: Bot }) {
   );
 }
 
+/** What the bot learned, or was put in its folder by hand, is there for whoever comes too; one from the store says so on its own page. */
+function SplitSkills({ slug }: { slug: string }) {
+  const [count, setCount] = useState(0);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getInstalled(slug)
+      .then((skills) => live && setCount(skills.filter((skill) => skill.origin === "hand").length))
+      .catch(() => {}); // Can't tell now: the card says the rest
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+  if (!count) return null;
+  return (
+    <div className="mem2-skills">
+      <SparklesIcon size={18} aria-hidden="true" />
+      <span className="min-w-0 flex-1">{t("memTwo.split.skills", { count })}</span>
+      <Pill variant="soft" onClick={() => setOpen(true)}>
+        {t("memTwo.split.skills.see")}
+      </Pill>
+      {open && <SkillsDialog slug={slug} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
 /** Once, when somebody came in: what went to each side. */
 export function SplitCard({ bot, split, narrow }: { bot: Bot; split: MemorySplit; narrow: boolean }) {
   const who = split.who.length
@@ -286,6 +315,7 @@ export function SplitCard({ bot, split, narrow }: { bot: Bot; split: MemorySplit
           );
         })}
       </div>
+      <SplitSkills slug={bot.slug} />
     </section>
   );
 }

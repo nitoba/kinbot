@@ -514,7 +514,7 @@ import {
 import { createThreadOwnerFinder } from "./bot-thread-owner.mts";
 import { createAccessRoutes } from "./access-routes.mts";
 import { createSkillOffers } from "./skill-offers.mts"; // (section 51) A bot offers to learn what it is asked for often
-import { createOfferEvidence } from "./skill-offer-evidence.mts";
+import { createOfferEvidence, ownChats } from "./skill-offer-evidence.mts";
 import { createOfferSkills } from "./skill-offer-skills.mts";
 import { createSkillOfferTools } from "./skill-offer-mcp.mts";
 import { createOfferParts } from "./skill-offer-parts.mts";
@@ -4948,6 +4948,7 @@ const skillOfferTools = createSkillOfferTools({
     ownerOf: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
     rooms: () => threadRooms(),
     readers: async (room) => (onlyOwner() ? [] : roomReaders(room)),
+    whose: whoseConversations,
     flags: offerParts.flags,
     memory: offerParts.memory,
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null,
@@ -4956,15 +4957,15 @@ const skillOfferTools = createSkillOfferTools({
   similar: offerSkills.similar,
   answersPeople: async (auth) => peopleOf(await turnsOf(auth)).length > 0,
   commonOnly: offerParts.commonOnly,
-  async chats(slug) {
-    const projectId = await botProject(slug);
-    const inRooms = new Set(roomThreadIds(await threadRooms()));
-    type Listed = { id: string; title?: string | null; projectId?: string | null; lineage?: LateThread["lineage"] };
-    return ((await shellThreads(false)) as Listed[])
-      .filter((one) => projectId && one.projectId === projectId && !one.lineage?.parentThreadId && !inRooms.has(one.id))
-      .slice(0, 40)
-      .map((one) => ({ id: one.id, title: masker.maskNotice((one.title ?? "").slice(0, 80)) }));
-  },
+  chats: async (slug) =>
+    (
+      await ownChats(slug, {
+        threads: await shellThreads(false),
+        projectId: await botProject(slug),
+        inRooms: new Set(roomThreadIds(await threadRooms())),
+        whose: whoseConversations,
+      })
+    ).map((one) => ({ ...one, title: masker.maskNotice(one.title) })),
   mask: masker.mask,
   log: (line) => console.log(line),
 });

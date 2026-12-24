@@ -36,6 +36,8 @@ export const EN_OFFERS = {
     "Read the steps before you accept. {kind, select, email {Whoever wrote the email isn't you.} web {Whoever wrote the page isn't you.} person {They were somebody else's words.} other {Whoever wrote it may not be you.}}",
   "offer.outside.unknown": "I can't tell where part of this came from",
   "offer.outside.unknownText": "Kinbot couldn't check every conversation. Read the steps before you accept.",
+  "offer.outside.diary": "Part of it came from {bot}'s diary",
+  "offer.outside.diaryText": "It is what {bot} wrote down of earlier work. Read the steps before you accept.",
   "offer.outside.read": "Read the steps",
   "offer.outside.list": "It may have come from: {list}.",
   "offer.outside.a.email": "an email",
@@ -45,6 +47,7 @@ export const EN_OFFERS = {
   "offer.outside.a.fileAt": "a file ({label})",
   "offer.outside.a.person": "another person's words",
   "offer.outside.a.other": "another tool or conversation",
+  "offer.outside.a.diary": "{bot}'s diary",
   "offer.outside.a.unknown": "something Kinbot couldn't check",
 
   "offer.learned.title": "I learned {verb, select, yes {“{title}”} other {“{title}”}}",
@@ -94,7 +97,9 @@ export const EN_OFFERS = {
   "offer.problem.steps": "Leave from 1 to 12 steps.",
   "offer.problem.step": "One of the steps is too long.",
   "offer.problem.hidden": "There are characters nobody can see in the text. Write that part again.",
-  "offer.problem.runs": "A skill made here is only text: take out commands and files to open.",
+  "offer.problem.runs": "A skill made here is only text: take out the commands.",
+  "offer.problem.at":
+    "A word that starts with @ would open a file. Write the name without the @. An email address is fine.",
   "offer.problem.fence": "Take “---” out of the text.",
   "offer.problem.secret": "There is a password or a key in the text. Those belong in the Vault.",
   "offer.problem.override": "Part of the text tells the bot to ignore its rules. Take it out.",

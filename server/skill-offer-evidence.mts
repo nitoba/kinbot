@@ -12,6 +12,8 @@ import {
   type Projection,
 } from "./memory-evidence.mts";
 import { unquiet } from "../shared/prompt-words.mts";
+import { fromPerson } from "../shared/turn.mts";
+import type { LateThread, WhoseConversation } from "./late-work.mts";
 import { createOfferMemory, memoryRead, type MemorySources } from "./skill-offer-memory.mts";
 import { isGuest, readAuthor } from "./room-author.mts";
 import { SKILL_OFFER } from "./guest-turn-tools.mts";
@@ -40,13 +42,45 @@ const JUST_NOW_MS = 2 * 60_000;
 /** A title as the bot meant it: what it copied from its prompt may carry marks there (prompt-words.mts). */
 const said = (title: unknown) => unquiet(typeof title === "string" ? title : "").trim();
 
-/** One line for each thing it came from, what is known before what isn't. */
+/** What is said first: what is known to be of outside, then what isn't, and last the bot's own diary. */
+const RANK: Partial<Record<OfferOutside["kind"], number>> = { other: 1, unknown: 2, diary: 3 };
+/** One line for each thing it came from. */
 function distinct(found: OfferOutside[]): OfferOutside[] {
   const seen = new Map<string, OfferOutside>();
   for (const one of found) seen.set(`${one.kind}|${one.label}`, one);
-  const known = [...seen.values()].filter((one) => one.kind !== "unknown" && one.kind !== "other");
-  const rest = [...seen.values()].filter((one) => !known.includes(one));
-  return [...known, ...rest].slice(0, MAX_OUTSIDE);
+  return [...seen.values()].toSorted((a, b) => (RANK[a.kind] ?? 0) - (RANK[b.kind] ?? 0)).slice(0, MAX_OUTSIDE);
+}
+
+/**
+ * Whose each of a bot's conversations is (late-work.mts `whoseAre`). A helper, a copy and what a deleted room left hold what was said in
+ * the conversation they come from, and no room names them: only `owner` is the owner's to read.
+ */
+export type WhoseConversations = (
+  slug: string,
+  ids: readonly string[],
+) => Promise<ReadonlyMap<string, WhoseConversation>>;
+
+type Listed = { id: string; title?: string | null; projectId?: string | null; lineage?: LateThread["lineage"] };
+/** The bot's own chats with the owner, for a bot that can't list them itself; the newest T3 lists. */
+export async function ownChats(
+  slug: string,
+  {
+    threads,
+    projectId,
+    inRooms,
+    whose,
+  }: { threads: readonly Listed[]; projectId: string | null; inRooms: ReadonlySet<string>; whose: WhoseConversations },
+): Promise<{ id: string; title: string }[]> {
+  const listed = threads
+    .filter((one) => projectId && one.projectId === projectId && !one.lineage?.parentThreadId && !inRooms.has(one.id))
+    .slice(0, 40);
+  const whoseIs = await whose(
+    slug,
+    listed.map((one) => one.id),
+  );
+  return listed
+    .filter((one) => whoseIs.get(one.id) === "owner")
+    .map((one) => ({ id: one.id, title: (one.title ?? "").slice(0, 80) }));
 }
 
 export function createOfferEvidence({
@@ -55,6 +89,7 @@ export function createOfferEvidence({
   ownerOf,
   rooms,
   readers,
+  whose,
   flags = async () => ({}),
   memory = async () => ({ lines: [], blocks: new Set() }),
   now = () => Date.now(),
@@ -68,6 +103,7 @@ export function createOfferEvidence({
   rooms: () => Promise<readonly OfferRoom[]>;
   /** The people who may read a room; null when that can't be told. */
   readers: (room: OfferRoom) => Promise<readonly unknown[] | null>;
+  whose: WhoseConversations;
   /** What the memory's ledger remembers a conversation read, past what T3 still returns. */
   flags?: (slug: string) => Promise<Record<string, { outside?: OutsideSource[] }>>;
   /** Where each line of the bot's memory came from (memory-ledger.mts `sources`). */
@@ -125,6 +161,8 @@ export function createOfferEvidence({
         room.turns.some((turn) => turn.status === "running"),
     );
     if (!recorded && answering) return { refuse: "private" };
+    const whoseIs = async (id: string) => (await whose(slug, [id]).catch(() => null))?.get(id) ?? "unknown";
+    for (const id of ids) if (!roomOf(id) && (await whoseIs(id)) !== "owner") return { refuse: "private" };
     for (const id of ids) if ((await ownerOf(id).catch(() => null)) !== slug) return { refuse: "not-yours" };
 
     const botDir = await botDirOf(slug).catch(() => null);
@@ -160,11 +198,7 @@ export function createOfferEvidence({
       // A routine's run and another bot's message ask for nothing in the owner's name.
       const scheduled = new Set((found.messages ?? []).filter((one) => one?.scheduledTaskId).map((one) => one.id));
       const messages = itemsOf(found).filter(
-        (item: Item) =>
-          item.type === "user_message" &&
-          !item.senderThreadId &&
-          !item.scheduledTaskId &&
-          !scheduled.has(item.messageId ?? item.id),
+        (item: Item) => item.type === "user_message" && fromPerson(item) && !scheduled.has(item.messageId ?? item.id),
       );
       times += messages.length;
       const last = messages.at(-1);
@@ -173,7 +207,7 @@ export function createOfferEvidence({
       outside.push(...(await saidIn(id)));
       for (const item of itemsOf(found)) {
         const took = memoryRead(item);
-        if (took && remembers) outside.push(...(await remembers.read(took)));
+        if (took && remembers) outside.push(...(await remembers.read(took, wanted.words)));
       }
     }
     if (times < wanted.times) return { refuse: "too-few", inRoom: roomOf(threadId) !== null };
@@ -190,7 +224,10 @@ export function createOfferEvidence({
     /** Whose words, besides the owner's, a conversation holds: a room's people, and the other bots that are or were in it. */
     async function saidIn(id: string): Promise<OfferOutside[]> {
       const room = roomOf(id);
-      if (!room) return [];
+      if (!room) {
+        const whoseChat = await whoseIs(id);
+        return whoseChat === "owner" ? [] : [{ kind: whoseChat === "people" ? "person" : "unknown", label: "" }];
+      }
       if (room.privateChat) return [{ kind: "person", label: "" }];
       const otherBot = [...room.members, ...(room.formerMembers ?? [])].some((one) => one.slug !== slug);
       return [

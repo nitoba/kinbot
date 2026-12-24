@@ -118,3 +118,12 @@ test("somebody who came since is said before the yes counts", async () => {
   assert.equal(note(), "Whoever talks with Atlas may hear this");
   assert.match(document.body.textContent!, /Somebody else talks with this bot now/);
 });
+
+test("what came from the bot's own diary is called that, not something nobody could check", async () => {
+  const noted = { ...offer, outside: [{ kind: "diary", label: "" }] };
+  useSkillOffers.setState({ offers: [noted], off: [], heard: [], loaded: true });
+  await env.mount(h(SkillOfferCard, { offer: noted, here: "t" }));
+  assert.match(document.body.textContent!, /Part of it came from Atlas's diary/);
+  assert.doesNotMatch(document.body.textContent!, /couldn't check|can't tell/);
+  assert.ok(buttonNamed("Read the steps"));
+});

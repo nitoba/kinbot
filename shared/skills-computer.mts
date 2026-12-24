@@ -28,7 +28,11 @@ export type ComputerSkill = {
 export type ComputerSkills = { skills: ComputerSkill[] };
 
 export type ComputerRuns = {
+  /** The first of them, by name; `programs`: how many there are. */
   scripts: string[];
+  programs: number;
+  /** Files that run a command as the agent opens them, before anything is asked: !`command`, or a ```! block. */
+  inline: string[];
   hooks: boolean;
   allowedTools: string | null;
   network: boolean;

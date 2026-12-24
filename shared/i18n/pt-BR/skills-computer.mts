@@ -47,6 +47,7 @@ export const PT_COMPUTER_SKILLS: Record<keyof typeof EN_COMPUTER_SKILLS, string>
   "comp.review.scripts": "{count, plural, one {Traz # programa} other {Traz # programas}}",
   "comp.review.network": "Usa a internet",
   "comp.review.hooks": "Pode executar coisas sozinha, sem você pedir",
+  "comp.review.inline": "Executa comandos assim que é aberta, sem perguntar",
   "comp.review.tools": "Deixa {bot} usar sem perguntar: {tools}",
   "comp.review.partial": "Uma parte não foi conferida",
   "comp.review.big": "Não deu para conferir inteira",

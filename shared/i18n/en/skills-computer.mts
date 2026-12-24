@@ -45,6 +45,7 @@ export const EN_COMPUTER_SKILLS = {
   "comp.review.scripts": "{count, plural, one {Brings # program} other {Brings # programs}}",
   "comp.review.network": "Uses the internet",
   "comp.review.hooks": "Can run things on its own, without being asked",
+  "comp.review.inline": "Runs commands as soon as it is opened, without asking",
   "comp.review.tools": "Lets {bot} use without asking: {tools}",
   "comp.review.partial": "Some of it wasn't checked",
   "comp.review.big": "Couldn't be checked whole",

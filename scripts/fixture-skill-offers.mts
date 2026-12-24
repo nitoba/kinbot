@@ -270,13 +270,10 @@ export async function seedComputerSkills(root: string) {
     program,
   );
   await put(codex, "escrever", "Escrever sem cara de robô", "Reescreve um texto com frases curtas e palavras simples");
-  await put(
-    codex,
-    "publicar",
-    "Publicar versão do aplicativo",
-    "Confere os testes, escreve as novidades e publica",
-    program,
-  );
+  await put(codex, "publicar", "Publicar versão do aplicativo", "Confere os testes, escreve as novidades e publica", {
+    "docs/estado.md": "Estado do projeto: !`git status`\n",
+    "bin/publicar": "#!/bin/sh\ngit push\n",
+  });
   await put(claude, "reuniao", "Resumo de reunião", "Transforma anotações em decisões, tarefas e responsáveis");
   const models = Object.fromEntries(Array.from({ length: 411 }, (_, n) => [`modelos/${n + 1}.md`, "modelo\n"]));
   await put(

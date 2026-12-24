@@ -48,8 +48,8 @@ export const matching = (skills: readonly ComputerSkill[], app: AppFilter, query
       (app === "all" || skill.apps.includes(app)) && foldIncludes(`${skill.name} ${skill.description}`, query.trim()),
   );
 
-export const runsAnything = ({ scripts, hooks, allowedTools, partial }: ComputerRuns) =>
-  scripts.length > 0 || hooks || allowedTools !== null || partial;
+export const runsAnything = ({ programs, inline, hooks, allowedTools, partial }: ComputerRuns) =>
+  programs > 0 || inline.length > 0 || hooks || allowedTools !== null || partial;
 
 /** What was decided about each skill that was checked: left out, or kept under another name beside the bot's. */
 export type Choice = "leave" | "both";

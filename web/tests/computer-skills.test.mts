@@ -27,7 +27,15 @@ const skill = (name: string, apps: ("claude" | "codex")[], description = "") => 
   big: false,
   problem: null,
 });
-const quiet = { scripts: [], hooks: false, allowedTools: null, network: false, partial: false };
+const quiet = {
+  scripts: [],
+  programs: 0,
+  inline: [],
+  hooks: false,
+  allowedTools: null,
+  network: false,
+  partial: false,
+};
 const reviewed = (id: string, has: ReviewedSkill["has"] = null): ReviewedSkill => ({
   id,
   name: id,
@@ -74,6 +82,12 @@ test("a yes copies only what was decided, under the name that was shown", () => 
 
 test("anything it could run, or that wasn't looked at, needs the stronger yes", () => {
   assert.equal(runsAnything(quiet), false);
-  for (const one of [{ scripts: ["a.sh"] }, { hooks: true }, { allowedTools: "Bash" }, { partial: true }])
+  for (const one of [
+    { programs: 1 },
+    { inline: ["SKILL.md"] },
+    { hooks: true },
+    { allowedTools: "Bash" },
+    { partial: true },
+  ])
     assert.equal(runsAnything({ ...quiet, ...one }), true);
 });

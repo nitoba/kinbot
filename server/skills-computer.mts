@@ -9,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, readFile, realpath, rename, rm, stat, readdir } from "node:fs/promises";
 import path from "node:path";
+import { plainText } from "../shared/plain-text.mts";
 import { skillNameOf } from "../shared/skill-offers.mts";
 import type {
   ComputerProblem,
@@ -43,6 +44,8 @@ export const MANY_FILES = 400;
 const MAX_FILES = 2_000;
 const MAX_BYTES = 50 << 20;
 const MAX_DEPTH = 16;
+/** Names of programs sent to the page; how many there are is always the true number. */
+const SHOWN = 40;
 /** Folders looked at in each place. */
 const MAX_SKILLS = 500;
 /** How long something set aside and never copied is kept. */
@@ -66,6 +69,37 @@ const within = (root: string, target: string) => {
   const relative = path.relative(root, target);
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 };
+
+/** What an agent runs by itself as it opens a text of a skill: !`command`, and a fence whose first word is "!". */
+const INLINE = /!`[^`\n]+`|(?:`{3,}|~{3,})[ \t]*!/u;
+const TEXT = /\.(?:md|markdown|mdx|txt)$/iu;
+/** A text longer than this is looked at up to here, and said to be looked at in part. */
+const LOOKED = 1 << 20;
+
+/**
+ * What a list of names doesn't show (skills-source.mts `scriptFiles` goes by folder and extension): a text that runs a command as it is
+ * opened, and a program with no extension, or another one, that says so in its first bytes (`#!`).
+ */
+async function hiddenPrograms(dir: string, files: TreeFile[]) {
+  const known = new Set(scriptFiles(files.map((file) => file.path)));
+  const inline: string[] = [];
+  const programs: string[] = [];
+  let partial = false;
+  for (const { path: file, size } of files) {
+    const isText = TEXT.test(file);
+    const text = await readText(dir, file, isText ? LOOKED : 2);
+    if (text === null) {
+      partial = true;
+      continue;
+    }
+    if (isText) {
+      if (INLINE.test(text)) inline.push(file);
+      partial ||= size > LOOKED;
+    }
+    if (text.startsWith("#!") && !known.has(file)) programs.push(file);
+  }
+  return { inline, programs, partial };
+}
 
 /** Every plain file the store's hash covers, without opening one. It stops at a link, and at more than is ever copied. */
 async function listFiles(dir: string): Promise<TreeFile[]> {
@@ -91,12 +125,20 @@ async function listFiles(dir: string): Promise<TreeFile[]> {
   return files.toSorted((a, b) => (a.path < b.path ? -1 : 1));
 }
 
-/** One plain file's bytes, never through a link that took its place. */
-async function readPlain(file: string): Promise<Buffer> {
-  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+/**
+ * One plain file's bytes: never through a link that took its place or a folder's on the way to it (`dir` is the skill's real folder, and
+ * the file must really be where it says), and never waiting on a pipe put there meanwhile.
+ */
+export async function readPlain(dir: string, relative: string): Promise<Buffer> {
+  const file = path.join(dir, ...relative.split("/"));
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const handle = await open(file, flags);
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw stop("link");
+    if ((await realpath(file)) !== file) throw stop("link");
+    const there = await lstat(file);
+    if (there.ino !== info.ino || there.dev !== info.dev) throw stop("link");
     if (info.size > MAX_BYTES) throw stop("huge");
     return await handle.readFile();
   } finally {
@@ -173,7 +215,7 @@ async function look(place: { dir: string; index: number; app: SkillApp }, folder
   const full = path.join(place.dir, folder);
   const base = {
     id: createHash("sha256").update(origin).digest("hex").slice(0, 24),
-    name: folder,
+    name: plainText(folder),
     description: "",
     apps: [place.app],
     files: 0,
@@ -202,8 +244,8 @@ async function look(place: { dir: string; index: number; app: SkillApp }, folder
     const said = {
       ...base,
       dir,
-      name: (meta.name || folder).slice(0, 80),
-      description: (meta.description ?? "").slice(0, 400),
+      name: plainText(meta.name || folder).slice(0, 80),
+      description: plainText(meta.description ?? "").slice(0, 400),
     };
     const files = await listFiles(dir).catch((error: unknown) => problemOf(error));
     if (typeof files === "string") return { ...said, problem: files };
@@ -211,7 +253,11 @@ async function look(place: { dir: string; index: number; app: SkillApp }, folder
       ...said,
       files: files.length,
       big: files.length > MANY_FILES,
-      runs: meta.hooks || Boolean(meta.allowedTools) || scriptFiles(files.map((file) => file.path)).length > 0,
+      runs:
+        INLINE.test(text) ||
+        meta.hooks ||
+        Boolean(meta.allowedTools) ||
+        scriptFiles(files.map((file) => file.path)).length > 0,
       problem: meta.invalid ? ("header" as const) : null,
       /** What tells the same skill in both places, without reading a file: its words, and each file's name and size. */
       print: createHash("sha256")
@@ -298,6 +344,7 @@ export function createComputerSkills({
 
   /** Reads the skill whole into the cache, under the hash of what was read. A link that appeared meanwhile stops it. */
   async function stage(dir: string): Promise<{ hash: string; files: TreeFile[] }> {
+    const real = await realpath(dir);
     const files = await listFiles(dir);
     if (!files.some((file) => file.path === "SKILL.md")) throw stop("gone");
     await mkdir(cache, { recursive: true });
@@ -305,7 +352,7 @@ export function createComputerSkills({
     try {
       for (const file of files) {
         const target = path.join(temp, ...file.path.split("/"));
-        const content = await readPlain(path.join(dir, ...file.path.split("/")));
+        const content = await readPlain(real, file.path);
         await mkdir(path.dirname(target), { recursive: true });
         await replaceFile(target, content);
       }
@@ -336,12 +383,16 @@ export function createComputerSkills({
     const { meta } = parseFrontmatter((await readText(dir, "SKILL.md")) ?? "");
     if (meta.invalid) throw stop("header");
     const runs = await describeRuns(dir, { files, truncated: files.length > MANY_FILES }, meta);
+    const hidden = await hiddenPrograms(dir, files);
+    const programs = [...runs.scripts.names, ...hidden.programs];
     return {
-      scripts: runs.scripts.names.slice(0, 40),
+      scripts: programs.slice(0, SHOWN),
+      programs: programs.length,
+      inline: hidden.inline.slice(0, SHOWN),
       hooks: runs.hooks,
       allowedTools: runs.allowedTools,
       network: runs.network,
-      partial: runs.partial,
+      partial: runs.partial || hidden.partial,
     };
   }
 

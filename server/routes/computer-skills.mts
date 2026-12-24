@@ -109,7 +109,9 @@ export function createComputerSkillsRoutes({
       // What the page asks a yes for is asked here too, so another client can't skip it.
       const powers = await Promise.all(wanted.map((item) => store.powers(item.hash)));
       const asks = powers.some(
-        (runs) => runs && (runs.scripts.length > 0 || runs.hooks || runs.allowedTools !== null || runs.partial),
+        (runs) =>
+          runs &&
+          (runs.programs > 0 || runs.inline.length > 0 || runs.hooks || runs.allowedTools !== null || runs.partial),
       );
       if ((asks || driverOf(bot) === "codex") && body.confirm !== true)
         throw failure(409, "This one needs a yes first.", "confirm");

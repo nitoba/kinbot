@@ -34,17 +34,18 @@ type BotName = Pick<Bot, "slug" | "name">;
 
 /** What it can do on the computer, a line for each thing, the plainest first. */
 export function RunsLines({ skill, bot }: { skill: Pick<ReviewedSkill, "runs">; bot: string }) {
-  const { scripts, hooks, allowedTools, network, partial } = skill.runs;
+  const { programs, inline, hooks, allowedTools, network, partial } = skill.runs;
   const lines: { icon: ReactNode; text: string; tone?: "warn" | "danger" }[] = [
-    ...(scripts.length
+    ...(programs
       ? [
           {
             icon: <TerminalIcon size={14} />,
-            text: t("comp.review.scripts", { count: scripts.length }),
+            text: t("comp.review.scripts", { count: programs }),
             tone: "warn" as const,
           },
         ]
       : []),
+    ...(inline.length ? [{ icon: <ZapIcon size={14} />, text: t("comp.review.inline"), tone: "danger" as const }] : []),
     ...(network ? [{ icon: <GlobeIcon size={14} />, text: t("comp.review.network"), tone: "warn" as const }] : []),
     ...(hooks ? [{ icon: <ZapIcon size={14} />, text: t("comp.review.hooks"), tone: "danger" as const }] : []),
     ...(allowedTools
@@ -116,7 +117,10 @@ function Item({
   const conflict = has !== null && !has.same && !has.update;
   const left = choice === "leave";
   const big = skill.count > skill.files.length;
-  const files = skill.runs.scripts.length && !big ? skill.runs.scripts : skill.files.map((file) => file.path);
+  const { scripts, programs, inline } = skill.runs;
+  const running = [...inline, ...scripts];
+  const files = running.length && !big ? running : skill.files.map((file) => file.path);
+  const unshown = running.length && !big ? programs - scripts.length : skill.count - skill.files.length;
   const tone = left || has?.same ? undefined : big ? "danger" : conflict && !choice ? "warn" : undefined;
   return (
     <li className="kin-comp-item" data-tone={tone} data-left={left ? "" : undefined}>
@@ -150,7 +154,7 @@ function Item({
           {files.map((file) => (
             <li key={file}>{file}</li>
           ))}
-          {big && <li>… {t("comp.files", { count: skill.count })}</li>}
+          {unshown > 0 && <li>… +{unshown}</li>}
         </ul>
       )}
       {!has?.same && (

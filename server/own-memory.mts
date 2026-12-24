@@ -240,8 +240,8 @@ export function createOwnMemory({
   /** The notes of the owner's part the bot has read, or written, as they are now: one it writes again takes the place of the one there. */
   const readNotes = new Map<string, string>();
   const knownNotes = (slug: string): KnownNotes => ({
-    has: (name, text) => readNotes.get(`${slug}/${name}`) === hashed(text),
-    wrote: (name, text) => void readNotes.set(`${slug}/${name}`, hashed(text)),
+    has: (name, text) => readNotes.get(`${slug}/${pageName(name)}`) === hashed(text),
+    wrote: (name, text) => void readNotes.set(`${slug}/${pageName(name)}`, hashed(text)),
   });
 
   /** One thing at a time for each bot: a save waits for a split that is going on, and finds the parts made. */

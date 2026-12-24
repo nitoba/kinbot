@@ -104,6 +104,7 @@ import { useBotGitSandbox } from "./git-sandbox.mts";
 import {
   activeEnvironmentOf,
   buildContextSnapshot,
+  CONTEXT_SNAPSHOT_FILE,
   executeBotFailover,
   pickFailoverTarget,
   writeContextSnapshot,
@@ -533,7 +534,7 @@ import { CONVERSATION_KEY } from "./people-lock.mts";
 import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import type { MemoryReader } from "../shared/memory-review.mts";
 import { createMemoryReview, type MemoryLimits } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
-import { createEvidenceProvider, EVIDENCE_WINDOW_MS, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS, recordOf, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
 import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
@@ -1870,8 +1871,9 @@ writeOver(
   createWriteOver({
     which: (file) =>
       withInstructionsHeld() &&
-      path.basename(file) === "AGENTS.md" &&
-      path.dirname(path.dirname(file)) === path.resolve(cfg.botsRoot),
+      ["AGENTS.md", CONTEXT_SNAPSHOT_FILE].includes(
+        path.relative(path.resolve(cfg.botsRoot), file).split(path.sep).slice(1).join(path.sep),
+      ),
     keep: savesDir,
   }),
 );
@@ -4595,6 +4597,9 @@ async function t3rpc() {
   requireLocalT3(); // upstream: a remote-only gateway has no local T3
   return t3Link.get();
 }
+/** A conversation as T3 has it on record: null when it has none, and an error when it doesn't answer. */
+const t3RecordOf = (threadId: string) =>
+  recordOf(async () => (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }));
 async function environmentForThread(threadId: string): Promise<string | null> {
   return environmentForRoomPayload({ threadId });
 }
@@ -5133,12 +5138,8 @@ const memoryWire = createMemoryWire({
       reader &&
       memoryReview.forPerson(slug, async (threadId) => {
         if ((await reader.conversation(threadId)) === null) return null;
-        const found = await (
-          await t3rpc()
-        )
-          .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
-          .catch(() => null);
-        return found && savedIn(found).lines;
+        const found = await t3RecordOf(threadId);
+        return found && savedIn(found, reader.since(threadId)).lines;
       })
     );
   },

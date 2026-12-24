@@ -20,7 +20,15 @@ import { indexable } from "./memory-sync.mts";
 import type { SavedNote } from "./memory-evidence.mts";
 import { readSnapshot } from "./memory.mts";
 import { safeRoutineId } from "./routine-progress.mts";
-import { copyBefore, filesIn, giveFilesBack, settleIncoming, takeFiles, type KnownNotes } from "./own-memory-files.mts";
+import {
+  copyBefore,
+  filesIn,
+  giveFilesBack,
+  keepOlder,
+  settleIncoming,
+  takeFiles,
+  type KnownNotes,
+} from "./own-memory-files.mts";
 import { DamagedFile, firstRead, readJson, readObject } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import { copyAside } from "./set-aside.mts";
@@ -152,7 +160,10 @@ export function createOwnMemory({
   isOwners: (slug: string, threadId: string) => Promise<boolean>;
   /** Whether a conversation only the owner reads is known to hear just what is common (a room of theirs, the memory's tidy-up). */
   isCommon?: (slug: string, threadId: string) => Promise<boolean>;
-  /** What was saved in this conversation by the bot's own tools, when it is one people read; null for any other. */
+  /**
+   * What was saved in this conversation by the bot's own tools, since the first message it still has, when it is one people read; null for
+   * any other, and for one that no longer exists. Throws when that can't be told now: the split stops there, and is tried again.
+   */
   heard: (slug: string, threadId: string) => Promise<Heard | null>;
   /** The bot's routines that run in a conversation of theirs, each with it. */
   routinesOf?: (slug: string) => Promise<{ id: string; threadId: string }[]>;
@@ -282,17 +293,14 @@ export function createOwnMemory({
 
   /**
    * What stays common at the split: only what is on record as saved with the bot's own tool in a conversation people read, every time its
-   * words were saved. Where the ledger says a line came from isn't proof: for one the bot wrote in its file, that is a guess.
+   * words were saved. Where the ledger says a line came from isn't proof: for one the bot wrote in its file, that is a guess. Throws when
+   * T3 doesn't answer: that is no word on where a line was saved, and what went to the owner's part on it would stay there.
    */
   async function provenCommon(bot: OwnBot): Promise<{ lines: string[]; notes: RoutineNotes }> {
     const { entries } = await common.snapshot(bot);
     const asked = new Map<string, Promise<Heard | null>>();
     const record = (id: string) => {
-      if (!asked.has(id))
-        asked.set(
-          id,
-          heard(bot.slug, id).catch(() => null),
-        );
+      if (!asked.has(id)) asked.set(id, heard(bot.slug, id));
       return asked.get(id)!;
     };
     const known = new Map<string, boolean>();
@@ -304,7 +312,7 @@ export function createOwnMemory({
       known.set(key, (known.get(key) ?? true) && proven);
     }
     const notes: RoutineNotes = {};
-    for (const { id, threadId } of await routinesOf(bot.slug).catch(() => [])) {
+    for (const { id, threadId } of await routinesOf(bot.slug)) {
       const said = (await record(threadId))?.notes.filter((note) => note.routineId === id) ?? [];
       if (said.length) notes[noteFile(id)] = [...new Set(said.map((note) => hashed(note.content.trim())))];
     }
@@ -541,6 +549,9 @@ export function createOwnMemory({
     finish: (slug: string) => inTurn(slug, () => finish(slug)),
     /** Waits for a split or a join that is going on; brings one that stopped to its end. Throws when it can't. */
     settled: (slug: string): Promise<void> => steady(slug, async () => {}),
+    /** A copy of a file as it was, among the owner's; the last few. */
+    keepAside: (slug: string, name: string, text: string) =>
+      keepOlder(ownDir(slug), name, text, now().toISOString().replace(/[:.]/gu, "-")),
     /** Something saved, changed or taken out: never while the parts are being made or put together, which would lose it. */
     steady,
     /** Whether the bot's memory and instructions are this computer's alone (node-sync.mts): it was in two parts here once. */

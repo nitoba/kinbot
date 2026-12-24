@@ -1,9 +1,10 @@
 // Machine-abstracted Bot placement, portable context snapshots, unplanned failover ("NAS is down
 // -> continue on Air M5"), and epoch-based reconciliation when the home machine returns.
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Bot, BotPatch } from "./main-bot.mts";
+import { writeInside } from "./safe-write.mts";
 import type { Machine } from "./machines.mts";
 import type { T3ThreadProjection } from "./t3-adapter.mts";
 import { onCodex, quiet } from "../shared/prompt-words.mts";
@@ -235,8 +236,7 @@ export function buildContextSnapshot(
 
 export async function writeContextSnapshot(botDir: string, content: string): Promise<string> {
   const file = path.join(botDir, CONTEXT_SNAPSHOT_FILE);
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, content, "utf8");
+  await writeInside(botDir, file, content); // written over where a session has it hidden, never replaced (written-over.mts)
   return file;
 }
 

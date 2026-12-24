@@ -51,7 +51,7 @@ export function rewrites(name: string, had: string, next: string): boolean {
   return path.dirname(name) === "notes" && titleOf(had) !== null && titleOf(had) === titleOf(next);
 }
 
-async function keepOlder(ownDir: string, name: string, text: string, stamp: string) {
+export async function keepOlder(ownDir: string, name: string, text: string, stamp: string) {
   const dir = path.join(ownDir, OLDER, name);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   await replaceFile(path.join(dir, `${stamp}.md`), text, 0o600);

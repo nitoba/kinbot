@@ -469,8 +469,11 @@ function reconcile(parsed: RoutineTask, environmentId?: string) {
   }));
   return task;
 }
-export async function saveRoutine(input: RoutineInput) {
-  const environmentId = machineOf(input.id);
+export async function saveRoutine(given: RoutineInput) {
+  const environmentId = machineOf(given.id);
+  // Somebody else's words, saved as they were, are still theirs: with the line that says so. Changed, they are the owner's.
+  const before = given.id ? useApp.getState().tasks.find((task) => task.id === given.id) : undefined;
+  const input = before?.framed && given.prompt === before.prompt ? { ...given, prompt: before.framed } : given;
   const result = record(await environmentT3(environmentId).call<unknown>("scheduledTasks.upsert", input));
   return reconcile(parseRoutineTask(result.task), environmentId);
 }

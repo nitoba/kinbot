@@ -364,6 +364,7 @@ import { createSelfChangeTools, settingSubject, skillSubject, type SubjectOf } f
 import { createSelfChangeRoutes } from "./routes/self-changes.mts";
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
+import type { SkillOffer } from "../shared/skill-offers.mts";
 import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
@@ -502,6 +503,11 @@ import {
 } from "./access-levels.mts";
 import { createThreadOwnerFinder } from "./bot-thread-owner.mts";
 import { createAccessRoutes } from "./access-routes.mts";
+import { createSkillOffers } from "./skill-offers.mts"; // (section 51) A bot offers to learn what it is asked for often
+import { createOfferEvidence } from "./skill-offer-evidence.mts";
+import { createOfferSkills } from "./skill-offer-skills.mts";
+import { createSkillOfferTools } from "./skill-offer-mcp.mts";
+import { createSkillOfferRoutes } from "./routes/skill-offers.mts";
 import { createSkillsRunner } from "./skills-runner.mts"; // (#120) The skills store
 import { createSkillsCatalog } from "./skills-catalog.mts";
 import { createSkillsStore } from "./skills-store.mts";
@@ -4775,6 +4781,84 @@ const selfChangeRoutes = createSelfChangeRoutes({
   requireJson,
 });
 
+// (section 51) What a bot offers to learn. Only the server's owner sees it and says yes, and the skill is written as the bot's own
+// change to itself, with Undo. The push is the owner's alone too; to the chat apps it goes as an approval's note does, with a link.
+const offerSkills = createOfferSkills({
+  bot: changingBot,
+  changes: selfChanges,
+  subjectOf: selfChangeSubject,
+  records: { get: (slug) => skillsRecords.get(slug) },
+  onChange: selfChangeUpdated,
+});
+const offerPush = (offer: SkillOffer, kind: "waiting" | "resolved") => {
+  const payload = {
+    title: tr("offer.push.title", { bot: offer.bot.name }),
+    body: kind === "waiting" ? masker.maskNotice(offer.text.title) : "",
+    url: "/?page=needs",
+    tag: `skill-offer:${offer.id}`,
+    kind,
+    bot: offer.bot.slug,
+    timestamp: Date.now(),
+  };
+  void channelHub.needsYou(payload).catch(() => {});
+  void pushStore
+    .send(payload as Parameters<typeof pushStore.send>[0], { audience: { people: new Set(), owner: true } })
+    .catch((error: Error) => console.warn(`[skill offers] push: ${error.message}`));
+};
+const skillOffers = createSkillOffers({
+  file: path.join(keysDir, "skill-offers.json"),
+  beforeWrite: checkKeys,
+  skills: offerSkills,
+  async botsFor(slug) {
+    const store = organizationsLink.store();
+    const [all, here] = await Promise.all([listBots(), localEnvironmentId().catch(() => null)]);
+    const org = store?.botOrganization(slug) ?? null;
+    return all
+      .filter((bot) => bot.slug === slug || (store?.botOrganization(bot.slug) ?? null) === org)
+      .toSorted((a, b) => Number(b.slug === slug) - Number(a.slug === slug))
+      .map((bot) => ({ slug: bot.slug, name: bot.name, remote: isRemoteBot(bot, here) }));
+  },
+  mask: masker.mask,
+  words: (_offer, title, improved) => ({
+    summary: tr(improved ? "offer.change.improved" : "offer.change.learned", { title }),
+    detail: tr("offer.change.detail"),
+  }),
+  onChange: () => events.emit("skill-offers"),
+  onAsked: (offer) => offerPush(offer, "waiting"),
+  onSettled: (offer) => offerPush(offer, "resolved"),
+  log: (line) => console.log(line),
+});
+const skillOfferTools = createSkillOfferTools({
+  offers: skillOffers,
+  look: createOfferEvidence({
+    threadsNow: botThreadsNow,
+    projection: async (threadId) =>
+      (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+    ownerOf: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
+    rooms: () => threadRooms(),
+    readers: async (room) => (onlyOwner() ? [] : roomReaders(room)),
+    flags: async (slug) => {
+      const bot = await getBot(slug);
+      return bot ? (await memoryReview.ledger.snapshot({ slug, botDir: bot.dataDir })).threads : {};
+    },
+    botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null,
+  }),
+  bot: async (slug) => ((await changingBot(slug)) ? { slug, name: (await getBot(slug))?.name ?? slug } : null),
+  similar: offerSkills.similar,
+  answersPeople: async (auth) => peopleOf(await turnsOf(auth)).length > 0,
+  mask: masker.mask,
+  log: (line) => console.log(line),
+});
+const skillOfferRoutes = createSkillOfferRoutes({
+  offers: skillOffers,
+  isOwner: (req) => gatePrincipalOf(req)?.kind !== "person",
+  knowsBot: async (slug) => Boolean(await getBot(slug).catch(() => null)),
+  send: (res, status, body, headers) => send(res, status, body, headers),
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));
   if (list.length === 0) return null;
@@ -5179,6 +5263,7 @@ const botTools = createBotTools({
       uiTools,
       locationTools,
       selfChangeTools,
+      skillOfferTools,
       dashboardTools,
       // (#306) Any organization's Executor: the proxy sends a bot's file to its own organization's.
       connectionsLink.executors().some((config) => config.profile) ? sendFileTools : null,
@@ -7142,6 +7227,7 @@ async function removeBotWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
+  void skillOffers.forget(slug).catch(() => {}); // nor what it offered to learn, and the answers
   organizationsLink.forgetBot(slug); // (#306) a bot made later with this name starts where it is made
   forgetInRoles({ bot: slug }); // (stage 4) a bot made later with this name is in no custom role's scope
   // Upstream: the tools T3 holds for this Bot's project go with it.
@@ -7163,6 +7249,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
+  void skillOffers.forget(slug).catch(() => {});
   organizationsLink.forgetBot(slug);
   await personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   forgetInRoles({ bot: slug }); // (stage 4) a bot adopted later with this name is in no custom role's scope
@@ -9161,6 +9248,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { bot: created, report: preview.report }, { "cache-control": "no-store" });
     }
     if (await selfChangeRoutes.handle(req, res, url)) return;
+    if (await skillOfferRoutes.handle(req, res, url)) return;
     if (await botRoutes().handle(req, res, url)) return;
     if (p.startsWith("/api/")) return send(res, 404, { error: "not found" });
 

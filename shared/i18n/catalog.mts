@@ -73,6 +73,8 @@ import { PT_ACCOUNT } from "./pt-BR/account.mts";
 import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
 import { EN_UI } from "./en/ui.mts";
+import { EN_OFFERS } from "./en/skill-offers.mts";
+import { PT_OFFERS } from "./pt-BR/skill-offers.mts";
 import { EN_CHANGES } from "./en/self-changes.mts";
 import { PT_CHANGES } from "./pt-BR/self-changes.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
@@ -204,6 +206,7 @@ export const EN = {
   ...EN_MEMORY,
   ...EN_UI,
   ...EN_CHANGES,
+  ...EN_OFFERS,
   ...EN_CHATS,
   ...EN_FINE_ACCESS,
   ...EN_CONVERSATION,
@@ -288,6 +291,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_MEMORY,
   ...PT_UI,
   ...PT_CHANGES,
+  ...PT_OFFERS,
   ...PT_CHATS,
   ...PT_FINE_ACCESS,
   ...PT_CONVERSATION,

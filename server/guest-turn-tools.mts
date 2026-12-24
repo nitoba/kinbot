@@ -31,6 +31,9 @@ function anyones(names: readonly string[]): Record<string, GuestToolNeed> {
   return Object.fromEntries(names.map((name) => [name, "anyone"]));
 }
 
+/** The tool a bot offers to learn a skill with: nobody but the server's owner is told of it, not even that it was called. */
+export const SKILL_OFFER = "skill_offer";
+
 /**
  * What a person's role must allow, by the tool's name, on the bots' tool server ("bot") and T3's tools for bots ("t3-code"). They
  * mirror the API: what `route-classes.mts` gives admins (`vault.manage`, `bot.manage`, `memory.manage`, `routines.manage`,
@@ -49,7 +52,8 @@ export const GUEST_TOOL_NEEDS: Readonly<Record<string, GuestToolNeed>> = {
   vault_secret_file: "admin",
   // The bot changing itself: what it is told, its skills, its name and colour.
   self_change_instructions: "admin",
-  self_change_skill: "admin",
+  // A skill only comes from the server's owner, as the API has it (`skills.manage` is unscoped).
+  self_change_skill: "server-owner",
   self_change_setting: "admin",
   // Its memory, which its other conversations read.
   memory_remember: "admin",
@@ -98,6 +102,8 @@ export const GUEST_TOOL_NEEDS: Readonly<Record<string, GuestToolNeed>> = {
     "ui_show",
     "location_ask",
     "app_connect",
+    // It writes nothing, and only the server's owner sees it (skill-offer-mcp.mts).
+    SKILL_OFFER,
     "chat_name_set",
     "room_discussion_open",
     "room_discussion_resolve",

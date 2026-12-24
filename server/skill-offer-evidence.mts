@@ -1,0 +1,161 @@
+// Where an offered skill came from (skill-offers.mts), worked out from T3's own record of the bot's conversations and never from the
+// bot's words: which conversation the offer was made in, whether the ones it names are the bot's and hold that many requests, and
+// what they read from outside. The judge is the memory review's (memory-evidence.mts), but over all a conversation ever read, as a
+// skill gathers what several of them taught. What can't be told is said (`unknown`), never passed over.
+import { OFFER_LIMITS, type OfferOutside, type SkillOffer } from "../shared/skill-offers.mts";
+import {
+  isBotCall,
+  itemsOf,
+  readThreadContext,
+  threadReadBy,
+  type OutsideSource,
+  type Projection,
+} from "./memory-evidence.mts";
+import { unquiet } from "../shared/prompt-words.mts";
+import { isGuest, readAuthor } from "./room-author.mts";
+import { SKILL_OFFER } from "./guest-turn-tools.mts";
+
+type Item = Record<string, any>;
+export type OfferRoom = {
+  id: string;
+  name?: string;
+  parentId?: string | null;
+  members: ReadonlyArray<{ slug: string; threadId?: string | null }>;
+  formerMembers?: ReadonlyArray<{ slug: string; threadId?: string | null }>;
+  privateChat?: unknown;
+  /** Who wrote the messages the room no longer has. Missing: a room from before this was kept. */
+  spokeBefore?: readonly unknown[];
+  turns: ReadonlyArray<{ author?: unknown; fromKey?: string; status?: string }>;
+};
+
+export type OfferFound = Pick<SkillOffer, "sources" | "outside" | "place" | "since">;
+/** `private`: a person's private chat is in it, whose words are nobody else's. */
+export type OfferLook = OfferFound | { refuse: "private" | "not-yours" | "too-few" };
+
+const LIVE = new Set(["running", "pending", "inProgress", "in_progress", "waiting", ""]);
+const MAX_OUTSIDE = 6;
+/** A title as the bot meant it: what it copied from its prompt may carry marks there (prompt-words.mts). */
+const said = (title: unknown) => unquiet(typeof title === "string" ? title : "").trim();
+
+export function createOfferEvidence({
+  threadsNow,
+  projection,
+  ownerOf,
+  rooms,
+  readers,
+  flags = async () => ({}),
+  botDirOf = async () => null,
+}: {
+  /** The bot's own conversations that run now, or finished a moment ago. */
+  threadsNow: (slug: string) => Promise<{ id: string; title?: string | null }[]>;
+  projection: (threadId: string) => Promise<Projection | null>;
+  ownerOf: (threadId: string) => Promise<string | null>;
+  /** Every room and private chat. */
+  rooms: () => Promise<readonly OfferRoom[]>;
+  /** The people who may read a room; null when that can't be told. */
+  readers: (room: OfferRoom) => Promise<readonly unknown[] | null>;
+  /** What the memory's ledger remembers a conversation read, past what T3 still returns. */
+  flags?: (slug: string) => Promise<Record<string, { outside?: OutsideSource[] }>>;
+  botDirOf?: (slug: string) => Promise<string | null>;
+}) {
+  const read = (id: string) => projection(id).catch(() => null);
+
+  return async function look(
+    slug: string,
+    wanted: { title: string; threadId: string; conversations: readonly string[]; times: number },
+  ): Promise<OfferLook> {
+    const held = new Map<string, Promise<Projection | null>>();
+    const projectionOf = (id: string) => {
+      const found = held.get(id) ?? read(id);
+      held.set(id, found);
+      return found;
+    };
+    // The conversation T3 recorded this very call in; a call still running beats an older one with the same words.
+    const calls: { id: string; running: boolean }[] = [];
+    for (const thread of (await threadsNow(slug).catch(() => [])).slice(0, 8)) {
+      const found = await projectionOf(thread.id);
+      for (const item of found ? itemsOf(found) : [])
+        if (isBotCall(item, SKILL_OFFER, (input) => said(input?.title) === said(wanted.title)))
+          calls.push({ id: thread.id, running: LIVE.has(String(item.status ?? "")) });
+    }
+    const running = [...new Set(calls.filter((call) => call.running).map((call) => call.id))];
+    const recorded = running.length ? (running.length === 1 ? running[0]! : null) : (calls.at(-1)?.id ?? null);
+    const threadId = recorded ?? wanted.threadId;
+
+    const all = await rooms();
+    const roomOf = (id: string) =>
+      all.find((room) => [...room.members, ...(room.formerMembers ?? [])].some((one) => one.threadId === id)) ?? null;
+    const ids = [...new Set([...wanted.conversations, threadId])].slice(0, OFFER_LIMITS.conversations);
+    if (ids.some((id) => roomOf(id)?.privateChat)) return { refuse: "private" };
+    // Not placed for sure while the bot answers a private chat: it may be from there.
+    const answering = all.some(
+      (room) =>
+        room.privateChat &&
+        room.members.some((one) => one.slug === slug) &&
+        room.turns.some((turn) => turn.status === "running"),
+    );
+    if (!recorded && answering) return { refuse: "private" };
+    for (const id of ids) if ((await ownerOf(id).catch(() => null)) !== slug) return { refuse: "not-yours" };
+
+    const botDir = await botDirOf(slug).catch(() => null);
+    const remembered = await flags(slug).catch(() => ({}) as Record<string, { outside?: OutsideSource[] }>);
+    const outside: OfferOutside[] = recorded ? [] : [{ kind: "unknown", label: "" }];
+    const sources: SkillOffer["sources"] = [];
+    const asked: string[] = [];
+    let times = 0;
+    for (const id of ids) {
+      const found = await projectionOf(id);
+      const room = roomOf(id);
+      const title = room?.name ?? found?.thread?.title;
+      sources.push({ threadId: id, title: String(title ?? "").slice(0, 120) });
+      outside.push(...(remembered[id]?.outside ?? []).map(({ outside: kind, label }) => ({ kind, label })));
+      const context = found
+        ? readThreadContext(found, {
+            whole: true,
+            context: { botDir },
+            // Opening one of these conversations again is how the bot wrote the offer: each is judged by itself.
+            skip: (item) => ids.includes(threadReadBy(item) ?? ""),
+          })
+        : null;
+      if (!found || !context) {
+        outside.push({ kind: "unknown", label: "" });
+        continue;
+      }
+      outside.push(...context.outside.map(({ outside: kind, label }) => ({ kind, label })));
+      const messages = itemsOf(found).filter((item: Item) => item.type === "user_message" && !item.senderThreadId);
+      times += messages.length;
+      const last = messages.at(-1);
+      const at = String(last?.startedAt ?? last?.createdAt ?? last?.updatedAt ?? "");
+      if (at) asked.push(at);
+      if (room && (await othersSpoke(room))) outside.push({ kind: "person", label: "" });
+    }
+    if (times < wanted.times) return { refuse: "too-few" };
+
+    const place = roomOf(threadId);
+    const mayRead = place ? await readers(place).catch(() => null) : [];
+    return {
+      sources,
+      outside: distinct(outside),
+      place: { threadId, roomId: place?.id ?? null, people: Boolean(place) && mayRead?.length !== 0 },
+      since: asked.length === ids.length && ids.length >= wanted.times ? (asked.toSorted()[0] ?? null) : null,
+    };
+
+    /** Whether somebody besides the owner wrote in this room; one that can't say, and that people read, counts as yes. */
+    async function othersSpoke(room: OfferRoom) {
+      if (room.turns.some((turn) => turn.fromKey || (readAuthor(turn.author) && isGuest(readAuthor(turn.author)))))
+        return true;
+      if (room.spokeBefore) return room.spokeBefore.some((author) => isGuest(readAuthor(author)));
+      return (await readers(room).catch(() => null))?.length !== 0;
+    }
+  };
+
+  /** One line for each thing it came from, what is known before what isn't. */
+  function distinct(found: OfferOutside[]): OfferOutside[] {
+    const seen = new Map<string, OfferOutside>();
+    for (const one of found) seen.set(`${one.kind}|${one.label}`, one);
+    const known = [...seen.values()].filter((one) => one.kind !== "unknown" && one.kind !== "other");
+    const rest = [...seen.values()].filter((one) => !known.includes(one));
+    return [...known, ...rest].slice(0, MAX_OUTSIDE);
+  }
+}
+export type OfferEvidence = ReturnType<typeof createOfferEvidence>;

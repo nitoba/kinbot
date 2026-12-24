@@ -516,6 +516,9 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/profile-connections", "owner"],
   ["/api/profiles", "owner"],
   ["/api/settings", "owner"],
+  ["/api/skill-offers", "owner"], // what a bot offers to learn is the server owner's alone, whoever manages the bot
+  ["/api/skill-offers/settings", "owner"],
+  [/^\/api\/skill-offers\/([0-9a-f-]{36})(?:\/(accept|decline|reopen|undo))?$/u, "owner"],
   ["/api/system", "owner"],
   ["/api/system/auto-update", "owner"],
   ["/api/system/update", "owner"],

@@ -258,6 +258,7 @@ test("a project inside a repo excludes its own paths; tracked files are refused 
   const patterns = excludePatterns(entryFor(sub, "app", { git: info, files }));
   assert.ok(patterns.includes("/packages/app/.bot/"));
   assert.ok(patterns.includes("/packages/app/CLAUDE.local.md"));
+  assert.ok(patterns.includes("/packages/app/.claude/.settings.local.json.*.tmp"), "nor what is written beside one");
   assert.ok(!patterns.some((p) => p.endsWith(".mcp.json")), "a tracked file is not hidden from git");
 
   await writeFile(path.join(dir, "CLAUDE.local.md"), "tracked by this repo\n");
@@ -293,6 +294,31 @@ test("the exclude block is replaced in place and removed without touching other 
   const { removeExcludeBlock } = await import("./adopted-bots.mts");
   await removeExcludeBlock(dir, "a");
   assert.equal(await readFile(file, "utf8"), "# git ls-files --others --exclude-from=.git/info/exclude\n*.swp\n");
+});
+
+test("git status never sees a file being written, in a project from before that line too", async (t) => {
+  const dir = await repo(t);
+  const info = (await gitRepo(dir))!;
+  const { files } = await planAdoption(dir, info);
+  const entry = entryFor(dir, "a", { git: info, files });
+  const patterns = excludePatterns(entry);
+  const file = path.join(dir, ".git", "info", "exclude");
+  const refresh = () => writeExcludeBlock(dir, "a", patterns, { only: true });
+  await refresh();
+  assert.doesNotMatch(await readFile(file, "utf8").catch(() => ""), /kinbot:a/, "one the person took out stays out");
+  await writeExcludeBlock(
+    dir,
+    "a",
+    patterns.filter((one) => !one.endsWith(".tmp")),
+  );
+  await refresh();
+  const text = await readFile(file, "utf8");
+  await refresh();
+  assert.equal(await readFile(file, "utf8"), text);
+  await mkdir(path.join(dir, ".claude"), { recursive: true });
+  for (const name of [".claude/.settings.local.json", ".CLAUDE.local.md", "..mcp.json"])
+    await writeFile(path.join(dir, `${name}.5f0c.tmp`), "x");
+  assert.equal(git(dir, "status", "--porcelain").toString().trim(), "");
 });
 
 // planAdoption refuses a .bot already there, but one planted before the first files are written (or a

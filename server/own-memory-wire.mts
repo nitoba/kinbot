@@ -58,6 +58,20 @@ export function createMemorySide({
   };
 }
 
+/**
+ * T3's routines that post to a conversation, of one project. `listed`: the list as T3 last sent it, null while it hasn't yet, which isn't
+ * having none: then T3 is asked, and this fails when it doesn't answer.
+ */
+export function routinesFrom<T extends { id: string; projectId?: string | null; threadId?: string | null }>(
+  listed: () => readonly T[] | null,
+  ask: () => Promise<readonly T[]>,
+) {
+  return async (projectId: string | null): Promise<{ id: string; threadId: string }[]> =>
+    (listed() ?? (await ask())).flatMap((task) =>
+      task.projectId === projectId && task.threadId ? [{ id: task.id, threadId: task.threadId }] : [],
+    );
+}
+
 export type OwnMemoryWorld = {
   /** Every bot in the bots' folder on this computer. */
   bots: () => Promise<{ slug: string; projectId?: string | null }[]>;
@@ -99,9 +113,9 @@ export function createOwnMemoryWire({
   const noStore = { "cache-control": "no-store" };
   const failed = new Set<string>();
 
-  async function part(slug: string, who: readonly string[]) {
+  async function part(slug: string, who: readonly string[], again = false) {
     try {
-      await own.separate(slug, who);
+      await own.separate(slug, who, { again });
       failed.delete(slug);
     } catch (error) {
       failed.add(slug);
@@ -222,7 +236,7 @@ export function createOwnMemoryWire({
       if (what === "split") {
         if (body.do === "seen") await own.patch(slug, { card: false });
         else if (body.do === "keep") await own.patch(slug, { keep: true });
-        else if (body.do === "again") await part(slug, []);
+        else if (body.do === "again") await part(slug, [], true);
         else if (body.do === "join") {
           const readers = await world.readers(slug);
           // Put together, everything the bot knows is in every conversation it has.

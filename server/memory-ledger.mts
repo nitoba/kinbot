@@ -1090,10 +1090,14 @@ export function createMemoryLedger({
      * blocks it judged; `note` keeps what was ever saved, a line the bot moved into a note included. Null while there is no ledger
      * yet: the first tick takes the whole file as it is, so that is what may be read.
      */
-    judge: async (bot: LedgerBot): Promise<{ main: Judge; note: Judge } | null> => {
+    judge: async (
+      bot: LedgerBot,
+      /** `whole`: also what isn't said to be common, for the owner while the parts wait to be made. */
+      { whole = false }: { whole?: boolean } = {},
+    ): Promise<{ main: Judge; note: Judge } | null> => {
       const ledger = await readLedger(bot.slug);
       if (!ledger) return null;
-      const two = apart(bot.slug);
+      const two = !whole && apart(bot.slug);
       const entries = two ? ledger.entries.filter((entry) => entry.common) : ledger.entries;
       const blocks = new Set(ledger.blocks ?? memoryBlocks(await readIfExists(memoryFilePath(bot.botDir, "", "bot"))));
       const keys = (statuses: MemoryEntry["status"][]) =>

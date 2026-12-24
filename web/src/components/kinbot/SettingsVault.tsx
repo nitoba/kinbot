@@ -377,7 +377,7 @@ export function VaultSection() {
                         {item.username || item.domain || t("vault.noUsername")}
                       </span>
                       {item.earlier && (
-                        <span className="block truncate text-warn-text md:hidden">{changedBy(item.earlier)}</span>
+                        <span className="block truncate text-warn-text md:hidden">{t("vaultEarlier.short")}</span>
                       )}
                     </>
                   }

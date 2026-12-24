@@ -128,6 +128,7 @@ export const EN_ROLE_PAGES = {
   "vaultEarlier.keep": "Keep the new one",
   "vaultEarlier.isBack": "The earlier login is back",
   "vaultEarlier.kept": "Kept the new one",
+  "vaultEarlier.short": "Changed",
   "vaultEarlier.chip": "Changed by {name}",
   "roleVault.sub": "The logins the bots you reach use. You see a password only if you typed it.",
   "roleVault.add": "Add login",

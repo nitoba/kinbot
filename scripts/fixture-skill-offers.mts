@@ -8,6 +8,7 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { skillFile, type SkillOffer, type SkillText } from "../shared/skill-offers.mts";
+import { shortDiff } from "../server/self-changes.mts";
 import { offerHash } from "../server/skill-offers.mts";
 import type { FixtureThread } from "./fixture-scenarios.mts";
 
@@ -53,7 +54,7 @@ type Seeded = {
   text: SkillText;
   gist: string;
   from: string[];
-  extra?: Partial<SkillOffer>;
+  extra?: Partial<SkillOffer> & { change?: typeof HOW };
 };
 const OFFERS: Seeded[] = [
   {
@@ -129,6 +130,12 @@ const OFFERS: Seeded[] = [
   },
 ];
 
+/** Finanças's instructions, and what it would make of them. */
+const HOW = {
+  before: "Responda com todos os detalhes.\nUse a tabela de preços de 2025.",
+  after:
+    "Responda em até 5 linhas, começando pelo que precisa de decisão.\nUse a tabela de preços de 2026.\nQuando um preço não estiver na tabela, pergunte antes de responder.",
+};
 /** Two more, of what the owner asked for: one drawn from the bot's diary, and a change to its own instructions. */
 const ASKED: Seeded[] = [
   {
@@ -159,15 +166,8 @@ const ASKED: Seeded[] = [
     from: [],
     extra: {
       times: 1,
-      instructions: {
-        diff: [
-          { op: "-", text: "Responda com todos os detalhes." },
-          { op: "+", text: "Responda em até 5 linhas, começando pelo que precisa de decisão." },
-          { op: "-", text: "Use a tabela de preços de 2025." },
-          { op: "+", text: "Use a tabela de preços de 2026." },
-          { op: "+", text: "Quando um preço não estiver na tabela, pergunte antes de responder." },
-        ],
-      },
+      instructions: { diff: shortDiff(HOW.before, HOW.after, Number.POSITIVE_INFINITY).diff },
+      change: HOW,
     },
   },
 ];
@@ -213,6 +213,7 @@ export async function seedSkillOffers(root: string, keysDir: string) {
     `${JSON.stringify({ version: 1, offers: [...OFFERS, ...ASKED].map(record), off: ["servidor"] })}\n`,
     { mode: 0o600 },
   );
+  await writeFile(path.join(root, "bots", "financas", "AGENTS.md"), `${HOW.before}\n`);
   const put = async (slug: string, name: string, text: string) => {
     for (const folder of [".claude/skills", ".agents/skills"]) {
       const dir = path.join(root, "bots", slug, folder, name);

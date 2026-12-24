@@ -123,7 +123,7 @@ export type OfferRefusal =
   | { reason: "ask"; declined: { id: string; title: string; when: string }[] };
 
 /** An offer as the file should hold it; anything else in it is left out. */
-const valid = (one: SkillOffer | null) =>
+const valid = (one: Kept | null) =>
   Boolean(
     one &&
     typeof one.id === "string" &&
@@ -133,7 +133,9 @@ const valid = (one: SkillOffer | null) =>
     Array.isArray(one.text?.steps) &&
     Array.isArray(one.sources) &&
     Array.isArray(one.outside) &&
-    Array.isArray(one.learned),
+    Array.isArray(one.learned) &&
+    // One without its texts can't be said yes to, and is no skill either.
+    Boolean(one.instructions) === (typeof one.change?.before === "string" && typeof one.change.after === "string"),
   );
 const workOf = (offer: Pick<SkillOffer, "text" | "gist">): Work => ({
   title: offer.text.title,

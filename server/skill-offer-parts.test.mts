@@ -92,20 +92,22 @@ async function setup() {
       ? { read: async () => instructions.text, write: async (value) => void (instructions.text = value ?? "") }
       : skillSubject(at.workspaceRoot, change.target);
   let talks = false;
-  const offers = createSkillOffers({
-    file: path.join(keys, "skill-offers.json"),
-    skills: createOfferSkills({
-      bot: async (slug) => ({ slug, workspaceRoot: botDir }),
-      changes,
-      subjectOf,
-      records: { get: async () => ({}) },
-    }),
-    botsFor: async () => [{ slug: "atlas", name: "Atlas", remote: false }],
-    heardBy: parts.heardBy,
-    mask: (value) => value.replaceAll("hunter2", "•"),
-    words: (_offer, title) => ({ summary: title, detail: "" }),
-    now: () => Date.now() + ahead,
-  });
+  const make = () =>
+    createSkillOffers({
+      file: path.join(keys, "skill-offers.json"),
+      skills: createOfferSkills({
+        bot: async (slug) => ({ slug, workspaceRoot: botDir }),
+        changes,
+        subjectOf,
+        records: { get: async () => ({}) },
+      }),
+      botsFor: async () => [{ slug: "atlas", name: "Atlas", remote: false }],
+      heardBy: parts.heardBy,
+      mask: (value) => value.replaceAll("hunter2", "•"),
+      words: (_offer, title) => ({ summary: title, detail: "" }),
+      now: () => Date.now() + ahead,
+    });
+  const offers = make();
   /** What the bot read in the conversation it offers in. */
   let items: object[] = [];
   let user: object = {};
@@ -171,6 +173,7 @@ async function setup() {
   return {
     own,
     offers,
+    reopened: make,
     offer,
     parts,
     change,
@@ -336,6 +339,7 @@ test("new instructions wait for a yes to every line, are written once, and Undo 
     ["unknown"],
   );
   await assert.rejects(s.offers.accept(card.id, { hash: card.hash }), { code: "heard" });
+  assert.equal((await s.reopened().list()).offers.length, 1, "it is there after a restart");
   const yes = { hash: card.hash, heard: ["atlas"] };
   s.instructions.text = "Changed by the owner.";
   await assert.rejects(s.offers.accept(card.id, yes), { code: "instructions" });

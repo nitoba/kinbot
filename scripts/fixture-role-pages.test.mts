@@ -121,6 +121,19 @@ test(
       await give((all) => (all.org.usage = true));
       await shut(`${O}/bots`);
       assert.equal((await ana.put("/api/bots/alpha", { label: "x" })).status, 404);
+
+      // ---------- connectors ----------
+      await shut(`${O}/connectors`);
+      await give((all) => (all.org.connectors = true));
+      // The first organization's bots use the server owner's own Executor: nobody else is told what is in it, nor changes it.
+      assert.deepEqual((await ana.get(`${O}/connectors`)).body, { state: "shared", apps: [], bots: [], moreBots: 0 });
+      const inOrg = { "x-kinbot-organization": seeded.org };
+      for (const route of ["/api/executor", "/api/executor/catalog", "/api/executor/apps/gmail"])
+        assert.equal((await ana.get(route, inOrg)).status, 404, route);
+      for (const route of ["/api/connectors/executor-bots", "/api/mcp", "/api/executor/settings"])
+        assert.equal((await ana.get(route, inOrg)).status, 404, route);
+      await give((all) => (all.org.usage = true));
+      await shut(`${O}/connectors`);
     } finally {
       await fixture.close();
     }

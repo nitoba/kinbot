@@ -75,4 +75,30 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleBots.danger": "Apagar",
   "roleBots.delete": "Apagar {bot}",
   "roleBots.deleteText": "As conversas, a memória e as rotinas dele vão junto, também as do dono do servidor.",
+
+  // ---------- connectors ----------
+  "roleConnectors.sub":
+    "Os apps que os bots desta organização usam. Os logins ficam no próprio app: os bots nunca veem uma senha.",
+  "roleConnectors.loading": "Lendo os apps",
+  "roleConnectors.shared.title": "Estes apps são do dono do servidor",
+  "roleConnectors.shared.text":
+    "Os bots desta organização usam os apps do próprio dono do servidor, então só ele muda. Ele pode dar à organização os dela.",
+  "roleConnectors.off.title": "Ainda não há com que conectar apps",
+  "roleConnectors.off.text": "O dono do servidor prepara isso para a organização. Depois, você conecta os apps aqui.",
+  "roleConnectors.silent.title": "Os apps não responderam",
+  "roleConnectors.silent.text": "Nada foi mudado. Tente de novo daqui a pouco.",
+  "roleConnectors.empty.title": "Nenhum app conectado ainda",
+  "roleConnectors.empty.text":
+    "Conecte o primeiro: você entra nele, e os bots perguntam antes de enviar, pagar ou apagar.",
+  "roleConnectors.connect": "Conectar um app",
+  "roleConnectors.apps": "Apps",
+  "roleConnectors.again": "Entrar de novo",
+  "roleConnectors.noAccount": "Sem login",
+  "roleConnectors.noSignIn": "Funciona sem login",
+  "roleConnectors.unknown": "Não respondeu agora",
+  "roleConnectors.open": "Abrir {app}",
+  "roleConnectors.bots": "Quem usa",
+  "roleConnectors.more":
+    "{count, plural, one {E mais # bot que seu cargo não alcança.} other {E mais # bots que seu cargo não alcança.}}",
+  "roleConnectors.noBots": "Nenhum bot que você alcança usa.",
 };

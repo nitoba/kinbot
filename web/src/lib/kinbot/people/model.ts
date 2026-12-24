@@ -131,6 +131,7 @@ export function personSettingsSections(of: Role | Permissions | null | undefined
     "account",
     "appearance",
     ...(permissions?.bots.manage ? (["bots"] as const) : []),
+    ...(permissions?.org.connectors ? (["connectors"] as const) : []),
     ...(permissions?.org.people ? (["people", "roles"] as const) : []),
     ...(permissions?.org.usage ? (["team-usage"] as const) : []),
     ...(permissions?.org.log ? (["log"] as const) : []),

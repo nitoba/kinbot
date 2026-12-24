@@ -37,6 +37,7 @@ import {
   type ExecutorStatus,
 } from "../lib/executor";
 import { ModalFooter } from "./kinbot/ModalFooter"; // The shared dialog footer
+import { useServerOwnerOnly } from "../lib/kinbot/people/serverOwnerOnly";
 import { foldIncludes } from "../../../shared/fold.mts";
 
 type View =
@@ -69,25 +70,33 @@ export function ConnectApps({
   onClose = () => openDialog(null),
   onBack,
   initialUrl,
-}: { onClose?: () => void; onBack?: () => void; initialUrl?: string } = {}) {
+  initialApp,
+}: {
+  onClose?: () => void;
+  onBack?: () => void;
+  initialUrl?: string;
+  /** Opens straight on this app, by its id. */
+  initialApp?: string;
+} = {}) {
+  // (custom roles) Somebody whose role manages the apps: no skills and no choice of bots, which are the server owner's.
+  const role = useServerOwnerOnly();
   const bot = useApp((s) => (s.selected ? s.bots[s.selected] : null));
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skills, setSkills] = useState<ProviderSkill[]>([]);
-  useEffect(
-    () =>
-      watchProviderData(
-        (value) => {
-          try {
-            setSkills(parseSkills(value, bot?.workspaceRoot ?? null));
-          } catch {
-            setSkills([]);
-          }
-        },
-        () => setSkills([]),
-        bot?.mainThreadId ?? null,
-      ),
-    [bot?.workspaceRoot, bot?.mainThreadId],
-  );
+  useEffect(() => {
+    if (role) return;
+    return watchProviderData(
+      (value) => {
+        try {
+          setSkills(parseSkills(value, bot?.workspaceRoot ?? null));
+        } catch {
+          setSkills([]);
+        }
+      },
+      () => setSkills([]),
+      bot?.mainThreadId ?? null,
+    );
+  }, [bot?.workspaceRoot, bot?.mainThreadId, role]);
   const [status, setStatus] = useState<ExecutorStatus | null>(null);
   const [statusError, setStatusError] = useState("");
   const [statusPending, setStatusPending] = useState(true);
@@ -112,7 +121,7 @@ export function ConnectApps({
   const [busy, setBusy] = useState<string | null>(null);
   /** The app a sign-in just connected: its card lights up once when the list comes back. */
   const [fresh, setFresh] = useState<string | null>(null);
-  const executorBots = useExecutorBots(Boolean(status?.hasToken));
+  const executorBots = useExecutorBots(!role && Boolean(status?.hasToken));
   const alive = useRef(true),
     generation = useRef(0),
     operation = useRef<symbol | null>(null),
@@ -210,6 +219,15 @@ export function ConnectApps({
     );
   };
   const loadLink = () => {
+    if (initialApp)
+      return void perform(
+        "resolve",
+        () => executorApi.app(initialApp),
+        (app) => {
+          publishApp(app);
+          setView({ kind: "app", app });
+        },
+      );
     if (!initialUrl) return;
     void perform(
       "resolve",
@@ -243,7 +261,7 @@ export function ConnectApps({
   useEffect(() => {
     navigate({ kind: "list" });
     loadLink();
-  }, [initialUrl]);
+  }, [initialUrl, initialApp]);
 
   useEffect(() => {
     if (!status?.hasToken) return;
@@ -375,7 +393,7 @@ export function ConnectApps({
   const retry = () => {
     if (view.kind === "app") showApp(view.app);
     else if (view.kind === "connection") void checkConnection(view);
-    else if (initialUrl) loadLink();
+    else if (initialUrl || initialApp) loadLink();
     else retryList();
   };
   const installed = (status?.connections ?? []).filter((app) => foldIncludes(app.name, query));

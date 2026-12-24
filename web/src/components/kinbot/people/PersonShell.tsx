@@ -41,6 +41,7 @@ import { PersonRoom } from "./PersonRoom";
 import { PrivateChat } from "./PrivateChat";
 import { isPrivateId } from "../../../lib/kinbot/people/privateChats";
 import { PersonSidebar } from "./PersonSidebar";
+import { RoleConnectorsSection } from "./RoleConnectors";
 import { RoleBotsSection } from "./RoleBots";
 import { RightGone, RoleRoutinesPage } from "./RolePages";
 
@@ -174,7 +175,10 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
 
 const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection, settingsBot: null });
 /** A section as a person has it: the same name, said for what their role does there. */
-const PERSON_SUBTITLE: Partial<Record<SectionId, MessageKey>> = { bots: "roleBots.sub" };
+const PERSON_SUBTITLE: Partial<Record<SectionId, MessageKey>> = {
+  bots: "roleBots.sub",
+  connectors: "roleConnectors.sub",
+};
 
 const PERSON_SECTIONS = (membership: ReturnType<typeof useMembership>) =>
   personSettingsSections(membership && permissionsOf(membership)).flatMap(
@@ -186,6 +190,7 @@ function SectionView({ id, narrow }: { id: SectionId; narrow: boolean }) {
   if (id === "people") return <PeopleSection />;
   if (id === "roles") return <RolesSection />;
   if (id === "bots") return <RoleBotsSection />;
+  if (id === "connectors") return <RoleConnectorsSection />;
   if (id === "team-usage") return <TeamUsageSection />;
   if (id === "log") return <OrgLogSection />;
   return <PersonAppearance />;

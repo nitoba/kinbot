@@ -361,7 +361,7 @@ function kept(
   if (before.type !== "login") return after;
   if (!by) {
     const { last: _last, ...rest } = after;
-    if (typed) delete rest.earlier;
+    if (typed && after.password !== before.password) delete rest.earlier;
     return rest as VaultItem;
   }
   const next = { ...after, last: by };
@@ -533,12 +533,19 @@ export function createVault({
     },
     /** (custom roles) The person who made an item; null when nobody invited did. */
     madeBy: async (id: string): Promise<string | null> => (await find(id))?.made ?? null,
-    /** The logins somebody changed over another's words, by id: when, and who. */
-    async earlier(): Promise<Map<string, { at: string; by: string }>> {
+    /** The logins somebody changed over another's words, by id: when, who, and whose they were (null: the server owner's). */
+    async earlier(): Promise<Map<string, { at: string; by: string; whose: string | null }>> {
       await settled();
       return new Map(
         (await load()).flatMap((item) =>
-          item.earlier ? [[item.id, { at: item.earlier.at, by: item.earlier.by }] as const] : [],
+          item.earlier
+            ? [
+                [
+                  item.id,
+                  { at: item.earlier.at, by: item.earlier.by, whose: earlierOf(item, key!)?.last ?? null },
+                ] as const,
+              ]
+            : [],
         ),
       );
     },

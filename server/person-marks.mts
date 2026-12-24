@@ -7,11 +7,12 @@
 //   that is refused, cut or crossed by another leaves the words somebody's, never the owner's.
 // - A bot's access level: the one the owner had set, which is the least a person may have it ask. In doubt, the one it has now.
 //
-// Marks that can't be read now, or were damaged and lost, count for every word there is: until the owner writes over it, it is somebody's.
+// Where marks can't be read now, or were damaged and lost, every word is somebody's until the owner saves it, the same words included.
+// Unless nobody else ever had an account here (`alone`): then whatever nobody can tell of is the owner's.
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import type { AccessLevel } from "../shared/access-level.mts";
-import { setAside } from "./set-aside.mts";
+import { lastSetAside, setAside } from "./set-aside.mts";
 import { replaceFile } from "./safe-write.mts";
 
 type Level = AccessLevel | null;
@@ -35,9 +36,12 @@ const unable = () =>
 
 export function createPersonMarks({
   file,
+  alone = () => false,
   log = (line) => console.warn(line),
 }: {
   file: string;
+  /** Whether nobody but the server's owner ever had an account here. */
+  alone?: () => boolean;
   log?: (line: string) => void;
 }) {
   let state: State = { version: 1, words: {}, levels: {} };
@@ -53,12 +57,19 @@ export function createPersonMarks({
     } catch (error) {
       const { code, message } = error as NodeJS.ErrnoException;
       unread = code !== undefined && code !== "ENOENT";
-      if (unread && !said) log(`person marks: couldn't be read (${message})`);
+      if (code === undefined)
+        try {
+          log(`person marks: ${message}; kept as ${setAside(file)}, and a new one started`);
+        } catch (kept) {
+          unread = true;
+          if (!said) log(`person marks: ${message}; and not set aside (${(kept as Error).message})`);
+        }
+      else if (unread && !said) log(`person marks: couldn't be read (${message})`);
       said = unread;
-      if (code !== undefined) return;
-      log(`person marks: ${message}; kept as ${setAside(file)}, and a new one started`);
+      // Only the damaged copy is there: the new file was never written, and what the marks said is no less lost.
+      if (unread || lastSetAside(file) === null) return;
       state = { version: 1, words: {}, levels: {}, lost: true };
-      void save().catch((failed: Error) => log(`person marks: ${failed.message}`));
+      void quietly(save());
     }
   }
   /** Whether the marks are there: read again when they couldn't be. */
@@ -76,7 +87,25 @@ export function createPersonMarks({
       });
     return writes;
   }
+  const quietly = (work: Promise<unknown>) =>
+    work.then(
+      () => {},
+      (error: Error) => log(`person marks: ${error.message}`),
+    );
   read();
+  /** What can't be told is the owner's while nobody else could have written it, and stays so once somebody comes. */
+  function knowAlone() {
+    const unknown = Object.entries(state.words).filter(([, words]) => words.some(({ by }) => by === SOMEBODY));
+    if (unread || !(state.lost || unknown.length) || !alone()) return;
+    delete state.lost;
+    for (const [what, words] of unknown) {
+      const rest = words.filter(({ by }) => by !== SOMEBODY);
+      if (rest.length) state.words[what] = rest;
+      else delete state.words[what];
+    }
+    void quietly(save());
+  }
+  knowAlone();
 
   const add = (what: string, word: Word) => {
     state.words[what] = [...(state.words[what] ?? []).filter(({ text }) => text !== word.text), word];
@@ -84,7 +113,8 @@ export function createPersonMarks({
   /** Who wrote the words that are there now; null: the server's owner. */
   const writer = (what: string, now: string): string | null => {
     if (!flat(now)) return null;
-    if (!ready()) return SOMEBODY;
+    if (!ready()) return alone() ? null : SOMEBODY;
+    knowAlone();
     const marks = (state.words[what] ?? []).filter(({ text }) => text === flat(now));
     return marks.find(({ by }) => by !== null)?.by ?? (state.lost && !marks.length ? SOMEBODY : null);
   };
@@ -92,16 +122,14 @@ export function createPersonMarks({
   const saving = new Set<Word>();
   /** How many changes of each bot's level aren't over. */
   const changing = new Map<string, number>();
-  const quietly = (work: Promise<unknown>) =>
-    work.then(
-      () => {},
-      (error: Error) => log(`person marks: ${error.message}`),
-    );
+  /** How many saves of each word are over. */
+  const over = new Map<string, number>();
 
   /**
    * Saves words (`save`), `by` a person or, null, the server's owner. `current` reads what is saved now, null when it can't be told.
    * `what`: `bot:<slug>:label`, `room:<id>:name`; `was`: the words there when the save was asked for. The same words again change
-   * nothing of whose they are, but a person's are marked all the same: somebody may write others before these land.
+   * nothing of whose they are, but a person's are marked all the same: somebody may write others before these land. Only where nobody can
+   * tell whose they are does the owner, saving them, make them theirs.
    */
   async function writing<T>(
     words: readonly { what: string; text: string; was: string }[],
@@ -110,27 +138,40 @@ export function createPersonMarks({
     work: () => Promise<T>,
   ): Promise<T> {
     const mine = words.flatMap(({ what, text, was }) => {
-      const whose = flat(text) === flat(was) ? writer(what, was) : by;
-      return flat(text) === flat(was) && (by === null || whose === null)
-        ? []
-        : [{ what, word: { text: flat(text), by: whose } }];
+      const same = flat(text) === flat(was);
+      const known = same ? writer(what, was) : by;
+      if (same && known === null) return [];
+      return [{ what, word: { text: flat(text), by: by === null && known === SOMEBODY ? null : known } }];
     });
     if (!mine.length) return work();
-    if (by !== null) {
-      if (!ready()) throw unable();
-      for (const { what, word } of mine) {
-        saving.add(word);
-        add(what, word);
-      }
-    }
+    if (by !== null && !ready()) throw unable();
+    if (ready())
+      for (const { what, word } of mine)
+        if (word.by !== null) {
+          saving.add(word);
+          add(what, word);
+        }
     const settle = async (saved: boolean) => {
-      for (const { word } of mine) saving.delete(word);
+      for (const { what, word } of mine) {
+        saving.delete(word);
+        over.set(what, (over.get(what) ?? 0) + 1);
+      }
       if (!ready()) return;
       for (const { what, word } of mine) {
-        const now = await current(what).catch(() => null);
+        let now: string | null;
+        let before: number | undefined;
+        do {
+          before = over.get(what);
+          now = await current(what).catch(() => null);
+          // Another save ended meanwhile: what was read may be from before it.
+        } while (over.get(what) !== before);
         if (now === null) continue;
-        state.words[what] = (state.words[what] ?? []).filter((one) => one.text === flat(now) || saving.has(one));
-        if (state.lost && saved && by === null && !state.words[what].some(({ text }) => text === word.text))
+        // The owner wrote these words: a mark left of them by a save that was cut says nothing any more.
+        const claimed = (one: Word) => saved && word.by === null && one.text === word.text;
+        state.words[what] = (state.words[what] ?? []).filter(
+          (one) => saving.has(one) || (one.text === flat(now) && !claimed(one)),
+        );
+        if (state.lost && saved && word.by === null && !state.words[what].some(({ text }) => text === word.text))
           add(what, word);
         if (!state.words[what].length) delete state.words[what];
       }
@@ -217,6 +258,7 @@ export function createPersonMarks({
     /** Whose the words of something being made are, before it is there: an import's, a moved profile's. */
     async made(what: string, text: string, by: string | null): Promise<void> {
       if (by === null && (!ready() || !state.lost)) return;
+      if (by === SOMEBODY && alone()) return;
       if (!ready()) throw unable();
       add(what, { text: flat(text), by });
       await save();

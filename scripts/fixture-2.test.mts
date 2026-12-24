@@ -643,7 +643,17 @@ test(
         "a new main thread",
       );
       assert.equal(status(), "");
-      assert.equal((await fixture.request(`/api/bots/${fresh.body.slug}/release`, "POST", {})).status, 200);
+      // What somebody wrote of it isn't a later bot's of the same name.
+      const { slug, name } = fresh.body;
+      const marks = path.join(fixture.root, "bots", ".botapp", "person-marks.json");
+      const words = {
+        [`bot:${slug}:name`]: [{ text: name, by: "Ana" }],
+        "bot:alpha:name": [{ text: "Alpha", by: "Ana" }],
+      };
+      await writeFile(marks, JSON.stringify({ version: 1, words, levels: {} }));
+      await fixture.restart();
+      assert.equal((await fixture.request(`/api/bots/${slug}/release`, "POST", {})).status, 200);
+      assert.deepEqual(Object.keys(JSON.parse(await readFile(marks, "utf8")).words), ["bot:alpha:name"]);
       assert.equal(status(), "");
       assert.equal(await read(".git/info/exclude"), before.exclude);
     } finally {

@@ -192,13 +192,15 @@ export async function readSnapshot({
  */
 export function renderMemoryBlock(snapshot: MemorySnapshot): string {
   if (!snapshot.shared.trim() && !snapshot.bot.trim()) return "";
+  // A line that is one of the block's own marks would end it there, for whoever reads the file by them.
+  const said = (text: string) => quietNote(text.trim()).replaceAll(/^([ \t]*)<(?=\/?memory>[ \t]*$)/gmu, "$1&lt;");
   return [
     "<memory>",
     "### Shared by all Bots",
-    quietNote(snapshot.shared.trim()) || "- (nothing saved yet)",
+    said(snapshot.shared) || "- (nothing saved yet)",
     "",
     "### This Bot (memory/MEMORY.md)",
-    quietNote(snapshot.bot.trim()) || "- (nothing saved yet)",
+    said(snapshot.bot) || "- (nothing saved yet)",
     "</memory>",
   ].join("\n");
 }

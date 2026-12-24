@@ -14,6 +14,8 @@ export type InstructionFile = {
   warnAt: number;
   maxTotalBytes: number;
   managed: boolean;
+  /** The linked computers that keep this bot's instructions and memory to themselves, by name (memoryTwo.ts). */
+  elsewhere?: string[];
 };
 
 export type InstructionSaveResult =

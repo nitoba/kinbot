@@ -12,6 +12,7 @@ import path from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import { cleanMemoryText, lineKey, type MemorySource, type OutsideKind } from "../shared/memory-review.mts";
 import { unquiet } from "../shared/prompt-words.mts";
+import { threadNotFound } from "./t3rpc.mts";
 import { programsIn } from "./room-preamble.mts";
 import { outsideOfCommand, type CommandContext } from "./memory-commands.mts";
 
@@ -372,10 +373,16 @@ export type SavedNote = { routineId: string; content: string };
 /**
  * What a conversation is on record for having saved with the bot's own tools: the lines, by what two are compared by, and the routines'
  * notes. The one proof of where a line was saved: what a ledger says of a line the bot wrote in its file is a guess
- * (`createEvidenceProvider`, `file`).
+ * (`createEvidenceProvider`, `file`). `since`: only from then on (ms), for a room that started over: its thread keeps what was said
+ * before, which nobody who came in later can read. A call with no time isn't known to be after it.
  */
-export function savedIn(projection: Projection): { lines: Set<string>; notes: SavedNote[] } {
-  const calls = itemsOf(projection);
+export function savedIn(
+  projection: Projection,
+  since: number | null = null,
+): { lines: Set<string>; notes: SavedNote[] } {
+  const calls = itemsOf(projection).filter(
+    (item) => since === null || (when(item.startedAt) || when(item.updatedAt) || when(item.createdAt)) >= since,
+  );
   return {
     lines: new Set(
       calls
@@ -389,6 +396,24 @@ export function savedIn(projection: Projection): { lines: Set<string>; notes: Sa
         content: text(toolInput(item)?.content).trim(),
       })),
   };
+}
+
+/** What T3 has on record of a conversation, asked again when it doesn't answer. Null only when T3 says there is none; throws without an answer. */
+export async function recordOf(
+  ask: () => Promise<Projection | null>,
+  { tries = 3, waitMs = 300 }: { tries?: number; waitMs?: number } = {},
+): Promise<Projection | null> {
+  for (let left = tries; ; left--) {
+    try {
+      const found = await ask();
+      if (found) return found;
+      throw new Error("T3 Code answered nothing for a conversation.");
+    } catch (error) {
+      if (threadNotFound(error)) return null;
+      if (left <= 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
 }
 
 /** True when the item writes the bot's memory file (an edit, a patch, a command that names it). */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PencilIcon, RefreshCwIcon } from "../icons";
+import { LaptopIcon, PencilIcon, RefreshCwIcon } from "../icons";
 import { Pill } from "./ui";
+import { StateCard } from "./kinbot/MemoryTwoParts";
 import { Skeleton } from "./kinbot/Shimmer";
 import { RichMarkdown } from "./RichMarkdown";
 import { KnowledgeDialog } from "./kinbot/Knowledge"; // The editor is Kinbot's "What <bot> knows" dialog (delivery 8)
@@ -211,6 +212,17 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         <p className="instructions-intro mb-4 text-[12.5px] leading-[18px] text-muted">
           {t("instructionsUi.how", { name: bot.name })}
         </p>
+
+        {!!file.elsewhere?.length && (
+          <div className="mb-4">
+            <StateCard
+              icon={LaptopIcon}
+              title={t("memTwo.elsewhere.instructions", { name: bot.name, computers: fmt.list(file.elsewhere) })}
+            >
+              {t("memTwo.elsewhere.instructions.body", { name: bot.name })}
+            </StateCard>
+          </div>
+        )}
 
         <section className="instructions-section" aria-label={t("instructionsUi.standing")}>
           {error && (

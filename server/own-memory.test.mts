@@ -48,6 +48,7 @@ function setup() {
   writeFileSync(path.join(memory, "people", "ana.txt"), "Ana's salary is 9000\n");
   const bot = { slug: "atlas", botDir };
   const record = {
+    away: false,
     lines: new Set<string>(),
     notes: [{ routineId: "scheduled-task:room", content: "Posted up to #60" }],
   };
@@ -71,7 +72,10 @@ function setup() {
       botOf: async (slug) => (slug === "atlas" ? { ...bot, name: "Atlas", folder: botDir } : null),
       isOwners: async (_slug, id) => id === "t-owner",
       isCommon: async (_slug, id) => id === "t-tidy",
-      heard: async (_slug, id) => (PEOPLES.has(id) ? record : null),
+      heard: async (_slug, id) => {
+        if (record.away) throw new Error("T3 is away");
+        return PEOPLES.has(id) ? record : null;
+      },
       routinesOf: async () => [
         { id: "scheduled-task:room", threadId: "t-room" },
         { id: "scheduled-task:own", threadId: "t-owner" },
@@ -539,6 +543,21 @@ test("a line is common only on record: what the ledger guesses of one the bot wr
   await own.separate("atlas", ["Ana"]);
   assert.doesNotMatch(s.everything(), /lawyer|divorce/);
   assert.match(s.everything(), /Invoices go to Ana/);
+});
+
+test("with no answer from T3 the split waits, and nothing is taken for the owner's on it", async () => {
+  const s = await filled();
+  const own = s.open();
+  s.record.away = true;
+  await assert.rejects(own.separate("atlas", ["Ana"]), /T3 is away/);
+  assert.equal(own.phase("atlas"), "separating", "nobody hears any of it meanwhile");
+  assert.equal(own.state("atlas")!.copy, null);
+  assert.doesNotMatch((await s.common.judge(s.bot))!.main(readFileSync(path.join(s.memory, "MEMORY.md"), "utf8")), /-/);
+  s.record.away = false;
+  const next = s.open();
+  await next.resume();
+  assert.equal(next.phase("atlas"), "separate");
+  assert.deepEqual(texts((await s.common.snapshot(s.bot)).entries), ["Invoices go to Ana by the 5th"]);
 });
 
 test("in the bot's folder a routine's note stays only as Kinbot saved it", async () => {

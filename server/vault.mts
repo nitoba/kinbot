@@ -10,6 +10,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, promises as fs, statSync } from "node:fs";
 import path from "node:path";
+import { firstRead } from "./first-read.mts";
 
 const FORMAT = "bot-vault";
 const VERSION = 1;
@@ -387,18 +388,7 @@ export function createVault({
   let items: VaultItem[] | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
-  let loading: Promise<VaultItem[]> | null = null;
-  /**
-   * Read from disk once, whoever asks at the same moment. Each reading for itself, one that began before a save and ended after it put
-   * the old list back: what was saved was gone, and from the disk too at the next save.
-   */
-  async function load(): Promise<VaultItem[]> {
-    if (items) return items;
-    return (loading ??= read().finally(() => {
-      loading = null;
-    }));
-  }
-
+  const load = firstRead(() => items, read);
   async function read(): Promise<VaultItem[]> {
     let raw: string | null = null;
     try {

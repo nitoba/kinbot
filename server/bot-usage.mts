@@ -4,6 +4,7 @@
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type UsageSource = "you" | "routine" | "bot";
@@ -234,8 +235,8 @@ const PRUNE_DAYS = 90 * 24 * 60 * 60 * 1000;
 
 export function createUsageLedger({ file, now = Date.now }: { file: string; now?: () => number }) {
   let state: UsageLedgerFile | null = null;
-  const load = async (): Promise<UsageLedgerFile> => {
-    if (state) return state;
+  const load = firstRead(() => state, readStore);
+  async function readStore(): Promise<UsageLedgerFile> {
     let raw: string | null = null;
     let saved: UsageLedgerFile | null = null;
     try {
@@ -259,7 +260,7 @@ export function createUsageLedger({ file, now = Date.now }: { file: string; now?
         ? { version: 1, since: saved.since, entries: saved.entries.filter(validEntry) }
         : { version: 1, since: new Date(now()).toISOString(), entries: [] };
     return state;
-  };
+  }
   return {
     load,
     /** Every entry the ledger holds (read-only view): spend and the caps are computed from them. */

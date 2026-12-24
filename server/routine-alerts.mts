@@ -8,6 +8,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Bot } from "./main-bot.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type RoutineAlertKind = "finished" | "failed" | "waiting";
@@ -135,8 +136,8 @@ export function createRoutinePrefs({
   let state: RoutinePrefsState | null = null;
   let writes: Promise<void> = Promise.resolve();
 
-  async function load(): Promise<RoutinePrefsState> {
-    if (state) return state;
+  const load = firstRead(() => state, readStore);
+  async function readStore(): Promise<RoutinePrefsState> {
     try {
       const parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<RoutinePrefsState>;
       if (parsed?.version !== 1 || !parsed.tasks || typeof parsed.tasks !== "object" || Array.isArray(parsed.tasks))

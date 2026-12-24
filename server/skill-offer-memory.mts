@@ -25,6 +25,8 @@ export type SaidIn = (threadId: string) => Promise<OfferOutside[]>;
 const UNKNOWN: OfferOutside = { kind: "unknown", label: "" };
 /** A path or a command that reaches the bot's memory: its folder, its main file, the file every bot shares. */
 const MEMORY_FILE = /(?:^|[\s"'=:/\\])memory(?:[/\\\s"']|$)|MEMORY\.md|shared-memory/u;
+/** The work log's page, in the bot's folder or in the owner's part (`own/log.md#2`). */
+const LOG_PAGE = /(?:memory|own)\/log\.md/u;
 const LOG_FILE = /(?:^|[\s"'=:/\\])memory[/\\]log\.md/u;
 const WRITES = new Set(["edit", "write", "multiedit", "apply_patch", "write_file", "edit_file", "notebookedit"]);
 
@@ -66,12 +68,12 @@ export function memoryRead(item: Item): MemoryRead | null {
   if (!server || /^(?:bot|kinbot)$/iu.test(server)) {
     if (name === "memory_search") {
       const raw = JSON.stringify(output ?? "");
-      return { how: "search", texts: raw.includes("memory/log.md") ? null : textsOf(output) };
+      return { how: "search", texts: LOG_PAGE.test(raw) ? null : textsOf(output) };
     }
     if (name === "memory_read")
       return {
         how: "lines",
-        texts: JSON.stringify(item.input ?? "").includes("memory/log.md") ? null : textsOf(output),
+        texts: LOG_PAGE.test(JSON.stringify(item.input ?? "")) ? null : textsOf(output),
       };
   }
   if (server || WRITES.has(name)) return null;

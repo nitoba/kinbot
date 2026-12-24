@@ -387,6 +387,34 @@ export function splitManaged(existing: string): { managed: string; custom: strin
   };
 }
 
+/** Kinbot's own marks (`renderMemoryBlock`), alone on their lines; indented too, as a copy of them may be. `<memory-policy>` is the owner's. */
+const MEMORY_MARK = /^[ \t]*<\/?memory>[ \t]*$/gmu;
+const MEMORY_BLOCK = /^[ \t]*<memory>[ \t]*\r?\n[\s\S]*?^[ \t]*<\/memory>[ \t]*(?:\r?\n|$(?![\s\S]))/gmu;
+/** Whether what the file has of the bot's memory is exactly `block`, and nothing besides (`""`: it has none). */
+export function memoryIs(text: string, block: string): boolean {
+  const marks = text.match(MEMORY_MARK)?.length ?? 0;
+  const found = text.match(MEMORY_BLOCK) ?? [];
+  return block ? marks === 2 && found.length === 1 && found[0]!.trimEnd() === block : marks === 0;
+}
+/**
+ * A text with no memory block, words and all. Of one that was cut, whatever may have been in it: from an opening mark to the end, and up to
+ * a closing one from the start. Without its marks, nothing would tell what it said from the owner's own words.
+ */
+export function withoutMemory(text: string): string {
+  let left = text.replaceAll(MEMORY_BLOCK, "");
+  const close = [...left.matchAll(/^[ \t]*<\/memory>[ \t]*$/gmu)].at(-1);
+  if (close) left = left.slice(close.index + close[0].length).replace(/^\r?\n/u, "");
+  const open = /^[ \t]*<memory>[ \t]*$/mu.exec(left);
+  return open ? left.slice(0, open.index) : left;
+}
+/** The file with no memory block but the one Kinbot wrote in its own part: one in the owner's part came from elsewhere. */
+export function onlyOwnMemory(text: string): string {
+  const start = text.indexOf(MANAGED_START);
+  const parts = splitManaged(text);
+  if (!parts) return text;
+  return withoutMemory(text.slice(0, start)) + parts.managed + withoutMemory(parts.custom);
+}
+
 /** Keeps the managed block exactly as it is and replaces everything after it. */
 export function replaceCustom(existing: string, custom: string): string {
   const parts = splitManaged(existing);

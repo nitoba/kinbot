@@ -258,8 +258,13 @@ async function excludeFile(project: string) {
   }
 }
 
-/** Adds (or replaces) this Bot's block in the exclude file of the repo around `project`. */
-export async function writeExcludeBlock(project: string, slug: string, patterns: string[]) {
+/** Adds (or replaces) this Bot's block in the exclude file of the repo around `project`. `only`: where there is one that says otherwise. */
+export async function writeExcludeBlock(
+  project: string,
+  slug: string,
+  patterns: string[],
+  { only = false }: { only?: boolean } = {},
+) {
   const exclude = await excludeFile(project);
   if (!exclude) return;
   const current = await fs.readFile(exclude.file, "utf8").catch((error) => {
@@ -268,6 +273,7 @@ export async function writeExcludeBlock(project: string, slug: string, patterns:
   });
   const base = removeBlock(current, slug);
   const block = [EXCLUDE_START(slug), ...patterns, EXCLUDE_END(slug)].join("\n") + "\n";
+  if (only && (base === current || current.includes(block))) return;
   await writeInside(exclude.root, exclude.file, (base && !base.endsWith("\n") ? base + "\n" : base) + block);
 }
 
@@ -359,9 +365,10 @@ export async function createAdoptedData(dir: string, name: string) {
 /** The exclude patterns for what adoption adds: the Bot's folder and every file it writes or merges into. */
 export function excludePatterns(entry: Pick<AdoptedBot, "files" | "git">) {
   if (!entry.git) return [];
-  return [`${ADOPTED_DATA}/`, ...entry.files.filter((f) => f.mode !== "skipped").map((f) => f.path)].map((file) =>
-    excludePattern(entry.git!.prefix, file),
-  );
+  const files = entry.files.filter((f) => f.mode !== "skipped").map((f) => excludePattern(entry.git!.prefix, f.path));
+  // Each is written beside its place and then moved there (safe-write.mts): `git status` may look in between.
+  const beside = files.map((file) => file.replace(/[^/]+$/u, ".$&.*.tmp"));
+  return [excludePattern(entry.git.prefix, `${ADOPTED_DATA}/`), ...files, ...beside];
 }
 
 /** The repo's own AGENTS.md, for Codex, which reads AGENTS.override.md instead of it. */

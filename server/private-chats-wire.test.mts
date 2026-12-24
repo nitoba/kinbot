@@ -39,10 +39,12 @@ test("what lists, searches, counts or tells people of rooms never reads the priv
   // server's owner a yes or a no, never whose chat it is or a word of it, and nothing to anyone else.
   // The thirteenth: which threads a room or a chat still has, so the cleanup of deleted ones never touches them (left-cleanup.mts). It
   // takes their ids alone.
-  // The fourteenth: which conversations an offer to learn a skill came from (skill-offer-evidence.mts), so one that touches a private
-  // chat is refused and nothing of it is told. The fifteenth: the bot's own chats told to a bot that can't list them, so a private
+  // The fourteenth: a bot's memory in two parts (own-memory.mts), which gives the owner's part to no room and no private chat.
+  // The fifteenth: the same memory at its split, which has to know from when on a room or a chat still has its messages. It takes the times alone.
+  // The sixteenth: which conversations an offer to learn a skill came from (skill-offer-evidence.mts), so one that touches a private
+  // chat is refused and nothing of it is told. The seventeenth: the bot's own chats told to a bot that can't list them, so a private
   // chat is left out of them.
-  assert.equal(uses, 15, "a new place that reads the chats' threads is a decision: say why in this test");
+  assert.equal(uses, 17, "a new place that reads the chats' threads is a decision: say why in this test");
 });
 
 test("the private chats' requests reach the admins only as needs, and a chat is the gate's alone to open", () => {

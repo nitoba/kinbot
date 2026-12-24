@@ -38,6 +38,10 @@ export type GuestReader = {
   routine: (routine: { id: string; threadId: string | null }) => Promise<boolean>;
 };
 
+/** When the first message a room or a private chat still has was written (ms); `Infinity` with none. A start over leaves the ones before in its thread. */
+export const keptSince = (room: Pick<Room, "turns">) =>
+  Math.min(...room.turns.map(({ at }) => Date.parse(at)).filter(Number.isFinite));
+
 export function createGuestReads({
   rooms,
   roomOrg,
@@ -167,7 +171,7 @@ export function createGuestReads({
       conversation,
       since(threadId) {
         const room = roomOf(threadId);
-        return room ? Math.min(...room.turns.map(({ at }) => Date.parse(at)).filter(Number.isFinite)) : null;
+        return room ? keptSince(room) : null;
       },
       async routine({ id, threadId }) {
         const alone = routines.aloneOf(id);

@@ -480,19 +480,25 @@ test("what a bot is given of its memory for a person: lines from conversations t
     await s.tool({ text: "The owner is selling the company." });
     s.useEvidence(from("thread-room"));
     await s.tool({ text: "Deploys after 6 PM." });
+    // Written in the file, and guessed to be the room's: it was at work then.
+    writeFileSync(path.join(s.botDir, "memory", "MEMORY.md"), `${s.file()}- The owner's divorce lawyer.\n`);
+    await s.review.reconcile({ slug: "atlas", botDir: s.botDir });
     await s.call("POST", "/api/bots/atlas/memory/entries", { text: "Typed by the owner." });
     await s.review.rememberConfirmed("atlas", { text: "Said yes in private." }, { name: "Ana" });
 
     const asked: string[] = [];
     const only = await s.review.forPerson("atlas", async (threadId) => {
       asked.push(threadId);
-      return threadId === "thread-room";
+      return threadId === "thread-room" ? new Set(["Deploys after 6 PM."]) : null;
     });
     const said = only(`${s.file()}\n## A heading\n- written straight into a note\n`);
     assert.match(s.file(), /selling the company/);
-    assert.equal(said.trim(), "- Deploys after 6 PM.");
+    assert.equal(said.trim(), "- Deploys after 6 PM.", "and a line only guessed to be the room's is not there");
     assert.deepEqual(asked.toSorted(), ["thread-owner", "thread-room"]);
-    assert.equal((await s.review.forPerson("nobody", async () => true))(s.file()).trim(), "");
+    assert.equal(
+      (await s.review.forPerson("nobody", async () => new Set(["was here before reviews"])))(s.file()).trim(),
+      "",
+    );
   } finally {
     await s.done();
   }

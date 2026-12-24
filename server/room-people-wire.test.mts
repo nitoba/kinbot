@@ -23,7 +23,7 @@ test("the people-in-rooms routes answer after the gate, and the engine asks who 
   assert.match(gateway, /createRoomMcpTools\(\{[\s\S]{0,500}guestBlockers: botGuestBlockers/);
   assert.match(
     gateway,
-    /shareBlockers\(shareFacts\(bot\), \{ platform: process\.platform, isolated: await botIsolated\(slug\) \}\)/,
+    /shareBlockers\(shareFacts\(bot\), \{ platform: process\.platform, isolated: await isolatedBot\(bot\) \}\)/,
   );
 });
 

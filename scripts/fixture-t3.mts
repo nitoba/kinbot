@@ -529,6 +529,24 @@ export async function startFakeT3(
     parentItemId: null,
     ...extra,
   });
+  /** The bot's `AGENTS.md` as a session that starts now reads it. */
+  const instructionsNow = (threadId: string) => {
+    const project = projects.find(({ id }) => id === threads.find((thread) => thread.id === threadId)?.projectId);
+    const file = path.join(project?.workspaceRoot ?? "", "AGENTS.md");
+    return project && existsSync(file) ? readFileSync(file, "utf8") : null;
+  };
+  const faults: { tag: string; threadId?: string; times: number }[] = [];
+  /** `memory_remember` as T3 has it on record: the bot saved this line in this conversation. */
+  const savedCall = (threadId: string, ordinal: number, text: string, runId?: string, at = new Date().toISOString()) =>
+    item(threadId, ordinal, "dynamic_tool", {
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      toolName: "mcp__bot__memory_remember",
+      input: { text },
+      status: "completed",
+      ...(runId ? { runId } : {}),
+    });
   const attachments = new Map([
     ["sample-image", { bytes: SAMPLE_IMAGE, mimeType: "image/svg+xml" }],
     ["sample-file", { bytes: SAMPLE_TEXT, mimeType: "text/plain" }],
@@ -1277,6 +1295,22 @@ export async function startFakeT3(
         else providerFx.leaveCredentials(id);
         return json(res, 200, { ok: true });
       }
+      // The next `times` questions of this kind (about this thread) are refused, as by a T3 that is starting: { tag, threadId?, times }
+      if (url.pathname === "/fixture/faults" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        faults.splice(0, faults.length, JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        return json(res, 200, { ok: true });
+      }
+      // A line the bot is on record for having saved with memory_remember in a conversation: { threadId, text, at? }
+      if (url.pathname === "/fixture/saves" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const { threadId, text, at } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const entries = items.get(threadId)!;
+        entries.push(savedCall(threadId, entries.length + 1, text, undefined, at));
+        return json(res, 200, { ok: true });
+      }
       if (url.pathname === "/fixture/commands" && req.method === "GET") return json(res, 200, { commands }); // Every command the gateway or the app sent, in order
       if (interactions?.show && url.pathname === "/fixture/questions/show" && req.method === "POST") {
         const chunks: Buffer[] = [];
@@ -1419,11 +1453,20 @@ export async function startFakeT3(
         const { id, tag, payload = {} } = message;
         const refusal = unknownT3Method(tag); // Only what the real T3 has
         if (refusal) return fail(ws, id, refusal);
+        const fault = faults.find(
+          (one) => one.times > 0 && one.tag === tag && (!one.threadId || one.threadId === payload.threadId),
+        );
+        if (fault) {
+          fault.times -= 1;
+          return fail(ws, id, "T3 is not answering (fixture).");
+        }
         if (tag === "orchestration.dispatchCommand")
           commands.push({
             type: payload.type,
             threadId: payload.threadId,
             ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}),
+            ...(payload.freshContext === true ? { freshContext: true, text: payload.text } : {}),
+            ...(payload.type === "message.dispatch" ? { instructions: instructionsNow(payload.threadId) } : {}),
           });
         if (
           browserFx?.handle(tag, payload, {
@@ -1483,6 +1526,13 @@ export async function startFakeT3(
         }
         if (settingsDown && (tag === "server.getSettings" || tag === "tools.list"))
           return fail(ws, id, "T3 is not answering (fixture)."); // connectors
+        // Where T3 starts Claude from, for a test that has the bots isolated: read each time, since it is set once the home is made.
+        if (tag === "server.getSettings" && process.env.FIXTURE_CLAUDE_BINARY)
+          return exit(ws, id, {
+            providerInstances: {
+              claudeAgent: { driver: "claudeAgent", config: { binaryPath: process.env.FIXTURE_CLAUDE_BINARY } },
+            },
+          });
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);
@@ -1996,6 +2046,9 @@ export async function startFakeT3(
                     publish();
                     return;
                   }
+                  // "[saves] <a line>" makes the member save it with memory_remember, as T3 has such a call on record
+                  const saves = [...payload.text.matchAll(/\[saves\] (.+)/gu)].at(-1)?.[1];
+                  if (saves) entries.push(savedCall(thread.id, entries.length + 1, saves, answered.id));
                   // (#204) "card" in a room message makes the member draw one, as a bot's ui_show call recorded in its thread
                   if (/The user.s message:\n[^\n]*\bcard\b/i.test(payload.text)) {
                     entries.push(
@@ -2014,7 +2067,9 @@ export async function startFakeT3(
                     item(thread.id, entries.length + 1, "assistant_message", {
                       text: showcase
                         ? showcaseRoomReply(name, payload.text)
-                        : `${name} here. A scripted reply from the local fixture; no model runs.`,
+                        : payload.text.includes("[unsure]")
+                          ? "I don't know who that is."
+                          : `${name} here. A scripted reply from the local fixture; no model runs.`,
                       runId: answered.id,
                       startedAt: done,
                       completedAt: done,

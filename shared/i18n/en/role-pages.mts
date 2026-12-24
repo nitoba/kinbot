@@ -19,7 +19,7 @@ export const EN_ROLE_PAGES = {
   "rolePage.error.site-needs-password": "To use this login on another site, type its password again.",
   "rolePage.error.read-needs-password": "To let the bots read it, type the password again.",
   "rolePage.error.empty-password": "Type the new password.",
-  "rolePage.error.delete-not-yours": "Only who typed this login, an admin or the server owner deletes it.",
+  "rolePage.error.delete-not-yours": "Only who made this login or the server owner can delete it.",
   "rolePage.error.give-not-yours": "Only who typed this login gives it to another bot.",
 
   // ---------- routines ----------
@@ -121,6 +121,14 @@ export const EN_ROLE_PAGES = {
   "roleConnectors.noBots": "No bot you reach uses them.",
 
   // ---------- vault ----------
+  "vaultEarlier.title": "{name} changed this login on {date}",
+  "vaultEarlier.text": "What was there before is kept for you, its password too.",
+  "vaultEarlier.somebody": "Somebody",
+  "vaultEarlier.back": "Bring it back",
+  "vaultEarlier.keep": "Keep the new one",
+  "vaultEarlier.isBack": "The earlier login is back",
+  "vaultEarlier.kept": "Kept the new one",
+  "vaultEarlier.chip": "Changed by {name}",
   "roleVault.sub": "The logins the bots you reach use. You see a password only if you typed it.",
   "roleVault.add": "Add login",
   "roleVault.emptyTitle": "No login yet",

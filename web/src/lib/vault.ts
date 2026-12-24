@@ -27,6 +27,8 @@ export type VaultLogin = {
   mayDelete?: boolean;
   bots?: string[];
   others?: boolean;
+  /** (custom roles) For the server's owner: somebody else wrote over this login, and what was there is kept. */
+  earlier?: { at: string; by: string };
   createdAt: string;
   updatedAt: string;
 };
@@ -106,6 +108,9 @@ export const vaultApi = {
     inPersonMode()
       ? roleVaultItem<{ ok: true }>(id, { method: "DELETE" })
       : req<{ ok: true }>(`/api/vault/${id}`, { method: "DELETE" }),
+  /** Brings back what somebody else wrote over, or lets it go. */
+  settleEarlier: (id: string, back: boolean) =>
+    req<VaultItem>(`/api/vault/${id}/earlier`, { method: "POST", body: JSON.stringify({ back }) }),
   import: (items: ImportItem[]) =>
     req<{ added: number; updated: number; skipped: number }>(`/api/vault/import${orgQuery()}`, {
       method: "POST",

@@ -14,7 +14,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "../icons";
-import { ErrorNote } from "./kinbot/finish";
+import { ErrorNote, Note } from "./kinbot/finish";
 import { IconButton, Modal, Pill, Spinner, Switch } from "./ui";
 import { toast, useApp } from "../store";
 import {
@@ -35,7 +35,7 @@ import { siteIconUrl } from "../lib/siteIcons";
 import { useServerOwnerOnly } from "../lib/kinbot/people/serverOwnerOnly";
 import { BotChoices } from "./kinbot/people/RoleVault";
 import { TicketImg } from "./TicketImg";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 import { foldIncludes } from "../../../shared/fold.mts";
 
 // Settings › Vault: tabs with counts, search, New item, a list of logins and
@@ -406,6 +406,57 @@ export function copy(text: string, what: string) {
   );
 }
 
+/** (custom roles) Somebody whose role has the Vault wrote over this login: the server's owner may bring back what was there. */
+function EarlierLogin({ item, onSettled }: { item: VaultLogin; onSettled: () => void }) {
+  const [busy, setBusy] = useState<"back" | "keep" | null>(null);
+  if (!item.earlier) return null;
+  const settle = async (back: boolean) => {
+    setBusy(back ? "back" : "keep");
+    try {
+      const saved = await vaultApi.settleEarlier(item.id, back);
+      useApp.setState((s) => ({ vault: s.vault?.map((one) => (one.id === saved.id ? saved : one)) ?? null }));
+      toast(t(back ? "vaultEarlier.isBack" : "vaultEarlier.kept"));
+      onSettled();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t("vaultUi.revealFailed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Note
+      tone="warn"
+      className="mb-3"
+      data-testid="vault-earlier"
+      title={t("vaultEarlier.title", {
+        name: item.earlier.by || t("vaultEarlier.somebody"),
+        date: fmt.date(Date.parse(item.earlier.at)),
+      })}
+    >
+      {t("vaultEarlier.text")}
+      <span className="mt-2 flex flex-wrap gap-2">
+        <Pill
+          className="max-md:h-11"
+          loading={busy === "back"}
+          disabled={busy !== null}
+          onClick={() => void settle(true)}
+        >
+          {t("vaultEarlier.back")}
+        </Pill>
+        <Pill
+          variant="soft"
+          className="max-md:h-11"
+          loading={busy === "keep"}
+          disabled={busy !== null}
+          onClick={() => void settle(false)}
+        >
+          {t("vaultEarlier.keep")}
+        </Pill>
+      </span>
+    </Note>
+  );
+}
+
 export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => void; onClose: () => void }) {
   const item = useApp((s) => s.vault?.find((i) => i.id === id));
   const [password, setPassword] = useState<string | null>(null);
@@ -463,6 +514,15 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
         </>
       }
     >
+      {item.type === "login" && (
+        <EarlierLogin
+          item={item}
+          onSettled={() => {
+            setPassword(null);
+            setReveal(false);
+          }}
+        />
+      )}
       {item.type === "login" ? (
         <div className="kin-detail settings-card">
           <ViewRow label={t("words.website")}>

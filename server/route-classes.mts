@@ -391,6 +391,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue|seen))?)?$/, unscoped("app.manage")],
   [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
   [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
+  [/^\/api\/vault\/([\w-]+)\/earlier$/, unscoped("vault.manage")], // what somebody wrote over: the server owner's to bring back
   [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
   [/^\/api\/vault\/([\w-]{1,64})\/ask$/u, ofVaultItem("vault.manage")], // ("Acesso fino") a login that asks before each use
   // Private chats (private-chat-route-classes.mts).

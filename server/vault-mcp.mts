@@ -101,6 +101,8 @@ export interface BotToolsDeps {
     threadId?: string | null,
   ) => Promise<{ asked: false } | { asked: true; refused: string | null }>;
   /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
+  /** (custom roles) The person a bot saves a login for, or null for the server's owner. Throws when it can't be told: nothing is saved. */
+  savingFor?: (auth: McpAuth) => Promise<string | null>;
   saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
 }
 
@@ -261,6 +263,7 @@ function toolJson(value: unknown): ToolResult {
  */
 export function createBotTools({
   saved: noteSaved = () => {},
+  savingFor = async () => null,
   vault,
   access,
   findBotByThread,
@@ -506,6 +509,7 @@ export function createBotTools({
               saved = await vault.saveLogin(input, {
                 mayUpdate: (id) => mayUse(grant, id) && (access.holds?.(auth.botSlug, id) ?? true),
                 place: placeFor(auth.botSlug),
+                by: (await savingFor(auth)) ?? undefined,
               });
               if (!saved.updated) await keepFor(auth.botSlug, saved.item.id);
               noteSaved(auth.botSlug, saved.item, saved.updated);

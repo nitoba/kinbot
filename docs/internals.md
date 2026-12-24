@@ -305,7 +305,9 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 - **A password is shown to who typed it.** The mark is in the encrypted item (`vault.mts` `typed`: who, and a digest of that password), so any other way it changes (the server's owner, a bot, an import, another person) ends it. `?reveal=1` of any other is `403 not-typed`; `export.csv` and `import` are `403 server-owner-only`.
 - **An old password goes to no new place.** With a password they didn't type, a new site (`site-needs-password`) or "bots may read it" (`read-needs-password`) takes typing a new one in the same change: otherwise a bot would type the old one at a site of theirs. `onlyTypedBy` checks it again under the Vault's lock.
 - **Bots:** `PUT …/vault/<id>/bots` names the bots in reach that use a login. Giving one takes having typed it; taking away doesn't. `PUT /api/bots/<slug>/vault` only takes away, for a person.
-- **Deleting:** what they typed; a ready-made admin, any login.
+- **Deleting:** what they made, while its password is the one they typed; an admin too.
+- **Nothing of somebody else's is lost.** A person's change over words that weren't theirs, a bot's save for them included, keeps the login as it was (`vault.mts` `earlier`, sealed again inside the encrypted file, so an older Kinbot hands no bot a password it doesn't know). The server owner's version is never pushed out by later changes. The owner's list says who changed it, and `POST /api/vault/<id>/earlier` (theirs alone) brings it back or lets it go; a new password of the owner's settles it too.
+- **Taken from a bot that uses every login,** one is the only one it goes without (`except` in `vault-access.mts`): the ones saved later are still its.
 - **Asking before each use** is turned on by them and off by the server's owner, as before.
 
 ## People in rooms

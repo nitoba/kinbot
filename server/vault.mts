@@ -7,9 +7,10 @@
 // Writes are atomic (temp file + fsync + rename) and serialized.
 //
 // Never log or return passwords from here except through get(id, {reveal:true}) and exportCsv().
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, promises as fs, statSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { firstRead } from "./first-read.mts";
 
 const FORMAT = "bot-vault";
@@ -56,6 +57,14 @@ export interface VaultItem {
   botCanRead?: boolean;
   /** (custom roles) The person who typed the password `of` says: never told, and nobody's once the password is another. */
   typed?: { by: string; of: string };
+  /** The person who made it, and the one who changed it last; absent: the server's owner, a bot or an import. */
+  made?: string;
+  last?: string;
+  /**
+   * The login as it was before somebody else's words went over it, for the server's owner to bring back. Sealed once more: a Kinbot from
+   * before this field hands a bot every field it doesn't know.
+   */
+  earlier?: { at: string; by: string; owners: boolean; sealed: VaultEnvelope };
   // contact
   label?: string;
   name?: string;
@@ -324,22 +333,53 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
   return out;
 }
 
-/** Which password somebody typed, inside the encrypted file: any other way of changing it leaves a mark that no longer matches. */
-const markOf = (item: VaultItem) =>
-  createHash("sha256")
+/**
+ * Which password somebody typed: any other way of changing it leaves a mark that no longer matches. Keyed, so the mark by itself says
+ * nothing about the password.
+ */
+const markOf = (item: VaultItem, key: Buffer) =>
+  createHmac("sha256", key)
     .update(`${item.id}\n${item.password ?? ""}`)
     .digest("base64");
 /** (custom roles) The item with who typed its password, when this change brought one. */
-function signed(item: VaultItem, input: VaultInput, by: string | undefined): VaultItem {
+function signed(item: VaultItem, input: VaultInput, by: string | undefined, key: Buffer): VaultItem {
   return by && item.type === "login" && typeof input.password === "string" && input.password
-    ? { ...item, typed: { by, of: markOf(item) } }
+    ? { ...item, typed: { by, of: markOf(item, key) } }
     : item;
 }
+
+const KEPT = ["title", "website", "websites", "username", "password", "hints", "botCanRead", "typed", "last"] as const;
+/**
+ * The login after a change by `by` (a person; undefined: anybody else), with what was there before kept when it wasn't theirs. The
+ * server owner's version is never pushed out by a later one; a password of the owner's own ends it.
+ */
+function kept(before: VaultItem, after: VaultItem, by: string | undefined, key: Buffer): VaultItem {
+  if (before.type !== "login") return after;
+  if (!by) {
+    const { last: _last, ...rest } = after;
+    return rest as VaultItem;
+  }
+  const next = { ...after, last: by };
+  const owners = before.last === undefined;
+  if (before.last === by || (before.earlier && !(owners && !before.earlier.owners))) return next;
+  const written = KEPT.filter((field) => field !== "typed" && field !== "last");
+  if (written.every((field) => isDeepStrictEqual(before[field], after[field]))) return { ...next, last: before.last };
+  const was = Object.fromEntries(KEPT.map((field) => [field, before[field]]));
+  return { ...next, earlier: { at: new Date().toISOString(), by, owners, sealed: encrypt(key, { items: [was] }) } };
+}
+const earlierOf = (item: VaultItem, key: Buffer): VaultInput | null => {
+  if (!item.earlier) return null;
+  const [was] = decrypt(key, item.earlier.sealed).items as VaultInput[];
+  return was ?? null;
+};
+/** The item with none of what Kinbot keeps beside it. */
+const plain = ({ typed: _typed, made: _made, last: _last, earlier: _earlier, ...rest }: VaultItem): VaultItem =>
+  rest as VaultItem;
 
 /** What the app list and Bots may see: everything except the password. */
 export function redact(item: VaultItem): RedactedItem {
   if (item.type !== "login") return { ...item };
-  const { password, typed: _typed, ...rest } = item;
+  const { password, ...rest } = plain(item);
   return { ...rest, domain: siteDomain(item.website), hasPassword: Boolean(password) };
 }
 
@@ -470,26 +510,52 @@ export function createVault({
     async secretValues(): Promise<string[]> {
       await settled();
       return (await load()).flatMap((item) =>
-        typeof item.password === "string" && item.password ? [item.password] : [],
+        [item.password, earlierOf(item, key!)?.password].filter(
+          (one): one is string => typeof one === "string" && one !== "",
+        ),
       );
     },
     /** The full item; the password only with reveal. */
     async get(id: string, { reveal = false }: { reveal?: boolean } = {}): Promise<VaultItem | null> {
       const item = await find(id);
       if (!item) return null;
-      if (!reveal) return redact(item);
-      const { typed: _typed, ...rest } = item;
-      return rest;
+      return reveal ? plain(item) : redact(item);
     },
     /** (custom roles) The person who typed the password an item has now; null when it was the server's owner, a bot or an import. */
     async typedBy(id: string): Promise<string | null> {
       const item = await find(id);
-      return item?.typed && item.password && item.typed.of === markOf(item) ? item.typed.by : null;
+      return item?.typed && item.password && item.typed.of === markOf(item, key!) ? item.typed.by : null;
+    },
+    /** (custom roles) The person who made an item; null when nobody invited did. */
+    madeBy: async (id: string): Promise<string | null> => (await find(id))?.made ?? null,
+    /** The logins somebody changed over another's words, by id: when, and who. */
+    async earlier(): Promise<Map<string, { at: string; by: string }>> {
+      await settled();
+      return new Map(
+        (await load()).flatMap((item) =>
+          item.earlier ? [[item.id, { at: item.earlier.at, by: item.earlier.by }] as const] : [],
+        ),
+      );
+    },
+    /** The server owner brings the earlier version back, or lets it go. */
+    settleEarlier(id: string, back: boolean) {
+      return mutate((all) => {
+        const i = all.findIndex((x) => x.id === id);
+        const was = i === -1 ? null : earlierOf(all[i], key!);
+        if (!was) throw httpError(404, "Not found");
+        const { earlier: _earlier, ...now } = all[i];
+        const clear = Object.fromEntries(
+          Object.entries(now).filter(([field]) => !(KEPT as readonly string[]).includes(field)),
+        );
+        all[i] = (back ? { ...clear, ...was, updatedAt: new Date().toISOString() } : now) as VaultItem;
+        return { next: all, result: redact(all[i]) };
+      });
     },
     /** `by`: the person typing it, when it isn't the server's owner. */
     create(input?: VaultInput | null, { place, by }: { place?: Place; by?: string } = {}) {
       return mutate((all) => {
-        const item = signed(normalize(input ?? {}), input ?? {}, by);
+        const item = signed(normalize(input ?? {}), input ?? {}, by, key!);
+        if (by) Object.assign(item, { made: by, last: by });
         return { next: [...all, item], result: redact(item) };
       }, place);
     },
@@ -502,10 +568,13 @@ export function createVault({
       return mutate((all) => {
         const i = all.findIndex((x) => x.id === id);
         if (i === -1) throw httpError(404, "Not found");
-        if (onlyTypedBy && !(all[i].typed?.by === onlyTypedBy && all[i].typed.of === markOf(all[i])))
+        if (onlyTypedBy && !(all[i].typed?.by === onlyTypedBy && all[i].typed.of === markOf(all[i], key!)))
           throw httpError(409, "Somebody changed this login. Open it again.");
         const { id: _i, type: _t, createdAt: _c, ...rest } = patch ?? {};
-        all[i] = signed(normalize(rest, all[i]), rest, by);
+        const next = kept(all[i], signed(normalize(rest, all[i]), rest, by, key!), by, key!);
+        // The owner typed a password of their own: the one before is settled.
+        if (!by && typeof rest.password === "string" && rest.password) delete next.earlier;
+        all[i] = next;
         return { next: all, result: redact(all[i]) };
       });
     },
@@ -518,11 +587,12 @@ export function createVault({
     },
     /**
      * Saves a login a Bot collected with T3's secure card. A login with the same domain and username
-     * is updated instead of duplicated, when `mayUpdate` allows that item (a bot updates only what it may use, #306).
+     * is updated instead of duplicated, when `mayUpdate` allows that item (a bot updates only what it may use, #306). `by`: the
+     * person the bot is answering, when it isn't the server's owner.
      */
     saveLogin(
       input?: VaultInput | null,
-      { mayUpdate = () => true, place }: { mayUpdate?: (id: string) => boolean; place?: Place } = {},
+      { mayUpdate = () => true, place, by }: { mayUpdate?: (id: string) => boolean; place?: Place; by?: string } = {},
     ) {
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
@@ -541,7 +611,7 @@ export function createVault({
         // A password refresh through any already-saved site keeps the site's order.
         if (!("websites" in patch) && repeatedValues(all[i], "website").some((site) => siteDomain(site) === domain))
           delete patch.website;
-        all[i] = normalize(patch, all[i]);
+        all[i] = kept(all[i], normalize(patch, all[i]), by, key!);
         return { next: all, result: { item: redact(all[i]), updated: true } };
       }, place);
     },
@@ -590,13 +660,18 @@ export function createVault({
               )
                 skipped++;
               else {
-                all[same] = normalize(
-                  {
-                    password: item.password || prev.password,
-                    hints: item.hints || prev.hints,
-                    ...("websites" in raw ? { websites: raw.websites } : {}),
-                  },
+                all[same] = kept(
                   prev,
+                  normalize(
+                    {
+                      password: item.password || prev.password,
+                      hints: item.hints || prev.hints,
+                      ...("websites" in raw ? { websites: raw.websites } : {}),
+                    },
+                    prev,
+                  ),
+                  undefined,
+                  key!,
                 );
                 updated++;
               }

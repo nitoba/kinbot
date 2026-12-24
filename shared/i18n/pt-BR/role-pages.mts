@@ -18,7 +18,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "rolePage.error.site-needs-password": "Para usar este login em outro site, digite a senha de novo.",
   "rolePage.error.read-needs-password": "Para deixar os bots lerem, digite a senha de novo.",
   "rolePage.error.empty-password": "Digite a senha nova.",
-  "rolePage.error.delete-not-yours": "Só quem digitou este login, um admin ou o dono do servidor pode apagar.",
+  "rolePage.error.delete-not-yours": "Só quem criou este login ou o dono do servidor pode apagar.",
   "rolePage.error.give-not-yours": "Só quem digitou este login pode dar a outro bot.",
 
   // ---------- routines ----------
@@ -122,6 +122,14 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleConnectors.noBots": "Nenhum bot que você alcança usa.",
 
   // ---------- vault ----------
+  "vaultEarlier.title": "{name} mudou este login em {date}",
+  "vaultEarlier.text": "O que havia antes está guardado para você, com a senha.",
+  "vaultEarlier.somebody": "Alguém",
+  "vaultEarlier.back": "Trazer de volta",
+  "vaultEarlier.keep": "Ficar com o novo",
+  "vaultEarlier.isBack": "O login anterior voltou",
+  "vaultEarlier.kept": "Ficou o novo",
+  "vaultEarlier.chip": "Mudado por {name}",
   "roleVault.sub": "Os logins que os bots que você alcança usam. Você só vê uma senha se foi você quem digitou.",
   "roleVault.add": "Adicionar login",
   "roleVault.emptyTitle": "Nenhum login ainda",

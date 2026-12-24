@@ -1376,6 +1376,7 @@ const vault = {
   ...vaultStore,
   create: maskAfter(syncAfter(vaultStore.create)),
   update: maskAfter(syncAfter(vaultStore.update)),
+  settleEarlier: maskAfter(syncAfter(vaultStore.settleEarlier)),
   remove: maskAfter(syncAfter(vaultStore.remove)),
   importItems: maskAfter(syncAfter(vaultStore.importItems)),
   adoptItems: maskAfter(syncAfter(vaultStore.adoptItems)),
@@ -3162,6 +3163,7 @@ const vaultAccess = createVaultAccess({
     // The folder's birth time: a bot can't set it back (bot.json's createdAt is the bot's to write).
     return folder ? (await fs.stat(folder.dir)).birthtimeMs || null : null;
   },
+  everyItem: async () => (await vaultStore.list()).map((item) => item.id),
   beforeWrite: checkKeys,
   log: (line) => console.warn(line),
 });
@@ -5120,6 +5122,11 @@ const botTools = createBotTools({
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
+  savingFor: async (auth) => {
+    const people = peopleOf(await turnsOf(auth));
+    if (people.length > 1) throw new Error("more than one person is being answered");
+    return people[0]?.personId ?? null;
+  },
   askUse: fineAccess.askUse, // ("Acesso fino") a login that asks before each use
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
@@ -5168,6 +5175,7 @@ const vaultRoutes = createVaultRoutes({
   note: actionLogWire.vaultNote, // (stage 4)
   people: (req) => roleVault.forRequest(req), // (custom roles) what somebody whose role has the Vault may do of each item
   ownersAlone: () => roleVault.ownersAlone(),
+  nameOf: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
 });
 const organizationRoutes = createOrganizationRoutes({
   store: organizationsLink.store,
@@ -7868,16 +7876,10 @@ const roleVault = createRoleVault({
   reach: roleReach,
   items: () => vault.list(),
   typedBy: (id) => vault.typedBy(id),
+  madeBy: (id) => vault.madeBy(id),
   itemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
   grant: async (slug) => vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug)),
-  // Taken away: this one leaves the list, whatever else the bot has (every item included).
-  setGrant: async (slug, id, on) =>
-    void (on
-      ? await vaultAccess.add(slug, id)
-      : await vaultAccess.set(slug, [], {
-          shown: [id],
-          itemIds: async () => (await vault.list()).map((item) => item.id),
-        })),
+  setGrant: async (slug, id, on) => void (await (on ? vaultAccess.add(slug, id) : vaultAccess.take(slug, [id]))),
   granted: (req, slug, grant) => vaultGranted(slug, grant, req),
   send,
   readBody,

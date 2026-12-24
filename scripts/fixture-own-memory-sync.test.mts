@@ -11,6 +11,8 @@ test(
   "a bot on two computers: split on one, it is whole on the other, and nothing of its memory goes between them",
   { timeout: 300_000, skip: process.platform !== "linux" && "bots serve people only on Linux" },
   async (t) => {
+    let watching: NodeJS.Timeout | undefined;
+    t.after(() => clearInterval(watching)); // first of all: the fixtures' folders go after it
     process.env.FIXTURE_ACCOUNT = "setup";
     const open = async () => {
       const fixture = await createFixture({ scenario: "rooms" });
@@ -52,10 +54,9 @@ test(
 
     // Somebody comes in on the first; meanwhile the owner writes one more on the second.
     const shown: string[] = [];
-    const watching = setInterval(() => {
+    watching = setInterval(() => {
       if (split && /PELICAN/.test(a.agents())) shown.push(a.agents());
     }, 50);
-    t.after(() => clearInterval(watching));
     let split = false;
     await a.join("Carla", { role: "visitor", rooms: [a.room] });
     await a.talk("hello");

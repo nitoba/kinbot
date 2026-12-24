@@ -257,6 +257,10 @@ export type ReserveView = {
 
 export const sameChoice = (left: ReserveChoice, right: ReserveChoice) => sameModel(left.model, right.model);
 
+/** What `unsure` says for a helper's work nobody can read and for a call with no name; the app says them in words. */
+export const A_HELPER = "a helper";
+export const A_TOOL = "a tool";
+
 /** The id of the message that goes on from a run a plan stopped: the same each time, so it is sent once. */
 export const CONTINUE_PREFIX = "kinbot-reserve:";
 export const continueId = (runId: string) => `${CONTINUE_PREFIX}${runId}`;

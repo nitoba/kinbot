@@ -4,7 +4,7 @@
 // them: of every run of the answer, since one that already went on may stop again, and of the helpers it started.
 //
 // A call that was cut has no known result: it may have happened. An answer with one never goes on by itself.
-import { CONTINUE_PREFIX, continuedRun } from "../shared/reserve.mts";
+import { A_HELPER, A_TOOL, CONTINUE_PREFIX, continuedRun } from "../shared/reserve.mts";
 
 type Item = {
   type?: string;
@@ -34,7 +34,6 @@ const MAX_TEXT = 600;
 const MAX_BRIEF = 120;
 const FINISHED = new Set(["completed", "failed", "cancelled", "rolled_back"]);
 const CALLS = new Set(["dynamic_tool", "mcp_tool_call"]);
-const A_HELPER = "a helper";
 
 const clip = (value: unknown, most = MAX_TEXT) => {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
@@ -106,7 +105,7 @@ export function stoppedWork(
   const seen = new Set<string>();
   const read = (item: Item, unsure: string[]) => {
     if (CALLS.has(item.type ?? "")) {
-      const tool = item.toolName ?? "a tool";
+      const tool = item.toolName ?? A_TOOL;
       if (!known(item)) return void unsure.push(tool);
       work.calls.push({
         tool,

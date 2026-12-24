@@ -768,6 +768,32 @@ test("GET report, GET one check, and POST actions refuse what they should", asyn
   }
 });
 
+test("Stop and delete finishes a deleted room from any device, and says so when it couldn't", async () => {
+  let gone = false;
+  const served = await serve(
+    createHealthRoutes({
+      health: { forget: () => {} } as never,
+      data: {} as never,
+      service: control(temp()).service,
+      clearLeft: async () => gone,
+      send,
+      readBody,
+      requireJson: () => {},
+      checkOrigin: () => true,
+      isRemote: () => true,
+    }),
+  );
+  const ask = () => fetch(`${served.base}/api/health/actions/clear-left`, { method: "POST" });
+  try {
+    const still = await ask();
+    assert.deepEqual([still.status, /every minute/.test((await still.json()).error)], [409, true]);
+    gone = true;
+    assert.deepEqual(await (await ask()).json(), { ok: true, message: "Stopped and deleted." });
+  } finally {
+    await served.close();
+  }
+});
+
 test("everything that changes the service or the data is for this computer only: the checkpoint, the copy, the cleanup, the PATH fix", async () => {
   const home = temp();
   const calls: string[] = [];

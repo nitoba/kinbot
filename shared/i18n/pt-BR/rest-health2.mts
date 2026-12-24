@@ -106,4 +106,11 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
     "Reinicie o Kinbot ({command}). Nada se perde enquanto isso: os arquivos de memória continuam sendo o que os bots leem.",
   "hd.msHow": "Como instalar",
   "hd.walTitle": "O registro do banco de dados do Kinbot",
+  "hd.leftTitle": "Uma sala apagada ainda está trabalhando",
+  "hd.leftText":
+    "{names} era de uma sala ou conversa privada que foi apagada e ainda está em execução. Até terminar, o bot dela não usa o Cofre nem outras ferramentas protegidas. O {product} continua tentando encerrar.",
+  "hd.leftPrivate": "uma conversa privada",
+  "hd.leftClear": "Parar e apagar",
+  "hd.leftCleared": "Parada e apagada.",
+  "hd.leftStill": "Ainda está lá. O {product} tenta de novo a cada minuto.",
 };

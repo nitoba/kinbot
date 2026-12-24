@@ -377,7 +377,7 @@ export function createGuestToolGuard(
       turns = (await asked()).filter((turn) => !(held && turn.privateChat));
     } catch (error) {
       if (error instanceof LeftWork)
-        return `Another conversation of yours is still working, and Kinbot can't tell whose work it is: "${error.title}", left in T3 Code by a room or private chat that was deleted. Until it ends, this stays out. Tell the person they can stop or delete that conversation in T3 Code; trying again before that won't help.`;
+        return `Another conversation of yours, ${error.title ? `"${error.title}"` : "a private chat"}, belonged to a room or private chat that was deleted and is still finishing. Kinbot is stopping and deleting it by itself, and until then this stays out. Tell the person which one it is and to ask you again in a minute; if it is still there, "Stop and delete" in Kinbot's Needs you ends it.`;
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
     // Every person the bot is answering must be allowed: the tool server can't tell which of them it is calling for.

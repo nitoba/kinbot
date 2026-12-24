@@ -404,7 +404,7 @@ export function createLateWork({
           else {
             const whose = await now!.ofThread(thread);
             const from = whose === UNKNOWN && chainOf(thread, now!.byId).find(now!.orphan);
-            if (from) leftGoing.push(now!.byId.get(from)?.title || thread.title || from);
+            if (from) leftGoing.push(now!.byId.get(from)?.title ?? thread.title ?? "");
             else turns.push(...peopleIn(whose));
           }
         }),

@@ -26,6 +26,7 @@ import {
   type SourceDeps,
 } from "./health.mts";
 import { createHealthRoutes } from "./health-routes.mts";
+import { LEFT_CHECK } from "./left-cleanup.mts";
 import { guiDomain } from "./launchd.mts";
 import { MEMORY_SEARCH_CHECK, memorySearchCheck } from "./memory-health.mts"; // issue #112
 import type { MemorySearchStatus } from "../shared/memory.mts";
@@ -93,6 +94,7 @@ export function createGatewayHealth({
   backup,
   folders,
   routineSleep,
+  leftChats,
   send,
   readBody,
   requireJson,
@@ -128,6 +130,8 @@ export function createGatewayHealth({
   folders?: () => FoldersReport | null;
   /** (#299) This computer usually sleeps when routines are due, or couldn't be kept awake: a notice, else no row. */
   routineSleep?: () => Promise<HealthCheck[]>;
+  /** What deleted rooms left working and Kinbot couldn't end: a row, else none (left-cleanup.mts). */
+  leftChats?: { checks: () => HealthCheck[]; clear: () => Promise<boolean> };
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -286,6 +290,18 @@ export function createGatewayHealth({
           } satisfies Source,
         ]
       : []),
+    ...(leftChats
+      ? [
+          {
+            owns: (id: string) => id === LEFT_CHECK,
+            get title() {
+              return tr("hd.leftTitle");
+            },
+            run: async () => leftChats.checks(),
+            fallback: () => [],
+          } satisfies Source,
+        ]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       get title() {
@@ -298,6 +314,7 @@ export function createGatewayHealth({
 
   const health = createHealth({ sources, checkpoints: () => data.checkpoints() });
   const routes = createHealthRoutes({
+    clearLeft: leftChats?.clear,
     health,
     data,
     service: {

@@ -100,4 +100,11 @@ export const EN_REST_HEALTH2 = {
     "Restart Kinbot ({command}). Nothing is lost meanwhile: the memory files are still what your bots read.",
   "hd.msHow": "How to install it",
   "hd.walTitle": "Kinbot's database log",
+  "hd.leftTitle": "A deleted room is still working",
+  "hd.leftText":
+    "{names} belonged to a room or private chat that was deleted and is still working. Until it ends, its bot can’t use the Vault and other protected tools. {product} keeps trying to end it.",
+  "hd.leftPrivate": "a private chat",
+  "hd.leftClear": "Stop and delete",
+  "hd.leftCleared": "Stopped and deleted.",
+  "hd.leftStill": "It is still there. {product} tries again every minute.",
 };

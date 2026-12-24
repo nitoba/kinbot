@@ -609,6 +609,7 @@ import {
 import { helperSandbox } from "./isolation-macos.mts";
 import { onCodex, quiet } from "../shared/prompt-words.mts";
 import { createLeftThreads } from "./left-threads.mts";
+import { createLeftCleanup } from "./left-cleanup.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
 type NewBot = {
@@ -2033,6 +2034,17 @@ const routineAuthors = createRoutineAuthors({
 /** A routine changed hands: a conversation of the owner's may be a person's now (`peopleLock`, made below). */
 let sweepSoon = () => {};
 const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
+const leftCleanup = createLeftCleanup({
+  left: leftThreads,
+  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
+  held: async () => {
+    if (!privateChatsRef.current) throw new Error("the private chats aren't open yet");
+    const all = (await threadRooms()).flatMap((room) => [...room.members, ...room.formerMembers]);
+    return new Set(all.flatMap(({ threadId }) => (threadId ? [threadId] : [])));
+  },
+  moveRoutines: (thread) => roomRoutines.moveOut([thread], { personal: true }),
+  dispatch: async (command) => (await t3rpc()).dispatch({ commandId: randomUUID(), ...command }),
+});
 const lateWork = createLateWork({
   left: leftThreads,
   mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
@@ -5772,6 +5784,7 @@ const gatewayHealth = createGatewayHealth({
       await routineHistoryRoutes.history.missedSince(Date.now() - 7 * 86_400_000),
       (await settingsOrDefaults()).timezone?.trim() || undefined,
     ),
+  leftChats: leftCleanup,
   folders: () => ({
     keysDir,
     lost: readStartedEmpty(keysDir),
@@ -6507,7 +6520,7 @@ const roomRoutes = createRoomRoutes({
   launch: launchDefaults,
   // Feature-detected: a T3 without fresh sessions gets new threads on Start over instead.
   freshContext: async () => (await localDescriptor().catch(() => null))?.capabilities?.freshContext === true,
-  leftThreads: (left) => leftThreads.add(left),
+  leftThreads: (left) => leftThreads.add(left).then(() => (left.length ? leftCleanup.soon() : undefined)),
   send,
   readBody,
   requireJson,
@@ -7573,6 +7586,7 @@ async function deletePrivateChat(chat: Room) {
         console.warn(`[private-chats] a thread wasn't deleted: ${error.message}`);
         await leftThreads
           .add([{ threadId: member.threadId!, slug: member.slug }])
+          .then(() => leftCleanup.soon())
           .catch((failed: Error) => console.warn(`[private-chats] ${failed.message}`));
       });
   await roomFiles.forget(chat.id).catch(() => {});
@@ -9285,6 +9299,7 @@ const pidFile = path.join(dataRoot, "gateway.pid");
 async function stopGateway() {
   providerRoutes.closeStreams(); // No sign-in or install the app started outlives the gateway
   gatewayHealth.data.stop();
+  leftCleanup.stop();
   void memoryWire.stop(); // (#112) The store goes with the gateway
   void providers.close();
   managedProfiles?.stop();
@@ -9389,6 +9404,7 @@ void privateEngine.recover().catch((err) => console.error("[private-chats]", (er
 // of the start.
 void organizationsLink.place().then((placed) => {
   if (placed) sweepPrivateChats(); // (security) only now does "no such organization" mean one
+  leftCleanup.start();
   void connectionsLink.syncFallback();
   holdToOrganizations();
   sharedMemoryMaybeMoved();

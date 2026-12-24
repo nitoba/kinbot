@@ -28,6 +28,8 @@ export type HealthActionId =
   | "backup-kinbot"
   | "trim-kinbot"
   | "restart-service"
+  /** Stops and deletes the conversations a deleted room left working. */
+  | "clear-left"
   | "guide"
   /** Asks the gateway about this row again. */
   | "recheck";

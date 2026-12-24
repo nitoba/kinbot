@@ -817,8 +817,11 @@ test("a deleted room's conversation that goes on is named to the owner's bot, an
     guard.readsLateWork(k.late());
     return (await guard("ops", guestToolNeed("vault_list"), "vault_list")) ?? "allowed";
   };
-  assert.match(await vault(), /"Finance Ops", left in T3 Code by a room or private chat that was deleted/);
-  assert.doesNotMatch(await vault(), /few seconds/);
+  assert.match(
+    await vault(),
+    /"Finance Ops", belonged to a room or private chat that was deleted.*Kinbot is stopping and deleting it/,
+  );
+  assert.doesNotMatch(await vault(), /few seconds|T3/);
   k.world.threads.push({ ...live("helper"), title: "A helper", lineage: { parentThreadId: "room-thread" } });
   k.world.threads.shift();
   k.world.threads.push({ ...live("room-thread", { status: "idle" }), title: "Finance" });
@@ -1069,7 +1072,10 @@ test("the gateway hands every door the same answer", () => {
     ["a chat's name", /theirs: async \(auth\) => \{[\s\S]{0,300}turn\.threadId === threadId/],
     ["who ever had an account", /function onlyOwner\(\) \{\s*const accounts = account\?\.store\.users\(\)\.length;/],
     ["the conversations T3 kept of a room that is gone", /createLateWork\(\{\s*left: leftThreads,/],
-    ["writing those down", /leftThreads: \(left\) => leftThreads\.add\(left\)/],
+    [
+      "writing those down",
+      /leftThreads: \(left\) => leftThreads\.add\(left\)\.then\([\s\S]{0,60}leftCleanup\.soon\(\)/,
+    ],
     [
       "a private chat's too",
       /type: "thread\.delete", threadId: member\.threadId \}\)\.catch\([\s\S]{0,250}leftThreads\s*\.add\(/,
@@ -1083,6 +1089,7 @@ test("the gateway hands every door the same answer", () => {
       "T3's tools, by the conversation that calls",
       /working: \(slug, threadId\) => guestToolGuard\.working\(slug, threadId\)/,
     ],
+    ["ending those", /\.then\(\(placed\) => \{[\s\S]{0,140}leftCleanup\.start\(\);/],
     ["whose a routine's spend is", /routineAttributions\(routineAuthors\.spender, talks\), \.\.\.talks/],
     ["a call that only turns a routine off", /name, undefined, undefined, async \(\) => turns, args\)/],
     ["the first question about organizations", /opening: organizationsLink\.opening,/],

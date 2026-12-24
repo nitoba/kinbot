@@ -7896,6 +7896,7 @@ const roleVault = createRoleVault({
   items: () => vault.list(),
   typedBy: (id) => vault.typedBy(id),
   madeBy: (id) => vault.madeBy(id),
+  holdsEarlier: async (id) => (await vault.earlier()).has(id),
   itemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
   grant: async (slug) => vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug)),
   setGrant: async (slug, id, on) => void (await (on ? vaultAccess.add(slug, id) : vaultAccess.take(slug, [id]))),

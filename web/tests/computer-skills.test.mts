@@ -13,7 +13,7 @@ const bundle = await buildOnce({
   ssr: { noExternal: true },
   build: { ssr: entry, write: false },
 });
-const { matching, runsAnything, toCopy } = await import(
+const { bringPrograms, matching, runsAnything, toCopy } = await import(
   `data:text/javascript;base64,${Buffer.from(entryChunk(bundle).code).toString("base64")}`
 );
 
@@ -90,4 +90,11 @@ test("anything it could run, or that wasn't looked at, needs the stronger yes", 
     { partial: true },
   ])
     assert.equal(runsAnything({ ...quiet, ...one }), true);
+});
+
+test("programs are said to run only when the bot uses the skill when that is true of all of them", () => {
+  const program = { ...quiet, programs: 2 };
+  assert.deepEqual(bringPrograms([quiet, program, { ...quiet, partial: true }]), { count: 1, whenUsed: true });
+  assert.deepEqual(bringPrograms([program, { ...quiet, inline: ["SKILL.md"] }]), { count: 2, whenUsed: false });
+  assert.deepEqual(bringPrograms([{ ...program, hooks: true }]), { count: 1, whenUsed: false });
 });

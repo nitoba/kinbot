@@ -15,6 +15,7 @@ import {
 } from "../../icons";
 import { t } from "../../lib/i18n";
 import {
+  bringPrograms,
   compareSkill,
   copySkills,
   reviewSkills,
@@ -247,8 +248,8 @@ export function SkillsComputerReview({
   };
 
   const copy = toCopy(review?.ready ?? [], choices);
-  const running = copy.filter(({ skill }) => runsAnything(skill.runs));
-  const strong = running.length > 0 || review?.bot.codex === true;
+  const bring = bringPrograms(copy.map(({ skill }) => skill.runs));
+  const strong = copy.some(({ skill }) => runsAnything(skill.runs)) || review?.bot.codex === true;
   const go = () => {
     setBusy(true);
     copySkills(
@@ -325,10 +326,10 @@ export function SkillsComputerReview({
     body = (
       <>
         <p className="kin-skill-quiet">{t("comp.review.to", { bot: name })}</p>
-        {running.length > 0 && (
+        {bring.count > 0 && (
           <Note tone="warn" icon={<TerminalIcon size={16} />}>
-            <strong>{t("comp.review.someRun", { count: running.length })}</strong>{" "}
-            {t("comp.review.someRunText", { bot: name })}
+            <strong>{t("comp.review.someRun", { count: bring.count })}</strong>
+            {bring.whenUsed && ` ${t("comp.review.someRunText", { bot: name })}`}
           </Note>
         )}
         {review.bot.codex && (

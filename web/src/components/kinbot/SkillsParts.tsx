@@ -56,14 +56,14 @@ const MARK = { added: "+", removed: "−", changed: "~" } as const;
 /** The files that differ between two copies of a skill, with their line counts. */
 export function FileChanges({ files }: { files: readonly FileChange[] }) {
   return (
-    <pre className="kin-skill-diff" aria-label={t("skills.update.filesLabel")}>
+    <pre className="kin-skill-diff scroll-thin" aria-label={t("skills.update.filesLabel")}>
       {files.length === 0
         ? t("skills.update.nothing")
         : files.map((file, index) => (
             <span
               key={file.path}
               className="kin-skill-diff-line"
-              style={{ "--n": index } as CSSProperties}
+              style={{ "--n": Math.min(index, 12) } as CSSProperties}
               data-change={file.change}
             >
               {MARK[file.change]} {file.path}

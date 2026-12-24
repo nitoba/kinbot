@@ -238,8 +238,8 @@ export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: M
   | { kind: "switched"; why: ReserveWhy; renewsAt: number | null; runId?: string }
   | { kind: "back"; answers: number; why: BackWhy }
   | { kind: "failed"; problem: ReserveProblem | "busy" | "refused" }
-  /** The message is kept: nothing can answer it now (`unsure`: an app call was cut, and nobody knows if it happened). */
-  | { kind: "waiting"; until: number | null; runId: string; unsure?: string[] }
+  /** The message is kept: nothing can answer it now (`unsure`: an app call was cut, and nobody knows if it happened). `stopped`: on which model. */
+  | { kind: "waiting"; until: number | null; runId: string; unsure?: string[]; stopped?: ModelSelection }
   | { kind: "cancelled"; runId: string }
 );
 
@@ -264,6 +264,8 @@ export type ReserveView = {
   covered: Covered;
   threads: Record<string, ReserveThread>;
   runs: ReserveRun[];
+  /** How the accounts and models named here are called, also those T3 doesn't offer now (one that asks to sign in again). */
+  names: Pick<PlanProvider, "instanceId" | "displayName" | "models">[];
 };
 
 export const sameChoice = (left: ReserveChoice, right: ReserveChoice) => sameModel(left.model, right.model);

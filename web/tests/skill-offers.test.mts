@@ -150,3 +150,9 @@ test("a yes from See first carries the file as it was drawn, and one from the ca
   assert.deepEqual(sent[0].body.heard, ["atlas"], "who the page said may hear it");
   assert.deepEqual(sent[1].body, { hash: "h" });
 });
+
+test("Undo of instructions that changed since has words of its own", () => {
+  assert.match(page.offerError({ code: "stale-instructions" }), /As instruções mudaram depois.*aba Instruções/);
+  assert.match(page.offerError({ code: "stale" }), /A habilidade mudou/);
+  assert.match(page.offerError({ code: "waiting" }), /Responda a ela primeiro/);
+});

@@ -123,6 +123,9 @@ export const EN_OFFERS = {
   "offer.error.name-taken": "There is already another skill with this name. Change the name and try again.",
   "offer.error.remote": "Skills for bots on another computer come later.",
   "offer.error.stale": "The skill changed since, so it stayed. You can remove it by hand.",
+  "offer.error.stale-instructions":
+    "The instructions changed since, so they stayed as they are. You can change them in the Instructions tab.",
+  "offer.error.waiting": "Another proposal from this bot is waiting. Answer that one first.",
   "offer.error.bots": "Pick at least one bot.",
   "offer.error.heard": "Somebody else talks with this bot now. See who may hear it, and say yes again.",
   "offer.error.failed": "It couldn't be saved. Nothing changed. Try again.",

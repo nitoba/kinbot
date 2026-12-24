@@ -10,6 +10,8 @@ import { skillFile } from "../shared/skill-offers.mts";
 import type { Evidence, OutsideSource } from "./memory-evidence.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
+import { instructionsProblem } from "./instructions.mts";
+import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
 import { createSelfChanges } from "./self-changes.mts";
 import { createSelfChangeTools, skillSubject, type SubjectOf } from "./self-change-mcp.mts";
 import { createInstructionsAsk } from "./skill-offer-instructions.mts";
@@ -47,6 +49,12 @@ const recordedAs = (tool: string, input: object) => ({
   status: "running",
   input,
 });
+/** The owner asked three times in the room. */
+const asked = Array.from({ length: 3 }, () => ({
+  status: "done",
+  at: "2026-12-20T10:00:00Z",
+  runs: [{ slug: "atlas" }],
+}));
 
 /** Atlas, in one part until `split`: its own chat with the owner, and a room only the owner is in. */
 async function setup() {
@@ -87,9 +95,16 @@ async function setup() {
   let ahead = 0;
   const changes = createSelfChanges({ dir: path.join(keys, "self-changes") });
   const instructions = { text: "Be brief." };
+  const agents = path.join(root, "agents");
+  mkdirSync(agents);
+  writeFileSync(path.join(agents, "AGENTS.md"), `${MANAGED_START}\n${"m".repeat(22_000)}\n${MANAGED_END}\n`);
   const subjectOf: SubjectOf = (at, change) =>
     change.kind === "instructions"
-      ? { read: async () => instructions.text, write: async (value) => void (instructions.text = value ?? "") }
+      ? {
+          read: async () => instructions.text,
+          write: async (value) => void (instructions.text = value ?? ""),
+          problem: (value) => instructionsProblem({ kind: "agents", botDir: agents }, value),
+        }
       : skillSubject(at.workspaceRoot, change.target);
   let talks = false;
   const make = () =>
@@ -121,7 +136,7 @@ async function setup() {
       }),
       ownerOf: async () => "atlas",
       rooms: async () => [
-        { id: "room-1", name: "Contas", members: [{ slug: "atlas", threadId: "room" }], turns: [], spokeBefore: [] },
+        { id: "room-1", name: "Contas", members: [{ slug: "atlas", threadId: "room" }], turns: asked, spokeBefore: [] },
       ],
       readers: async () => [], // only the owner, for now
       whose: async (_slug, ids) => new Map(ids.map((id) => [id, id === "helper" ? "people" : "owner"])),
@@ -314,7 +329,7 @@ test("asked for counts only in a conversation proved to be the owner's, answerin
   const s = await setup();
   await s.split();
   const asks = { asked: true };
-  const refused = /asked is only for what your owner asked/;
+  const refused = /can't tell that this conversation is your owner's alone.*Skills window/;
   assert.match(await s.offer({ ...asks }), refused, "no key");
   assert.match(await s.offer({ ...asks, key: KEY, from: "room" }), refused, "a room, the owner alone in it too");
   assert.match(await s.offer({ ...asks, key: KEY, from: "helper" }), refused, "a helper of somebody's chat");
@@ -364,7 +379,7 @@ test("new instructions wait for a yes to every line, are written once, and Undo 
   );
   assert.match(
     await s.change("self_change_instructions", { text: "Be loud." }, { from: "helper" }),
-    /can't be changed from/,
+    /Instructions tab/,
   );
   assert.match(
     await s.change("self_change_instructions", { text: "The code is hunter2" }, { key: KEY }),
@@ -372,4 +387,57 @@ test("new instructions wait for a yes to every line, are written once, and Undo 
   );
   assert.match(await s.change("self_change_instructions", { text: "a\u200bb" }, { key: KEY }), /nobody can see/);
   assert.match(await s.change("self_change_instructions", { text: "x\n".repeat(601) }, { key: KEY }), /600 lines/);
+});
+
+test("instructions that couldn't be saved make no card, and the bot is told the limit", async () => {
+  const s = await setup();
+  await s.split();
+  const ask = (text: string) => s.change("self_change_instructions", { text }, { key: KEY });
+  assert.match(await ask("x".repeat(12_001)), /limited to 12,000 characters/);
+  // Under it in characters, and over what the whole file may weigh with the managed block.
+  assert.match(await ask("é".repeat(6_000)), /the limit is 32,000/);
+  assert.deepEqual((await s.offers.list()).offers, []);
+  assert.match(await ask("x".repeat(9_000)), /"waiting":true/);
+});
+
+test("a no to a change of the instructions rests for a day, unless the owner asks for one themselves", async () => {
+  const s = await setup();
+  await s.split();
+  const ask = (over: object = {}, where: object = { key: KEY }, text = "Be loud.") =>
+    s.change("self_change_instructions", { text, ...over }, where);
+  await ask();
+  const first = await s.last();
+  await s.offers.decline(first.id);
+  assert.match(await ask(), /said no to a change/);
+  const room = await ask({ asked: true }, { from: "room" });
+  assert.match(room, /can't be asked for today/);
+  assert.doesNotMatch(room, /said no/, "a room isn't told what the owner answered");
+  s.answering({ createdBy: "agent" });
+  assert.match(await ask({ asked: true }), /said no to a change/, "not what they typed");
+  s.answering({});
+  assert.match(await ask({ asked: true }), /"waiting":true/);
+  // Changing one's mind about the first doesn't leave two to answer.
+  await assert.rejects(s.offers.reopen(first.id), { code: "waiting" });
+  const second = (await s.offers.list()).offers.find((one) => one.state === "open")!;
+  await s.offers.decline(second.id);
+  assert.equal((await s.offers.reopen(second.id)).state, "open");
+  await s.offers.decline(second.id);
+  s.pass(86_400_001);
+  assert.match(await ask(), /"waiting":true/);
+});
+
+test("of two skills of a bot only one waits, and Undo of instructions changed since says what stayed", async () => {
+  const s = await setup();
+  await s.offer();
+  const first = await s.last();
+  await s.offers.decline(first.id);
+  s.pass(REST_MS + 1);
+  await s.offer({ asked: true, when: "Ao falar do banco", gist: "Pede desconto" }, "Renegociar a dívida");
+  await assert.rejects(s.offers.reopen(first.id), { code: "waiting" });
+  s.othersTalk();
+  await s.change("self_change_instructions", { text: "Be loud." });
+  const card = (await s.offers.list()).offers.find((one) => one.instructions)!;
+  await s.offers.accept(card.id, { hash: card.hash, heard: ["atlas"] });
+  s.instructions.text = "Changed by the owner.";
+  await assert.rejects(s.offers.undo(card.id), { code: "stale-instructions" });
 });

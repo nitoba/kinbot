@@ -51,6 +51,11 @@ export const SELF_CHANGE_TOOLS = [
       type: "object",
       properties: {
         text: { type: "string", description: "The whole new text, plain prose." },
+        asked: {
+          type: "boolean",
+          description:
+            "true only when the owner, after saying no to a change of yours, asked you for this one themselves, in this conversation, and it is only theirs.",
+        },
         summary,
         detail,
         threadId,
@@ -190,7 +195,7 @@ function settingValue(setting: string, raw: unknown): string {
 /** The new instructions, for the owner's yes: what the bot is told. */
 export type InstructionsAsk = (
   slug: string,
-  wanted: { text: string; summary: string; detail: string; threadId: string },
+  wanted: { text: string; summary: string; detail: string; threadId: string; asked: boolean },
   auth: { botSlug: string; conversation?: string | null },
 ) => Promise<ToolResult>;
 /** What a skill written by the bot alone is answered with when others would hear it. */
@@ -276,7 +281,7 @@ export function createSelfChangeTools({
           if (!instruct) return fail("The owner changes your instructions in the Instructions tab.");
           return await instruct(
             bot.slug,
-            { text: next, ...words, threadId: String(args.threadId) },
+            { text: next, ...words, threadId: String(args.threadId), asked: args.asked === true },
             context.auth as { botSlug: string; conversation?: string | null },
           );
         }

@@ -39,6 +39,8 @@ export type ChangeView = Omit<SelfChange, "before" | "after"> & { diff: DiffLine
 export type ChangeSubject = {
   read(): Promise<string | null>;
   write(value: string | null): Promise<void>;
+  /** Why this wouldn't be written, asked before anybody is shown it; null when it would. */
+  problem?(value: string): Promise<string | null>;
   /** Whether every place it is kept in holds exactly this (null: none of them holds anything), when it is kept in more than one. */
   holds?(value: string | null): Promise<boolean>;
 };

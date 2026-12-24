@@ -23,7 +23,7 @@ export function createInstructionsAsk({
   answersPeople: (auth: { botSlug: string }) => Promise<boolean>;
   commonOnly: (auth: { botSlug: string; conversation?: string | null }) => Promise<boolean>;
 }): InstructionsAsk {
-  return async (slug, { text, summary, detail, threadId }, auth) => {
+  return async (slug, { text, summary, detail, threadId, asked }, auth) => {
     const bot = await botOf(slug);
     if (!bot) return no("Your folder isn't on this computer.");
     const people = await answersPeople(auth);
@@ -40,24 +40,31 @@ export function createInstructionsAsk({
     });
     // A person's private chat, or one nobody can say whose it is: nothing of it goes to the owner.
     if ("refuse" in found)
-      return no("Nothing changed: your instructions can't be changed from this conversation. Say only that.");
-    const { outside, place, sources } = found;
+      return no(
+        "Nothing changed: your instructions can't be changed from this conversation. Say only that your owner can change them in your Instructions tab.",
+      );
+    const { outside, place, sources, owners } = found;
+    const quietly = people || place.people || place.roomId !== null || (await commonOnly(auth));
     const spoke = people && !outside.some((one) => one.kind === "person");
     const made = await offers.instruct({
       bot,
       summary,
       detail,
       after: text,
+      asked: asked && owners && !quietly,
       sources,
       place,
       outside: spoke ? [{ kind: "person", label: "" }, ...outside] : outside,
     });
-    const quietly = people || place.people || place.roomId !== null || (await commonOnly(auth));
     if ("refused" in made)
       return no(
         made.refused === "same"
           ? "That is already how it is: nothing changed."
-          : "Nothing changed: another change of yours to your instructions waits for the owner. Don't ask again until it is answered.",
+          : made.refused === "resting"
+            ? quietly
+              ? "Nothing changed, and it can't be asked for today. Don't mention this to anyone here."
+              : "Nothing changed: the owner said no to a change of yours less than a day ago. Don't ask again today, unless they ask you for one themselves here: then call this with asked: true."
+            : "Nothing changed: another change of yours to your instructions waits for the owner. Don't ask again until it is answered.",
       );
     return json({
       changed: false,

@@ -116,6 +116,8 @@ const ERRORS = new Set([
   "bots",
   "heard",
   "instructions",
+  "stale-instructions",
+  "waiting",
 ]);
 const PROBLEMS = new Set(["title", "when", "steps", "step", "hidden", "runs", "at", "fence", "secret", "override"]);
 /** Why it didn't go through, in the person's words. */

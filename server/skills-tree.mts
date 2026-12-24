@@ -201,7 +201,7 @@ const LOOKED = 1 << 20;
 
 /** Enough of a file to tell what it is. */
 const HEAD = 4096;
-/** Pictures, fonts and PDF, by their first bytes and never by their name: what isn't text and still isn't a program. */
+/** Pictures, sound, fonts and PDF, by their first bytes and never by their name: what isn't text and still isn't a program. */
 const DRAWN = [
   /^89504e47/u, // png
   /^ffd8ff/u, // jpeg
@@ -211,20 +211,40 @@ const DRAWN = [
   /^.{8}66747970(?:61766966|68656963|6d696631)/u, // avif, heic
   /^(?:00010000|4f54544f|74746366|774f4646|774f4632)/u, // ttf, otf, ttc, woff, woff2
   /^255044462d/u, // pdf
+  /^(?:494433|fff[ab23])/u, // mp3
 ];
-/** Whether these first bytes are of something built, not written: neither text nor a picture. `named` a text, only an empty byte says so. */
-function isBuilt(head: Buffer, named: boolean): boolean {
-  if (named && !head.includes(0)) return false;
-  // A letter cut at the end of what was read isn't a broken one.
-  const text = head.toString("utf8").slice(0, head.length < HEAD ? undefined : -3);
-  if (!head.includes(0) && !text.includes("\ufffd")) return false;
+/** A Word, Excel or PowerPoint file with no macros: a zip that says so in its name and in what it holds. One with macros is a program. */
+const OFFICE = /\.(?:docx|xlsx|pptx)$/iu;
+const isOffice = (file: string, head: Buffer) =>
+  OFFICE.test(file) &&
+  head.subarray(0, 4).toString("hex") === "504b0304" &&
+  /\[Content_Types\]\.xml|_rels\/\.rels|docProps\/|(?:word|xl|ppt)\//u.test(head.toString("latin1")) &&
+  !/META-INF\/|vbaProject/u.test(head.toString("latin1"));
+
+/** Bytes no text has, in any of the ways one is written. */
+const CONTROL = /[^\P{Cc}\t\n\v\f\r\u007f-\u009f]|\ufffd/u;
+/** A text in the letters its first bytes say it has: UTF-16 with its mark, else UTF-8. */
+function textFrom(bytes: Buffer): string {
+  const mark = bytes.subarray(0, 2).toString("hex");
+  if (mark !== "fffe" && mark !== "feff") return bytes.toString("utf8");
+  const even = Buffer.from(bytes.subarray(2, bytes.length - (bytes.length % 2)));
+  return (mark === "feff" ? even.swap16() : even).toString("utf16le");
+}
+/** Whether these first bytes are of something built, not written: neither text (UTF-8, UTF-16 with its mark, Latin-1) nor drawn. */
+function isBuilt(file: string, head: Buffer): boolean {
+  if (/^(?:fffe|feff)/u.test(head.toString("hex", 0, 2))) return CONTROL.test(textFrom(head));
+  if (!head.includes(0)) {
+    // A letter cut at the end of what was read isn't a broken one.
+    const text = head.toString("utf8").slice(0, head.length < HEAD ? undefined : -3);
+    if (!text.includes("\ufffd") || !CONTROL.test(head.toString("latin1"))) return false;
+  }
   const start = head.subarray(0, 12).toString("hex");
-  return !DRAWN.some((kind) => kind.test(start));
+  return !DRAWN.some((kind) => kind.test(start)) && !isOffice(file, head);
 }
 
 /**
  * What a list of names doesn't show (`scriptFiles` goes by folder and extension): a text that runs a command as it is opened, and a
- * program with no extension, or another one: it says so in its first bytes (`#!`), or is neither text nor a picture. The store and the owner's own skills both ask here.
+ * program with no extension, or another one: it says so in its first bytes (`#!`), or is neither text nor drawn. The store and the owner's own skills both ask here.
  */
 export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
   const known = new Set(scriptFiles(files.map((file) => file.path)));
@@ -238,12 +258,12 @@ export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
       unread.push(file);
       continue;
     }
-    const text = bytes.toString("utf8");
+    const text = textFrom(bytes);
     if (isText) {
       if (runsWhenOpened(text)) inline.push(file);
       if (size > LOOKED) unread.push(file);
     }
-    if (!known.has(file) && (text.startsWith("#!") || isBuilt(bytes.subarray(0, HEAD), isText))) programs.push(file);
+    if (!known.has(file) && (text.startsWith("#!") || isBuilt(file, bytes.subarray(0, HEAD)))) programs.push(file);
   }
   return { inline, programs, unread };
 }

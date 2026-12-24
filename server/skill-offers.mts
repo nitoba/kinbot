@@ -99,6 +99,8 @@ export type OfferSkills = {
   undo(slug: string, changeId: string): Promise<boolean>;
   /** The bot's own instructions, and the change to them, with Undo; null when they are no longer `before`. */
   instructions(slug: string): Promise<string>;
+  /** Why this text wouldn't be saved as them, or null. */
+  instructionsProblem(slug: string, text: string): Promise<string | null>;
   instruct(
     slug: string,
     change: { before: string; after: string },
@@ -116,6 +118,8 @@ export type NewInstructions = Pick<SkillOffer, "bot" | "outside" | "place" | "so
   summary: string;
   detail: string;
   after: string;
+  /** The owner themselves asked for it, now, in a conversation of theirs alone. */
+  asked?: boolean;
 };
 /** Why a bot's offer wasn't made. `declined`: the owner said no to it; `ask`: these were, and only the bot can tell if it is one. */
 export type OfferRefusal =
@@ -341,14 +345,17 @@ export function createSkillOffers({
      * A change to the instructions of a bot others reach: it waits for the owner as an offer does. One a bot; a newer one from the same
      * conversation takes the place of the one that waits.
      */
-    instruct: (wanted: NewInstructions): Promise<{ offer: SkillOffer } | { refused: "same" | "waiting" }> =>
+    instruct: (wanted: NewInstructions): Promise<{ offer: SkillOffer } | { refused: "same" | "waiting" | "resting" }> =>
       exclusive(async () => {
-        const { summary, detail, after, ...rest } = wanted;
+        const { summary, detail, after, asked, ...rest } = wanted;
         const { offers } = await current();
         const waits = offers.find((one) => one.change && one.state === "open" && one.bot.slug === wanted.bot.slug);
         if (waits && waits.place.threadId !== wanted.place.threadId) return { refused: "waiting" };
+        const no = offers.findLast((one) => one.change && one.state === "declined" && one.bot.slug === wanted.bot.slug);
+        if (!asked && no && now() - Date.parse(no.decidedAt ?? "") < DAY) return { refused: "resting" };
         const before = await skills.instructions(wanted.bot.slug);
-        const problem = refusedInstructions(before, after, mask);
+        const problem =
+          refusedInstructions(before, after, mask) ?? (await skills.instructionsProblem(wanted.bot.slug, after));
         if (problem) throw failure(problem, 400, "text");
         const { diff } = shortDiff(before, after, Number.POSITIVE_INFINITY);
         if (!diff.length) return { refused: "same" }; // but for blank lines
@@ -507,6 +514,11 @@ export function createSkillOffers({
         if (offer.state === "open") return shownOf(offer);
         if (offer.state !== "declined" && offer.state !== "undone")
           throw failure("That offer was already answered.", 409, "answered");
+        // One of each kind waits at a time, as when a bot makes them.
+        const waits = (one: Kept) =>
+          one.state === "open" && one.bot.slug === offer.bot.slug && Boolean(one.change) === Boolean(offer.change);
+        if ((await current()).offers.some(waits))
+          throw failure("Another one from this bot is waiting. Answer it first.", 409, "waiting");
         return put({
           ...offer,
           state: "open",
@@ -532,7 +544,10 @@ export function createSkillOffers({
           state: left.length ? "learned" : "undone",
           decidedAt: new Date(now()).toISOString(),
         });
-        if (left.length) throw failure("The skill changed since, so it stays.", 409, "stale");
+        if (left.length)
+          throw offer.change
+            ? failure("The instructions changed since, so they stay.", 409, "stale-instructions")
+            : failure("The skill changed since, so it stays.", 409, "stale");
         return undone;
       }),
 

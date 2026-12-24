@@ -204,7 +204,7 @@ export function createSkillOfferTools({
         // Asked for is a word that skips every wait: only the owner's own conversation can say it, never what the bot says of one.
         if (asked && (people || apart || !("owners" in found) || !found.owners))
           return fail(
-            "asked is only for what your owner asked you in a conversation of theirs alone. Here, say that you learn that when they ask you in your own chat.",
+            "Nothing was offered: Kinbot can't tell that this conversation is your owner's alone and that they asked for this in it. Don't try again here. Say that they can add the skill themselves in your Skills window.",
           );
         if ("refuse" in found) {
           if (found.refuse === "not-yours")

@@ -120,6 +120,9 @@ export const PT_OFFERS: Record<keyof typeof EN_OFFERS, string> = {
   "offer.error.name-taken": "Já existe outra habilidade com este nome. Mude o nome e tente de novo.",
   "offer.error.remote": "As habilidades de bots em outro computador vêm depois.",
   "offer.error.stale": "A habilidade mudou depois, então ficou. Você pode tirá-la à mão.",
+  "offer.error.stale-instructions":
+    "As instruções mudaram depois, então ficaram como estão. Você pode mudá-las na aba Instruções.",
+  "offer.error.waiting": "Outra proposta deste bot está esperando. Responda a ela primeiro.",
   "offer.error.bots": "Escolha pelo menos um bot.",
   "offer.error.heard": "Outra pessoa passou a falar com este bot. Veja quem pode ouvir e diga sim de novo.",
   "offer.error.failed": "Não deu para salvar. Nada mudou. Tente de novo.",

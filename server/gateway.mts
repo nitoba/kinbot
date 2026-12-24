@@ -55,6 +55,7 @@ import {
   sanitizeInstructions,
   saveInstructions,
   type InstructionsTarget,
+  instructionsProblem,
 } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
@@ -4846,6 +4847,7 @@ const instructionsSubject = (slug: string): ChangeSubject => {
       if (settings) await writeAgentsMd(found, settings);
       nodeSync.scheduleSync();
     },
+    problem: async (value) => instructionsProblem(instructionsTarget(await bot()), value),
   };
 };
 const selfChangeSubject: SubjectOf = (bot, change) =>

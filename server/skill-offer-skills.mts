@@ -77,6 +77,10 @@ export function createOfferSkills({
     async instructions(slug) {
       return (await subjectOf(await found(slug), { kind: "instructions", target: "" }).read()) ?? "";
     },
+    async instructionsProblem(slug, text) {
+      const subject = subjectOf(await found(slug), { kind: "instructions", target: "" });
+      return (await subject.problem?.(text)) ?? null;
+    },
     async instruct(slug, { before, after }, words) {
       const bot = await found(slug);
       const subject = subjectOf(bot, { kind: "instructions", target: "" });

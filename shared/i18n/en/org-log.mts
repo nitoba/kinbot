@@ -99,6 +99,9 @@ export const EN_ORG_LOG = {
   "orgLog.privacy.roomOn": "{actor} turned private chats with the bots of {room} on",
   "orgLog.privacy.approveOn": "{actor} let members approve in {room}",
   "orgLog.privacy.approveOff": "{actor} gave the approvals of {room} back to admins only",
+  "orgLog.room.created": "{actor} created the room {room}",
+  "orgLog.room.changed": "{actor} changed the room {room}",
+  "orgLog.room.deleted": "{actor} deleted the room {room}",
   "orgLog.privacy.opened": "{actor} opened a private chat with {bot}",
 
   "orgLog.vault.added": "{actor} saved {item} in the Vault",

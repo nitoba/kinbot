@@ -2,6 +2,7 @@
 // the current organization's bots and rooms; with one organization, everything is in it and nothing is filtered.
 import { create } from "zustand";
 import { inPersonMode } from "./people/mode.ts";
+import { rereadSession, saidAs } from "./people/roleRequest.ts";
 import { setRequestOrganization } from "./orgRequest.ts";
 
 export const ORG_COLORS = ["teal", "amber", "violet", "pink", "sky", "red", "green", "slate"] as const;
@@ -97,6 +98,11 @@ export function scopedRooms<T extends { id: string; parentId?: string | null }>(
 }
 
 // ---------- the gateway ----------
+/** A refusal in the reader's words when it is somebody whose role changes the organization, else as the gateway said it. */
+function refusal(status: number, body: { error?: string; code?: string }): Error {
+  if (inPersonMode()) return saidAs({ status, code: body.code });
+  return Object.assign(new Error(body.error ?? `HTTP ${status}`), { status });
+}
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     cache: "no-store",
@@ -104,9 +110,19 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: typeof init.body === "string" ? { "content-type": "application/json", ...init.headers } : init.headers,
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw Object.assign(new Error(body.error ?? `HTTP ${response.status}`), { status: response.status });
+  if (!response.ok) throw refusal(response.status, body);
   return body as T;
+}
+
+/** Where an organization's name, colour and logo are changed: the server owner's route, or the one a role with Settings has. */
+const lookOf = (id: string) => `/api/organizations/${id}${inPersonMode() ? "/look" : ""}`;
+/** The organization as it is now. A person is answered only that it was done: what they have, with the change in it. */
+function restyled(id: string, organization: Organization | undefined, patch: Partial<Organization>) {
+  const known = organization ?? useOrganizations.getState().list?.find((org) => org.id === id);
+  if (!known) throw refusal(404, {});
+  // Their session is where a person's organizations come from: the logo as the gateway kept it is there.
+  if (!organization) void rereadSession();
+  return { organization: organization ?? { ...known, ...patch } };
 }
 
 export const organizationsApi = {
@@ -114,33 +130,38 @@ export const organizationsApi = {
   create: (input: { name: string; color: OrgColor }) =>
     call<{ organization: Organization }>("/api/organizations", { method: "POST", body: JSON.stringify(input) }),
   update: (id: string, patch: { name?: string; color?: OrgColor }) =>
-    call<{ organization: Organization }>(`/api/organizations/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    call<Partial<{ organization: Organization }>>(lookOf(id), { method: "PATCH", body: JSON.stringify(patch) }).then(
+      ({ organization }) => restyled(id, organization, patch),
+    ),
   switchTo: (id: string) =>
     call<{ current: string }>("/api/organizations/current", { method: "PUT", body: JSON.stringify({ id }) }),
   remove: (id: string) =>
     call<{ deleted: string; current: string | null }>(`/api/organizations/${id}`, { method: "DELETE" }),
   removeLogo: (id: string) =>
-    call<{ organization: Organization }>(`/api/organizations/${id}/logo`, { method: "DELETE" }),
+    call<Partial<{ organization: Organization }>>(`${lookOf(id)}/logo`, { method: "DELETE" }).then(({ organization }) =>
+      restyled(id, organization, { logo: null }),
+    ),
 };
 
 /** Sends a logo with its progress (fetch can't report an upload's). */
 export function uploadLogo(id: string, file: File, onProgress: (percent: number) => void): Promise<Organization> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("PUT", `/api/organizations/${id}/logo`);
+    request.open("PUT", `${lookOf(id)}/logo`);
     request.setRequestHeader("content-type", file.type);
     request.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
     });
     request.addEventListener("load", () => {
-      let body: { organization?: Organization; error?: string } = {};
+      let body: { organization?: Organization; error?: string; code?: string } = {};
       try {
         body = JSON.parse(request.responseText);
       } catch {
         /* an answer without a body */
       }
-      if (request.status >= 200 && request.status < 300 && body.organization) resolve(body.organization);
-      else reject(Object.assign(new Error(body.error ?? `HTTP ${request.status}`), { status: request.status }));
+      const done = request.status >= 200 && request.status < 300;
+      if (done && (body.organization || inPersonMode())) resolve(restyled(id, body.organization, {}).organization);
+      else reject(refusal(request.status, body));
     });
     request.addEventListener("error", () => reject(new Error("network")));
     request.send(file);

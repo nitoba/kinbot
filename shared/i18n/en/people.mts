@@ -415,7 +415,7 @@ export const EN_PEOPLE = {
   "roles.perm.log": "See the log",
   "roles.perm.log.help": "Who did what and when, never what was said.",
   "roles.perm.settings": "Organization settings",
-  "roles.perm.settings.help": "Changes rooms and the private chat switches.",
+  "roles.perm.settings.help": "Changes the name and look, the rooms and the private chat switches.",
   "roles.perm.manageAdmins": "Change admins",
   "roles.perm.manageAdmins.help": "Makes and changes Admins and Owners.",
   "roles.perm.notYours": "You don't have this, so you can't give it.",

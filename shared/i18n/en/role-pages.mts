@@ -127,4 +127,15 @@ export const EN_ROLE_PAGES = {
   "roleVault.notTyped": "Someone else typed it, so it isn't shown to you.",
   "roleVault.newSite": "Someone else typed this password. To change the site, type a new one too.",
   "roleVault.askLocked": "The bot asks before each use. Only the server owner turns this off.",
+
+  // ---------- organization ----------
+  "rolePage.error.name-unavailable": "That name can't be used. Pick another one.",
+  "roleOrg.sub": "How the organization looks, and what is allowed in the rooms and with the bots you reach.",
+  "roleOrg.look": "Name and look",
+  "roleOrg.rooms": "Rooms",
+  "roleOrg.rooms.hint": "The name everyone in the room sees.",
+  "roleOrg.room.name": "Name of the room {name}",
+  "roleOrg.more":
+    "{count, plural, one {There is # more room or bot your role doesn't reach.} other {There are # more rooms and bots your role doesn't reach.}}",
+  "roleOrg.rulesNone": "Your role reaches no room or bot, so there is no switch to change here.",
 } as const;

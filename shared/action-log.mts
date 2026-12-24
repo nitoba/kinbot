@@ -105,6 +105,10 @@ export const LOG_KINDS = {
   "privacy.bot": { category: "privacy", details: ["on"] },
   "privacy.room": { category: "privacy", details: ["on"] },
   "privacy.members-approve": { category: "privacy", details: ["on"] },
+  // A room made, changed (its name, words, bots or how they answer) or deleted.
+  "room.created": { category: "privacy", details: [] },
+  "room.changed": { category: "privacy", details: [] },
+  "room.deleted": { category: "privacy", details: [] },
   "privacy.chat-opened": { category: "privacy", details: [] },
   "vault.added": { category: "vault", details: ["item"] },
   "vault.changed": { category: "vault", details: ["item"] },

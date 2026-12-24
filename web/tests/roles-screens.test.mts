@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 import {
-  COMING_SOON,
   draftFrom,
   draftReady,
   mergeDraft,
@@ -120,7 +119,6 @@ const env = await moduleEnv<{
   setLocale: (locale: string) => void;
   PeopleSection: unknown;
   roomsState: (rooms: object[]) => object;
-  COMING_SOON: Set<string>;
   useApp: Store;
   useOrganizations: Store;
   usePerson: Store;
@@ -131,7 +129,6 @@ const env = await moduleEnv<{
              export { Skipped } from ${path("components/kinbot/people/PersonRoom.tsx")};
              export { setLocale } from ${path("lib/i18n.ts")};
              export { PeopleSection } from ${path("components/kinbot/people/PeopleSettings.tsx")};
-             export { COMING_SOON } from ${path("lib/kinbot/people/roles.ts")};
              export { roomsState } from ${path("store/context.ts")};
              export { useApp } from ${path("store.ts")};
              export { useOrganizations } from ${path("lib/kinbot/organizations.ts")};
@@ -278,22 +275,17 @@ test("Roles: the organization's own and the ready-made ones in words, with how m
   assert.equal(sent.body.name, "Contador");
 });
 
-test("what has no screen yet says Coming soon, is not turned on nor copied, and can still be turned off", async () => {
+test("every switch has its screen: none says Coming soon, and a copy of Admin keeps them all", async () => {
   const copy = draftFrom({ builtIn: "admin", permissions: builtInPermissions("admin") } as never, mine, "").permissions;
   assert.deepEqual([copy.bots.manage, copy.bots.delete], [{ all: true }, { all: true }]);
   assert.deepEqual(
     [copy.org.vault, copy.org.connectors, copy.org.routines, copy.org.settings],
-    [true, true, true, false],
+    [true, true, true, true],
   );
-  assert.deepEqual([copy.org.people, copy.org.log, copy.org.usage], [true, true, true], "what has a screen is copied");
-  assert.equal(COMING_SOON.size, 1);
-
   seed();
-  const had = structuredClone(junior);
-  had.org.settings = true;
   routes((method, url) =>
     method === "GET" && url.endsWith("/roles")
-      ? Response.json(rolesView([custom({ permissions: had }), builtIn("admin")]))
+      ? Response.json(rolesView([custom({ permissions: structuredClone(junior) }), builtIn("admin")]))
       : undefined,
   );
   await env.mount(h(mod.RolesSection));
@@ -301,11 +293,9 @@ test("what has no screen yet says Coming soon, is not turned on nor copied, and 
   await env.click(
     [...document.querySelectorAll<HTMLButtonElement>("button.kf-row")].find((b) => b.textContent!.includes("júnior"))!,
   );
-  assert.equal(text().match(/Coming soon/g)?.length, 1);
-  assert.equal(switchOf("See the log").disabled, false);
-  assert.equal(switchOf("Organization settings").disabled, false, "a role that has it can lose it");
+  assert.doesNotMatch(text(), /Coming soon/);
   await env.click(switchOf("Organization settings"));
-  assert.equal(switchOf("Organization settings").disabled, true);
+  assert.equal(switchOf("Organization settings").getAttribute("aria-checked"), "true");
 });
 
 test("the editor's Bots group has Delete bots, which starts as the bots managed and is sent with the role", async () => {

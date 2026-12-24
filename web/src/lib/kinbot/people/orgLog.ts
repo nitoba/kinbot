@@ -219,6 +219,12 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
       return say(details.on ? "orgLog.privacy.roomOn" : "orgLog.privacy.roomOff", { room: channel });
     case "privacy.members-approve":
       return say(details.on ? "orgLog.privacy.approveOn" : "orgLog.privacy.approveOff", { room: channel });
+    case "room.created":
+      return say("orgLog.room.created", { room: channel });
+    case "room.changed":
+      return say("orgLog.room.changed", { room: channel });
+    case "room.deleted":
+      return say("orgLog.room.deleted", { room: channel });
     case "privacy.chat-opened":
       return say("orgLog.privacy.opened", { bot: subjectBot });
     case "vault.added":

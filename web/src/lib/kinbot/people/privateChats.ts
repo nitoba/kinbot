@@ -17,7 +17,9 @@ import type {
   PrivateRulesView,
 } from "../../../../../shared/private-chats.mts";
 import { fold } from "../chatSearch.ts";
+import { inPersonMode } from "./mode.ts";
 import { usePerson } from "./personStore.ts";
+import { rereadSession } from "./roleRequest.ts";
 
 export type {
   PendingMemoryView,
@@ -327,9 +329,17 @@ export type RulesView = PrivateRulesView;
 
 export async function fetchRules(orgId: string): Promise<RulesView | null> {
   const response = await fetch(`/api/organizations/${encodeURIComponent(orgId)}/private-chats`).catch(() => null);
+  return readRules(response);
+}
+
+/** The switches the gateway answered; to a person, "not found" means the role lost them, and the session says so. */
+async function readRules(response: Response | null): Promise<RulesView | null> {
+  if (response?.status === 404 && inPersonMode()) void rereadSession();
   if (!response?.ok) return null;
   const body = (await response.json().catch(() => null)) as Partial<RulesView> | null;
-  return body?.rules ? { rules: body.rules, bots: body.bots ?? [], rooms: body.rooms ?? [] } : null;
+  return body?.rules
+    ? { rules: body.rules, bots: body.bots ?? [], rooms: body.rooms ?? [], more: body.more ?? 0 }
+    : null;
 }
 
 export type RuleChange = {
@@ -344,9 +354,7 @@ export async function saveRules(orgId: string, change: RuleChange): Promise<Rule
     `/api/organizations/${encodeURIComponent(orgId)}/private-chats`,
     json("PUT", change),
   ).catch(() => null);
-  if (!response?.ok) return null;
-  const body = (await response.json().catch(() => null)) as Partial<RulesView> | null;
-  return body?.rules ? { rules: body.rules, bots: body.bots ?? [], rooms: body.rooms ?? [] } : null;
+  return readRules(response);
 }
 
 // ---------- the words of a closed chat and a reached limit ----------

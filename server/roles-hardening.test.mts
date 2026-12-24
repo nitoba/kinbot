@@ -453,6 +453,8 @@ test("the log names to a custom role only the rooms it reads: any other is a roo
       subject: { id: "r-emp2", name: "Projetos" },
       details: { on: true },
     });
+  for (const kind of ["room.created", "room.changed", "room.deleted"] as const)
+    kit.actionLog.record({ orgId: org, actor, kind, subject: { id: "r-emp2", name: "Projetos" }, details: {} });
 
   type Entry = { kind: string; subject: unknown; details: Record<string, unknown> };
   const log = async (page: Page, query = "") => {
@@ -480,6 +482,7 @@ test("the log names to a custom role only the rooms it reads: any other is a roo
   assert.deepEqual(of("person.rooms")[0]!.details.rooms, ["Geral", ""]);
   for (const kind of ["privacy.room", "privacy.members-approve"])
     assert.deepEqual([of(kind)[0]!.subject, of(kind)[0]!.details], [null, { on: true }], kind);
+  for (const kind of ["room.created", "room.changed", "room.deleted"]) assert.equal(of(kind)[0]!.subject, null, kind);
   // No filter tells more.
   for (const query of ["?kind=limits", "?kind=privacy", "?kind=approvals", "?kind=people", "?room=r-emp2"])
     assert.doesNotMatch(JSON.stringify(await log(bruno.page, query)), /r-emp2|Projetos|7331/, query);

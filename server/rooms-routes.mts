@@ -84,6 +84,19 @@ export type RoomView = Omit<Room, "members" | "formerMembers" | "spokeBefore"> &
   formerMembers: MemberView[];
 };
 
+/** Whether a room says or does something else than before: being pinned or put in a section is how a list looks. */
+const changesRoom = (before: Room, after: Room) => {
+  const what = ({ name, description, guidance, settings, members, routing }: Room) => ({
+    name,
+    description,
+    guidance,
+    settings,
+    routing: routing ?? null,
+    members: members.map((member) => member.slug),
+  });
+  return !isDeepStrictEqual(what(before), what(after));
+};
+
 export function createRoomRoutes<Req extends RoomsRequest, Res>({
   rooms,
   engine,
@@ -105,12 +118,18 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   removed = () => {},
   moveRoutines = async () => ({ left: [] }),
   leaving = () => () => {},
+  told = () => () => {},
 }: {
   rooms: RoomsStore;
   /** Moves the routines bound to these conversations out before they are deleted, since T3 deletes them too (room-routines.mts). */
   moveRoutines?: (threads: { threadId: string; slug: string }[]) => Promise<{ left: string[] }>;
   /** The room is being deleted: no routine is bound to it from now until what this gives is called. */
   leaving?: (roomId: string) => () => void;
+  /**
+   * (custom roles) Somebody makes, changes or deletes a room, for the action log. Asked before, while the room still has its
+   * organization; what it gives is called once it is done.
+   */
+  told?: (req: Req, what: "created" | "changed" | "deleted", room: Room) => () => void;
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -453,6 +472,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               members.map((bot) => bot.slug),
               roster,
             );
+            told(req, "created", created)();
             return (send(res, 201, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
           return (send(res, 405, { error: "method not allowed" }), true);
@@ -478,11 +498,17 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               await rooms.update(id, { ...body, ...(members ? { members } : {}) }),
               [...roster.values()],
             );
+            if (changesRoom(room, updated)) told(req, "changed", updated)();
             const pending = updated.members.filter((member) => !member.threadId).map((member) => member.slug);
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;
             return (send(res, 200, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
-          if (method === "DELETE") return (send(res, 200, { ok: true, threads: await deleteRoom(room) }), true);
+          if (method === "DELETE") {
+            const tell = told(req, "deleted", room);
+            const threads = await deleteRoom(room);
+            tell();
+            return (send(res, 200, { ok: true, threads }), true);
+          }
           return (send(res, 405, { error: "method not allowed" }), true);
         }
 

@@ -128,4 +128,15 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleVault.notTyped": "Outra pessoa digitou, por isso ela não aparece para você.",
   "roleVault.newSite": "Outra pessoa digitou esta senha. Para mudar o site, digite uma senha nova também.",
   "roleVault.askLocked": "O bot pergunta antes de cada uso. Só o dono do servidor desliga isto.",
+
+  // ---------- organization ----------
+  "rolePage.error.name-unavailable": "Este nome não pode ser usado. Escolha outro.",
+  "roleOrg.sub": "A aparência da organização e o que é permitido nas salas e com os bots que você alcança.",
+  "roleOrg.look": "Nome e aparência",
+  "roleOrg.rooms": "Salas",
+  "roleOrg.rooms.hint": "O nome que todos na sala veem.",
+  "roleOrg.room.name": "Nome da sala {name}",
+  "roleOrg.more":
+    "{count, plural, one {Há mais # sala ou bot que seu cargo não alcança.} other {Há mais # salas e bots que seu cargo não alcança.}}",
+  "roleOrg.rulesNone": "Seu cargo não alcança nenhuma sala nem bot, então não há chave para mudar aqui.",
 };

@@ -104,6 +104,7 @@ test("what each role may do: visitors read, members write, admins and owners app
     "bots",
     "connectors",
     "vault",
+    "organization",
     "people",
     "roles",
     "team-usage",

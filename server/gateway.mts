@@ -5091,6 +5091,10 @@ const vaultRoutes = createVaultRoutes({
   ownersAlone: () => roleVault.ownersAlone(),
 });
 const organizationRoutes = createOrganizationRoutes({
+  mayLook: (req, id) => {
+    const who = gatePrincipalOf(req);
+    return who?.kind !== "person" || can(peopleWire?.people.store.rights(who.personId, id) ?? null, "org.settings");
+  },
   store: organizationsLink.store,
   send,
   readBody,
@@ -6524,6 +6528,11 @@ const roomRoutines = createRoomRoutines({
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
+  told: (req, what, room) => {
+    // A discussion hangs from a message: only the rooms themselves are the organization's.
+    const org = room.parentId ? null : organizationsLink.store()?.roomOrganization(room.id);
+    return () => actionLogWire.note(req, org, { kind: `room.${what}`, subject: { id: room.id, name: room.name } });
+  },
   mask: masker.maskValue, // (#180) what a bot wrote in a room's record
   rooms,
   engine: roomEngine,

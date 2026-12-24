@@ -100,6 +100,9 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.privacy.roomOn": "{actor} ligou a conversa a sós com os bots de {room}",
   "orgLog.privacy.approveOn": "{actor} deixou os membros aprovarem em {room}",
   "orgLog.privacy.approveOff": "{actor} voltou as aprovações de {room} só para admins",
+  "orgLog.room.created": "{actor} criou a sala {room}",
+  "orgLog.room.changed": "{actor} mudou a sala {room}",
+  "orgLog.room.deleted": "{actor} apagou a sala {room}",
   "orgLog.privacy.opened": "{actor} abriu uma conversa a sós com {bot}",
 
   "orgLog.vault.added": "{actor} guardou {item} no cofre",

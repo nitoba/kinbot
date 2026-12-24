@@ -269,3 +269,16 @@ test("the admin's switches are the admins': a member can't read or set them, ano
     "an admin of A has no say over B",
   );
 });
+
+test("an admin who stopped being one while the switches were on their way sets none", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const set = await kit.call("adm", "PUT", `/api/organizations/${ORG_A}/private-chats`, {
+    get bots() {
+      kit.held.adm = {};
+      return { alpha: true };
+    },
+  });
+  assert.ok(!isGate(set) && set.status === 404, JSON.stringify(set));
+  assert.equal(kit.rules.botOff("alpha"), null);
+});

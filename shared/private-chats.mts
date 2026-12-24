@@ -92,6 +92,8 @@ export type PrivateRulesView = {
   rules: PrivateRules;
   bots: { slug: string; name: string }[];
   rooms: { id: string; name: string }[];
+  /** How many rooms and bots the one who asks doesn't reach. */
+  more?: number;
 };
 
 /** The admin's switches (`GET`/`PUT /api/organizations/:id/private-chats`): what is turned off, and which rooms let Members approve. */

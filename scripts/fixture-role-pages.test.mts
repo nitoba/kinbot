@@ -144,6 +144,55 @@ test(
       await give((all) => (all.org.usage = true));
       await shut(`${O}/connectors`);
 
+      // ---------- settings ----------
+      const look = `${O}/look`;
+      const unscoped = await owner.get(`${O}/private-chats`);
+      assert.equal(unscoped.body.more, 0, "the owner reaches every room and bot");
+      assert.equal((await ana.patch(look, { color: "pink" })).status, 404);
+      await give((all) => {
+        all.org.settings = true;
+        all.bots.private = { only: ["alpha"] };
+      });
+      assert.equal((await ana.patch(look, { name: "Padaria", color: "pink" })).status, 200);
+      const [membership] = (await ana.get("/api/session")).body.person.memberships;
+      assert.deepEqual([membership.name, membership.color], ["Padaria", "pink"]);
+      const mark = await fetch(`${fixture.url}${look}/logo`, {
+        method: "PUT",
+        headers: {
+          cookie: ana.cookie(),
+          "x-kinbot-key": ana.key() ?? "",
+          origin: new URL(fixture.url).origin,
+          "content-type": "image/svg+xml",
+        },
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>',
+      });
+      assert.equal(mark.status, 200, await mark.text());
+      assert.ok((await ana.get("/api/session")).body.person.memberships[0].logo);
+      assert.equal((await ana.delete(`${look}/logo`)).status, 200);
+      assert.equal((await ana.get("/api/session")).body.person.memberships[0].logo, null);
+      assert.equal((await ana.patch(O, { name: "X" })).status, 404, "the owner's own route stays the owner's");
+      assert.equal((await ana.delete(O)).status, 404);
+      const switches = (await ana.get(`${O}/private-chats`)).body;
+      assert.deepEqual([switches.rooms.length, switches.bots.length], [1, 1]);
+      assert.equal(switches.more, unscoped.body.rooms.length + unscoped.body.bots.length - 2);
+      assert.equal((await ana.patch(`/api/rooms/${rooms.financeiro}`, { name: "Contas" })).status, 200);
+      const others = unscoped.body.rooms.filter((room: { id: string }) => room.id !== rooms.financeiro);
+      assert.ok(others.length > 0);
+      for (const room of others)
+        assert.equal((await ana.patch(`/api/rooms/${room.id}`, { name: "Tomada" })).status, 404, room.name);
+      await owner.patch(`/api/rooms/${rooms.financeiro}`, { pinned: true });
+      const changes = (await owner.get(`${O}/log?kind=privacy`)).body.entries as any[];
+      assert.deepEqual(
+        changes
+          .filter(({ kind }) => kind === "room.changed")
+          .map(({ actor, kind, subject }) => [actor.name, kind, subject.name]),
+        [["Ana Beatriz", "room.changed", "Contas"]],
+      );
+      await give((all) => (all.org.usage = true));
+      assert.equal((await ana.patch(look, { color: "red" })).status, 404);
+      assert.equal((await ana.get(`${O}/private-chats`)).status, 404);
+      assert.equal((await ana.patch(`/api/rooms/${rooms.financeiro}`, { name: "X" })).status, 404);
+
       // ---------- vault ----------
       // The Vault can't be written under Node's permission model: there, only that it is shut (Bun's pass runs the rest).
       await shut(`${O}/vault`);

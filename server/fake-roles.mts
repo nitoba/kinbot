@@ -61,7 +61,7 @@ export function roleKit() {
     roomOrg: (id) => roomOrg[id] ?? null,
   });
   const world = {
-    orgExists: (id: string) => id === ORG_A || id === ORG_B,
+    orgExists: (id: string): boolean => id === ORG_A || id === ORG_B,
     botOrg: (slug: string) => botOrg[slug] ?? null,
     roomOrg: (id: string) => roomOrg[id] ?? null,
     projectOrg: () => null,

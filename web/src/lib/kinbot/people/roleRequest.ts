@@ -21,6 +21,8 @@ export class RoleRequestError extends Error {
 let reread: () => unknown = () => {};
 /** What reads the session again (store/personSlice.ts); given once by the page's start. */
 export const onRoleLost = (work: () => unknown) => void (reread = work);
+/** Reads the session again: what a person is in, and what their role allows, come from it. */
+export const rereadSession = () => reread();
 
 export const orgInView = () => currentMembership()?.orgId ?? null;
 

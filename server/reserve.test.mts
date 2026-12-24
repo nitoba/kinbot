@@ -343,6 +343,7 @@ test("an app call nobody knows the end of is never gone past alone", async (t) =
   assert.equal(w.t3.sent.size, 0);
   const view = await w.reserve.view();
   assert.deepEqual(view.threads.t1?.waiting?.unsure, ["gmail.send"]);
+  assert.equal((await w.reserve.waits()).size, 0, "nobody is told that its answer comes by itself");
   assert.deepEqual(
     view.names.map((one) => [one.instanceId, one.displayName, one.models?.map((model) => model.slug)]),
     [
@@ -365,6 +366,7 @@ test("plan and reserve both out: kept once, sent once when one is back; cancelle
   await w.tick();
   assert.equal(w.t3.sent.size, 0);
   assert.equal((await w.reserve.view()).threads.t1?.waiting?.until, START + 2 * HOUR);
+  assert.deepEqual([...(await w.reserve.waits())], [["t1", "r1"]]);
   await w.restart();
   await w.tick(2 * HOUR);
   await w.tick();
@@ -932,7 +934,11 @@ test("P1: 'Go back now' and a model picked by hand owe the same note", async (t)
   w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: GPT }];
   await w.reserve.goBack("t1");
   assert.equal(notes(w).length, 0, "with the next message");
-  assert.equal((await w.reserve.view()).threads.t1?.owes, true, "the app knows to ask first, also with this turned off");
+  assert.equal(
+    (await w.reserve.view()).threads.t1?.owes,
+    true,
+    "the app knows to ask first, also with this turned off",
+  );
   await w.reserve.beforeAnswer("t1");
   await w.reserve.beforeWork("t1");
   assert.deepEqual(notes(w)[0]![1].model, OPUS);

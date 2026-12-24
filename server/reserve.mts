@@ -1339,10 +1339,12 @@ export function createReserve(deps: ReserveDeps) {
     async away(): Promise<ReadonlySet<string>> {
       return new Set(Object.keys((await store.state()).moves));
     },
-    /** The run each conversation keeps until a plan is back. */
+    /** The run each conversation keeps and answers by itself when a plan is back (not one a person has to look at first). */
     async waits(): Promise<ReadonlyMap<string, string>> {
       return new Map(
-        Object.entries((await store.state()).kept).flatMap(([id, kept]) => (kept.going ? [] : [[id, kept.runId]])),
+        Object.entries((await store.state()).kept).flatMap(([id, kept]) =>
+          kept.going || kept.unsure ? [] : [[id, kept.runId]],
+        ),
       );
     },
     /** The conversations answering on an account now, or that did since the ledger last looked. */

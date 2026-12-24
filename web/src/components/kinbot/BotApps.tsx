@@ -455,7 +455,7 @@ export function BotAppsPage({
             {t("tools.tightenOnly")}
           </Note>
         )}
-        {(view.executor !== "off" || free) && (
+        {(view.executor !== "off" || free) && (!view.tightenOnly || free) && (
           <NoLimitsCard
             name={bot?.name ?? slug}
             on={view.noLimits ?? null}

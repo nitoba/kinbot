@@ -234,8 +234,10 @@ export function AccessRow({
   /** On the bot's own page its face and name are already above. */ plain?: boolean;
 }) {
   const access = useBotAccess(bot);
+  // What only the server's owner gives isn't offered to anyone else; a bot that has it shows it, to be lowered.
+  const levels = ACCESS_LEVELS.filter((level) => !access.locked(level) || access.effective === level);
   const track = useRef<HTMLDivElement>(null);
-  const thumb = useThumb(track, access.effective, ACCESS_LEVELS.length);
+  const thumb = useThumb(track, access.effective, levels.length);
   return (
     <Row
       role="listitem"
@@ -270,7 +272,7 @@ export function AccessRow({
           className="kin-level-track kf-seg"
         >
           {thumb && <span aria-hidden="true" className="kf-seg-thumb" style={thumb} />}
-          {ACCESS_LEVELS.map((level) => {
+          {levels.map((level) => {
             const selected = access.effective === level;
             const byDefault = selected && !access.own;
             return (

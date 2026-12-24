@@ -56,9 +56,8 @@ test("the list is the bots managed and a number; one opens on who it is, its lev
     [
       ["ask-first", false, "false"],
       ["auto-review", false, "true"],
-      ["full-access", true, "false"],
     ],
-    "the default it follows, and full access is the owner's",
+    "the default it follows; full access, the owner's to give, isn't offered",
   );
   assert.equal(button(/Delete/), undefined);
   for (const absent of ["T3", "Model", "Instructions", "Memory", "New bot", "Import"])
@@ -72,6 +71,7 @@ test("the list is the bots managed and a number; one opens on who it is, its lev
     [...document.querySelectorAll(".people-set button")].find((one) => /Apps and tools/.test(one.textContent!)),
   );
   assert.match(text(), /An admin or the server owner connects the apps/);
+  assert.doesNotMatch(text(), /No limits/);
   assert.equal(button(/Connect an app/), undefined);
 });
 

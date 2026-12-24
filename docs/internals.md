@@ -272,6 +272,15 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 - **Made:** on the clock, every 15 minutes at most, for a bot that can work for people (`shareBlockers`), in a conversation of its own each run (the bot's chat is the owner's), within the person's limit. The answer is read in the routine's history (`answers`), which leaves out the owner's runs from before and what the owner's computer was doing.
 - **One that answers in a room** is changed, run or switched only by who writes there.
 
+### Bots
+
+`server/role-bots.mts`, `shared/role-bots.mts`, `web/src/lib/kinbot/people/roleBots.ts`, `components/kinbot/people/RoleBots.tsx`. Settings › Bots of a person: the bots their role manages (`GET /api/organizations/<org>/bots`, action `bot.list`, whose handler keeps to the scope), and for each its name and what it does, its level, Apps and tools (`BotAppsPage`), and Delete where `bots.delete` reaches.
+
+- **Changes** go through the routes the owner's page uses, held by the gate to the role's bots. More freedom stays the server owner's (`403 server-owner-only`) and isn't offered: Full access and "No limits" show only while the owner has them on, to be turned off.
+- **A person is told of a bot** what they may change and its level (`forPeople`, `routes/bots.mts`), never its folder, project, conversation or model.
+- **Not on the page**, though the API allows some of it to who manages a bot: its chats, memory, skills and ZIP, which hold what the owner said and did with it.
+- **The log** has a kind for each: `bot.changed`, `bot.level`, `bot.rules`, `bot.deleted` (category `bots`), whoever did it.
+
 ## People in rooms
 
 Organizations stage 2, PRs 2.4, 2.5, 2.7, 2.8, 2.9, the server half of 2.6 and the server part of 2.11 (the screens are `feat/org-web`). Types the app reads are in `shared/room-people.mts`; the rules are in `server/room-author.mts`, `room-requests.mts`, `room-requests-routes.mts`, `request-answers.mts`, `person-seen.mts` and `push.mts`. Everything below is `server/`; "the owner" is the server owner, whose behaviour does not change.

@@ -11,6 +11,7 @@ function setup() {
     facts: async (slug) => ({
       label: `Does ${slug}`,
       accessLevel: slug === "fin" ? "ask-first" : null,
+      ownersLevel: null,
       primary: slug === "ops",
     }),
     defaultLevel: async () => "auto-review",
@@ -40,6 +41,7 @@ test("only who manages bots has the list; the rest is a number, never a name, an
         avatarImage: null,
         label: "Does fin",
         accessLevel: "ask-first",
+        ownersLevel: "auto-review",
         primary: false,
         mayDelete: false,
         rooms: ["Financeiro"],

@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { ANA, browser } from "./account-testkit.mts";
 import { appKeysDir } from "./app-keys.mts";
-import { readBotArchive } from "./bot-archive.mts";
 import { ORGANIZATIONS_DB, openOrganizationsStore } from "./organizations-store.mts";
 import { testDir } from "./testdirs.mts";
 
@@ -526,36 +525,20 @@ test(
     assert.deepEqual([ghost.status, ghost.body], [400, { error: "unknown Bot: ghost" }]);
     assert.equal((await members("contas", "notas")).status, 200);
 
-    // Where a memory came from: only the room he reads; the memory for every bot isn't his to change.
-    const review = await bruno.get("/api/bots/contas/memory/review");
-    assert.equal(review.status, 200, JSON.stringify(review.body));
-    const [seen, other] = ["seen", "hidden"].map((id) => review.body.entries.find((one: any) => one.id === id));
-    assert.deepEqual([seen.source.label, seen.source.quote], ["label seen", "quote seen"]);
-    assert.doesNotMatch(JSON.stringify(other), /label hidden|quote hidden|thread-rel/);
-    const kept = await bruno.post("/api/bots/contas/memory/entries/hidden/keep", {});
-    assert.deepEqual([kept.status, kept.body.code], [403, "shared-memory"]);
+    // What the bot remembers and said, its skills, its commands and its ZIP: the server owner's, whoever manages it.
+    for (const route of [
+      "/api/bots/contas/memory/review",
+      "/api/bots/contas/memory/notes",
+      "/api/bots/contas/export",
+      "/api/bots/contas/skills",
+      "/api/audit?bot=contas",
+      "/api/chat-titles",
+      "/api/thread-meta?thread=thread-fin",
+    ]) {
+      assert.equal((await bruno.get(route)).status, 404, route);
+      if (!route.endsWith("/export")) assert.equal((await owner.get(route)).status, 200, route);
+    }
     assert.match(JSON.stringify((await owner.get("/api/bots/contas/memory/review")).body), /quote hidden/);
-    // Nor a conversation of that room by its id.
-    assert.equal((await bruno.get("/api/thread-meta?thread=thread-fin")).status, 200);
-    assert.equal((await bruno.get("/api/thread-meta?thread=thread-rel")).status, 404);
-
-    // The ZIP leaves the routines out, and says so.
-    const report = async (page: typeof bruno) => {
-      const zip = await fetch(`${gateway.base}/api/bots/contas/export`, {
-        headers: { cookie: page.cookie(), ...(page.key() ? { "x-kinbot-key": page.key()! } : {}) },
-      });
-      assert.equal(zip.status, 200);
-      const files = await readBotArchive(Buffer.from(await zip.arrayBuffer()));
-      return JSON.parse(files.get("kinbot-export.json")!.toString("utf8")).report.warnings.join(" ") as string;
-    };
-    assert.match(await report(bruno), /your role doesn't manage routines/);
-    assert.doesNotMatch(await report(owner), /your role/);
-    const saved = await owner.patch(`/api/organizations/${org}/roles/${role.body.role.id}`, {
-      permissions: { ...permissions, org: { settings: true, routines: true } },
-      version: 1,
-    });
-    assert.equal(saved.status, 200, JSON.stringify(saved.body));
-    assert.doesNotMatch(await report(bruno), /your role/);
 
     // Deleting a bot answers with nothing of the others; the server owner's app gets its list.
     const deleted = await bruno.delete("/api/bots/notas", {});

@@ -12,19 +12,22 @@ const bot = (slug: string, extra: object = {}) => ({
   avatarImage: null,
   label: "Contas",
   accessLevel: null,
+  ownersLevel: "auto-review",
   rooms: ["Financeiro"],
   primary: false,
   mayDelete: false,
   ...extra,
 });
 let bots: object[] = [];
+let executor = "ok";
+let apps: object[] = [];
 const sent: { method: string; path: string; body: any }[] = [];
 function serve() {
   sent.length = 0;
   page.answer = (call) => {
     if (call.path === `${O}/bots`) return Response.json({ bots, defaultLevel: "auto-review", hidden: 1 });
     if (call.path.endsWith("/tool-access") && call.method === "GET")
-      return Response.json({ unreadable: false, executor: "ok", limited: true, apps: [], tightenOnly: true });
+      return Response.json({ unreadable: false, executor, limited: true, apps, tightenOnly: true });
     if (call.path.endsWith("/approval-rules")) return Response.json({ rules: [] });
     if (call.path.startsWith("/api/bots/")) {
       sent.push(call);
@@ -105,4 +108,47 @@ test("the bot open taken from the role: it says so; the whole right taken: the p
   await changeRole(permits(["usage"]));
   assert.ok(document.querySelector("[data-testid=right-gone]"));
   assert.equal(row("ops"), null);
+});
+
+test("a bot the owner has asking first can't be made to ask less", async () => {
+  page.permissions = MANAGE;
+  bots = [bot("fin", { accessLevel: "ask-first", ownersLevel: "ask-first" })];
+  serve();
+  await open("?page=settings&section=bots");
+  await click(row("fin"));
+  assert.deepEqual(
+    [...document.querySelectorAll<HTMLButtonElement>("[role=radiogroup] button")].map((one) => one.dataset.id),
+    ["ask-first"],
+  );
+});
+
+test("a bot's apps are told without the server's own machinery", async () => {
+  page.permissions = MANAGE;
+  bots = [bot("fin")];
+  for (const state of ["off", "unreachable", "ok"]) {
+    executor = state;
+    apps = [
+      {
+        id: "mail",
+        name: "Mail",
+        kind: "app",
+        connected: true,
+        limitable: true,
+        wasHere: true,
+        level: null,
+        tools: [],
+        always: [],
+      },
+    ];
+    serve();
+    await open("?page=settings&section=bots");
+    await click(row("fin"));
+    await click(
+      [...document.querySelectorAll(".people-set button")].find((one) => /Apps and tools/.test(one.textContent!)),
+    );
+    assert.match(text(), /each one goes by its level/, state);
+    assert.doesNotMatch(document.querySelector("main main")!.textContent!, /Executor|no limit/, state);
+    await click(button("Bots"));
+  }
+  [executor, apps] = ["ok", []];
 });

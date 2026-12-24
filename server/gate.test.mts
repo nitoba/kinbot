@@ -75,8 +75,6 @@ test("a member can't read the bots, the vault, the connectors, the settings, T3 
     ["GET", "/api/vault/export.csv?org=" + ORG_A],
     ["GET", "/api/connectors/bots"],
     ["GET", "/api/executor"],
-    ["GET", "/api/audit?bot=alpha"],
-    ["GET", "/api/chat-titles?thread=thread:a"],
     ["GET", "/api/settings"],
     ["PUT", "/api/settings"],
     ["GET", "/api/system"],
@@ -110,7 +108,6 @@ test("an admin manages their organization's bots, rooms, vault and executor, and
     ["GET", "/api/bots/alpha"],
     ["PATCH", "/api/bots/alpha2"],
     ["GET", "/api/bots/alpha/access"],
-    ["GET", "/api/bots/alpha/memory/search?q=x"],
     ["GET", "/api/bots/alpha/vault"],
     ["GET", "/api/bots/alpha/avatar.png"],
     ["PATCH", "/api/rooms/roomA2"],
@@ -120,8 +117,6 @@ test("an admin manages their organization's bots, rooms, vault and executor, and
     ["PUT", "/api/vault/vaultA"],
     ["GET", "/api/audit?bot=alpha"],
     ["GET", "/api/chat-titles?thread=thread:a"],
-    ["GET", "/api/chat-titles?thread=thread%3Aa"],
-    ["GET", "/api/access/threads/thread%3Aa/ensure"],
   ] as const)
     assert.equal(await outcome(who, method, address), "allow", `${method} ${address}`);
   assert.equal(await outcome(who, "GET", "/api/executor", { "x-kinbot-organization": ORG_A }), "allow");

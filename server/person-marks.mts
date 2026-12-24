@@ -1,0 +1,75 @@
+// What a person of an organization, and not the server's owner, set on something every conversation uses. Kept by the gateway beside
+// what it says, so the thing itself holds nothing new and nobody has to say when the owner changes it: a mark counts only while the
+// value is still the one that was marked.
+//
+// - A word (a bot's name or job line, a room's or an organization's name): whose it is, for the prompt that carries it
+//   (`person-words.mts`).
+// - A bot's access level: the one the owner had set, which is the least a person may have it ask.
+import { promises as fs, readFileSync } from "node:fs";
+import path from "node:path";
+import type { AccessLevel } from "../shared/access-level.mts";
+import { replaceFile } from "./safe-write.mts";
+
+type Level = AccessLevel | null;
+type State = {
+  version: 1;
+  words: Record<string, { text: string; by: string }>;
+  levels: Record<string, { owner: Level; now: Level }>;
+};
+
+export function createPersonMarks({
+  file,
+  log = (line) => console.warn(line),
+}: {
+  file: string;
+  log?: (line: string) => void;
+}) {
+  let state: State = { version: 1, words: {}, levels: {} };
+  try {
+    const read = JSON.parse(readFileSync(file, "utf8")) as State;
+    if (read?.version !== 1 || !read.words || !read.levels) throw new Error("not a file of marks");
+    state = read;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") log(`person marks: ${(error as Error).message}`);
+  }
+  let writes: Promise<void> = Promise.resolve();
+  const save = () => {
+    const text = `${JSON.stringify(state, null, 2)}\n`;
+    writes = writes
+      .catch(() => {})
+      .then(async () => {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await replaceFile(file, text, 0o600);
+      });
+    return writes;
+  };
+  return {
+    /** Written before the value is saved, so no prompt carries it unmarked. `what`: `bot:<slug>:label`, `room:<id>`, `org:<id>`. */
+    async wrote(what: string, text: string, by: string): Promise<void> {
+      state.words[what] = { text: text.trim(), by };
+      await save();
+    },
+    /** Who wrote the words that are there now; null: the server's owner. */
+    writer: (what: string, now: string): string | null => {
+      const mark = state.words[what];
+      return mark && mark.text === now.trim() ? mark.by : null;
+    },
+    /** The level the server's owner left the bot at, given the one it has now. */
+    ownersLevel: (slug: string, now: Level): Level => {
+      const mark = state.levels[slug];
+      return mark && mark.now === now ? mark.owner : now;
+    },
+    async levelSet(slug: string, owner: Level, now: Level): Promise<void> {
+      if (owner === now) delete state.levels[slug];
+      else state.levels[slug] = { owner, now };
+      await save();
+    },
+    /** The bot is gone: one made later with its name starts with nothing. */
+    async forgetBot(slug: string): Promise<void> {
+      for (const what of Object.keys(state.words)) if (what.startsWith(`bot:${slug}:`)) delete state.words[what];
+      delete state.levels[slug];
+      await save();
+    },
+  };
+}
+export type PersonMarks = ReturnType<typeof createPersonMarks>;

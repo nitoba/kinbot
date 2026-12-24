@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatsInScope, threadBotsOf, threadRoomsOf, type GateWorld } from "./gate.mts";
-import { gated, gateFor, membership, ORG_A, ORG_B, person, world } from "./fake-gate.mts";
+import { gated, gateFor, membership, ORG_A, ORG_B, person, serverOwner, world } from "./fake-gate.mts";
 import { can } from "./permission-check.mts";
 import { ACTION_PERMISSION, ACTION_ROLE, roleRank, type OrgAction } from "./route-classes.mts";
 import type { Membership } from "./principal.mts";
@@ -71,24 +71,15 @@ test("a role that approves in a room answers what waits there even when it can't
   assert.equal(await allowed(held, "POST", "/api/rooms/roomA1/messages"), false);
 });
 
-test("a role that manages some bots reaches only those, their conversations included; their faces go with what it sees", async () => {
+test("a role that manages some bots reaches only those; their faces go with what it sees", async () => {
   const held = custom((p) => {
     p.bots.manage = { only: ["alpha"] };
     p.org.vault = true;
   });
-  for (const path of [
-    "/api/bots/alpha",
-    "/api/bots/alpha/chats",
-    "/api/bots/alpha/memory/notes",
-    "/api/bots/alpha/vault",
-  ])
+  for (const path of ["/api/bots/alpha", "/api/bots/alpha/vault"])
     assert.equal(await allowed(held, "GET", path), true, path);
-  for (const path of ["/api/bots/alpha2", "/api/bots/alpha2/chats", "/api/bots/alpha2/vault", "/api/bots/bravo"])
+  for (const path of ["/api/bots/alpha2", "/api/bots/alpha2/vault", "/api/bots/bravo"])
     assert.equal(await allowed(held, "GET", path), false, path);
-  assert.equal(await allowed(held, "GET", "/api/audit?bot=alpha"), true);
-  assert.equal(await allowed(held, "GET", "/api/audit?bot=alpha2"), false);
-  assert.equal(await allowed(held, "GET", "/api/thread-meta?thread=thread%3Aa"), true);
-  assert.equal(await allowed(held, "GET", "/api/thread-meta?thread=thread%3Ab"), false);
   assert.equal(await allowed(held, "GET", "/api/bots/alpha/avatar.png"), true);
   assert.equal(await allowed(held, "GET", "/api/bots/alpha2/avatar.png"), false);
   // In a room it reads: the face of the bot there.
@@ -304,4 +295,42 @@ test("a person opens no room and no discussion of the owner's kind: those routes
   assert.equal(await allowed(held, "PATCH", "/api/rooms/roomA1"), true);
   assert.equal(await allowed(held, "POST", "/api/rooms"), false);
   assert.equal(await allowed(held, "POST", "/api/rooms/roomA1/discussions"), false);
+});
+
+test("what a bot remembers, its conversations, skills, commands and ZIP are the server owner's, whoever manages it", async () => {
+  const bot = "/api/bots/alpha";
+  const memory = ["review", "settings", "turn", "entries", "notes", "notes/x.md", "page", "search?q=x"];
+  const entry = ["keep", "decline", "forget", "restore"].map((action) => `entries/e1/${action}`);
+  const owners = [
+    ...["GET", "PUT", "POST", "DELETE"].flatMap((method) =>
+      [...memory, "entries/e1", ...entry].map((path) => [method, `${bot}/memory/${path}`]),
+    ),
+    ["GET", `${bot}/export`],
+    ["POST", `${bot}/chats`],
+    ["POST", `${bot}/chats/thread%3Aa/reopen`],
+    ["POST", `${bot}/chats/thread%3Aa/ensure`],
+    ["POST", "/api/access/threads/thread%3Aa/ensure"],
+    ["GET", "/api/chat-links"],
+    ["GET", "/api/chat-titles"],
+    ["GET", "/api/chat-titles?thread=thread%3Aa"],
+    ["GET", "/api/thread-meta?thread=thread%3Aa"],
+    ["GET", `${bot}/skills`],
+    ["DELETE", `${bot}/skills/one`],
+    ["GET", "/api/audit?bot=alpha"],
+    ["GET", `${bot}/evidence/files`],
+  ] as [string, string][];
+  const one = custom((p) => {
+    p.bots.manage = { only: ["alpha"] };
+    p.bots.private = { only: ["alpha"] };
+    p.bots.delete = { only: ["alpha"] };
+  });
+  for (const held of [one, membership(ORG_A, "admin"), membership(ORG_A, "owner")]) {
+    assert.equal(await allowed(held, "GET", bot), true, "they do manage it");
+    for (const [method, path] of owners)
+      assert.equal(await allowed(held, method, path), false, `${held.role} ${method} ${path}`);
+  }
+  for (const [method, path] of owners) {
+    const { verdict } = await gated(serverOwner, method, path);
+    assert.equal(verdict.allow, true, `the owner's own ${method} ${path}`);
+  }
 });

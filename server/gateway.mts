@@ -334,6 +334,7 @@ import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import type { LogAccess } from "../shared/action-log.mts";
+import { createPersonMarks } from "./person-marks.mts";
 import { createRoleBots } from "./role-bots.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
@@ -1611,6 +1612,8 @@ const actionLogWire = createActionLogWire({
         .catch((error) => console.error("routine authors:", (error as Error).message));
   },
 });
+/** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
+const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
 /** (custom roles) What somebody changed of a bot, in its organization's log. */
 function noteBot(
   req: IncomingMessage,
@@ -3778,6 +3781,10 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     instructions,
     isolation: await botIsolation(bot),
     heldWithPeople: withInstructionsHeld(),
+    writers: {
+      name: personMarks.writer(`bot:${bot.slug}:name`, bot.name),
+      label: personMarks.writer(`bot:${bot.slug}:label`, bot.label ?? ""),
+    },
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -5598,6 +5605,8 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
   told: (req, slug, level) => noteBot(req, slug, "bot.level", { access: level ?? "default" }),
+  marks: personMarks,
+  levelOf: async (slug) => parseAccessLevel((await getBot(slug))?.accessLevel) ?? null,
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
   // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
   privateThread: async (threadId) =>
@@ -6981,6 +6990,7 @@ async function removeBotWithLevel(slug: string) {
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
   void fineAccess.forget(slug).catch(() => {}); // nor its tool levels
+  void personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
@@ -7016,8 +7026,13 @@ const botRoutes = () =>
     maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
     restore: masker.restore, // (#180) a save never writes a mark over the secret
     orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
-    told: (req, _slug, what, name, org) =>
-      actionLogWire.note(req, org, { kind: `bot.${what}`, details: { bot: name } }),
+    told: (req, _slug, what, name, org, words) =>
+      actionLogWire.note(req, org, {
+        kind: `bot.${what}`,
+        details: { bot: name, ...(words ? { field: "name" } : {}) },
+      }),
+    personWrites: async (req, slug, what, text) =>
+      personMarks.wrote(`bot:${slug}:${what}`, text, (await viewerOf(req))?.name ?? ""),
     appDir,
     listBots,
     getBot,
@@ -7766,6 +7781,7 @@ const roleBots = createRoleBots({
       bot && {
         label: bot.label ?? "",
         accessLevel: parseAccessLevel(bot.accessLevel) ?? null,
+        ownersLevel: personMarks.ownersLevel(slug, parseAccessLevel(bot.accessLevel) ?? null),
         primary: bot.primary === true,
       }
     );

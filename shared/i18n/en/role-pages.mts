@@ -20,6 +20,10 @@ export const EN_ROLE_PAGES = {
   "rolePage.error.room-read-only": "This routine answers in a room you only read.",
   "rolePage.error.hidden-secret":
     "This text has a password you can't see. Take its mark out, or leave the text as it is.",
+  "rolePage.error.plain-name":
+    "A name takes letters, numbers and simple punctuation, with no quotes, brackets or colons.",
+  "rolePage.error.bad-label": "Say what it does in up to 100 characters.",
+  "rolePage.error.asks-less": "The server owner set how much this bot asks. You can only make it ask more.",
   "rolePage.error.owners": "The server owner made this routine. Only they delete it.",
   "rolePage.error.owner-paused": "The server owner paused this routine. Only they turn it on again.",
   "rolePage.error.limit": "A spending limit of the bot's is holding this routine.",
@@ -70,6 +74,11 @@ export const EN_ROLE_PAGES = {
   "roleBots.saved": "{bot} saved",
   "roleBots.level": "When it asks",
   "roleBots.levelHint": "You can make it ask more. Only the server owner gives full access.",
+  "roleBots.apps.asBefore":
+    "Apps this bot already had keep working as they did until you pick a level. A new app starts at “Read and write”, asking before anything that sends, pays or deletes.",
+  "roleBots.apps.programs": "With a limit on, this bot uses one tool at a time, and each one goes by its level.",
+  "roleBots.apps.off": "The server owner turns apps on for a bot.",
+  "roleBots.apps.unreachable": "The apps didn't answer. The levels stay as they are.",
   "roleBots.apps": "Apps and tools",
   "roleBots.appsText": "What it reads, writes and asks about in each app.",
   "roleBots.noApps": "An admin or the server owner connects the apps.",

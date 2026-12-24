@@ -7,6 +7,8 @@ export type ManagedBot = RoleBot & {
   label: string;
   /** Its own level; null when it follows the one of every bot. */
   accessLevel: AccessLevel | null;
+  /** How much the server's owner lets it do before it asks: nobody else has it ask less. */
+  ownersLevel: AccessLevel;
   /** The rooms it is in that the role reads, by name. */
   rooms: string[];
   /** The Main Bot is the whole server's: nobody else deletes it. */

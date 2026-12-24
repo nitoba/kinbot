@@ -475,7 +475,7 @@ export function BotAppsPage({
           />
         )}
         {!free && apps.some((app) => app.level === null && app.wasHere) && (
-          <Note tone="info">{t("tools.asBeforeNote")}</Note>
+          <Note tone="info">{t(view.tightenOnly ? "roleBots.apps.asBefore" : "tools.asBeforeNote")}</Note>
         )}
         {apps
           .filter((app) => !app.connected)
@@ -521,12 +521,12 @@ export function BotAppsPage({
           })}
         {view.executor === "unreachable" && (
           <ErrorNote onRetry={load} retry={t("tools.retry")}>
-            {t("tools.unreachable")}
+            {t(view.tightenOnly ? "roleBots.apps.unreachable" : "tools.unreachable")}
           </ErrorNote>
         )}
         {view.executor === "off" && (
           <Note tone="info" title={t("tools.off.title")}>
-            {t("tools.off.text")}
+            {t(view.tightenOnly ? "roleBots.apps.off" : "tools.off.text")}
           </Note>
         )}
         {view.executor === "ok" && !apps.length && (
@@ -553,7 +553,8 @@ export function BotAppsPage({
         {apps.length > 0 && <div className="kin-ta-apps">{apps.map(card)}</div>}
         {view.limited && apps.length > 0 && (
           <p className="kin-ta-quiet kin-ta-programs">
-            <CircleAlertIcon size={14} aria-hidden="true" /> {t("tools.programsOff")}
+            <CircleAlertIcon size={14} aria-hidden="true" />{" "}
+            {t(view.tightenOnly ? "roleBots.apps.programs" : "tools.programsOff")}
           </p>
         )}
         <OldRules slug={slug} />

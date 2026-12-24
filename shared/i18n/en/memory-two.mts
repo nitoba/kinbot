@@ -119,6 +119,9 @@ export const EN_MEMORY_TWO = {
   "memTwo.elsewhere": "{name}'s memory is kept separately on {computers}",
   "memTwo.elsewhere.body":
     "Other people talk to {name} there. What is on this computer stays as it was, and nothing of the memory or the instructions goes between them any more.",
+  "memTwo.elsewhere.instructions": "{name}'s instructions are kept separately on {computers}",
+  "memTwo.elsewhere.instructions.body":
+    "Other people talk to {name} there. What you change here is for this computer alone, and what changes there doesn't come here.",
   "memTwo.alone": "Only you talk to {name} again",
   "memTwo.alone.body": "The memory is still separated. Put it together if you won't share this bot any more.",
   "memTwo.alone.join": "Put them together",

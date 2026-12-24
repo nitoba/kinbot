@@ -7,7 +7,8 @@
 //   t3-tools-relay.mts --folder <folder>                     Claude's name for it
 //   t3-tools-relay.mts --seed <.claude.json> <copy> <folder> the copy a bot's session reads
 //   t3-tools-relay.mts --servers <.claude.json> <copy>       only its MCP servers, of every folder
-//   t3-tools-relay.mts --whose <info file> <folder> <thread id> [<its key>]   whose the conversation is: ends with 0 the owner's, 3 people's
+//   t3-tools-relay.mts --whose <info file> <folder> <thread id> [<its key>]   whose the conversation is: ends with 0 the owner's, 3 people's,
+//                                                             5 the owner's, where the bot has only what is common (a room of theirs)
 // The gateway copies it to `$KINBOT_HOME/bin`, read-only for bots. No imports beyond Node's: it runs from that copy.
 import { randomBytes } from "node:crypto";
 import {
@@ -141,8 +142,9 @@ function register(info: RelayInfo, session: RelaySession, timeoutMs: number): Pr
   });
 }
 
-/** What the gateway says of a conversation (`/mcp/t3/whose`): whether it is the owner's alone. Null without an answer. */
-function ownersAlone(info: RelayInfo, cwd: string, threadId: string, key: string): Promise<boolean | null> {
+/** What the gateway says of a conversation (`/mcp/t3/whose`): whether it is the owner's alone, and hears only what is common. Null without an answer. */
+type Whose = { owner: boolean; common?: boolean };
+function ownersAlone(info: RelayInfo, cwd: string, threadId: string, key: string): Promise<Whose | null> {
   return new Promise((resolve) => {
     const request = http.request(
       `${info.url}/whose`,
@@ -153,8 +155,8 @@ function ownersAlone(info: RelayInfo, cwd: string, threadId: string, key: string
         response.on("error", () => resolve(null));
         response.on("end", () => {
           try {
-            const { owner } = JSON.parse(text);
-            resolve(response.statusCode === 200 && typeof owner === "boolean" ? owner : null);
+            const said = JSON.parse(text);
+            resolve(response.statusCode === 200 && typeof said.owner === "boolean" ? said : null);
           } catch {
             resolve(null);
           }
@@ -168,8 +170,8 @@ function ownersAlone(info: RelayInfo, cwd: string, threadId: string, key: string
 async function whose() {
   const [, infoFile = "", cwd = "", threadId = "", key = ""] = process.argv.slice(2);
   const info = readInfo(infoFile);
-  const owner = info && (await ownersAlone(info, cwd, threadId, key));
-  process.exit(owner === null ? 4 : owner ? 0 : 3);
+  const said = info && (await ownersAlone(info, cwd, threadId, key));
+  process.exit(!said ? 4 : !said.owner ? 3 : said.common ? 5 : 0);
 }
 
 /** How long a session waits for the gateway before it starts without T3's tools. */

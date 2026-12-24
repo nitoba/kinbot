@@ -171,6 +171,8 @@ export type OwnSide = {
   /** Whether the request is the server owner's: nobody else is told that there is another part. */
   asks: (req: IncomingMessage) => boolean;
   split: (slug: string) => Promise<MemorySplit | null>;
+  /** The other computers, by name, that keep this bot's memory to themselves: nothing of it goes between them and this one. */
+  elsewhere?: (slug: string) => Promise<string[]>;
 };
 /** Why a memory waits, for the owner alone to read: the bot is only told that it does. */
 const WHY_SHARED = "It came from a conversation of yours, and every bot reads it.";
@@ -293,10 +295,9 @@ export function createMemoryReview({
       try {
         const bot = await botOf(auth.botSlug);
         if (!bot) return toolError("No such bot.");
-        const apart = own?.memory().apart(bot.slug) ? own.memory() : null;
-        if (apart) await apart.settled(bot.slug);
-        const mine = apart ? await apart.conversation(bot.slug, auth.conversation) : null;
-        if (typeof args.instead === "string" && args.instead.trim()) return await correct(bot, args, apart, mine);
+        await ready(bot.slug, async () => {}); // a key is one again once the parts are made
+        const mine = await conversationOf(bot.slug, auth);
+        if (typeof args.instead === "string" && args.instead.trim()) return await correct(bot, args, auth);
         // From a conversation known to be the owner's, it is no person's chat's.
         const held = mine ? null : await privateHold?.(bot.slug, args as Record<string, unknown>);
         if (held?.held) return toolJson({ result: held.refused ? "refused" : "pending", message: held.message });
@@ -309,7 +310,11 @@ export function createMemoryReview({
         let read: Promise<Evidence> | null = null;
         const found = () =>
           (read ??= evidence(bot.slug, { remember: String(args.text ?? "") }).catch(() => UNREADABLE));
-        const result = await rememberIn(bot, input, { settings: current, evidence: found }, apart, mine);
+        if (apartOf(bot.slug)) await found(); // T3 is asked before the turn, not in it
+        const how = { settings: current, evidence: found };
+        const result = await ready(bot.slug, async () =>
+          rememberIn(bot, input, how, apartOf(bot.slug), await conversationOf(bot.slug, auth)),
+        );
         log(`memory: ${bot.slug} remembered (${result.result})`);
         return toolJson({ result: result.result, message: result.message });
       } catch (error) {
@@ -319,46 +324,66 @@ export function createMemoryReview({
     },
   };
 
+  const apartOf = (slug: string) => (own?.memory().apart(slug) ? own.memory() : null);
+  /** Whatever is saved or changed waits for a split or a join that is on, and none begins before it is done: it would be on neither side. */
+  const ready = <T,>(slug: string, work: () => Promise<T>) => (own ? own.memory().steady(slug, work) : work());
+  /** The conversation of the owner's a call shows the key of. */
+  const conversationOf = async (slug: string, auth: McpAuth) =>
+    (await apartOf(slug)?.conversation(slug, auth.conversation)) ?? null;
+
   /** The bot changes a line of its own, or takes it out: in either part from a conversation of the owner's, in the common one from another. */
-  async function correct(
-    bot: LedgerBot,
-    args: Record<string, unknown>,
-    apart: OwnMemory | null,
-    mine: string | null,
-  ): Promise<ToolResult> {
+  async function correct(bot: LedgerBot, args: Record<string, unknown>, auth: McpAuth): Promise<ToolResult> {
     const refusal = await guestCheck?.(bot.slug, false);
     if (refusal) return toolError(refusal);
     if (args.everyBot === true) return refused("instead is for a line of your own memory, not for the shared one.");
     const text = typeof args.text === "string" ? unquiet(args.text) : "";
     let read: Promise<Evidence> | null = null;
-    const found = () => (read ??= evidence(bot.slug, { remember: String(args.text ?? "") }).catch(() => UNREADABLE));
-    const from = mine ?? (await found()).origin?.threadId ?? null;
+    const found = () =>
+      (read ??= evidence(bot.slug, { remember: String(args.text ?? ""), instead: String(args.instead) }).catch(
+        () => UNREADABLE,
+      ));
+    const from = (await conversationOf(bot.slug, auth)) ?? (await found()).origin?.threadId ?? null;
+    if (text.trim()) await found();
+    const current = await settings.get(bot.slug);
     if (own && (!from || !(await own.alone(bot.slug, from).catch(() => false))))
       return refused("You can't change what you remember from this conversation. Carry on.");
     const words = foldText(lineKey(cleanMemoryText(unquiet(String(args.instead)))));
-    const places = [...(apart && mine ? [[apart.mine, apart.ownBot(bot.slug)] as const] : []), [ledger, bot] as const];
-    for (const [memory, at] of places) {
-      const old = (await memory.snapshot(at)).entries.find(
-        (entry) => entry.status === "active" && entry.scope !== "shared" && foldText(lineKey(entry.text)) === words,
-      );
-      if (!old) continue;
-      if (isLocked(old))
-        return refused("The user wrote that line themselves, so you can't change it. Tell them what is wrong with it.");
-      if (text.trim()) {
-        const how = { settings: await settings.get(bot.slug), evidence: found };
-        const next = await rememberIn(bot, { ...args, text }, how, apart, mine);
-        const there = next.entry?.id !== old.id && next.entry?.status === "active";
-        if (!there) {
-          const message = next.result === "pending" ? `${next.message} The old line stays until then.` : next.message;
-          return toolJson({ result: next.result, message });
+    return ready(bot.slug, async () => {
+      const apart = apartOf(bot.slug);
+      const mine = await conversationOf(bot.slug, auth);
+      const places = [
+        ...(apart && mine ? [[apart.mine, apart.ownBot(bot.slug)] as const] : []),
+        [ledger, bot] as const,
+      ];
+      for (const [memory, at] of places) {
+        const old = (await memory.snapshot(at)).entries.find(
+          (entry) => entry.status === "active" && entry.scope !== "shared" && foldText(lineKey(entry.text)) === words,
+        );
+        if (!old) continue;
+        if (isLocked(old))
+          return refused(
+            "The user wrote that line themselves, so you can't change it. Tell them what is wrong with it.",
+          );
+        if (text.trim()) {
+          const how = { settings: current, evidence: found };
+          const next = await rememberIn(bot, { ...args, text }, how, apart, mine);
+          const there = next.entry?.id !== old.id && next.entry?.status === "active";
+          if (!there) {
+            const message = next.result === "pending" ? `${next.message} The old line stays until then.` : next.message;
+            return toolJson({ result: next.result, message });
+          }
         }
+        await memory.drop(at, old.id);
+        log(`memory: ${bot.slug} ${text.trim() ? "corrected" : "took out"} a line`);
+        if (!text.trim()) return toolJson({ result: "saved", message: "Taken out." });
+        const message =
+          mine && memory === ledger
+            ? "Corrected. Your other conversations knew the old line, and don't have the new one: it is only your owner's now. Tell them so, and that they can make it common in the Memory tab."
+            : "Corrected.";
+        return toolJson({ result: "saved", message });
       }
-      const drop = () => memory.drop(at, old.id);
-      await (apart ? apart.turn(bot.slug, drop) : drop());
-      log(`memory: ${bot.slug} ${text.trim() ? "corrected" : "took out"} a line`);
-      return toolJson({ result: "saved", message: text.trim() ? "Corrected." : "Taken out." });
-    }
-    return refused("No line of yours has those words. Search for it, and give it word for word.");
+      return refused("No line of yours has those words. Search for it, and give it word for word.");
+    });
   }
 
   type Remember = Parameters<typeof ledger.remember>;
@@ -458,23 +483,25 @@ export function createMemoryReview({
       const bot = await botOf(slug);
       if (!bot) return { result: "refused", message: "No such bot." };
       const current = await settings.get(bot.slug);
-      const done = await ledger.remember(bot, args as Parameters<typeof ledger.remember>[1], {
-        settings: current,
-        common: own?.memory().apart(bot.slug) === true,
-        evidence: async () => ({
-          readable: true,
-          origin: {
-            kind: "chat",
-            label: `Confirmed by ${by.name} in a private chat`,
-            threadId: null,
-            messageId: null,
-            quote: null,
-            quoteAt: null,
-          },
-          outside: [],
-          runId: null,
-        }),
-      });
+      const save = () =>
+        ledger.remember(bot, args as Parameters<typeof ledger.remember>[1], {
+          settings: current,
+          common: apartOf(bot.slug) !== null,
+          evidence: async () => ({
+            readable: true,
+            origin: {
+              kind: "chat",
+              label: `Confirmed by ${by.name} in a private chat`,
+              threadId: null,
+              messageId: null,
+              quote: null,
+              quoteAt: null,
+            },
+            outside: [],
+            runId: null,
+          }),
+        });
+      const done = await ready(bot.slug, save);
       return { result: done.result, message: done.message };
     },
 
@@ -503,19 +530,21 @@ export function createMemoryReview({
       save: typeof saveMemoryFile = saveMemoryFile,
     ): Promise<MemorySaveResult> {
       const current = bot ? await settings.get(bot.slug) : null;
-      return save({
-        ...input,
-        adopt: async (written, before) => {
-          try {
-            if (input.scope === "shared")
-              await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
-            else if (bot && current) await ledger.adoptLocked(bot, current);
-          } catch (error) {
-            log(`memory: adopting the person's save failed: ${(error as Error).message}`);
-            throw error;
-          }
-        },
-      });
+      const saving = () =>
+        save({
+          ...input,
+          adopt: async (written, before) => {
+            try {
+              if (input.scope === "shared")
+                await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
+              else if (bot && current) await ledger.adoptLocked(bot, current);
+            } catch (error) {
+              log(`memory: adopting the person's save failed: ${(error as Error).message}`);
+              throw error;
+            }
+          },
+        });
+      return bot ? ready(bot.slug, saving) : saving();
     },
 
     /** What a session and the search copy may read of a bot's files and of the shared one (memory-ledger.mts `judge`). */
@@ -526,19 +555,21 @@ export function createMemoryReview({
     judgeShared: () => ledger.judgeShared(),
 
     /**
-     * What of a memory page a bot may be given while it works for a person: the lines that came from a conversation they read
-     * (`reads`), and nothing whose origin isn't known. Headings go too: nothing says where one came from.
+     * What of a memory page a bot may be given while it works for a person: the lines on record as saved in a conversation they read, and
+     * nothing whose origin isn't known or is a guess. Headings go too: nothing says where one came from. `reads`: the lines a conversation
+     * is on record for having saved (memory-evidence.mts, `savedIn`); null when they don't read it.
      */
-    async forPerson(slug: string, reads: (threadId: string) => Promise<boolean>): Promise<Judge> {
+    async forPerson(slug: string, reads: (threadId: string) => Promise<ReadonlySet<string> | null>): Promise<Judge> {
       const bot = await botOf(slug);
       const origins = bot ? await ledger.origins(bot) : new Map<string, (string | null)[]>();
-      const readable = new Map<string | null, boolean>([[null, false]]);
+      const readable = new Map<string | null, ReadonlySet<string> | null>([[null, null]]);
       for (const threadId of new Set([...origins.values()].flat()))
         if (threadId !== null) readable.set(threadId, await reads(threadId));
       return (text) =>
         judgedText(
           text,
-          ({ kind, key }) => kind === "line" && origins.has(key) && origins.get(key)!.every((id) => readable.get(id)),
+          ({ kind, key }) =>
+            kind === "line" && origins.has(key) && origins.get(key)!.every((id) => readable.get(id)?.has(key)),
         );
     },
 
@@ -585,6 +616,8 @@ export function createMemoryReview({
             await own.memory().sweep(slug);
           }
           const found = await ledger.review(bot, current, fileEvidence(slug));
+          const away = own?.asks(req) ? ((await own.elsewhere?.(slug)) ?? []) : [];
+          if (away.length) found.elsewhere = away;
           if (apart) {
             const mine = await apart.mine.review(apart.ownBot(slug), current, async () => UNREADABLE);
             return (send(res, 200, mask(together(found, mine, await own!.split(slug))), noStore), true);
@@ -620,22 +653,22 @@ export function createMemoryReview({
           emit({ slug, action: "settings" });
           return (send(res, 200, { settings: next }, noStore), true);
         }
-        const apart = ownFor(req, slug);
-        if (own?.memory().apart(slug)) await own.memory().settled(slug);
+        await ready(slug, async () => {});
         // What the owner adds is theirs alone unless they say otherwise; what anybody else adds is for everybody.
-        if (!id && apart && body.side !== "common")
-          return (answer(res, await apart.mine.add(apart.ownBot(slug), body), limits, 201), true);
-        if (!id)
-          return (
-            answer(res, await ledger.add(bot, body, { common: own?.memory().apart(slug) === true }), limits, 201),
-            true
-          );
+        const add = () => {
+          const apart = ownFor(req, slug);
+          return apart && body.side !== "common"
+            ? apart.mine.add(apart.ownBot(slug), body)
+            : ledger.add(bot, body, { common: apartOf(slug) !== null });
+        };
+        if (!id) return (answer(res, await ready(slug, add), limits, 201), true);
+        const apart = ownFor(req, slug);
         const at = decodeURIComponent(id);
         // A fact for every bot that waited in the owner's part: their yes, or their words, make it everybody's.
         if (apart && (action === "keep" || !action) && (await apart.entry(slug, at))?.scope === "shared")
           await apart.makeCommon(slug, new Set([at]));
         const act = async () => {
-          const mine = await apart?.entry(slug, at);
+          const mine = await ownFor(req, slug)?.entry(slug, at);
           const [memory, of] = mine ? [apart!.mine, apart!.ownBot(slug)] : [ledger, bot];
           if (!mine && limits && !limits.shared && (await ledger.isShared(bot, at))) return null;
           return action
@@ -643,7 +676,7 @@ export function createMemoryReview({
             : await memory.edit(of, at, body, { asStored: restore });
         };
         // Never while the line is changing sides: what was asked would be lost with the one it was asked of.
-        const result = await (own?.memory().apart(slug) ? own.memory().turn(slug, act) : act());
+        const result = await ready(slug, act);
         if (!result)
           return (
             send(

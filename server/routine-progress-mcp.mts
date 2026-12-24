@@ -56,12 +56,19 @@ export function createRoutineProgressTools({
   log = (_line: string) => {},
   mayWrite = async () => true,
   ownDir = async () => null,
+  saving = async (_auth, _note, save) => save(),
 }: {
   log?: (line: string) => void;
   /** Whether this call may write the routine's note, which its next run reads as its own: its author's or the server owner's may. */
   mayWrite?: (routineId: string, auth: McpAuth | undefined) => Promise<boolean>;
   /** Where the notes of the owner's own routines are for this call (own-memory.mts); null: with the bot's own files. */
   ownDir?: (auth: McpAuth | undefined) => Promise<string | null>;
+  /** Runs the save of a note that goes with the bot's own files, and keeps that Kinbot made it (own-memory.mts, `commonNote`). */
+  saving?: <T>(
+    auth: McpAuth | undefined,
+    note: { slug: string; routineId: string; content: string },
+    save: () => Promise<T>,
+  ) => Promise<T>;
 } = {}) {
   return async function callRoutineProgressTool(
     name: string,
@@ -85,11 +92,11 @@ export function createRoutineProgressTools({
             return toolError(
               "This routine isn't the person's you are working for, so its progress note stays as it is. Carry on without saving one.",
             );
-          const saved = await saveRoutineProgress({
-            botDir: own ?? bot.workspaceRoot,
-            routineId: args.routineId,
-            content: args.content,
-          });
+          const { workspaceRoot } = bot;
+          const save = () =>
+            saveRoutineProgress({ botDir: own ?? workspaceRoot, routineId: args.routineId, content: args.content });
+          const note = { slug: bot.slug, routineId: String(args.routineId ?? ""), content: String(args.content ?? "") };
+          const saved = await (own ? save() : saving(context.auth, note, save));
           // Cleared, or it would be read again: the one in the bot's folder goes with it.
           if (own && !saved.progress)
             await saveRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId, content: "" });

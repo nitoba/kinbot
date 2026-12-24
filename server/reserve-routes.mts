@@ -21,6 +21,7 @@ import {
   type ReserveProblem,
   type ReserveSettings,
 } from "../shared/reserve.mts";
+import type { Rate } from "../shared/spend.mts";
 import type { Reserve } from "./reserve.mts";
 import type { ReserveStore } from "./reserve-store.mts";
 
@@ -38,6 +39,9 @@ const WORDS: Record<ReserveProblem, string> = {
   "other-company": "The conversations would also go to another company. Accept it first.",
   "needs-limit": "That account is paid by use. Set a limit a month first.",
   "no-price": "What that model costs isn't known yet, so a limit couldn't hold it.",
+  "no-meter":
+    "That account is paid by use and doesn't say what an answer spends while it runs, so a limit couldn't hold it.",
+  "no-cost": "What that account spent this month can't be read now.",
 };
 const refuse = (code: ReserveProblem, company?: string) =>
   Object.assign(new Error(WORDS[code]), { status: 409, code, company });
@@ -55,7 +59,7 @@ export function createReserveRoutes({
   reserve,
   store,
   botInstance,
-  priced,
+  priceOf,
   send,
   readBody,
   requireJson,
@@ -65,8 +69,8 @@ export function createReserveRoutes({
   store: ReserveStore;
   /** The account a bot runs on; null when the bot doesn't exist. */
   botInstance: (slug: string) => Promise<string | null>;
-  /** Whether what a model costs is known. */
-  priced: (model: string) => Promise<boolean>;
+  /** What a model costs, when that is known. */
+  priceOf: (model: string) => Promise<Rate | null>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -88,8 +92,9 @@ export function createReserveRoutes({
       throw refuse("other-company", company);
     if (!paidByUse(to!)) return { model: choice.model };
     if (!choice.limit) throw refuse("needs-limit", company);
-    if (!(await priced(choice.model.model))) throw refuse("no-price", company);
-    return choice;
+    const price = await priceOf(choice.model.model);
+    if (!price) throw refuse("no-price", company);
+    return { model: choice.model, limit: choice.limit, price };
   }
 
   async function patched(patch: Record<string, unknown>): Promise<ReserveSettings> {
@@ -151,8 +156,10 @@ export function createReserveRoutes({
         }
         if (thread) {
           const id = decodeURIComponent(thread);
-          if (verb === "ready") await reserve.beforeAnswer(id);
-          else if (verb === "back") await reserve.goBack(id);
+          if (verb === "ready") {
+            await reserve.beforeAnswer(id);
+            await reserve.beforeWork(id);
+          } else if (verb === "back") await reserve.goBack(id);
           else if (verb === "cancel") await reserve.cancel(id);
           else await reserve.resume(id);
           return (send(res, 200, { ok: true }, noStore), true);

@@ -48,6 +48,7 @@ export function planLine(
   const problem = choiceProblem(plan, choice, plans, covered);
   if (problem === "sign-in") return { text: t("reserve.plan.signIn", { name }), tone: "danger", fix: "sign-in" };
   if (problem === "isolation") return { text: t("reserve.plan.isolation"), tone: "warn", fix: "other" };
+  if (problem === "no-meter") return { text: t("reserve.plan.noMeter", { name }), tone: "warn", fix: "other" };
   if (problem || !to) return { text: t("reserve.plan.gone", { model }), tone: "danger", fix: "other" };
   if (to.instanceId === plan.instanceId) return { text: t("reserve.plan.same"), tone: "warn" };
   if (nearEnd(readPlan(to, choice.model.model, at, now), at))
@@ -112,6 +113,7 @@ export function describe(
   const used = to ? usedPercent(to, choice.model.model) : null;
   const line = (): Pick<Candidate, "line" | "tone"> => {
     if (problem === "isolation") return { line: t("reserve.pick.isolation"), tone: "warn" };
+    if (problem === "no-meter") return { line: t("reserve.pick.noMeter"), tone: "warn" };
     if (problem === "sign-in") return { line: t("reserve.pick.signIn", { account }), tone: "warn" };
     if (problem) return { line: t("reserve.plan.gone", { model: modelName(plans, choice.model) }), tone: "warn" };
     if (from && to?.instanceId === from.instanceId)

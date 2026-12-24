@@ -88,15 +88,37 @@ export function usePlans(): PlanProvider[] | null {
   return plans;
 }
 
-/** Before the app sends to a conversation of this machine: the gateway moves it, or brings it back. Never holds a message back. */
+/** The gateway holds a message back: on a paid account past its limit, or for a model that wasn't told what was already done. */
+export class ReserveHold extends Error {
+  name = "ReserveHold";
+}
+const paidNow = (view: ReserveView | null, threadId: string) => {
+  const on = view?.threads[threadId]?.on;
+  const choices = on
+    ? [
+        ...Object.values(view.settings.plans),
+        ...Object.values(view.settings.bots).map((own) => "choice" in own && own.choice),
+      ]
+    : [];
+  return choices.some((choice) => !!choice && !!choice.limit && choice.model.instanceId === on!.to.instanceId);
+};
+/**
+ * Before the app sends to a conversation of this machine: the gateway moves it, or brings it back. It holds a message back only when
+ * the gateway says so, or can't be asked while the conversation spends money.
+ */
 export async function readyForAnswer(threadId: string): Promise<void> {
   if (!useReserve.getState().view) await loading; // the app just opened: what is on is still on its way
   const view = useReserve.getState().view;
-  if (!view?.settings.on && !view?.threads[threadId]?.on) return;
+  const here = view?.threads[threadId];
+  if (!view?.settings.on && !here?.on && !here?.owes) return;
   await apiRequest(`/api/reserve/threads/${encodeURIComponent(threadId)}/ready`, {
     method: "POST",
-    signal: AbortSignal.timeout(8_000),
-  }).catch(() => {});
+    signal: AbortSignal.timeout(20_000),
+  }).catch((error: unknown) => {
+    const { status, code } = (error ?? {}) as { status?: number; code?: string };
+    if ((status === 409 && code === "reserve-hold") || paidNow(view, threadId))
+      throw new ReserveHold(t("reserve.hold"));
+  });
 }
 /** The same before "Run now". */
 export async function readyForRoutine(taskId: string): Promise<void> {

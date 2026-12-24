@@ -17,10 +17,6 @@ const GPT: ModelSelection = { instanceId: "codex", model: "gpt" };
 const API: ModelSelection = { instanceId: "google", model: "gemini" };
 const iso = (at: number) => new Date(at).toISOString();
 
-const settle = async () => {
-  for (let i = 0; i < 12; i++) await new Promise((resolve) => setTimeout(resolve, 3));
-};
-
 type World = Awaited<ReturnType<typeof world>>;
 async function world(
   t: TestContext,
@@ -69,9 +65,26 @@ async function world(
     lose: null as string | null,
     /** The bot's own queue: what is sent to its conversations waits for it. */
     queue: null as Promise<void> | null,
-    runs: [] as { id: string; userMessageId?: string; requestedAt?: string }[],
+    runs: [] as {
+      id: string;
+      userMessageId?: string;
+      requestedAt?: string;
+      status?: string;
+      modelSelection?: ModelSelection;
+    }[],
     messages: [] as { id?: string; scheduledTaskId?: string }[],
+    projection: async (threadId: string) => ({
+      thread: { projectId: "p", modelSelection: t3.threads.get(threadId)?.modelSelection },
+      turnItems: t3.items[threadId] ?? [],
+      runs: t3.runs,
+      messages: t3.messages,
+    }),
     paid: { usd: 0, unpriced: false } as PaidUse,
+    unread: false,
+    followed: [] as string[],
+    blind: null as string | null,
+    /** These conversations T3 refuses to stop. */
+    unstoppable: [] as string[],
   };
   const pins = createPinStore({ file: path.join(dir, "routine-models.json") });
   const taskModels = new Map<string, ModelSelection>();
@@ -89,6 +102,7 @@ async function world(
       dispatch: async (command) => {
         const sent = command as Record<string, any>;
         if (t3.refuse === sent.type) throw new Error("T3 said no");
+        if (sent.type === "thread.stop" && t3.unstoppable.includes(sent.threadId)) throw new Error("T3 said no");
         t3.commands.push(sent);
         if (sent.type === "thread.model-selection.set")
           t3.threads.get(sent.threadId)!.modelSelection = sent.modelSelection;
@@ -100,12 +114,7 @@ async function world(
           });
         if (t3.lose === sent.type) throw new Error("timed out");
       },
-      projection: async (threadId) => ({
-        thread: { projectId: "p", modelSelection: t3.threads.get(threadId)?.modelSelection },
-        turnItems: t3.items[threadId] ?? [],
-        runs: t3.runs,
-        messages: t3.messages,
-      }),
+      projection: (threadId) => t3.projection(threadId),
       withAccess: async (_slug, threadId, send) => {
         await reserve.beforeAnswer(threadId);
         await t3.queue;
@@ -115,9 +124,14 @@ async function world(
       pins: {
         get: async (id) => (await pins.get())[id]?.modelSelection ?? null,
         hold: (id, model) => pins.hold(id, model),
+        adopted: async (id) => (await pins.get())[id]?.by !== "app",
         release: (id, model) => pins.release(id, model),
       },
-      paidUse: async () => t3.paid,
+      meter: { follow: (going) => void (t3.followed = [...going.keys()]), blind: (id) => t3.blind === id },
+      paidUse: async () => {
+        if (t3.unread) throw new Error("T3 timed out");
+        return t3.paid;
+      },
       usd: async (choice) => choice.limit?.amount ?? 0,
       inRoom: async () => over.inRoom ?? false,
       hidden: async (id) => id === "private",
@@ -127,6 +141,8 @@ async function world(
     return { reserve, store };
   };
   let now = make();
+  /** Everything the shell set off is done: never a wait that a slow machine makes too short. */
+  const settle = () => now.reserve.idle();
   const shell = (id = "t1") => ({ kind: "thread", thread: structuredClone(t3.threads.get(id)!) });
   const api = {
     t3,
@@ -631,18 +647,23 @@ test("a reserve paid by use that refuses is out too, not asked again every half 
   assert.equal(w.t3.sent.size, 1);
 });
 
-test("a kept message that somebody wrote over while it waited for the bot isn't sent", async (t) => {
+/** Waits for something the engine is still in the middle of. */
+const until = async (done: () => boolean | Promise<boolean>) => {
+  while (!(await done())) await new Promise((resolve) => setTimeout(resolve, 2));
+};
+
+test("a message going on that somebody wrote over while it waited for the bot isn't sent", async (t) => {
   const w = await world(t, { at: 100 });
   let open!: () => void;
   w.t3.queue = new Promise((resolve) => (open = resolve));
-  await w.stops();
-  await w.change({ status: "completed", lastErrorClass: null, latestRunId: "r9" });
-  void w.reserve.tick();
-  await w.settle();
+  const stopping = w.stops();
+  await until(async () => !!(await w.store.state()).kept.t1?.going);
+  const over = w.change({ status: "running", activeRunId: "r9", latestRunId: "r9", lastErrorClass: null });
   open();
-  await w.settle();
+  await Promise.all([stopping, over]);
   await w.tick();
   assert.equal(w.t3.sent.size, 0);
+  assert.deepEqual((await w.store.state()).kept, {});
 });
 
 test("the way back refused for a moment keeps the message, and it goes later", async (t) => {
@@ -836,4 +857,325 @@ test("a conversation that has to start over never goes on from what was said the
   assert.equal(w.t3.sent.size, 0);
   assert.deepEqual((await w.store.state()).kept, {});
   assert.deepEqual(await kinds(w), []);
+});
+
+const NOTE = "kinbot-reserve-note:";
+const notes = (w: World) => [...w.t3.sent].filter(([id]) => id.startsWith(NOTE));
+
+test("P1: a person writes on an answer cut in the middle of an app call: the other model is told before it answers", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [call("r1", "gmail.send_email")];
+  w.t3.runs = [{ id: "r1", status: "failed", modelSelection: OPUS }];
+  await w.stops("r1");
+  assert.ok((await w.reserve.view()).threads.t1?.waiting?.unsure);
+  // "continua": the plan is out, so the conversation goes to the reserve.
+  assert.deepEqual(await w.ask(), GPT);
+  assert.equal(w.t3.sent.size, 0, "not before the conversation has its access level");
+  await w.reserve.beforeWork("t1");
+  const [, note] = notes(w)[0]!;
+  assert.deepEqual(note.model, GPT);
+  assert.match(note.text, /Nobody knows whether these calls went through: gmail\.send_email.*Never repeat them/u);
+  await w.reserve.beforeWork("t1");
+  assert.equal(notes(w).length, 1, "once");
+});
+
+test("P1: the same after 'Cancel the message', and with what was done, by an answer the person stopped too", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42"), call("r2", "notion.create")];
+  w.t3.runs = [
+    { id: "r1", status: "interrupted", modelSelection: OPUS },
+    { id: "r2", status: "failed", modelSelection: OPUS },
+  ];
+  await w.stops("r2");
+  await w.reserve.cancel("t1");
+  assert.deepEqual(await w.ask(), GPT);
+  await w.reserve.beforeWork("t1");
+  assert.match(notes(w)[0]![1].text, /gmail\.send_email.*sent 42[^]*notion\.create/u);
+});
+
+test("P1: a note T3 doesn't take holds the message, and a list that can't be read keeps the model", async (t) => {
+  const w = await world(t);
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: OPUS }];
+  w.plan("claude", 95);
+  await w.ask();
+  w.t3.refuse = "message.dispatch";
+  await assert.rejects(w.reserve.beforeWork("t1"), { status: 409, code: "reserve-hold" });
+  w.t3.refuse = null;
+  await w.restart();
+  await w.reserve.beforeWork("t1");
+  assert.equal(notes(w).length, 1);
+});
+
+test("P1: a second stop lists what an answer the person wrote over had done", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.plan("codex", 100, START + 3 * HOUR);
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  w.t3.runs = [{ id: "r1", status: "failed" }];
+  await w.stops("r1");
+  w.t3.runs = [
+    { id: "r1", status: "failed" },
+    { id: "r2", status: "failed", userMessageId: "person" },
+  ];
+  await w.stops("r2");
+  await w.tick(4 * HOUR);
+  const text = w.t3.sent.get(continueId("r2"))!.text;
+  assert.match(text, /could answer the last message/u);
+  assert.match(text, /don't make these calls again[^]*gmail\.send_email.*sent 42/u);
+});
+
+test("P1: 'Go back now' and a model picked by hand owe the same note", async (t) => {
+  const w = await world(t);
+  w.plan("claude", 95);
+  await w.ask();
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: GPT }];
+  await w.reserve.goBack("t1");
+  assert.equal(notes(w).length, 0, "with the next message");
+  assert.equal(
+    (await w.reserve.view()).threads.t1?.owes,
+    true,
+    "the app knows to ask first, also with this turned off",
+  );
+  await w.reserve.beforeAnswer("t1");
+  await w.reserve.beforeWork("t1");
+  assert.deepEqual(notes(w)[0]![1].model, OPUS);
+
+  const h = await world(t);
+  h.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  h.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: OPUS }];
+  await h.change({ modelSelection: GPT });
+  await h.reserve.beforeWork("t1");
+  assert.equal(notes(h).length, 1);
+});
+
+test("P1: a room puts that note on top of its own message, once", async (t) => {
+  const w = await world(t, {}, { inRoom: true });
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: OPUS }];
+  w.plan("claude", 95);
+  assert.deepEqual(await w.ask(), GPT);
+  await w.reserve.beforeWork("t1");
+  assert.equal(w.t3.sent.size, 0);
+  const note = await w.reserve.carry("t1");
+  assert.match(note!.text, /sent 42/u);
+  await note!.done();
+  assert.equal(await w.reserve.carry("t1"), null);
+});
+
+const onPaid = async (t: TestContext) => {
+  const w = await world(t, { plans: { claude: paid(10) } });
+  w.plan("claude", 95);
+  assert.deepEqual(await w.ask(), API);
+  return w;
+};
+
+test("P1: the limit counts the step that would come next, and stops before it", async (t) => {
+  const w = await onPaid(t);
+  await w.change({ status: "running", activeRunId: "r1", latestRunId: "r1" });
+  assert.deepEqual(w.t3.followed, ["t1"], "what it uses is read as it goes");
+  w.t3.paid = { usd: 9, unpriced: false, next: 0.2 };
+  await w.reserve.watch();
+  const stops = () => w.t3.commands.filter((command) => command.type === "thread.stop").length;
+  assert.equal(stops(), 0);
+  w.t3.paid = { usd: 9.4, unpriced: false, next: 0.4 };
+  await w.reserve.watch();
+  assert.equal(stops(), 1);
+});
+
+test("P2: one conversation T3 doesn't stop keeps no other going, a cost that can't be read stops, a silent one too", async (t) => {
+  const w = await onPaid(t);
+  await w.add("t2");
+  await w.ask("t2");
+  for (const id of ["t1", "t2"]) await w.change({ status: "running", activeRunId: "r", latestRunId: "r" }, id);
+  const stopped = () =>
+    w.t3.commands.filter((command) => command.type === "thread.stop").map((command) => command.threadId);
+  w.t3.unstoppable = ["t1"];
+  w.t3.paid = { usd: 10, unpriced: false };
+  await w.reserve.watch();
+  assert.deepEqual(stopped(), ["t2"]);
+
+  const r = await onPaid(t);
+  await r.change({ status: "running", activeRunId: "r", latestRunId: "r" });
+  r.t3.unread = true;
+  await r.reserve.watch();
+  assert.equal(r.t3.commands.filter((command) => command.type === "thread.stop").length, 0, "one look can fail");
+  await r.reserve.watch();
+  assert.equal(r.t3.commands.filter((command) => command.type === "thread.stop").length, 1);
+
+  const b = await onPaid(t);
+  await b.change({ status: "running", activeRunId: "r", latestRunId: "r" });
+  b.t3.blind = "t1";
+  await b.reserve.watch();
+  assert.equal(b.t3.commands.filter((command) => command.type === "thread.stop").length, 1);
+});
+
+test("P2: past the limit with the way back refused, or its cost unread, the message isn't sent", async (t) => {
+  for (const wrong of [{ paid: { usd: 10, unpriced: false } }, { unread: true }]) {
+    const w = await onPaid(t);
+    Object.assign(w.t3, wrong);
+    w.t3.refuse = "thread.model-selection.set";
+    await assert.rejects(w.ask(), { status: 409, code: "reserve-hold" });
+    w.t3.refuse = null;
+    assert.deepEqual(await w.ask(), OPUS);
+  }
+});
+
+test("P2: a stop T3 fails in the middle of is asked again, the money's too", async (t) => {
+  const w = await world(t, { at: 100 });
+  const { projection } = w.t3;
+  w.t3.projection = () => Promise.reject(new Error("T3 timed out"));
+  await w.stops();
+  assert.equal(w.t3.sent.size, 0);
+  w.t3.projection = projection;
+  await w.tick();
+  assert.equal(w.t3.sent.size, 1);
+
+  const m = await onPaid(t);
+  await m.change({ status: "running", activeRunId: "r1", latestRunId: "r1" });
+  m.t3.paid = { usd: 10, unpriced: false };
+  await m.reserve.watch();
+  await m.change({ status: "interrupted", activeRunId: null });
+  m.t3.projection = () => Promise.reject(new Error("T3 timed out"));
+  await m.reserve.watch();
+  assert.equal(m.t3.sent.size, 0);
+  m.t3.projection = projection;
+  await m.reserve.watch();
+  assert.equal(m.t3.sent.size, 1);
+});
+
+test("P2: a crash after the switch and before the answer goes on: the reserve isn't taken for used up", async (t) => {
+  const w = await world(t, { at: 100 });
+  await w.stops("r1");
+  assert.equal(w.t3.sent.size, 1);
+  // As it was right after the switch: T3 on the reserve, the move written, nothing sent.
+  w.t3.sent.clear();
+  w.t3.runs = [{ id: "r1", status: "failed", modelSelection: OPUS }];
+  await w.store.change((state) => {
+    state.stopped = [];
+    state.kept = {};
+    state.seen = {};
+  });
+  await w.restart();
+  assert.deepEqual(
+    sent(w).map((message) => message.model),
+    [GPT],
+  );
+  assert.deepEqual(Object.keys((await w.store.state()).seen), ["claude/opus"]);
+});
+
+test("P2: T3 refusing the switch says so once, and the card that waits stays with its buttons", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.plan("claude", 100);
+  w.t3.refuse = "thread.model-selection.set";
+  await w.ask();
+  await w.ask();
+  await w.stops();
+  for (let i = 0; i < 40; i++) await w.tick();
+  assert.deepEqual(await kinds(w), ["failed", "waiting"]);
+});
+
+test("P2: a plan that renews before its time takes its conversations back, once a newer reading says so", async (t) => {
+  const w = await world(t, { at: 100 });
+  await w.stops();
+  const say = (percent: number, readAt: number) =>
+    void (w.plans.claude!.usageLimits = { windows: [w.window(percent)], checkedAt: iso(readAt) });
+  say(5, w.now() - 5_000);
+  assert.deepEqual(await w.ask(), GPT, "a reading from before the stop says nothing");
+  w.pass(10 * 60_000);
+  say(97, w.now());
+  assert.deepEqual(await w.ask(), GPT);
+  w.pass(10 * 60_000);
+  say(5, w.now());
+  assert.deepEqual(await w.ask(), OPUS);
+});
+
+test("P3: a message already sent can't be cancelled, and says so", async (t) => {
+  const w = await world(t, { at: 100 });
+  await w.stops();
+  await assert.rejects(w.reserve.cancel("t1"), { status: 409, code: "already-sent" });
+});
+
+test("P3: no account named for a moment isn't a reserve that is gone", async (t) => {
+  const w = await world(t);
+  w.plan("claude", 95);
+  await w.ask();
+  const plans = { ...w.plans };
+  for (const id of Object.keys(w.plans)) delete w.plans[id];
+  assert.deepEqual(await w.ask(), GPT);
+  await w.restart();
+  assert.deepEqual(await w.ask(), GPT, "nor right after a start");
+  await w.add("t2");
+  await w.stops("r1", null, "t2");
+  assert.deepEqual(await kinds(w, "t2"), []);
+  Object.assign(w.plans, plans);
+  w.pass(10_000);
+  await w.tick();
+  assert.deepEqual([await kinds(w), await kinds(w, "t2")], [["switched"], ["switched"]]);
+
+  const k = await world(t);
+  k.plan("claude", 95);
+  await k.ask();
+  await k.add("t2");
+  for (const id of Object.keys(k.plans)) delete k.plans[id];
+  k.pass(10_000);
+  await k.stops("r1", null, "t2");
+  assert.deepEqual(await kinds(k, "t2"), ["switched"], "what it knew a moment ago still holds");
+});
+
+test("P3: coming back says the true reason", async (t) => {
+  const w = await world(t);
+  w.plan("claude", 95);
+  await w.ask();
+  w.plans.codex!.auth = { status: "unauthenticated" };
+  assert.deepEqual(await w.ask(), OPUS);
+  const last = (await w.store.state()).events.t1!.at(-1);
+  assert.equal(last?.kind === "back" && last.why, "sign-in");
+});
+
+test("P3: the five hours renewed and the week is near its end: the card says when the week does", async (t) => {
+  const w = await world(t);
+  w.plan("claude", 95);
+  await w.ask();
+  w.pass(3 * HOUR);
+  w.plans.claude!.usageLimits = {
+    windows: [w.window(3, w.now() + 5 * HOUR), { id: "seven_day", usedPercent: 93, resetsAt: iso(START + 50 * HOUR) }],
+  };
+  await w.tick();
+  assert.equal((await w.reserve.view()).threads.t1?.on?.renewsAt, START + 50 * HOUR);
+  const card = (await w.store.state()).events.t1!.at(-1);
+  assert.equal(card?.kind === "switched" && card.renewsAt, START + 50 * HOUR);
+});
+
+test("P3: a disk that fails in the middle of a switch leaves nothing half known", async (t) => {
+  const w = await world(t);
+  w.plan("claude", 95);
+  const { change } = w.store;
+  let writes = 0;
+  w.store.change = ((edit: Parameters<typeof change>[0]) =>
+    ++writes === 1 ? change(edit) : Promise.reject(new Error("ENOSPC"))) as typeof change;
+  assert.deepEqual(await w.ask(), GPT);
+  assert.equal((await w.store.state()).moves.t1?.step, "going");
+  w.store.change = change;
+  await w.restart();
+  w.pass(3 * HOUR);
+  assert.deepEqual(await w.ask(), OPUS);
+});
+
+test("P3: the record of a move is written before the routine's pin is held, so a crash in between can give it back", async (t) => {
+  const w = await world(t);
+  await w.pins.adopt("r-own", OPUS);
+  await w.add("kinbot-routine:1");
+  w.reserve.noticeTasks([
+    { id: "r-own", projectId: "p", threadId: "kinbot-routine:1", enabled: true, modelSelection: OPUS },
+  ]);
+  w.plan("claude", 95);
+  const { hold } = w.pins;
+  let recorded: string | undefined;
+  w.pins.hold = async (id, model) => {
+    recorded = (await w.store.state()).moves["kinbot-routine:1"]?.pinned;
+    return hold(id, model);
+  };
+  await w.ask("kinbot-routine:1");
+  assert.equal(recorded, "r-own");
 });

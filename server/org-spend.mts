@@ -91,8 +91,8 @@ export type OrgSpendDeps = {
   zone: () => Promise<string>;
   /** Whose a turn was: tried in order, and the first that knows wins. */
   sources: () => Promise<readonly AttributionSource[]>;
-  /** Whether a routine is the server owner's now, for sure: one a person is just having made isn't. */
-  ownersRoutine?: (taskId: string, bot: string) => boolean;
+  /** Whether a routine was the server owner's at `at` (now, without it), for sure: one a person is just having made isn't. */
+  ownersRoutine?: (taskId: string, bot: string, at?: number) => boolean;
   /** The makers whose AI account is a subscription (a plan with a price): what they cost here is an estimate. */
   subscriptionMakers?: () => Promise<ReadonlySet<Maker>>;
   /** Where a limit warns, 0 to 1. */
@@ -342,7 +342,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       let attribution: TurnAttribution | null = s.attributed[entry.key] ?? null;
       if (!attribution && s.attributed[entry.key] === undefined) {
         const key = {
-          day: entry.day,
+          ...(entry.at !== undefined ? { at: entry.at } : {}),
           ...(entry.run ? { run: entry.run } : {}),
           ...(entry.thread ? { thread: entry.thread } : {}),
           ...(entry.task ? { task: entry.task } : {}),
@@ -355,7 +355,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
         // A turn no source knows is the server owner's own (their chats, a bot's helpers, a routine of theirs): no organization counts it.
         // A routine's turn stays whose it was when it ran, whoever changes the routine later. One from before this was kept is the owner's.
         const owners =
-          entry.task !== undefined && (!s.routines || deps.ownersRoutine?.(entry.task, entry.bot) === true);
+          entry.task !== undefined && (!s.routines || deps.ownersRoutine?.(entry.task, entry.bot, entry.at) === true);
         if (owners && (!found || found.personId !== null)) {
           s.attributed[entry.key] = null;
           changed = true;

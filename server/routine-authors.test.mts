@@ -848,16 +848,26 @@ test("a deleted room's conversation that goes on is named to the owner's bot, an
   assert.match(await vault(), /few seconds/, "T3 not answering is still a moment's");
 });
 
-test("a routine's spend is its author's from the day it was theirs, also once deleted, and nobody's when the owner takes it", async (t) => {
+test("a run's spend is of who had the routine when it was asked for, however the routine changes hands meanwhile", async (t) => {
   const k = kit(t);
-  assert.equal(k.authors.spender("r1", "2026-12-21"), null);
-  await k.call("schedule_task", { prompt: "x" }, "rita", { structuredContent: { scheduledTaskId: "r1" } });
-  assert.deepEqual(k.authors.spender("r1", "2026-12-21"), { personId: "rita", orgId: "org" });
-  assert.equal(k.authors.spender("r1", "2026-12-19"), null, "before it was hers");
-  await k.call("delete_scheduled_task", { scheduledTaskId: "r1" }, "rita");
-  assert.equal(k.authors.spender("r1", "2026-12-21")?.personId, "rita");
-  await k.call("schedule_task", { scheduledTaskId: "r1", prompt: "y" }, null);
-  assert.equal(k.authors.spender("r1", "2026-12-21"), null);
+  const start = k.world.now;
+  const at = (minutes: number) => start + minutes * 60_000;
+  const turn = async (minutes: number, who: string | null, args: object, answer?: object) => {
+    k.world.now = at(minutes);
+    await k.call("schedule_task", { ...args }, who, answer);
+  };
+  await turn(0, "rita", { prompt: "x" }, { structuredContent: { scheduledTaskId: "r1" } });
+  await turn(10, null, { scheduledTaskId: "r1", prompt: "y" });
+  await turn(20, "ada", { scheduledTaskId: "r1", prompt: "z" });
+  k.world.now = at(30);
+  await k.call("delete_scheduled_task", { scheduledTaskId: "r1" }, "ada");
+  k.restart();
+  const whose = (minutes: number) => k.authors.spender("r1", at(minutes))?.personId ?? null;
+  assert.deepEqual([-1, 0, 9, 10, 19, 20, 40].map(whose), [null, "rita", "rita", null, null, "ada", "ada"]);
+  assert.deepEqual(
+    [-1, 5, 15, 25].map((minutes) => k.authors.isOwners("r1", "ops", at(minutes))),
+    [true, false, true, false],
+  );
 });
 
 test("a room is gone and T3 kept its conversation: what that one does later is nobody's, never the owner's", async (t) => {

@@ -56,7 +56,11 @@ const rooms = [
 ];
 
 async function harness(
-  options: { sources?: AttributionSource[]; subscription?: boolean; ownersRoutine?: (task: string) => boolean } = {},
+  options: {
+    sources?: AttributionSource[];
+    subscription?: boolean;
+    ownersRoutine?: (task: string, bot: string, at?: number) => boolean;
+  } = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "org-spend-"));
   const world = {
@@ -184,6 +188,24 @@ test("a routine's turn stays the owner's when a person changes the routine later
     late.world.entries.push(...morning);
     assert.equal((await late.spend.view(ORG, null)).people.find((one) => one.personId === ANA)!.usd, 0, "from before");
     await late.cleanup();
+  } finally {
+    await h.cleanup();
+  }
+});
+
+const anasFromNow = (_task: string, at?: number) =>
+  at !== undefined && at >= NOW ? { personId: ANA, orgId: ORG } : null;
+test("a run that was going when its routine changed hands is of who had it when it was asked for", async () => {
+  const h = await harness({
+    sources: [routineAttributions(anasFromNow, [])],
+    ownersRoutine: (_task: string, _bot: string, at?: number) => !anasFromNow("", at),
+  });
+  try {
+    await h.spend.refresh({ fresh: true });
+    // Both counted after the change: one asked for before it, one after.
+    h.world.entries.push(turn(5, { task: "r", run: "x1", at: NOW - 1 }), turn(1, { task: "r", run: "x2", at: NOW }));
+    await h.spend.refresh({ fresh: true });
+    assert.equal((await h.spend.view(ORG, null)).people.find((one) => one.personId === ANA)!.usd, 1);
   } finally {
     await h.cleanup();
   }

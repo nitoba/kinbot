@@ -190,6 +190,12 @@ export function createRoutineAuthors({
     serverOwner: false,
     role: held(author)?.role ?? null,
   });
+  /** Who had the routine at a moment, by T3's clock: the one after a change of hands only from it on. */
+  const authorAt = (taskId: string, at = now()): RoutineAuthor | null => {
+    const entry = state.tasks[taskId];
+    if (entry && entry.at <= at) return entry.author;
+    return state.former[taskId]?.findLast((one) => one.from <= at && at < one.until)?.author ?? null;
+  };
   const pendingFor = (taskId: string, slug: string) =>
     Object.values(state.pending).filter((one) => !one.known.includes(taskId) && one.author.bot === slug);
 
@@ -500,17 +506,13 @@ export function createRoutineAuthors({
       usable();
       return state.tasks[taskId]?.author ?? null;
     },
-    /** Whether a routine is the server owner's now, for sure. */
-    isOwners: (taskId: string, slug: string) => !broken && !state.tasks[taskId] && !pendingFor(taskId, slug).length,
-    /**
-     * Whose spend a routine's turn on `day` (YYYY-MM-DD) is; null, the server owner's. A turn is counted moments after it ends and stays
-     * whose it was, so one from before the routine was this person's is only met when old turns are first counted: it is nobody's.
-     */
-    spender: (taskId: string, day?: string): { personId: string; orgId: string } | null => {
-      const entry = broken ? undefined : state.tasks[taskId];
-      if (!entry) return null;
-      const ended = day ? Date.parse(`${day}T23:59:59Z`) + 12 * 3_600_000 : NaN; // in the last time zone to end it
-      return ended < entry.at ? null : { personId: entry.author.personId, orgId: entry.author.orgId };
+    /** Whether a routine was the server owner's at `at` (now, when that isn't known), for sure. */
+    isOwners: (taskId: string, slug: string, at?: number) =>
+      !broken && !authorAt(taskId, at) && !pendingFor(taskId, slug).length,
+    /** Whose spend a run of a routine that was asked for at `at` is; null, the server owner's. */
+    spender: (taskId: string, at?: number): { personId: string; orgId: string } | null => {
+      const author = broken ? null : authorAt(taskId, at);
+      return author && { personId: author.personId, orgId: author.orgId };
     },
     /** Everyone a check that runs now, before a routine, may have been started for. */
     whoseCheck: (taskId: string): RoutineAuthor[] => {

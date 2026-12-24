@@ -79,6 +79,8 @@ export function createLeftThreads(file: string, log: (line: string) => void = co
     }
   }
   const lost = stuck || lastSetAside(file) !== null;
+  /** A time that hasn't come is no time: the clock was wrong when it was written, or is now. */
+  const recent = (at: number) => at <= now() && now() - at < FINISH_MS;
   let writes: Promise<void> = Promise.resolve();
   const save = () => {
     const text = `${JSON.stringify({ version: 1, threads, known }, null, 2)}\n`;
@@ -103,10 +105,19 @@ export function createLeftThreads(file: string, log: (line: string) => void = co
       known[threadId] = { ...known[threadId], settled };
       await save();
     },
+    /** Whether the person asked for its deletion just now. Once it isn't, it never is again, whatever the clock does later. */
+    asked(threadId: string): boolean {
+      const { at } = known[threadId] ?? {};
+      if (at === undefined) return false;
+      if (recent(at)) return true;
+      delete known[threadId]!.at;
+      void save().catch((error: Error) => log(`left threads: couldn't write (${error.message})`));
+      return false;
+    },
     state(threadId: string): LeftState {
       const { at, settled } = known[threadId] ?? {};
       if (settled) return "kept";
-      return at !== undefined && at <= now() && now() - at < FINISH_MS ? "ending" : "waiting";
+      return at !== undefined && recent(at) ? "ending" : "waiting";
     },
     has: (threadId: string) => Object.hasOwn(threads, threadId),
     /** Whether a bot left any, or may have. */

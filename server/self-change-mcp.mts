@@ -137,6 +137,10 @@ export function skillSubject(root: string, name: string): ChangeSubject {
       }
       return null;
     },
+    async holds(value) {
+      for (const file of files) if ((await readPlain(file).catch(() => undefined)) !== value) return false;
+      return true;
+    },
     async write(value) {
       for (const file of files) {
         if (value === null) {

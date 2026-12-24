@@ -36,7 +36,12 @@ export type DiffLine = { op: "-" | "+"; text: string };
 export type ChangeView = Omit<SelfChange, "before" | "after"> & { diff: DiffLine[]; more: number };
 
 /** Where one thing a bot can change about itself is read and written. */
-export type ChangeSubject = { read(): Promise<string | null>; write(value: string | null): Promise<void> };
+export type ChangeSubject = {
+  read(): Promise<string | null>;
+  write(value: string | null): Promise<void>;
+  /** Whether every place it is kept in holds exactly this (null: none of them holds anything), when it is kept in more than one. */
+  holds?(value: string | null): Promise<boolean>;
+};
 
 export const CHANGE_LIMITS = Object.freeze({ summary: 120, detail: 200, text: 20_000, kept: 40, diffLines: 8 });
 const ID = /^chg_[a-f0-9]{16}$/;
@@ -231,7 +236,8 @@ export function createSelfChanges({
         if (found.undoneAt) return { ok: false, reason: "undone", change: viewOf(found) };
         const subject = subjectOf(found);
         const current = await subject.read();
-        if (current !== found.after)
+        // A skill is in two folders: one of them changed alone is a change since, too.
+        if (current !== found.after || !((await subject.holds?.(found.after)) ?? true))
           return { ok: false, reason: current === null ? "gone" : "stale", change: viewOf(found) };
         await subject.write(found.before);
         const undone = { ...found, undoneAt: now().toISOString() };

@@ -51,14 +51,20 @@ export type SkillOffer = {
   missed: { slug: string; name: string; reason: "name-taken" | "remote" | "failed" }[];
 };
 
-export type OffersAnswer = { offers: SkillOffer[]; /** The bots that don't offer. */ off: string[] };
+export type OffersAnswer = {
+  offers: SkillOffer[];
+  /** The bots that don't offer. */
+  off: string[];
+  /** Of the bots with an open offer, the ones other people talk with: what they learn may be heard there, so it is read first. */
+  heard: string[];
+};
 
 /** What "See first" needs besides the offer: the file's name, who can learn it, and what is there to improve. */
 export type OfferPreview = {
   offer: SkillOffer;
   /** The folder the skill gets: free in the bot that offers. */
   name: string;
-  bots: { slug: string; name: string; remote: boolean }[];
+  bots: { slug: string; name: string; remote: boolean; /** Other people talk with it. */ heard: boolean }[];
   /** The skill it would improve, as it is now; null when there is none. */
   current: { name: string; text: string } | null;
 };
@@ -71,6 +77,8 @@ export type OfferAccept = {
   text?: SkillText;
   file?: string;
   bots?: string[];
+  /** The chosen bots the page said other people talk with. */
+  heard?: string[];
 };
 
 const line = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "");
@@ -89,12 +97,16 @@ export function cleanSkillText(value: unknown): SkillText {
 
 export type SkillTextProblem = "title" | "when" | "steps" | "step" | "hidden" | "runs" | "fence";
 
-// Characters that draw nothing: a person can't see them, and a model reads them (zero-width, soft hyphen, tags, fillers).
+// Characters that draw nothing, or a blank: a person can't see them, and a model reads them (zero-width, soft hyphen, tags, fillers,
+// the empty braille pattern, the empty note head). A joiner and a presentation mark are only fine where an emoji is made of them.
 const UNSEEN = new RegExp(
   [
-    "[\\u00ad\\u034f\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b\\u200c\\u2060-\\u2064\\u206a-\\u206f\\u3164]",
+    "[\\u00ad\\u034f\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b\\u200c\\u2060-\\u2064\\u206a-\\u206f\\u2800\\u3164]",
     "[\\ufe00-\\ufe0e\\ufeff\\uffa0\\ufff9-\\ufffc]",
-    "[\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}]",
+    "[\\u{1d159}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}]",
+    "(?<![\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\ufe0f])\\u200d",
+    "\\u200d(?!\\p{Extended_Pictographic})",
+    "(?<![\\p{Extended_Pictographic}0-9#*])\\ufe0f",
   ].join("|"),
   "u",
 );
@@ -102,7 +114,7 @@ const UNSEEN = new RegExp(
  * What an agent does something with when it opens a skill, before any model reads it: Claude Code runs a command written as
  * !`command` or in a ```! block, and puts a file named with @ in the text. A skill made here is words only.
  */
-const RUNS = /!\s*`|`{3,}|~{3,}|(?:^|\s)@[~./\w-]*[/.][\w-]/u;
+const RUNS = /!\s*`|`{3,}|~{3,}|(?:^|\s)@["']?[~./\w-]*[/.][\w-]/u;
 
 /** Why these words can't be a skill, or null. The page says it beside the field; the gateway refuses the save. */
 export function skillTextProblem(text: SkillText): SkillTextProblem | null {

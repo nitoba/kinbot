@@ -529,6 +529,12 @@ export async function startFakeT3(
     parentItemId: null,
     ...extra,
   });
+  /** The bot's `AGENTS.md` as a session that starts now reads it. */
+  const instructionsNow = (threadId: string) => {
+    const project = projects.find(({ id }) => id === threads.find((thread) => thread.id === threadId)?.projectId);
+    const file = path.join(project?.workspaceRoot ?? "", "AGENTS.md");
+    return project && existsSync(file) ? readFileSync(file, "utf8") : null;
+  };
   const faults: { tag: string; threadId?: string; times: number }[] = [];
   /** `memory_remember` as T3 has it on record: the bot saved this line in this conversation. */
   const savedCall = (threadId: string, ordinal: number, text: string, runId?: string, at = new Date().toISOString()) =>
@@ -1459,6 +1465,8 @@ export async function startFakeT3(
             type: payload.type,
             threadId: payload.threadId,
             ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}),
+            ...(payload.freshContext === true ? { freshContext: true, text: payload.text } : {}),
+            ...(payload.type === "message.dispatch" ? { instructions: instructionsNow(payload.threadId) } : {}),
           });
         if (
           browserFx?.handle(tag, payload, {
@@ -1518,6 +1526,13 @@ export async function startFakeT3(
         }
         if (settingsDown && (tag === "server.getSettings" || tag === "tools.list"))
           return fail(ws, id, "T3 is not answering (fixture)."); // connectors
+        // Where T3 starts Claude from, for a test that has the bots isolated: read each time, since it is set once the home is made.
+        if (tag === "server.getSettings" && process.env.FIXTURE_CLAUDE_BINARY)
+          return exit(ws, id, {
+            providerInstances: {
+              claudeAgent: { driver: "claudeAgent", config: { binaryPath: process.env.FIXTURE_CLAUDE_BINARY } },
+            },
+          });
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);

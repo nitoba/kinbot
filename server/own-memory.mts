@@ -644,7 +644,7 @@ export function createOwnMemory({
         const moving = (await mine.snapshot(ownBot(slug))).entries.filter((entry) => ids.has(entry.id));
         await common.give(
           bot,
-          moving.map((entry) => ({ ...entry, common: true as const })),
+          moving.map((entry) => ({ ...entry, common: true as const, updatedAt: now().toISOString() })),
         );
         await mine.take(ownBot(slug), new Set(moving.map((entry) => entry.id)));
       }),
@@ -658,7 +658,7 @@ export function createOwnMemory({
         );
         await mine.give(
           ownBot(slug),
-          moving.map(({ common: _common, ...entry }) => entry),
+          moving.map(({ common: _common, ...entry }) => ({ ...entry, updatedAt: now().toISOString() })),
         );
         // It was in what the rooms' conversations loaded: they start over before anything else is said in them.
         if (moving.some((entry) => entry.common) && phase(slug) === "separate") {

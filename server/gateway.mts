@@ -5251,6 +5251,7 @@ async function memoryReaders(slug: string): Promise<MemoryReader[] | null> {
       {
         id: row.personId,
         name: user.name,
+        color: user.color ?? null,
         rooms: read.filter((room) => !room.parentId).map((room) => room.name),
         alone,
         manages,
@@ -7528,8 +7529,12 @@ const botRoutes = () =>
     readMemoryFiles: async (opts: Parameters<typeof readMemoryFiles>[0]) => {
       // (#66) The shared file's lines no one judged yet, for the editor's marker
       const files = await readMemoryFiles(opts);
+      const slug = path.basename(opts.botDir);
+      const own = ownMemory.phase(slug) === "separate" ? await ownMemory.mine.snapshot(ownMemory.ownBot(slug)) : null;
       return {
         ...files,
+        // How many are in the owner's part, for the count of what the bot remembers (this route is the server owner's alone).
+        ...(own ? { own: own.entries.filter((entry) => entry.status === "active").length } : {}),
         shared: {
           ...files.shared,
           unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text, opts.sharedFile).catch(() => []),

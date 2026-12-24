@@ -86,6 +86,11 @@ test("a role that also deletes has to type the name, and isn't offered to archiv
   await click(row("fin"));
   await click([...document.querySelectorAll("button")].find((one) => one.textContent!.trim() === "Delete"));
   assert.match(text(), /Delete Fin\?/);
+  assert.equal(
+    document.querySelector("[role=dialog]")!.textContent!.match(/chats, memory and routines/g)?.length,
+    1,
+    "what goes is said once",
+  );
   assert.equal(button(/Archive/), undefined);
   const go = [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button[type=submit]")].at(-1)!;
   assert.equal(go.disabled, true);

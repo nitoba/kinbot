@@ -85,5 +85,6 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleBots.noApps": "Quem conecta os apps é um admin ou o dono do servidor.",
   "roleBots.danger": "Apagar",
   "roleBots.delete": "Apagar {bot}",
+  "roleBots.deleteOwners": "O que o dono do servidor tem com ele some também.",
   "roleBots.deleteText": "As conversas, a memória e as rotinas dele vão junto, também as do dono do servidor.",
 };

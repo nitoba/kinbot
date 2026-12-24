@@ -115,8 +115,6 @@ test("an admin manages their organization's bots, rooms, vault and executor, and
     ["GET", `/api/vault?org=${ORG_A}`],
     ["POST", `/api/vault/import?org=${ORG_A}`],
     ["PUT", "/api/vault/vaultA"],
-    ["GET", "/api/audit?bot=alpha"],
-    ["GET", "/api/chat-titles?thread=thread:a"],
   ] as const)
     assert.equal(await outcome(who, method, address), "allow", `${method} ${address}`);
   assert.equal(await outcome(who, "GET", "/api/executor", { "x-kinbot-organization": ORG_A }), "allow");

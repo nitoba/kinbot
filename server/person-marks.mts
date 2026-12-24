@@ -44,9 +44,15 @@ export function createPersonMarks({
     return writes;
   };
   return {
-    /** Written before the value is saved, so no prompt carries it unmarked. `what`: `bot:<slug>:label`, `room:<id>`, `org:<id>`. */
-    async wrote(what: string, text: string, by: string): Promise<void> {
-      state.words[what] = { text: text.trim(), by };
+    /**
+     * Written before the value is saved, so no prompt carries it unmarked. `what`: `bot:<slug>:label`, `room:<id>`, `org:<id>`;
+     * `by`: null for the server's owner.
+     */
+    async wrote(what: string, text: string, by: string | null): Promise<void> {
+      if (by === null) {
+        if (!state.words[what]) return;
+        delete state.words[what];
+      } else state.words[what] = { text: text.trim(), by };
       await save();
     },
     /** Who wrote the words that are there now; null: the server's owner. */

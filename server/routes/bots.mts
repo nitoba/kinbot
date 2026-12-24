@@ -107,7 +107,7 @@ export function createBotRoutes({
   maskValue = (value) => value,
   restore = (value) => value,
   told = () => {},
-  personWrites = async () => {},
+  writes = async () => {},
   orgOf = () => null,
 }: {
   /** (custom roles) A bot was changed or deleted, for the action log. `name`: as it was called before. `words`: its name or job line. */
@@ -119,8 +119,8 @@ export function createBotRoutes({
     org: string | null,
     words?: boolean,
   ) => void;
-  /** (custom roles) A person is changing one of the words the bot reads in its instructions: whose it is, before it is saved. */
-  personWrites?: (req: IncomingMessage, slug: string, what: "name" | "label", text: string) => Promise<void>;
+  /** (custom roles) Somebody is changing one of the words the bot reads in its instructions: whose it is, before it is saved. */
+  writes?: (req: IncomingMessage, slug: string, what: "name" | "label", text: string) => Promise<void>;
   /** (custom roles) The organization a bot is in, read before it goes. */
   orgOf?: (slug: string) => string | null;
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
@@ -442,12 +442,13 @@ export function createBotRoutes({
         return send(res, 400, { error: "A name takes letters, numbers and simple punctuation.", code: "plain-name" });
       if (words.label !== undefined && (typeof words.label !== "string" || words.label.length > MAX_LABEL))
         return send(res, 400, { error: `Say what it does in up to ${MAX_LABEL} characters.`, code: "bad-label" });
-      const now = await getBot(match![1]);
-      for (const what of ["name", "label"] as const)
-        if (typeof words[what] === "string" && words[what].trim() !== (now?.[what] ?? "").trim())
-          await personWrites(req, match![1], what, words[what]);
     }
     const before = await getBot(match![1]);
+    for (const what of ["name", "label"] as const) {
+      const next: unknown = (patch as Record<string, unknown> | null)?.[what];
+      if (before && typeof next === "string" && next.trim() !== (before[what] ?? "").trim())
+        await writes(req, match![1], what, next);
+    }
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);
     // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.

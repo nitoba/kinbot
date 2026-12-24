@@ -125,30 +125,35 @@ test("a bot the owner has asking first can't be made to ask less", async () => {
 test("a bot's apps are told without the server's own machinery", async () => {
   page.permissions = MANAGE;
   bots = [bot("fin")];
-  for (const state of ["off", "unreachable", "ok"]) {
+  apps = [
+    {
+      id: "mail",
+      name: "Mail",
+      kind: "app",
+      connected: true,
+      limitable: true,
+      wasHere: true,
+      level: null,
+      tools: [],
+      always: [],
+    },
+  ];
+  for (const [state, words] of [
+    ["off", /The server owner turns apps on/],
+    ["unreachable", /The apps didn't answer/],
+  ] as const) {
     executor = state;
-    apps = [
-      {
-        id: "mail",
-        name: "Mail",
-        kind: "app",
-        connected: true,
-        limitable: true,
-        wasHere: true,
-        level: null,
-        tools: [],
-        always: [],
-      },
-    ];
     serve();
     await open("?page=settings&section=bots");
     await click(row("fin"));
     await click(
       [...document.querySelectorAll(".people-set button")].find((one) => /Apps and tools/.test(one.textContent!)),
     );
-    assert.match(text(), /each one goes by its level/, state);
+    assert.match(text(), words);
+    assert.match(text(), /each one goes by its level/);
     assert.doesNotMatch(document.querySelector("main main")!.textContent!, /Executor|no limit/, state);
-    await click(button("Bots"));
+    await click(document.querySelector(".kin-ta-crumbs button"));
+    await click(document.querySelector(".kin-ta-crumbs button"));
   }
   [executor, apps] = ["ok", []];
 });

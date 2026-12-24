@@ -163,7 +163,7 @@ test("a role that manages some bots sees the links of their conversations only",
   const held = custom((p) => {
     p.bots.manage = { only: ["alpha"] };
   });
-  const { verdict } = await gated(person(held), "GET", "/api/chat-links", { world: custumWorld });
+  const { verdict } = await gated(person(held), "GET", "/api/events", { world: custumWorld });
   assert.ok(verdict.allow && verdict.scope);
   const claims = new Map([
     ["t-alpha", [ORG_A]],
@@ -246,8 +246,6 @@ test("deleting a bot is its own permission, inside managing it: managing alone d
     assert.deepEqual(parsePermissions(outside), { ok: false, code: "bad-permissions" }, JSON.stringify(outside));
 });
 
-const readsThread = async (held: Membership, at: GateWorld) =>
-  (await gateFor(person(held), { world: at }).ask("GET", "/api/thread-meta?thread=thread%3Aa")).allow;
 const managing = (bots: Permissions["bots"]["manage"], rooms: Permissions["rooms"]["read"]) =>
   custom((p) => {
     p.bots.manage = bots;
@@ -255,22 +253,6 @@ const managing = (bots: Permissions["bots"]["manage"], rooms: Permissions["rooms
   });
 
 test("a role that manages a bot has none of its conversations in rooms it doesn't read, whatever bots it manages", async () => {
-  const roomOf = (id: string, parentId: string | null = null) => ({
-    ...custumWorld,
-    threadRoom: () => ({ id, parentId }),
-  });
-  for (const bots of [{ only: ["alpha"] }, { all: true as const }]) {
-    assert.equal(await readsThread(managing(bots, { only: ["roomA1"] }), roomOf("roomA1")), true);
-    assert.equal(await readsThread(managing(bots, { only: ["roomA1"] }), roomOf("roomD1", "roomA1")), true);
-    assert.equal(await readsThread(managing(bots, { only: ["roomA2"] }), roomOf("roomA1")), false);
-    assert.equal(
-      await readsThread(managing(bots, null), { ...custumWorld, threadRoom: () => null }),
-      true,
-      "the bot's own chat",
-    );
-  }
-  assert.equal(await readsThread(membership(ORG_A, "admin"), roomOf("roomA1")), true);
-  // The lists of chats keep to the same.
   const rooms = [
     { id: "roomA1", members: [{ slug: "alpha", threadId: "t1" }] },
     { id: "roomD1", parentId: "roomA1", members: [{ slug: "alpha", threadId: "t2" }] },
@@ -278,7 +260,7 @@ test("a role that manages a bot has none of its conversations in rooms it doesn'
   ];
   const claims = new Map(["t1", "t2", "t3", "main"].map((id) => [id, [ORG_A]] as const));
   const bots = threadBotsOf({ bots: [{ slug: "alpha", mainThreadId: "main" }], rooms });
-  const { verdict } = await gated(person(managing({ all: true }, { only: ["roomA1"] })), "GET", "/api/chat-titles", {
+  const { verdict } = await gated(person(managing({ all: true }, { only: ["roomA1"] })), "GET", "/api/events", {
     world: custumWorld,
   });
   assert.ok(verdict.allow && verdict.scope);

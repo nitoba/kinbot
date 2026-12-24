@@ -307,6 +307,7 @@ import { requestClass, t3Socket } from "./route-classes.mts";
 import {
   createGate,
   gatePrincipalOf,
+  askedByPerson,
   gateScopeOf,
   chatsInScope,
   threadBotIn,
@@ -7031,8 +7032,8 @@ const botRoutes = () =>
         kind: `bot.${what}`,
         details: { bot: name, ...(words ? { field: "name" } : {}) },
       }),
-    personWrites: async (req, slug, what, text) =>
-      personMarks.wrote(`bot:${slug}:${what}`, text, (await viewerOf(req))?.name ?? ""),
+    writes: async (req, slug, what, text) =>
+      personMarks.wrote(`bot:${slug}:${what}`, text, askedByPerson(req) ? ((await viewerOf(req))?.name ?? "") : null),
     appDir,
     listBots,
     getBot,

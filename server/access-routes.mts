@@ -147,7 +147,8 @@ export function createAccessRoutes({
         else if (level === null || !asksMore(asked, owners ?? usual)) return (send(res, 403, ASKS_LESS, noStore), true);
       }
       try {
-        if (person) await marks.levelSet(slug, owners, parseAccessLevel(level) ?? null);
+        const next = parseAccessLevel(level) ?? null;
+        await marks.levelSet(slug, person ? owners : next, next);
         await reconciler.setLevel(slug, level, { confirmFullAccess: body.confirmFullAccess === true });
       } catch (error) {
         // A 502 means the level was saved and only T3 refused part of it; a 404 or 409 saved nothing.

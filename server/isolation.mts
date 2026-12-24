@@ -52,12 +52,16 @@ import {
   type ClaudePaths,
   type ThreadView,
 } from "./own-files.mts";
-import { OUTSIDE_TOOL_MATCHER, T3_TOOL_MATCHER } from "./isolation-guard.mts";
+import { OUTSIDE_TOOL_MATCHER, OWN_MEMORY_MISSING, T3_TOOL_MATCHER } from "./isolation-guard.mts";
 import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
 import {
+  APART_NAME,
+  CONVERSATION_KEY,
   holdInstructions,
   OWNER_CONVERSATIONS_NAME,
   PEOPLE_DIR,
+  OWN_SETTINGS_NAME,
+  ownStep,
   PEOPLE_SETTINGS_NAME,
   whoseAnswer,
   whoseStep,
@@ -380,6 +384,9 @@ export type IsolationPlan = {
   peopleSettings: string;
   /** Which conversations are the owner's, for when the gateway doesn't answer (`OWNER_CONVERSATIONS_NAME`). */
   ownerConversations: string;
+  /** The bots whose memory is in two parts (`APART_NAME`), and Claude's settings in the owner's conversations with them. */
+  memoryApart: string;
+  ownSettings: string;
   /** (#116) The known worktrees of the bots' repositories (`BOT_WORKTREES_NAME`). */
   botWorktrees: string;
   /** (#116) Where a listed worktree may be: T3's worktrees folder (`~/.t3/worktrees`) and the bots' one. */
@@ -718,6 +725,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botUserSettings: path.join(p.kinbotHome, "bin", BOT_SETTINGS_NAME),
     peopleSettings: path.join(p.kinbotHome, "bin", PEOPLE_SETTINGS_NAME),
     ownerConversations: path.join(p.kinbotHome, "bin", OWNER_CONVERSATIONS_NAME),
+    memoryApart: path.join(p.kinbotHome, "bin", APART_NAME),
+    ownSettings: path.join(p.kinbotHome, "bin", OWN_SETTINGS_NAME),
     botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
@@ -1082,7 +1091,7 @@ export const relayStep = (
     f=$(mktemp -d ${quote(path.join(dir, "t3-relay.XXXXXX"))}) && mkfifo -m 600 "$f/in" || fail "a pipe for T3's tools couldn't be made."
     exec 3<&0
     if ( cd / && exec ${timeout} 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} --check ) </dev/null >/dev/null 2>&1 3<&-; then
-      ( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${quote(info)} "$w" "\${T3CODE_THREAD_ID:-}" ${quote(attachments)} "\${V:-}" ) <&3 >"$f/in" 2>/dev/null 3<&- &
+      ( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${quote(info)} "$w" "\${T3CODE_THREAD_ID:-}" ${quote(attachments)} "\${V:-}" "\${rk:-}" ) <&3 >"$f/in" 2>/dev/null 3<&- &
       ${mark}
     else
       sed -u '/mcp_set_servers/s/"\\([Aa]uthorization\\)":"[^"]*"/"\\1":""/g' <&3 >"$f/in" 2>/dev/null 3<&- &
@@ -1304,6 +1313,8 @@ export function canonicalPlan(plan: IsolationPlan): IsolationPlan {
     botUserSettings: canonicalPath(plan.botUserSettings),
     peopleSettings: canonicalPath(plan.peopleSettings),
     ownerConversations: canonicalPath(plan.ownerConversations),
+    memoryApart: canonicalPath(plan.memoryApart),
+    ownSettings: canonicalPath(plan.ownSettings),
     botWorktrees: canonicalPath(plan.botWorktrees),
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
@@ -1605,7 +1616,7 @@ export function renderWrapper({
     "/nonexistent/*"
   }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && case "$f" in *"$N"*) ;; *) yh=$yh$f$N ;; esac; done; done;`;
   const botOnly = [
-    `R=; ri=; xv=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$q" ] && [ -n "$xw" ] && xv=$g; us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `R=; ri=; xv=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$q" ] && [ -n "$xw" ] && xv=$g; us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, c.memoryApart, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${ownStep(c.ownSettings)} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -1867,11 +1878,14 @@ export function installWrapper({
   name = WRAPPER_NAME,
   profile,
   people,
+  own,
 }: {
   binDir: string;
   script: string;
   /** Claude's settings in a conversation with people (`peopleSettings`). */
   people?: string;
+  /** Claude's settings in the owner's conversations with a bot whose memory is in two parts (`ownSettings`). */
+  own?: string;
   name?: string;
   /** (#78) On macOS, the `sandbox-exec` profile the wrapper runs its sessions in, written beside it first (`<name>.sb`). */
   profile?: string;
@@ -1881,6 +1895,7 @@ export function installWrapper({
   // The wrapper refuses a bot's session without it.
   replaceFileSync(path.join(binDir, BOT_SETTINGS_NAME), "{}\n", 0o644);
   if (people !== undefined) replaceFileSync(path.join(binDir, PEOPLE_SETTINGS_NAME), people, 0o644);
+  if (own !== undefined) replaceFileSync(path.join(binDir, OWN_SETTINGS_NAME), own, 0o644);
   if (profile !== undefined) replaceFileSync(`${target}.sb`, profile, 0o644);
   replaceFileSync(target, script, 0o755);
   chmodSync(target, 0o755);
@@ -1915,6 +1930,18 @@ export const guardCommand = (runtime: string, kinbotHome: string, outsideFor?: s
   const bun = /^bun(?:\.exe)?$/i.test(path.basename(runtime));
   const flags = bun ? " --no-env-file --config=/dev/null" : "";
   return `( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" KINBOT_T3_TOOLS="\${KINBOT_T3_TOOLS:-}" ${quote(runtime)}${flags} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))}${outsideFor === undefined ? "" : ` --outside ${quote(path.join(outsideFor, ".mcp.json"))}`} ) || exit 2`;
+};
+
+/**
+ * The hook command that gives a conversation of the owner's the part of the bot's memory only those hear (`isolation-guard.mts --memory`).
+ * It says nothing in a session with no key (`ownStep`); one that has a key and gets no answer tells the bot so.
+ */
+export const ownMemoryCommand = (runtime: string, binDir: string, mcpFile: string) => {
+  const flags = /^bun(?:\.exe)?$/i.test(path.basename(runtime)) ? " --no-env-file --config=/dev/null" : "";
+  return (
+    `[ -z "\${${CONVERSATION_KEY}:-}" ] || ( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" ${CONVERSATION_KEY}="$${CONVERSATION_KEY}" ` +
+    `${quote(runtime)}${flags} ${quote(path.join(binDir, GUARD_NAME))} --memory ${quote(mcpFile)} ) || printf %s ${quote(OWN_MEMORY_MISSING)}`
+  );
 };
 
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------

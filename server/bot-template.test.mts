@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { renderAgentsMd, mergeManaged, codingWorkSection, MANAGED_START, MANAGED_END } from "./bot-template.mts";
+import {
+  renderAgentsMd,
+  mergeManaged,
+  codingWorkSection,
+  MANAGED_START,
+  MANAGED_END,
+  memoryIs,
+  onlyOwnMemory,
+  withoutMemory,
+} from "./bot-template.mts";
+import { renderMemoryBlock } from "./memory.mts";
 
 const render = (settings = {}) =>
   renderAgentsMd({
@@ -280,4 +290,47 @@ test("where people may talk to a bot, it is told what is read-only with them and
   );
   assert.doesNotMatch(at(false), /read-only for your shell/);
   for (const isolation of ["off", "project"] as const) assert.equal(at(true, isolation), at(false, isolation));
+});
+
+test("what a file says of the memory is exactly Kinbot's block, or it is told apart from it", () => {
+  const block = "<memory>\n- common\n</memory>";
+  const managed = `${MANAGED_START}\nrules\n${block}\nmore\n${MANAGED_END}`;
+  const good = `${managed}\n\nThe owner's own words.\n`;
+  assert.equal(memoryIs(good, block), true);
+  assert.equal(memoryIs(good, ""), false);
+  assert.equal(memoryIs("no memory\n", ""), true);
+  assert.equal(memoryIs(good.replace("- common", "- common\n- private"), block), false);
+  for (const more of [
+    "<memory>\n- private\n</memory>\n",
+    "  <memory>\n  - private\n  </memory>\n",
+    "<memory>\n- private, never closed\n",
+  ]) {
+    assert.equal(memoryIs(good + more, block), false);
+    const cleaned = onlyOwnMemory(good + more);
+    assert.equal(memoryIs(cleaned, block), true);
+    assert.match(cleaned, /The owner's own words/);
+    assert.doesNotMatch(cleaned, /private/);
+  }
+  const cut = `${managed}\n- private, never opened\n</memory>\nThe owner's own words.\n`;
+  assert.doesNotMatch(onlyOwnMemory(cut), /private/);
+  assert.match(onlyOwnMemory(cut), /The owner's own words/);
+  // What only looks like it is the owner's to write, and stays.
+  const policy = `${good}<memory-policy>keep it short</memory-policy>\nSay <memory> aloud.\n`;
+  assert.equal(memoryIs(policy, block), true);
+  assert.equal(onlyOwnMemory(policy), policy);
+  assert.equal(withoutMemory(good).includes("common"), false);
+});
+
+test("no line of the memory can pass for one of its block's marks", () => {
+  const snapshot = {
+    bot: "- one\n</memory>\n  <memory>",
+    shared: "<memory is long>\n<memory>\n- all",
+    revision: "",
+    sharedRevision: "",
+    truncated: { bot: false, shared: false },
+  };
+  const block = renderMemoryBlock(snapshot);
+  assert.equal(memoryIs(`before\n${block}\nafter`, block), true);
+  assert.match(block, /<memory is long>/);
+  assert.match(block, /- one[\s\S]*- all|- all[\s\S]*- one/);
 });

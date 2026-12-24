@@ -193,6 +193,8 @@ export const EN_ORGANIZATIONS = {
   // Notes, in the sheet and in the result
   "org.move.note.chats": "Conversations stay in the profile's T3 Code. The bots arrive with new ones.",
   "org.move.note.room-history": "Rooms arrive empty: their conversations stay in the profile's T3 Code.",
+  "org.move.note.own-memory":
+    "What {name} remembers only with you stays with the profile. To bring it, put its memory together first in the Memory tab.",
   "org.move.note.adopted": "{name} works in a project folder of your own, so it stays with the profile.",
   "org.move.note.other-machine": "{name} lives on another machine, so it stays with the profile.",
   "org.move.note.unreadable-bot": "{name}'s file can't be read, so it stays with the profile.",

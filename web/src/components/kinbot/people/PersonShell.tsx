@@ -41,6 +41,7 @@ import { PersonRoom } from "./PersonRoom";
 import { PrivateChat } from "./PrivateChat";
 import { isPrivateId } from "../../../lib/kinbot/people/privateChats";
 import { PersonSidebar } from "./PersonSidebar";
+import { RoleOrganizationSection } from "./RoleOrganization";
 import { RoleVaultSection } from "./RoleVault";
 import { RoleConnectorsSection } from "./RoleConnectors";
 import { RoleBotsSection } from "./RoleBots";
@@ -180,6 +181,7 @@ const PERSON_SUBTITLE: Partial<Record<SectionId, MessageKey>> = {
   bots: "roleBots.sub",
   connectors: "roleConnectors.sub",
   vault: "roleVault.sub",
+  organization: "roleOrg.sub",
 };
 
 const PERSON_SECTIONS = (membership: ReturnType<typeof useMembership>) =>
@@ -192,6 +194,7 @@ function SectionView({ id, narrow }: { id: SectionId; narrow: boolean }) {
   if (id === "people") return <PeopleSection />;
   if (id === "roles") return <RolesSection />;
   if (id === "bots") return <RoleBotsSection />;
+  if (id === "organization") return <RoleOrganizationSection />;
   if (id === "vault") return <RoleVaultSection />;
   if (id === "connectors") return <RoleConnectorsSection />;
   if (id === "team-usage") return <TeamUsageSection />;

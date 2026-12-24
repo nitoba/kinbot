@@ -88,7 +88,7 @@ export const PT_PRIVATE: Record<keyof typeof EN_PRIVATE, string> = {
   "private.rules.title": "Conversas a sós e aprovações",
   "private.rules.sub": "O que Membros podem fazer a sós com os bots, e quem aprova o que os bots de uma sala pedem.",
   "private.rules.talk": "Falar a sós com bots",
-  "private.rules.talk.text": "Membros podem, com todos os bots das salas deles. O admin desliga onde quiser.",
+  "private.rules.talk.text": "Membros podem, com todos os bots das salas deles. Desligue aqui onde não quiser.",
   "private.rules.bots": "Bots",
   "private.rules.rooms": "Salas",
   "private.rules.bot.on": "Conversas a sós com {name}",

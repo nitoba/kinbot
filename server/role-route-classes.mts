@@ -11,6 +11,9 @@ export const ROLE_BOTS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/bots$/;
 export const ROLE_CONNECTORS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/connectors$/;
 export const ROLE_VAULT = /^\/api\/organizations\/(org_[a-f0-9]{12})\/vault$/;
 export const ROLE_VAULT_BOTS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/vault\/([\w-]{1,64})\/bots$/;
+/** An organization's name, colour and logo, as `/api/organizations/<org>` is the server owner's (which also deletes it). */
+export const ROLE_LOOK = /^\/api\/organizations\/(org_[a-f0-9]{12})\/look$/;
+export const ROLE_LOOK_LOGO = /^\/api\/organizations\/(org_[a-f0-9]{12})\/look\/logo$/;
 
 const inOrg = { of: "org", from: "path" } as const;
 export const ROLE_ROUTES: ReadonlyArray<readonly [RegExp, OrgRoute]> = [
@@ -20,4 +23,6 @@ export const ROLE_ROUTES: ReadonlyArray<readonly [RegExp, OrgRoute]> = [
   [ROLE_CONNECTORS, { action: "connectors.manage", about: inOrg }],
   [ROLE_VAULT, { action: "vault.manage", about: inOrg }],
   [ROLE_VAULT_BOTS, { action: "vault.manage", about: inOrg }],
+  [ROLE_LOOK, { action: "organization.look", about: inOrg }],
+  [ROLE_LOOK_LOGO, { action: "organization.look", about: inOrg }],
 ];

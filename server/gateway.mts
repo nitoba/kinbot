@@ -1839,7 +1839,16 @@ writeOver(
     keep: savesDir,
   }),
 );
+/** (custom roles) Who wrote a room's own words, where it wasn't the server's owner. */
+const roomWriters = (room: Room) =>
+  Object.fromEntries(
+    (["name", "description", "guidance"] as const).map((what) => [
+      what,
+      personMarks.writer(`room:${room.id}:${what}`, room[what] ?? ""),
+    ]),
+  );
 const roomEngine = createRoomEngine({
+  writersOf: roomWriters,
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   router: roomRouter,
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
@@ -5185,6 +5194,10 @@ const vaultRoutes = createVaultRoutes({
   nameOf: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
 });
 const organizationRoutes = createOrganizationRoutes({
+  mayLook: (req, id) => {
+    const who = gatePrincipalOf(req);
+    return who?.kind !== "person" || can(peopleWire?.people.store.rights(who.personId, id) ?? null, "org.settings");
+  },
   store: organizationsLink.store,
   opening: organizationsLink.opening,
   send,
@@ -6635,6 +6648,21 @@ const roomRoutines = createRoomRoutines({
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
+  writes: async (req, id, words, save) =>
+    personMarks.writing(
+      words.map(({ what, ...text }) => ({ what: `room:${id}:${what}`, ...text })),
+      askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
+      async (key) => {
+        const room = await rooms.get(id);
+        return room && (room[key.slice(`room:${id}:`.length) as "name" | "description" | "guidance"] ?? "");
+      },
+      save,
+    ),
+  told: (req, what, room) => {
+    // A discussion hangs from a message: only the rooms themselves are the organization's.
+    const org = room.parentId ? null : organizationsLink.store()?.roomOrganization(room.id);
+    return () => actionLogWire.note(req, org, { kind: `room.${what}`, subject: { id: room.id, name: room.name } });
+  },
   mask: masker.maskValue, // (#180) what a bot wrote in a room's record
   rooms,
   engine: roomEngine,
@@ -6670,6 +6698,7 @@ const roomRoutes = createRoomRoutes({
   spend: teamSpend, // (stage 3) a person's message past a limit is refused: 429 spend-limit
   removed: (id) => {
     forgetInRoles({ room: id });
+    void personMarks.forgetRoom(id).catch(() => {});
     void routineTriggers.roomGone(id).catch((error: Error) => console.error("routine triggers:", error.message));
   },
   moveRoutines: (threads) => roomRoutines.moveOut(threads),

@@ -728,6 +728,16 @@ export function createProfileMove(deps: MoveDeps) {
       const source = roomSources.get(entry.old);
       if (!source) throw new MoveError(`The room ${entry.name} is no longer in the profile.`);
       store.placeRoom(entry.id, orgId);
+      await deps.carryWords?.(
+        journal.profile.id,
+        (["name", "description", "guidance"] as const).map((what) => ({
+          from: `room:${entry.old}:${what}`,
+          to: `room:${entry.id}:${what}`,
+          was: source.room[what] ?? "",
+          // The name may have more to it here, as one of its own was taken.
+          now: what === "name" ? entry.name : (source.room[what] ?? ""),
+        })),
+      );
       await deps.rooms.create(roomInput(source.room, entry, source.members, journal));
       entry.state = "made";
       await writeJournal(journal);

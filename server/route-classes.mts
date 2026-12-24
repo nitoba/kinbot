@@ -62,6 +62,7 @@ export type OrgAction =
   | "audit.read"
   | "dashboard.manage"
   | "personal.use" // the person's own things: push, voice, themes, what's new
+  | "organization.look" // (stage 4) an organization's name, colour and logo
   | "app.manage" // the app's own settings
   // (stage 3) Private chats: the person's own (a Member's, and only the chat's own person), an admin answering an approval of one, and
   // the organization's switches for them. See private-chat-route-classes.mts.
@@ -103,6 +104,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "audit.read": "admin",
   "dashboard.manage": "admin",
   "personal.use": "visitor",
+  "organization.look": "admin",
   "app.manage": "admin",
   "dm.use": "member",
   "dm.approve": "admin",
@@ -138,6 +140,7 @@ export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
   "oauth.manage": ["org.connectors"],
   "dashboard.manage": ["org.settings"],
   "personal.use": null,
+  "organization.look": ["org.settings"],
   "app.manage": ["org.settings"],
   "dm.use": ["bots.private"],
   "dm.approve": ["rooms.approve"],

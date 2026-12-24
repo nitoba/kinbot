@@ -172,7 +172,13 @@ const FROZEN = `
 const BOT = "bot:";
 
 /** The kinds whose subject is a room, by name and id. */
-const ROOM_SUBJECT = new Set<LogKind>(["privacy.room", "privacy.members-approve"]);
+const ROOM_SUBJECT = new Set<LogKind>([
+  "privacy.room",
+  "privacy.members-approve",
+  "room.created",
+  "room.changed",
+  "room.deleted",
+]);
 /**
  * (stage 4) An entry as someone who doesn't read every room is shown it: a room they don't read has no id, name or limit, and is
  * `""` where the entry names it (the app says "a room"); how many of them there were isn't told either. `reads` answers by id,

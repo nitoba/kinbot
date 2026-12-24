@@ -340,6 +340,7 @@ import type { BotWriters } from "./person-words.mts";
 import { createRoleBots } from "./role-bots.mts";
 import type { ExecutorApp } from "./executor-client.mts";
 import { accountRefusal as appAccountRefusal, appForPeople, createRoleConnectors } from "./role-connectors.mts";
+import { createRoleVault } from "./role-vault.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
@@ -403,7 +404,7 @@ import { createMasker } from "./secret-mask.mts";
 import { createSecretRoutes } from "./secret-routes.mts";
 import { createBotSessionRoutes, createBotSessions, type SessionBot, type SessionThread } from "./bot-sessions.mts";
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
-import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
+import { type VaultGrant, createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes, itemName } from "./routes/vault.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
@@ -1376,6 +1377,7 @@ const vault = {
   ...vaultStore,
   create: maskAfter(syncAfter(vaultStore.create)),
   update: maskAfter(syncAfter(vaultStore.update)),
+  settleEarlier: maskAfter(syncAfter(vaultStore.settleEarlier)),
   remove: maskAfter(syncAfter(vaultStore.remove)),
   importItems: maskAfter(syncAfter(vaultStore.importItems)),
   adoptItems: maskAfter(syncAfter(vaultStore.adoptItems)),
@@ -3166,6 +3168,7 @@ const vaultAccess = createVaultAccess({
     // The folder's birth time: a bot can't set it back (bot.json's createdAt is the bot's to write).
     return folder ? (await fs.stat(folder.dir)).birthtimeMs || null : null;
   },
+  everyItem: async () => (await vaultStore.list()).map((item) => item.id),
   beforeWrite: checkKeys,
   log: (line) => console.warn(line),
 });
@@ -4895,10 +4898,14 @@ const fineAccess = createFineAccess({
   recordReset: (req, kind) => {
     for (const { id } of organizationsLink.store()?.list() ?? []) actionLogWire.note(req, id, { kind });
   },
-  vaultVisible: (req) =>
-    vaultOrganizations.inScope(
+  vaultVisible: async (req) => {
+    const inScope = vaultOrganizations.inScope(
       vaultOrganizations.ownerScope(new URL(req.url ?? "/", "http://gateway").searchParams.get("org")),
-    ),
+    );
+    // (custom roles) Of what a person isn't told of, nor whether it asks.
+    const theirs = await roleVault.forRequest(req)?.only((await vault.list()).filter((item) => inScope(item.id)));
+    return theirs ? (id) => theirs.some((item) => item.id === id) : inScope;
+  },
   send,
   readBody,
   requireJson,
@@ -5122,6 +5129,11 @@ const botTools = createBotTools({
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
+  savingFor: async (auth) => {
+    const people = peopleOf(await turnsOf(auth));
+    if (people.length > 1) throw new Error("more than one person is being answered");
+    return people[0]?.personId ?? null;
+  },
   askUse: fineAccess.askUse, // ("Acesso fino") a login that asks before each use
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
@@ -5168,6 +5180,9 @@ const vaultRoutes = createVaultRoutes({
   requireJson,
   organizations: vaultOrganizations,
   note: actionLogWire.vaultNote, // (stage 4)
+  people: (req) => roleVault.forRequest(req), // (custom roles) what somebody whose role has the Vault may do of each item
+  ownersAlone: () => roleVault.ownersAlone(),
+  nameOf: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
 });
 const organizationRoutes = createOrganizationRoutes({
   store: organizationsLink.store,
@@ -6538,6 +6553,20 @@ const accessViewRoutes = createAccessViewRoutes({
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
 });
+/** Which items a bot may use was changed: its audit, and its organization's log. */
+function vaultGranted(botSlug: string, grant: VaultGrant, req: IncomingMessage) {
+  recordAudit({
+    botSlug,
+    action: "vault.access",
+    target: grant === "all" ? "all" : `${grant.length} items`,
+  });
+  // (stage 4) which bot, and how many items: never which
+  actionLogWire.note(req, organizationsLink.store()?.botOrganization(botSlug), {
+    kind: "vault.granted",
+    subject: { id: botSlug, name: botNames.get(botSlug) ?? botSlug },
+    details: grant === "all" ? { all: true } : { count: grant.length },
+  });
+}
 const vaultAccessRoutes = createVaultAccessRoutes({
   access: vaultAccess,
   send,
@@ -6546,18 +6575,12 @@ const vaultAccessRoutes = createVaultAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   itemIds: async () => (await vaultStore.list()).map((item) => item.id),
-  audit: (botSlug, grant, req) => {
-    recordAudit({
-      botSlug,
-      action: "vault.access",
-      target: grant === "all" ? "all" : `${grant.length} items`,
-    });
-    // (stage 4) which bot, and how many items: never which
-    actionLogWire.note(req, organizationsLink.store()?.botOrganization(botSlug), {
-      kind: "vault.granted",
-      subject: { id: botSlug, name: botNames.get(botSlug) ?? botSlug },
-      details: grant === "all" ? { all: true } : { count: grant.length },
-    });
+  audit: vaultGranted,
+  people: async (req) => {
+    const person = roleVault.forRequest(req);
+    if (!person) return null;
+    const items = await person.only(await vault.list());
+    return new Set(items.map((item) => item.id));
   },
 });
 const containerAccessRoutes = createContainerAccessRoutes({
@@ -7868,6 +7891,20 @@ const roleReach = createRoleReach({
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
 });
+const roleVault = createRoleVault({
+  reach: roleReach,
+  items: () => vault.list(),
+  typedBy: (id) => vault.typedBy(id),
+  madeBy: (id) => vault.madeBy(id),
+  holdsEarlier: async (id) => (await vault.earlier()).has(id),
+  itemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
+  grant: async (slug) => vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug)),
+  setGrant: async (slug, id, on) => void (await (on ? vaultAccess.add(slug, id) : vaultAccess.take(slug, [id]))),
+  granted: (req, slug, grant) => vaultGranted(slug, grant, req),
+  send,
+  readBody,
+  requireJson,
+});
 const roleConnectors = createRoleConnectors({
   reach: roleReach,
   own: (orgId) => connectionsLink.ownsExecutor(orgId),
@@ -8724,6 +8761,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
       return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await roleVault.handle(req, res, url)) return; // (custom roles) its logins, for whoever's role has the Vault
       if (await roleConnectors.handle(req, res, url)) return; // (custom roles) its apps
       if (await roleBots.handle(req, res, url)) return; // (custom roles) the bots a role manages
       if (await roleRoutines.handle(req, res, url)) return; // (custom roles) its routines, for whoever's role has them

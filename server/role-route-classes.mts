@@ -9,6 +9,8 @@ export const ROLE_ROUTINE =
   /^\/api\/organizations\/(org_[a-f0-9]{12})\/routines\/([\w:.-]{1,200})(?:\/(run|history))?$/;
 export const ROLE_BOTS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/bots$/;
 export const ROLE_CONNECTORS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/connectors$/;
+export const ROLE_VAULT = /^\/api\/organizations\/(org_[a-f0-9]{12})\/vault$/;
+export const ROLE_VAULT_BOTS = /^\/api\/organizations\/(org_[a-f0-9]{12})\/vault\/([\w-]{1,64})\/bots$/;
 
 const inOrg = { of: "org", from: "path" } as const;
 export const ROLE_ROUTES: ReadonlyArray<readonly [RegExp, OrgRoute]> = [
@@ -16,4 +18,6 @@ export const ROLE_ROUTES: ReadonlyArray<readonly [RegExp, OrgRoute]> = [
   [ROLE_ROUTINE, { action: "routines.manage", about: inOrg }],
   [ROLE_BOTS, { action: "bot.list", about: inOrg }],
   [ROLE_CONNECTORS, { action: "connectors.manage", about: inOrg }],
+  [ROLE_VAULT, { action: "vault.manage", about: inOrg }],
+  [ROLE_VAULT_BOTS, { action: "vault.manage", about: inOrg }],
 ];

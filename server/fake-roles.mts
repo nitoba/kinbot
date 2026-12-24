@@ -1,6 +1,6 @@
 // What the tests of the pages a role opens share: two organizations with bots and rooms, people of each kind of role, and one door
 // that asks the real gatekeeper before the handler, as the gateway does. What a person holds is a table the test changes.
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { installActionLog, type ActionLog, type LogEvent } from "./action-log.mts";
 import { createGate } from "./gate.mts";
@@ -66,7 +66,7 @@ export function roleKit() {
     roomOrg: (id: string) => roomOrg[id] ?? null,
     projectOrg: () => null,
     threadOrg: () => null,
-    vaultItemOrg: () => null as string | null,
+    vaultItemOrg: (_id: string): string | null => null,
     ownsExecutor: () => true,
     botRooms: (slug: string) =>
       rooms.filter((room) => room.members.some((one) => one.slug === slug)).map(({ id }) => id),
@@ -122,7 +122,7 @@ export function roleKit() {
     return answer;
   }
   const http = {
-    send: (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+    send: (res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) => {
       res.writeHead(status, headers);
       res.end(JSON.stringify(body));
     },

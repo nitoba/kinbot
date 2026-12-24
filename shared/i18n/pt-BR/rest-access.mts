@@ -94,6 +94,7 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "acc.vaultNone": "Cofre · nenhum item que ele pode usar",
   "acc.vaultChoose": "Escolher os itens do Cofre que {bot} pode usar",
   "acc.vault.title": "Itens do Cofre que {bot} pode usar",
+  "acc.vault.later": "Os itens novos também",
   "acc.vault.all": "Todos os itens, inclusive os novos",
   "acc.vault.items": "Itens do Cofre",
   "acc.vault.contact": "Contato",

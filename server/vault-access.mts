@@ -9,18 +9,28 @@
 // none too. A bot keeps what it saves itself (`vault_save_login`, `vault_save_contact`). A file that is there but can't be read
 // gives no bot anything (fail closed); only a file that isn't there at all, before the first start wrote it, means "every item",
 // as before, and a change then seeds first, so the other bots never drop to none. An older Kinbot ignores the file.
-//   GET /api/bots/:slug/vault          -> { items: "all" | string[] }
-//   PUT /api/bots/:slug/vault          { items: "all" | string[], shown?: string[] } -> the same. `shown`: the items the owner's
+//   GET /api/bots/:slug/vault          -> { items: "all" | string[], later?: true }. `later`: a list that takes in the items saved later
+//   PUT /api/bots/:slug/vault          { items: "all" | string[], shown?: string[], later?: true } -> the same. `shown`: the items the owner's
 //                                      dialog listed; an item the bot may use that it didn't list (one it saved meanwhile) stays
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MORE_ACCESS_REFUSED } from "./gate.mts";
 import { replaceFile } from "./safe-write.mts";
 
 /** Every item, or the ids of the ones the bot may use. */
 export type VaultGrant = "all" | readonly string[];
-type Saved = { version: 1; seededAt?: string; bots: Record<string, VaultGrant> };
+type Saved = {
+  version: 1;
+  seededAt?: string;
+  /**
+   * Bots with every item but these. Their `bots` entry is the list as it was then, which is all a Kinbot from before this reads: it
+   * never gives back what was taken away.
+   */
+  except?: Record<string, readonly string[]>;
+  bots: Record<string, VaultGrant>;
+};
 /** A file that is there but can't be read: no bot may use anything, and nothing is written over it from a guess. */
-type Unreadable = { version: 1; bots: Record<string, never>; unreadable: true };
+type Unreadable = { version: 1; except?: undefined; bots: Record<string, never>; unreadable: true };
 
 const ID = /^[\w-]{1,64}$/u;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/u;
@@ -39,6 +49,7 @@ export const mayUse = (grant: VaultGrant, id: string) => grant === "all" || gran
 export function createVaultAccess({
   file,
   existingBots,
+  everyItem = async () => [],
   createdAt = async () => null,
   beforeWrite = () => {},
   log = () => {},
@@ -46,6 +57,8 @@ export function createVaultAccess({
   file: string;
   /** Every bot there is now, by its folder, whatever its bot.json says: they keep every item at the first start. */
   existingBots: () => Promise<readonly string[]>;
+  /** Every Vault item's id. */
+  everyItem?: () => Promise<readonly string[]>;
   /** When a bot's folder was made (ms), from a source the bot can't set back, or null when that isn't known. */
   createdAt?: (slug: string) => Promise<number | null>;
   /** Run before every write: it throws when the folder is no longer the real, closed one (`assertAppKeys`). */
@@ -77,7 +90,12 @@ export function createVaultAccess({
           const ok = SLUG.test(slug) ? parseGrant(grant) : null;
           if (ok) bots[slug] = ok;
         }
-      return { version: 1, ...(seededAt ? { seededAt } : {}), bots };
+      const except: Record<string, readonly string[]> = {};
+      for (const [slug, ids] of Object.entries((parsed as { except?: Record<string, unknown> }).except ?? {})) {
+        const without = parseGrant(ids);
+        if (bots[slug] && Array.isArray(without)) except[slug] = without;
+      }
+      return { version: 1, ...(seededAt ? { seededAt } : {}), except, bots };
     } catch {
       log(`[vault] ${file} isn't readable JSON, so no bot may use Vault items.`);
       return { version: 1, bots: {}, unreadable: true };
@@ -98,6 +116,8 @@ export function createVaultAccess({
   }
   /** A bot's entry; with none, "all" when its folder is older than the list (it was there), else none. */
   async function grantIn(saved: Saved, slug: string): Promise<VaultGrant> {
+    const without = saved.except?.[slug];
+    if (without) return (await everyItem()).filter((id) => !without.includes(id)).toSorted();
     const entry = saved.bots[slug];
     if (entry) return entry;
     const since = saved.seededAt ? Date.parse(saved.seededAt) : NaN;
@@ -108,6 +128,8 @@ export function createVaultAccess({
   async function change(
     slug: string,
     edit: (now: VaultGrant) => VaultGrant | undefined | Promise<VaultGrant | undefined>,
+    /** What it is left without from now on, when it has everything else; asked with what it is without now. */
+    without: (now: readonly string[] | null, grant: VaultGrant) => readonly string[] | null = () => null,
   ) {
     // No file yet (the first start couldn't write it): seed first, or a change would leave every other bot with none.
     const saved = await read();
@@ -117,12 +139,16 @@ export function createVaultAccess({
       );
     const now = saved ?? (await seeded());
     const before = now.bots[slug];
-    const after = await edit(await grantIn(now, slug));
-    if (saved && after === before) return after;
+    const had = await grantIn(now, slug);
+    const after = await edit(had);
+    const but = without(now.except?.[slug] ?? null, had);
+    if (saved && after === before && !but && !now.except?.[slug]) return after;
     const bots = { ...now.bots };
+    const { [slug]: _was, ...except } = now.except ?? {};
+    if (but) except[slug] = but;
     if (after === undefined) delete bots[slug];
     else bots[slug] = after;
-    await save({ ...now, bots });
+    await save({ ...now, except, bots });
     return after;
   }
   return {
@@ -143,26 +169,59 @@ export function createVaultAccess({
       }),
     /**
      * The owner's choice. `shown`: the items the dialog listed, when it sends them; one the bot may use now that it didn't list (saved
-     * while it was open) stays. `itemIds` names every item, for a bot that had them all.
+     * while it was open) stays. `itemIds` names every item, for a bot that had them all. `later`: every item but the ones shown and not
+     * chosen, so the ones saved later too.
      */
     set: (
       slug: string,
       grant: VaultGrant,
-      { shown, itemIds }: { shown?: readonly string[]; itemIds?: () => Promise<readonly string[]> } = {},
+      {
+        shown,
+        itemIds,
+        later = false,
+      }: { shown?: readonly string[]; itemIds?: () => Promise<readonly string[]>; later?: boolean } = {},
     ) =>
       exclusive(() =>
-        change(slug, async (now) => {
-          if (grant === "all" || !shown) return grant;
-          const had = now === "all" ? ((await itemIds?.()) ?? []) : now;
-          const kept = had.filter((id) => !shown.includes(id));
-          return [...new Set([...grant, ...kept])].toSorted();
-        }),
+        change(
+          slug,
+          async (now) => {
+            if (grant === "all" || !shown) return grant;
+            const had = now === "all" ? ((await itemIds?.()) ?? []) : now;
+            const kept = had.filter((id) => !shown.includes(id));
+            return [...new Set([...grant, ...kept])].toSorted();
+          },
+          (but) =>
+            later && shown && grant !== "all"
+              ? [
+                  ...new Set([
+                    ...(but ?? []).filter((id) => !shown.includes(id)),
+                    ...shown.filter((id) => !grant.includes(id)),
+                  ]),
+                ].toSorted()
+              : null,
+        ),
       ) as Promise<VaultGrant>,
+    /** Whether the bot's list takes in the items saved later, without being "all". */
+    takesLater: async (slug: string) => Boolean((await read())?.except?.[slug]),
     /** An item the bot just saved is its own to use. */
     add: (slug: string, id: string) =>
       exclusive(() =>
-        change(slug, (now) => (now === "all" ? now : [...new Set([...now, id])].toSorted())).then(() => {}),
+        change(
+          slug,
+          (now) => (now === "all" ? now : [...new Set([...now, id])].toSorted()),
+          (but) => but && but.filter((one) => one !== id),
+        ).then(() => {}),
       ),
+    /** Takes these away and nothing else: a bot with every item keeps every other one, and the ones saved later. */
+    take: (slug: string, ids: readonly string[]) =>
+      exclusive(async () => {
+        const every = await everyItem();
+        return change(
+          slug,
+          (now) => (now === "all" ? every : now).filter((id) => !ids.includes(id)).toSorted(),
+          (but, now) => (but || now === "all" ? [...new Set([...(but ?? []), ...ids])].toSorted() : null),
+        );
+      }) as Promise<VaultGrant>,
     /** A bot that goes takes its list with it, or one made later with its name would have it. */
     forget: (slug: string) => exclusive(() => change(slug, () => undefined).then(() => {})),
   };
@@ -177,6 +236,7 @@ export function createVaultAccessRoutes({
   checkOrigin,
   getBot,
   itemIds,
+  people = async () => null,
   audit = () => {},
 }: {
   access: VaultAccess;
@@ -187,6 +247,8 @@ export function createVaultAccessRoutes({
   getBot: (slug: string) => Promise<{ slug: string } | null>;
   /** Every Vault item's id. */
   itemIds?: () => Promise<readonly string[]>;
+  /** (custom roles) The items somebody invited is told of; null for the server's owner. */
+  people?: (req: IncomingMessage) => Promise<ReadonlySet<string> | null>;
   audit?: (slug: string, grant: VaultGrant, req: IncomingMessage) => void;
 }) {
   const noStore = { "cache-control": "no-store" };
@@ -196,7 +258,18 @@ export function createVaultAccessRoutes({
       if (!slug) return false;
       if (req.method !== "GET" && req.method !== "PUT") return (send(res, 405, { error: "Method not allowed" }), true);
       if (!(await getBot(slug))) return (send(res, 404, { error: "Bot not found" }), true);
-      if (req.method === "GET") return (send(res, 200, { items: await access.itemsFor(slug) }, noStore), true);
+      /** The bot's list as the one asking is told it. */
+      const told = async (grant: VaultGrant, theirs: ReadonlySet<string> | null): Promise<VaultGrant> => {
+        if (!theirs) return grant;
+        const all = grant === "all" ? ((await itemIds?.()) ?? []) : grant;
+        return all.filter((id) => theirs.has(id));
+      };
+      if (req.method === "GET") {
+        const theirs = await people(req);
+        const items = await told(await access.itemsFor(slug), theirs);
+        const later = !theirs && (await access.takesLater(slug));
+        return (send(res, 200, { items, ...(later ? { later } : {}) }, noStore), true);
+      }
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       requireJson(req);
       const body = await readBody(req);
@@ -204,9 +277,21 @@ export function createVaultAccessRoutes({
       const shown = body?.shown === undefined ? undefined : parseGrant(body.shown);
       if (!grant || shown === null || shown === "all")
         return (send(res, 400, { error: 'Send items: "all" or a list of Vault item ids.' }), true);
-      const saved = await access.set(slug, grant, { ...(shown ? { shown } : {}), itemIds });
+      // Somebody invited takes logins away from a bot. Giving one is the server owner's, or whose who typed it (role-vault.mts).
+      const theirs = await people(req);
+      if (theirs) {
+        const had = await told(await access.itemsFor(slug), theirs);
+        if (grant === "all" || grant.some((id) => !had.includes(id)))
+          return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
+      }
+      const saved = theirs
+        ? await access.take(
+            slug,
+            [...theirs].filter((id) => !mayUse(grant, id)),
+          )
+        : await access.set(slug, grant, { ...(shown ? { shown } : {}), itemIds, later: body.later === true });
       audit(slug, saved, req);
-      return (send(res, 200, { items: saved }, noStore), true);
+      return (send(res, 200, { items: await told(saved, theirs) }, noStore), true);
     },
   };
 }

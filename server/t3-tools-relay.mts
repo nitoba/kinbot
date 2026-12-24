@@ -3,11 +3,11 @@
 // reaches every thread. The wrapper puts this program on that pipe. It gives the bearer to the gateway, and the session gets the
 // gateway's address (`/mcp/t3`) and a bearer of its own instead. Every other byte passes as it came.
 // It also links the thread's attachments into the folder the session sees in place of T3's (#178, `own-files.mts`).
-//   t3-tools-relay.mts <info file> <session's folder> <thread id> <T3's attachments> <the thread's view, or nothing>
+//   t3-tools-relay.mts <info file> <session's folder> <thread id> <T3's attachments> <the thread's view, or nothing> [<its key>]
 //   t3-tools-relay.mts --folder <folder>                     Claude's name for it
 //   t3-tools-relay.mts --seed <.claude.json> <copy> <folder> the copy a bot's session reads
 //   t3-tools-relay.mts --servers <.claude.json> <copy>       only its MCP servers, of every folder
-//   t3-tools-relay.mts --whose <info file> <folder> <thread id>   whose the conversation is: ends with 0 the owner's, 3 people's
+//   t3-tools-relay.mts --whose <info file> <folder> <thread id> [<its key>]   whose the conversation is: ends with 0 the owner's, 3 people's
 // The gateway copies it to `$KINBOT_HOME/bin`, read-only for bots. No imports beyond Node's: it runs from that copy.
 import { randomBytes } from "node:crypto";
 import {
@@ -43,6 +43,8 @@ export type RelaySession = {
 
 type Server = { url?: unknown; headers?: Record<string, unknown> };
 const T3 = "t3-code";
+/** On a call to the bots' own server: the key of the conversation it comes from (`people-lock.mts`). */
+export const CONVERSATION_HEADER = "x-kinbot-conversation";
 const SET_SERVERS = "mcp_set_servers";
 const authorizationOf = (server: Server | undefined) => {
   const found = Object.entries(server?.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");
@@ -58,6 +60,8 @@ export function rewriteLine(
   line: string,
   proxyUrl: string | null,
   token: string,
+  /** The conversation's key, for the bots' own server when T3 is what hands it over. */
+  conversation = "",
 ): { line: string; t3?: Pick<RelaySession, "endpoint" | "authorization" | "up"> } | null {
   let message: any;
   try {
@@ -84,6 +88,8 @@ export function rewriteLine(
   const bearer = authorization.replace(/^Bearer\s+/i, "");
   for (const [name, server] of Object.entries(servers) as [string, Server][]) {
     const mine = name === T3;
+    if (conversation && proxyUrl && server?.url === new URL("/mcp/bot", proxyUrl).href)
+      servers[name] = { ...server, headers: { ...server.headers, [CONVERSATION_HEADER]: conversation } };
     const routed = !mine && typeof server?.url === "string" && URL.parse(server.url)?.origin === origin;
     if (!mine && !routed && !JSON.stringify(server ?? null).includes(bearer)) continue;
     const at = mine ? "" : `/up/${name}`;
@@ -136,7 +142,7 @@ function register(info: RelayInfo, session: RelaySession, timeoutMs: number): Pr
 }
 
 /** What the gateway says of a conversation (`/mcp/t3/whose`): whether it is the owner's alone. Null without an answer. */
-function ownersAlone(info: RelayInfo, cwd: string, threadId: string): Promise<boolean | null> {
+function ownersAlone(info: RelayInfo, cwd: string, threadId: string, key: string): Promise<boolean | null> {
   return new Promise((resolve) => {
     const request = http.request(
       `${info.url}/whose`,
@@ -156,13 +162,13 @@ function ownersAlone(info: RelayInfo, cwd: string, threadId: string): Promise<bo
       },
     );
     request.on("error", () => resolve(null));
-    request.end(JSON.stringify({ cwd, threadId }));
+    request.end(JSON.stringify({ cwd, threadId, ...(key ? { key } : {}) }));
   });
 }
 async function whose() {
-  const [, infoFile = "", cwd = "", threadId = ""] = process.argv.slice(2);
+  const [, infoFile = "", cwd = "", threadId = "", key = ""] = process.argv.slice(2);
   const info = readInfo(infoFile);
-  const owner = info && (await ownersAlone(info, cwd, threadId));
+  const owner = info && (await ownersAlone(info, cwd, threadId, key));
   process.exit(owner === null ? 4 : owner ? 0 : 3);
 }
 
@@ -301,7 +307,8 @@ const compact = (text: string) => {
 };
 
 async function main() {
-  const [infoFile = "", cwd = "", threadId = "", attachments = "", view = ""] = process.argv.slice(2);
+  const [infoFile = "", cwd = "", threadId = "", attachments = "", view = "", conversation = ""] =
+    process.argv.slice(2);
   linkAttachments(attachments, view, threadId);
   const token = randomBytes(32).toString("hex");
   let session: RelaySession | undefined;
@@ -310,7 +317,7 @@ async function main() {
     if (view && bytes.includes('"user"') && bytes.includes("attachments")) linkAttachments(attachments, view, threadId);
     if (!bytes.includes("control_request") || !(bytes.includes(T3) || bytes.includes(SET_SERVERS))) return put(bytes);
     const info = readInfo(infoFile);
-    const changed = rewriteLine(bytes.toString("utf8"), info?.url ?? null, token);
+    const changed = rewriteLine(bytes.toString("utf8"), info?.url ?? null, token, conversation);
     if (!changed) return put(bytes);
     if (changed.t3 && info) {
       session = { token, cwd, threadId, view, ...changed.t3 };

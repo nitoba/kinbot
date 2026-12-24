@@ -84,6 +84,39 @@ export type MemoryEntry = {
   runId?: string | null;
   /** `shared`: a fact for every bot, kept in the shared memory file instead of this bot's own. */
   scope?: "shared" | null;
+  /**
+   * Of a bot whose memory is in two parts (`server/own-memory.mts`): known to be for everybody, because it came from a room, or because
+   * the owner said so. One without it in the common memory goes to the owner's.
+   */
+  common?: true;
+  /** Told only to the server's owner, of such a bot: whose this is. */
+  side?: MemorySide;
+};
+/** `mine`: only the owner's own conversations hear it. `common`: everybody who talks to the bot may. */
+export type MemorySide = "mine" | "common";
+
+/** Somebody besides the owner who reaches a bot, and through what. */
+export type MemoryReader = {
+  id: string;
+  name: string;
+  /** The rooms they read it in, by name; whether they may talk to it alone; whether they manage it (and see what is common). */
+  rooms: string[];
+  alone: boolean;
+  manages: boolean;
+};
+/** How a bot's memory is split, for the owner's Memory tab. Absent where it is one. */
+export type MemorySplit = {
+  /** `separating` and `joining` are on their way; `failed` stopped on it, and nobody's conversation has any of it until it goes on. */
+  phase: "separating" | "separate" | "joining" | "failed";
+  at: string;
+  /** Who came in when it was split. */
+  who: string[];
+  readers: MemoryReader[];
+  /** The card with what went where is still to be seen to. */
+  card: boolean;
+  counts: { mine: number; common: number };
+  /** Nobody else reaches the bot now, and the owner hasn't said to leave it in two. */
+  alone: boolean;
 };
 
 /** What the person wrote is locked: no bot and no cleanup changes it. Editing a bot's memory makes it theirs. */
@@ -154,6 +187,8 @@ export type MemoryReview = {
   stats: MemoryStats;
   /** A change counter, so a tab can tell another device changed something. */
   revision: number;
+  /** Only to the server's owner, of a bot whose memory is in two parts: then each entry says its side. */
+  split?: MemorySplit;
 };
 
 export type MemoryReviewEvent = {

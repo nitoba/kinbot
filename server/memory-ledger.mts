@@ -695,7 +695,19 @@ export function createMemoryLedger({
     remember: (
       bot: LedgerBot,
       input: { text: unknown; label?: unknown; value?: unknown; group?: unknown; everyBot?: unknown },
-      { settings, evidence }: { settings: MemorySettings; evidence: () => Promise<Evidence> },
+      {
+        settings,
+        evidence,
+        ask: askFirst = null,
+        common = false,
+      }: {
+        settings: MemorySettings;
+        evidence: () => Promise<Evidence>;
+        /** Why it waits for a yes whatever the settings and the evidence say. */
+        ask?: string | null;
+        /** It is for everybody (`MemoryEntry.common`). */
+        common?: boolean;
+      },
     ): Promise<RememberResult> =>
       open(bot, async (state): Promise<RememberResult> => {
         const { ledger } = state;
@@ -739,10 +751,11 @@ export function createMemoryLedger({
         // The source is never the bot's to say: the gateway reads the turns. A turn it can't read is asked about.
         const found = await judged(ledger, evidence);
         const outside = found.outside.length > 0;
-        const ask = asks(settings, found);
+        const ask = askFirst !== null || asks(settings, found);
         const entry = newEntry(text, label, group, found, stamp(), ask ? "pending" : "active");
-        if (ask) entry.source.why ??= askedWhy(settings);
+        if (ask) entry.source.why ??= askFirst ?? askedWhy(settings);
         if (everyBot) entry.scope = "shared";
+        if (common) entry.common = true;
         const value = label ? cleanMemoryText(input.value).slice(0, MEMORY_LABEL_MAX * 2) : "";
         if (value) entry.value = value;
         ledger.entries.push(entry);
@@ -760,7 +773,11 @@ export function createMemoryLedger({
       }),
 
     /** The person adds a memory themselves: it is theirs, so it is locked. */
-    add: (bot: LedgerBot, input: { text: unknown; label?: unknown; group?: unknown }): Promise<LedgerResult> =>
+    add: (
+      bot: LedgerBot,
+      input: { text: unknown; label?: unknown; group?: unknown },
+      { common = false }: { common?: boolean } = {},
+    ): Promise<LedgerResult> =>
       open(bot, async (state): Promise<LedgerResult> => {
         const text = cleanMemoryText(input.text);
         if (!text) return fail("invalid", "Write something to remember.");
@@ -786,6 +803,7 @@ export function createMemoryLedger({
           updatedAt: at,
         };
         makeOwner(entry, text, at);
+        if (common) entry.common = true;
         const label = cleanMemoryText(input.label).slice(0, MEMORY_LABEL_MAX);
         if (label) entry.label = label;
         if (MEMORY_GROUPS.includes(input.group as MemoryGroup)) entry.group = input.group as MemoryGroup;
@@ -911,6 +929,95 @@ export function createMemoryLedger({
         );
         onChange({ slug: bot.slug, action: "edited", entry });
         return { ok: true, entry };
+      }),
+
+    /** Has a ledger for the bot from now on: what its file and its notes hold is taken as it is, as the first look at them does. */
+    begin: (bot: LedgerBot) =>
+      open(bot, async (state) => {
+        if (!state.existed) await persist(bot, state);
+      }),
+
+    /**
+     * Puts entries of the bot's other memory in this one as they are (`own-memory.mts`), with their lines, and the blocks said. What this
+     * one holds already stays: the same entry, or the same words saved. The same words forgotten here give way to words that are saved.
+     */
+    give: (
+      bot: LedgerBot,
+      entries: readonly MemoryEntry[],
+      { blocks = [], notes = [] }: { blocks?: readonly string[]; notes?: readonly string[] } = {},
+    ) =>
+      open(bot, async (state) => {
+        const { ledger } = state;
+        let text = state.fileText;
+        let shared: string[] = [];
+        for (const entry of entries) {
+          if (find(ledger, entry.id)) continue;
+          const key = lineKey(entry.text);
+          if (byKey(ledger, key, entry.status === "active" ? ["active"] : ["active", entry.status])) continue;
+          if (entry.status === "active")
+            ledger.entries = ledger.entries.filter((one) => lineKey(one.text) !== key || one.scope === "shared");
+          ledger.entries.push(structuredClone(entry));
+          if (entry.status !== "active") continue;
+          if (!ownScope(entry)) shared = [...shared, entryLine(entry)];
+          else if (!memoryLines(text).some((line) => line.key === key)) text = appendLine(text, entry);
+        }
+        ledger.blocks.push(...blocks);
+        ledger.notes.push(...notes);
+        await persist(bot, state, {
+          file: text,
+          ...(shared.length
+            ? { shared: (before) => shared.reduce((said, line) => `${withNewline(said)}${line}\n`, before) }
+            : {}),
+        });
+      }),
+
+    /** Takes entries out, with their lines, as if they had never been here: the other memory has them by now. */
+    take: (bot: LedgerBot, ids: ReadonlySet<string>) =>
+      open(bot, async (state) => {
+        const gone = state.ledger.entries.filter((entry) => ids.has(entry.id));
+        if (!gone.length) return;
+        state.ledger.entries = state.ledger.entries.filter((entry) => !ids.has(entry.id));
+        const kept = new Set(state.ledger.entries.filter(ownScope).map((entry) => lineKey(entry.text)));
+        const lines = gone.filter(ownScope).map((entry) => lineKey(entry.text));
+        await persist(bot, state, { file: dropLines(state.fileText, new Set(lines.filter((key) => !kept.has(key)))) });
+      }),
+
+    /** Says of entries that they are for everybody. */
+    markCommon: (bot: LedgerBot, ids: ReadonlySet<string>) =>
+      open(bot, async (state) => {
+        const found = state.ledger.entries.filter((entry) => ids.has(entry.id) && !entry.common);
+        if (!found.length) return;
+        for (const entry of found) entry.common = true;
+        await persist(bot, state);
+      }),
+
+    /** Leaves in the file and in the ledger only these entries and this heading: the split of a bot's memory (`own-memory.mts`). */
+    keepOnly: (bot: LedgerBot, ids: ReadonlySet<string>, heading: string | null) =>
+      open(bot, async (state) => {
+        const { ledger } = state;
+        const leaves = ledger.entries.filter(
+          (entry) => (ownScope(entry) || entry.status !== "active") && !ids.has(entry.id),
+        );
+        ledger.entries = ledger.entries.filter((entry) => !leaves.includes(entry));
+        for (const entry of ledger.entries) if (ownScope(entry)) entry.common = true;
+        const kept = new Set(ledger.entries.filter(ownScope).map((entry) => lineKey(entry.text)));
+        const known = new Set(ledger.blocks);
+        // What nobody judged yet stays in the file, for the next tick to take: this knows nothing of it.
+        const drop = new Set(leaves.map((entry) => lineKey(entry.text)).filter((key) => !kept.has(key)));
+        for (const key of memoryBlocks(state.fileText)) if (known.has(key) && key !== heading) drop.add(key);
+        ledger.blocks = ledger.blocks.filter((key) => key === heading);
+        ledger.notes = [];
+        await persist(bot, state, { file: dropLines(state.fileText, drop) });
+      }),
+
+    /** Writes a whole memory, over what was there. */
+    fill: (
+      bot: LedgerBot,
+      { fileText, entries, blocks, notes, threads }: { fileText: string } & Omit<LedgerFile, "version" | "revision">,
+    ) =>
+      open(bot, async (state) => {
+        Object.assign(state.ledger, structuredClone({ entries, blocks, notes, threads }));
+        await persist(bot, state, { file: fileText });
       }),
 
     /** Whether an entry is a fact for every bot, kept in the organization's shared memory. */

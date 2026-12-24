@@ -1,6 +1,6 @@
 # De quem é o que um bot lembra (proposta)
 
-Status: aprovada pelo dono em 2026-12-21, as duas partes, na ordem da recomendação e depois da versão de segurança. A **parte 2 está feita**, com as mudanças que a medição pediu ([ISOLATION.md](ISOLATION.md), "As instruções do bot nas conversas com pessoas"). A parte 1 não está no código; o que já valia antes está em "O que já vale".
+Status: aprovada pelo dono em 2026-12-21, as duas partes, na ordem da recomendação e depois da versão de segurança. A **parte 2 está feita**, com as mudanças que a medição pediu ([ISOLATION.md](ISOLATION.md), "As instruções do bot nas conversas com pessoas"). A **parte 1 também**: o que foi construído, e onde difere do texto aprovado, está em "O que foi construído na parte 1".
 
 ## O problema
 
@@ -63,6 +63,50 @@ O efeito visível: nas salas, o bot deixa de saber coisas que sabia. O aviso pre
 4. Decidir pela conversa, nunca pelo turno.
 5. Até lá, para assunto sensível, um bot separado do que atende pessoas.
 
-**A medir antes de construir a parte 1:** se o texto do `SessionStart` volta ao retomar e depois de `/compact`.
+## O que foi medido antes de construir a parte 1
 
-**Fica para depois:** a memória só do dono (parte 1) e a pasta `people/<conversa>/`.
+Com o Claude 2.1.346 de verdade, numa HOME de rascunho e com uma API de mentira (`server/own-memory-sessions.test.mts`):
+
+| Pergunta | O que acontece |
+|---|---|
+| O texto do hook chega ao modelo? | Sim, no começo de toda sessão, sem `matcher` |
+| Volta ao retomar (`--resume`)? | Sim: o hook roda de novo (`source: resume`) e o texto novo entra |
+| Volta depois de `/compact`? | Sim: o hook roda com `source: compact`, e o texto está nos pedidos seguintes |
+| E o texto das sessões de antes? | **Também volta.** Retomar traz tudo o que a conversa já carregou, do hook e do `AGENTS.md` de então, mesmo que o hook não diga mais nada. Só `/compact` o tira |
+| O hook falha (sai com 1 ou 2, ou o programa não existe) | A sessão sobe igual, sem o texto, e o bot não fica sabendo |
+| O hook demora | A sessão espera. Passado o `timeout` dele, sobe sem o texto |
+
+O que isso decidiu:
+
+- O hook serve, com um comando que responde pelos dois lados: se o Kinbot não dá a memória em 6 s, o próprio comando diz ao bot que ela não veio.
+- **Encerrar a sessão não basta** quando alguém entra numa conversa: a retomada traria a memória de volta. A conversa recomeça num contexto novo, e o bot recebe de novo o que foi dito na sala.
+
+## O que foi construído na parte 1
+
+`server/own-memory.mts` guarda as duas; `own-memory-wire.mts` diz quando separar; `people-lock.mts` cuida das sessões.
+
+**Onde fica.** Em `~/.config/kinbot/keys/<instalação>/bot-memory/<slug>/`, com o registro dela em `bot-memory-ledger/`. Não em `$KINBOT_HOME/bot-memory/`, como estava aprovado: uma versão anterior do Kinbot não esconde essa pasta, e quem voltasse à 0.12.0 abriria tudo ao shell de uma sala. A pasta das chaves toda versão esconde.
+
+**Quem recebe.** O wrapper cria uma chave nova para cada sessão de um bot separado e a manda ao Kinbot junto com a pergunta "de quem é esta conversa?". O Kinbot só a guarda (o hash) se a conversa é do dono, e pergunta de novo a cada uso. O hook e as ferramentas `memory_*` mostram a chave. Sem chave, com uma chave que não vale mais, ou sem saber de quem é a conversa: só o que é comum. Uma sala é sempre comum, mesmo quando só o dono está nela. A arrumação da memória também: ela mexe nos arquivos da pasta do bot.
+
+**O que uma conversa com pessoas não acha na pasta do bot:** `memory/`, `.bot/routines/` e o `.git` (que tem as três como eram) aparecem vazios. Enquanto a memória não está separada, o wrapper tira também o bloco `<memory>` do `AGENTS.md`.
+
+**Quando separa.** Quando alguém além do dono lê uma sala com o bot, pode falar a sós com ele ou o gerencia, e o bot pode atender pessoas. É conferido antes de cada mensagem numa conversa com pessoas, e de tempos em tempos. Passos, cada um repetível: tirar a memória do `AGENTS.md`; copiar `memory/` e o registro; escrever a do dono; deixar na comum só o que as pessoas já ouviram; dizer que terminou. Um processo morto no meio continua no próximo início.
+
+**As conversas de antes recomeçam.** As salas e as conversas a sós com o bot abrem um contexto novo na próxima mensagem, com o que foi dito ali contado de novo. Uma rotina presa a uma delas passa a abrir um contexto novo a cada execução. As do dono só ganham uma sessão nova, com chave.
+
+**O que o bot escreve direto na pasta** numa conversa do dono (o diário, uma nota, uma linha em `MEMORY.md`) sai dela em seguida para a parte do dono. O bot é avisado, e lê de volta por `memory_search` e `memory_read`.
+
+**Ninguém fica sabendo.** Uma recusa numa sala usa as palavras de sempre. Algo que o dono esqueceu na parte dele e que volta numa sala espera o sim do dono, como o que vem de uma página. Quem gerencia o bot vê só a memória comum, sem etiqueta.
+
+**O que não muda:** a memória de todos os bots já existente não é separada. Uma linha nova que vem de uma conversa do dono pede o sim dele antes, se há outras pessoas na organização.
+
+| Situação | O que vale |
+|---|---|
+| Codex, Mac, Windows, isolamento desligado, bot feito de um projeto | O bot não atende pessoas, então a memória continua uma só, no `AGENTS.md`, como antes. Se o dono escreve a esse bot numa sala que outros leem, ele responde com tudo o que sabe, como hoje |
+| Um bot já separado que perde o isolamento ou muda para um desses | Com outras pessoas ainda nas salas, o `AGENTS.md` fica só com o que é comum, e o dono fica sem a parte dele até voltar. Sem mais ninguém, as duas partes vão no `AGENTS.md` |
+| Exportar, importar, mover um perfil, outro computador | Só a memória comum vai. A do dono fica neste computador e neste perfil |
+| Apagar o bot | A do dono vai para `bot-memory/.removed/`, fora do alcance de um bot novo com o mesmo nome |
+| Voltar a uma versão anterior | Ela lê só a comum; a do dono fica guardada e escondida. O que o bot salvar enquanto isso vai para a comum; de volta a esta versão, o que veio de uma conversa do dono passa para a parte dele |
+
+**Fica para depois:** a pasta `people/<conversa>/`.

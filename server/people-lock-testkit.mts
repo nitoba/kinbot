@@ -12,7 +12,7 @@ import {
   renderWrapper,
   type IsolationPlan,
 } from "./isolation.mts";
-import { EVERY, peopleSettings } from "./people-lock.mts";
+import { EVERY, ownSettings, peopleSettings } from "./people-lock.mts";
 import { testDir } from "./testdirs.mts";
 
 const bwrap = bwrapStatus();
@@ -75,14 +75,14 @@ export async function install(
   for (const dir of [...plan.required, bot]) mkdirSync(dir, { recursive: true });
   furnish(bot);
   before?.(home);
-  const asked: { key?: string; url?: string; cwd: string; threadId: string }[] = [];
+  const asked: { bearer?: string; url?: string; cwd: string; threadId: string; key?: string }[] = [];
   let relay;
   if (answers) {
     const server = http.createServer(async (req, res) => {
       let text = "";
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
-      asked.push({ key: req.headers.authorization, url: req.url, ...body });
+      asked.push({ bearer: req.headers.authorization, url: req.url, ...body });
       const owner = answers(body.threadId);
       res.writeHead(owner === undefined ? 503 : 200);
       res.end(JSON.stringify({ owner }));
@@ -101,6 +101,7 @@ export async function install(
     binDir,
     script: renderWrapper({ bwrap: bin, claude: fake, plan, relay }),
     people: peopleSettings(botsRoot),
+    own: ownSettings(botsRoot, (file) => `ask ${file}`),
   });
   function start(script: string, { thread = "t-people", cwd = bot, path: PATH = process.env.PATH, how = shell } = {}) {
     const child = spawn(how || wrapper, how ? [wrapper, script] : [script], {

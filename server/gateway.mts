@@ -5305,17 +5305,6 @@ const ownMemoryWire = createOwnMemoryWire({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
-/** Whether a bot's folder has only what somebody besides the owner may be shown of its memory. */
-async function readyForPeople(slug: string): Promise<boolean> {
-  try {
-    await ownMemoryWire.ensure(slug);
-  } catch {
-    return false;
-  }
-  if (!ownMemory.apart(slug)) return true;
-  const bot = await getBot(slug).catch(() => null);
-  return !bot || memoryReview.reconcile({ slug: bot.slug, botDir: bot.dataDir });
-}
 /** For the rooms and the private chats: a bot's place there that holds its memory as it was before the split starts over. */
 const startsOver = {
   // The split comes first, or the conversation would go on with what it had loaded. One that can't be made leaves it nothing to go on with.
@@ -8315,11 +8304,6 @@ const server = http.createServer(async (req, res) => {
         const refusal = gateRefusal(verdict);
         return send(res, refusal.status, refusal.body);
       }
-      // Whoever manages a bot is somebody else who reaches what it remembers: its page, its export.
-      // The split first; and what the bot wrote straight in its folder since the last look goes to the owner's part before they are shown it.
-      const about = askedByPerson(req) ? SUBJECT_PATHS.bot.exec(p)?.[1] : null;
-      if (about && !(await readyForPeople(decodeURIComponent(about))))
-        return send(res, 503, { error: "Memory couldn't do that right now." });
     }
     // (#245) Another program has the other address `localhost` means: no new sign-in by that name, which that program could
     // be handed. A profile has no other name, so there it is only said (the log, Health, `kinbot doctor`).

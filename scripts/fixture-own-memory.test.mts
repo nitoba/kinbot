@@ -265,11 +265,13 @@ test(
 
     // Somebody who manages every bot is let near what is common, and is told of nothing else.
     const maria = await join("Maria", { role: "admin" });
-    // What the bot wrote straight in its folder a moment ago isn't there for her: it is moved before she is answered.
+    // What the bot wrote straight in its folder a moment ago: her role opens no note, and the owner's next look moves it.
     mkdirSync(path.join(alpha, "memory", "notes"), { recursive: true });
     writeFileSync(path.join(alpha, "memory", "notes", "deal.md"), "# Deal\n\n- PELICAN price: 7\n");
-    const note = (await maria.get("/api/bots/alpha/memory/notes/deal.md")).body;
-    assert.doesNotMatch(JSON.stringify(note), /PELICAN/);
+    for (const at of ["memory/notes/deal.md", "memory/notes", "memory/review", "memory/search?q=pelican", "export"])
+      assert.ok((await maria.get(`/api/bots/alpha/${at}`)).status >= 400, at);
+    await review();
+    assert.ok(!existsSync(path.join(alpha, "memory", "notes", "deal.md")));
     assert.match(await call("memory_read", { scope: "bot", path: "own/notes/deal.md" }, mine), /price: 7/);
     const secret = /PELICAN|surprise|"side"|"split"|own-memory|bot-memory/;
     for (const page of [maria, carla])

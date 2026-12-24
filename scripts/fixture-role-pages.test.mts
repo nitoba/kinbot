@@ -5,7 +5,16 @@ import { test } from "node:test";
 import { browser } from "../server/account-testkit.mts";
 import { noPermissions, type Permissions } from "../shared/permissions.mts";
 import { createFixture } from "./fixture.mts";
+import { EXECUTOR_FIXTURE_TOKEN, startFakeExecutor } from "./fixture-executor.mts";
 import { PEOPLE, seedPeople } from "./fixture-people.mts";
+
+/** Every account an answer names, with the app and the requirement it is for. */
+const accounts = (body: any) =>
+  body.connections.flatMap((app: any) =>
+    app.requirements.flatMap((one: any) =>
+      one.accounts.map((account: any) => ({ app: app.id, requirement: one.id, scope: one.scope, ...account })),
+    ),
+  ) as any[];
 
 test(
   "each page a role opens is there for its holder alone, and closes with the role",
@@ -135,6 +144,87 @@ test(
       await give((all) => (all.org.usage = true));
       await shut(`${O}/connectors`);
     } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "the apps of an organization with an Executor of its own: only the accounts in use, and none put to use by a person",
+  { timeout: 180_000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "executor" });
+    const lent = await startFakeExecutor();
+    try {
+      const owner = browser(fixture.url);
+      assert.equal((await owner.post("/api/account", PEOPLE.owner)).status, 201);
+      const org = (await owner.post("/api/organizations", { name: "Filial" })).body.organization.id as string;
+      const O = `/api/organizations/${org}`;
+      const own = { "x-kinbot-organization": org };
+      const saved = await fetch(`${fixture.url}/api/executor/settings`, {
+        method: "PUT",
+        headers: {
+          ...own,
+          cookie: owner.cookie(),
+          "x-kinbot-key": owner.key() ?? "",
+          origin: new URL(fixture.url).origin,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          backend: "self-hosted",
+          url: lent.origin,
+          token: EXECUTOR_FIXTURE_TOKEN,
+          organization: "fixture",
+        }),
+      });
+      assert.equal(saved.status, 200, await saved.text());
+      const permissions = noPermissions();
+      permissions.org.connectors = true;
+      const role = (await owner.post(`${O}/roles`, { name: "Conectores", color: "teal", permissions })).body.role;
+      const invite = await owner.post(`${O}/invites`, { roleId: role.id, validityMs: 3_600_000, uses: 1 });
+      assert.equal(invite.status, 201, JSON.stringify(invite.body));
+      const ana = browser(fixture.url, own);
+      const secret = (invite.body.link as string).split("#invite=")[1]!;
+      const { password } = PEOPLE.member;
+      assert.equal(
+        (await ana.post("/api/invites/accept", { secret, ...PEOPLE.member, password2: password })).status,
+        201,
+      );
+
+      const view = (await ana.get(`${O}/connectors`)).body;
+      assert.equal(view.state, "ready", JSON.stringify(view));
+      const readAll = async () => (await owner.get("/api/executor", own)).body;
+      const [first] = accounts(await readAll());
+      const linked = await owner.post(
+        `/api/executor/apps/${first.app}/accounts`,
+        { requirement: first.requirement, scope: first.scope, account: first.id, linked: true },
+        own,
+      );
+      assert.equal(linked.status, 200, JSON.stringify(linked.body));
+      const all = await readAll();
+      const mine = (await ana.get("/api/executor")).body;
+      assert.deepEqual([mine.url, mine.organization], [null, null], "where the server owner's token opens");
+      const idle = accounts(all).find((account) => !account.linked);
+      assert.ok(idle, "the fixture has an account nobody uses");
+      assert.ok(accounts(mine).length > 0);
+      assert.ok(accounts(mine).every((account) => account.linked));
+      const { app, requirement, scope } = idle;
+      const link = `/api/executor/apps/${app}/accounts`;
+      assert.equal((await ana.post(link, { requirement, scope, account: idle.id, linked: true })).status, 404);
+      assert.equal(
+        (await ana.post(`/api/executor/apps/${app}/connections`, { requirement, scope, account: idle.id })).status,
+        404,
+      );
+      const used = accounts(mine)[0];
+      const about = { requirement: used.requirement, scope: used.scope, account: used.id };
+      const at = `/api/executor/apps/${used.app}/accounts`;
+      assert.equal((await ana.post(at, { ...about, linked: true })).status, 403);
+      assert.equal((await ana.post(at, { ...about, linked: false })).status, 200);
+      assert.equal((await ana.post(at, { ...about, linked: true })).status, 404, "out of use, it is gone for them");
+      const log = (await owner.get(`${O}/log?kind=connections`)).body.entries as any[];
+      assert.deepEqual([log[0].actor.name, log[0].kind], [PEOPLE.member.name, "connection.disconnected"]);
+    } finally {
+      await lent.close();
       await fixture.close();
     }
   },

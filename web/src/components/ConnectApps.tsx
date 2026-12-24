@@ -634,7 +634,11 @@ export function ConnectApps({
                   spellCheck={false}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder={connectedOnly || installedOnly ? t("apps.searchInstalled") : t("apps.searchAll")}
+                  placeholder={
+                    connectedOnly || installedOnly
+                      ? t("apps.searchInstalled")
+                      : t(role ? "roleConnectors.search" : "apps.searchAll")
+                  }
                 />
                 {query && (
                   <button className="apps-search-clear" onClick={() => setQuery("")} aria-label={t("apps.clearSearch")}>

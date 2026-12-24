@@ -98,7 +98,11 @@ export function RoleConnectorsSection() {
 /** An app as the owner's page draws it. */
 function Tile({ app, onOpen }: { app: RoleApp; onOpen: () => void }) {
   const tint = appTint(app.name);
-  const waits = app.again || app.status === "needs-connection";
+  const waits = app.again
+    ? t("roleConnectors.again")
+    : app.status === "needs-connection"
+      ? t("roleConnectors.signIn")
+      : null;
   return (
     <li
       data-app={app.id}
@@ -115,7 +119,9 @@ function Tile({ app, onOpen }: { app: RoleApp; onOpen: () => void }) {
         <span className="kin-cx-tile-top">
           <AppIcon name={app.name} src={app.icon} domain={app.domain} size={46} />
           {waits ? (
-            <StatusPill tone="warn">{t("roleConnectors.again")}</StatusPill>
+            <span className="max-md:hidden">
+              <StatusPill tone="warn">{waits}</StatusPill>
+            </span>
           ) : (
             <span
               className="kin-cx-dot"
@@ -127,7 +133,11 @@ function Tile({ app, onOpen }: { app: RoleApp; onOpen: () => void }) {
         </span>
         <span className="kin-cx-tile-copy">
           <span className="kin-cx-tile-name">{app.name}</span>
-          <span className="kin-cx-tile-line">{lineOf(app)}</span>
+          <span className="kin-cx-tile-line max-md:hidden">{lineOf(app)}</span>
+          {/* A row on a phone has no room for the pill: the line says it. */}
+          <span className={waits ? "kin-cx-tile-line text-warn-text md:hidden" : "kin-cx-tile-line md:hidden"}>
+            {waits ?? lineOf(app)}
+          </span>
         </span>
         <ChevronRightIcon size={18} aria-hidden="true" className="kin-cx-tile-chevron" />
       </button>

@@ -3188,9 +3188,9 @@ const vaultAccess = createVaultAccess({
 });
 /** (#306) A bot being made starts with no Vault item and no Executor, and in a folder of its own with every MCP server off. */
 async function startsWithNothing(slug: string, { project = false }: { project?: boolean } = {}) {
-  await personMarks.forgetBot(slug); // nor whose words one that had its name had
   // ("Acesso fino") Nor with a "No limits" left by one that had its name: when that can't be taken away, no bot is made.
   await fineAccess.startsLimited(slug);
+  await personMarks.forgetBot(slug); // nor whose words one that had its name had
   // Written down, so it is never taken for a bot from before the lists. A list that can't be written never stops a bot being made:
   // an unreadable one gives no bot anything, and with none at all every bot still has every item, as before.
   await vaultAccess

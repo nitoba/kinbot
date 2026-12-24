@@ -126,7 +126,7 @@ export function createBotRoutes({
   writes?: <T>(
     req: IncomingMessage,
     slug: string,
-    words: readonly { what: "name" | "label"; text: string }[],
+    words: readonly { what: "name" | "label"; text: string; was: string }[],
     save: () => Promise<T>,
   ) => Promise<T>;
   /** (custom roles) The organization a bot is in, read before it goes. */
@@ -454,7 +454,7 @@ export function createBotRoutes({
     const before = await getBot(match![1]);
     const words = (["name", "label"] as const).flatMap((what) => {
       const text: unknown = (patch as Record<string, unknown> | null)?.[what];
-      return before && typeof text === "string" && text.trim() !== (before[what] ?? "").trim() ? [{ what, text }] : [];
+      return before && typeof text === "string" ? [{ what, text, was: before[what] ?? "" }] : [];
     });
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);

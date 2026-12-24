@@ -18,7 +18,6 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.plan.none": "Os bots param e esperam o plano voltar.",
   "reserve.plan.company": "As conversas passam a ir também para a {company}.",
   "reserve.plan.same": "É o mesmo plano e pode parar junto.",
-  "reserve.plan.fine": "{name}, {percent}% usado.",
   "reserve.plan.ready": "Os bots continuam no {model}.",
   "reserve.plan.alsoOut": "O {name} também está no fim. Escolha um terceiro, se quiser.",
   "reserve.plan.paid": "Pago por uso, até {limit} por mês.",
@@ -36,9 +35,6 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.one.text": "Outro modelo do mesmo plano pode parar junto.",
   "reserve.one.connect": "Conectar conta",
   "reserve.one.anyway": "Usar assim mesmo",
-  "reserve.gone.title": "{model} não está mais disponível",
-  "reserve.gone.text": "Enquanto não houver outro reserva, os bots esperam o plano voltar.",
-  "reserve.gone.other": "Escolher outro",
   "reserve.signIn": "Entrar de novo",
   "reserve.failed": "Não deu para ler o modelo reserva",
 

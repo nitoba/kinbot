@@ -16,7 +16,6 @@ export const EN_RESERVE = {
   "reserve.plan.none": "The bots stop and wait for the plan.",
   "reserve.plan.company": "The conversations also go to {company}.",
   "reserve.plan.same": "It is the same plan, and can stop too.",
-  "reserve.plan.fine": "{name}, {percent}% used.",
   "reserve.plan.ready": "The bots go on in {model}.",
   "reserve.plan.alsoOut": "{name} is running out too. Choose another, if you like.",
   "reserve.plan.paid": "Paid by use, up to {limit} a month.",
@@ -34,9 +33,6 @@ export const EN_RESERVE = {
   "reserve.one.text": "Another model of the same plan can stop with it.",
   "reserve.one.connect": "Connect an account",
   "reserve.one.anyway": "Use it anyway",
-  "reserve.gone.title": "{model} isn't available any more",
-  "reserve.gone.text": "While there is no other reserve, the bots wait for the plan.",
-  "reserve.gone.other": "Choose another",
   "reserve.signIn": "Sign in again",
   "reserve.failed": "Couldn't read the reserve model",
 

@@ -142,6 +142,8 @@ const PREPARE = [
   `set -C`,
   `[ -e AGENTS.md ] || [ -L AGENTS.md ] || printf "" > AGENTS.md`,
   `[ -e CLAUDE.local.md ] || [ -L CLAUDE.local.md ] || printf "" > CLAUDE.local.md`,
+  // There before it is ever written, so the session has something to hide; as old as can be, so another computer's is still the newer.
+  `[ -e ${LAST_CONTEXT} ] || [ -L ${LAST_CONTEXT} ] || { printf "" > ${LAST_CONTEXT} && touch -t 197001020000 ${LAST_CONTEXT}; }`,
   // Whole beside it, and then in its place: on a full disk what was there stays, never an empty file, which would be the owner's
   // instructions gone from every conversation. An empty one is as none.
   `c=; if [ -L CLAUDE.md ]; then case "$(readlink CLAUDE.md)" in AGENTS.md | ./AGENTS.md | "$PWD/AGENTS.md") c=1 ;; esac; elif [ ! -e CLAUDE.md ]; then c=1; elif [ -f CLAUDE.md ] && [ ! -s CLAUDE.md ]; then c=1; fi`,

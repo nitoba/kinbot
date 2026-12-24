@@ -12,6 +12,7 @@ import {
   sourceFromEvidence,
   UNREADABLE,
   type Projection,
+  recordOf,
   savedIn,
 } from "./memory-evidence.mts";
 import { formatRoomLine } from "./room-lines.mts";
@@ -593,4 +594,34 @@ test("on record are only the bot's own calls, and a correction is told from anot
   const two = provider({ mine: taking("mine", "One"), room: taking("room", "Two") });
   assert.equal((await two("a", { remember: "", instead: "Two" })).origin?.threadId, "room");
   assert.equal((await two("a", { remember: "", instead: "One" })).origin?.threadId, "mine");
+});
+
+const savedAt = (startedAt: string | null, text: string) => ({ ...rememberCall("r1", text), startedAt });
+test("on record counts from the first message a room still has, and no answer is told from no conversation", async () => {
+  const thread: Projection = {
+    turnItems: [
+      savedAt("2026-12-19T10:00:00Z", "Before"),
+      savedAt(null, "Who knows when"),
+      savedAt("2026-12-21T10:00:00Z", "After"),
+    ],
+  };
+  assert.deepEqual([...savedIn(thread, Date.parse("2026-12-20T00:00:00Z")).lines], ["After"]);
+  assert.deepEqual([...savedIn(thread, Number.POSITIVE_INFINITY).lines], []);
+  assert.equal(savedIn(thread).lines.size, 3);
+
+  let asked = 0;
+  const failing = (times: number) => async () => {
+    if (asked++ < times) throw new Error("not now");
+    return thread;
+  };
+  assert.equal(await recordOf(failing(2), { waitMs: 1 }), thread);
+  asked = 0;
+  await assert.rejects(recordOf(failing(9), { waitMs: 1 }), /not now/);
+  assert.equal(asked, 3);
+  await assert.rejects(
+    recordOf(async () => null, { waitMs: 1 }),
+    "an empty answer is none",
+  );
+  const gone = new Error("x", { cause: [{ error: { _tag: "ProjectionStoreThreadNotFoundError" } }] });
+  assert.equal(await recordOf(async () => Promise.reject(gone)), null);
 });

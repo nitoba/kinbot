@@ -2,6 +2,7 @@
 // question goes out for that bot only. The store behind is replaced by a recorder; the real one is memory-store.test.mts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MemoryError } from "./memory-client.mts";
 import { createMemoryMcpTools, MEMORY_TOOLS } from "./memory-mcp.mts";
 import { MemoryQueryError, ftsTerms, snippetParts, type MemorySearch } from "./memory-search.mts";
 
@@ -230,5 +231,29 @@ test("in a person's turn the work log isn't there, and the rest is only what the
   });
   const refused: any = await unsure.call("memory_search", { query: "pix" }, context());
   assert.equal(refused.isError, true);
-  assert.match(refused.content[0].text, /couldn't check/);
+  assert.match(refused.content[0].text, /couldn't search/);
+});
+
+test("a store that stops answering between the search and its pages is no empty memory", async () => {
+  const { search } = fakeSearch({
+    read: async (_slug, _scope, _path, options) => {
+      if (options?.answered) throw new MemoryError("Memory search isn't answering.", 0);
+      return null;
+    },
+  });
+  const person = createMemoryMcpTools({ search, guest: async () => (page) => page });
+  for (const [name, args] of [
+    ["memory_search", { query: "text" }],
+    ["memory_read", { scope: "bot", path: "notes/x.md" }],
+  ] as const) {
+    const answer: any = await person.call(name, args, context());
+    assert.equal(answer.isError, true, name);
+    assert.match(answer.content[0].text, /doesn't mean there is nothing/);
+  }
+  const owner: any = await createMemoryMcpTools({ search }).call(
+    "memory_read",
+    { scope: "bot", path: "notes/x.md" },
+    context(),
+  );
+  assert.match(owner.content[0].text, /couldn't answer/);
 });

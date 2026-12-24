@@ -325,6 +325,7 @@ export function createNodeSync({
       const full = resolveSyncTarget(botsRoot, vaultFile, rel);
       const hashed = await hashFile(full);
       if (!hashed) continue;
+      if (!hashed.size && rel.endsWith("/last-context.md")) continue; // nothing said yet (people-lock.mts makes it)
       let epoch: number | undefined;
       if (rel.endsWith("/.bot/bot.json")) {
         try {
@@ -398,9 +399,9 @@ export function createNodeSync({
     await mkdir(path.dirname(full), { recursive: true });
     // The sender's time even then: a newer one would push this machine's default back to it.
     const time = new Date(mtimeMs);
-    if (path.basename(full) === "AGENTS.md") {
+    if (rel.endsWith("/AGENTS.md") || rel.endsWith("/.bot/last-context.md")) {
       // The open sessions of its conversations with people have it mounted: written over then, not replaced.
-      await writeInside(path.dirname(full), full, bytes, 0o600);
+      await writeInside(path.join(botsRoot, rel.split("/")[0]!), full, bytes, 0o600);
       await utimes(full, time, time);
       return true;
     }

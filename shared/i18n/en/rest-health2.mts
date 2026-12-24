@@ -100,4 +100,16 @@ export const EN_REST_HEALTH2 = {
     "Restart Kinbot ({command}). Nothing is lost meanwhile: the memory files are still what your bots read.",
   "hd.msHow": "How to install it",
   "hd.walTitle": "Kinbot's database log",
+  "hd.leftTitle": "A deleted room is still working",
+  "hd.leftText":
+    "Still working, from a room or private chat that was deleted: {names}. Until it ends, its bot can’t use the Vault and other protected tools.",
+  "hd.leftWith": "{name} and {count, plural, one {# helper conversation} other {# helper conversations}} it started",
+  "hd.leftPrivate": "a private chat",
+  "hd.leftClear": "Stop and delete",
+  "hd.leftConfirm":
+    "{product} stops and deletes for good, with everything written there: {names}. Routines that post there are moved out first. If you wrote in one after deleting the room, it is kept.",
+  "hd.leftCleared": "Stopped and deleted.",
+  "hd.leftKept": "Not everything was deleted: something there may be yours, so it was left alone.",
+  "hd.leftStill": "It couldn’t be stopped and deleted now. Try again in a moment.",
+  "hd.leftChanged": "This changed since you opened it, so nothing was deleted. Look again.",
 };

@@ -7,7 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { firstRead } from "./first-read.mts";
+import { firstRead, readJson } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 import type { Room } from "./rooms.mts";
 import type { PendingMemoryView } from "../shared/private-chats.mts";
@@ -87,16 +87,12 @@ export function createPrivateMemory({
   const read = firstRead(() => state, readStore);
   async function readStore(): Promise<File> {
     const fresh: File = { version: 1, chats: {} };
-    try {
-      const raw = JSON.parse(await fs.readFile(file, "utf8")) as Partial<File>;
-      for (const [id, list] of Object.entries(raw.chats ?? {}))
-        if (Array.isArray(list))
-          fresh.chats[id] = list.filter(
-            (one): one is Proposed => !!one && typeof one.id === "string" && typeof one.text === "string",
-          );
-    } catch {
-      /* none yet */
-    }
+    const raw = (await readJson(file)) as Partial<File> | null;
+    for (const [id, list] of Object.entries(raw?.chats ?? {}))
+      if (Array.isArray(list))
+        fresh.chats[id] = list.filter(
+          (one): one is Proposed => !!one && typeof one.id === "string" && typeof one.text === "string",
+        );
     return (state = fresh);
   }
   function write<T>(change: (draft: File) => T): Promise<T> {

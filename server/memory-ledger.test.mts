@@ -1,6 +1,6 @@
 // The review ledger (issue #66): what is saved on its own, what waits, what the person wrote is locked, and the bot's file follows.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, promises as fs, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -284,6 +284,45 @@ test("a line the bot wrote straight into its file is judged like a save from the
     writeFileSync(t.file, `${t.read()}- Likes jazz\n`);
     await t.ledger.reconcile(t.bot, t.settings(), ev(UNREADABLE));
     assert.doesNotMatch(t.read(), /jazz/u, "a turn that can't be read is asked about");
+  } finally {
+    t.done();
+  }
+});
+
+test("a line taken out of the file to wait is in the ledger first: a stop between the two loses nothing", async () => {
+  const t = setup();
+  try {
+    await t.ledger.review(t.bot, t.settings(), ev(chat));
+    const text = `${t.read()}- Read on a page.\n`;
+    writeFileSync(t.file, text);
+    const ledgerFile = path.join(t.root, "keys", "memory-ledger", "atlas.json");
+    const before = readFileSync(ledgerFile, "utf8");
+    const waiting = async () =>
+      (await t.ledger.review(t.bot, t.settings(), ev(fromPage))).entries.filter((entry) => entry.status === "pending");
+    // The file can't be written: the ledger was, and goes back.
+    const real = fs.rename;
+    let atFile = "";
+    fs.rename = (async (from: string, to: string) => {
+      if (to === t.file) {
+        atFile = readFileSync(ledgerFile, "utf8");
+        throw new Error("the disk is full");
+      }
+      return real(from, to);
+    }) as typeof real;
+    try {
+      await assert.rejects(waiting(), /the disk is full/);
+    } finally {
+      fs.rename = real;
+    }
+    assert.match(atFile, /Read on a page/, "already waiting when the line leaves the file");
+    assert.deepEqual([t.read(), readFileSync(ledgerFile, "utf8")], [text, before]);
+    // Stopped right there: the next tick finds it in both.
+    writeFileSync(ledgerFile, atFile);
+    assert.deepEqual(
+      (await waiting()).map((entry) => entry.text),
+      ["Read on a page."],
+    );
+    assert.doesNotMatch(t.read(), /Read on a page/);
   } finally {
     t.done();
   }

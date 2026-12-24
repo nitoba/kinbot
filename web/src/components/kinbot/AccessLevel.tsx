@@ -19,6 +19,7 @@ import {
 } from "../../icons";
 import {
   ACCESS_LEVELS,
+  asksMore,
   botsOnDefault,
   effectiveAccessLevel,
   globalRuntimeMode,
@@ -62,7 +63,10 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const globalLevel = ownerOnly && told ? told : effectiveAccessLevel(null, globalMode);
   const effective = own ?? globalLevel;
   // "Use the default" is Full access too when that is the default.
-  const locked = (level: AccessLevel | null) => ownerOnly && (level ?? globalLevel) === "full-access";
+  // Nobody else has it ask less than the server's owner does.
+  const owners = useRoleBots((state) => state.view?.bots.find((one) => one.slug === bot.slug)?.ownersLevel);
+  const locked = (level: AccessLevel | null) =>
+    ownerOnly && ((level ?? globalLevel) === "full-access" || (!!owners && asksMore(owners, level ?? globalLevel)));
   const [busy, setBusy] = useState(false);
   // The choice waiting for confirmation: a level, or null for "Use default" when that is Full access.
   const [confirming, setConfirming] = useState<{ level: AccessLevel | null } | null>(null);

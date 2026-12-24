@@ -13,14 +13,20 @@
 // A level is saved first, then applied. Raising a bot to Full access needs `confirmFullAccess: true`, else 409
 // (`code: "confirm-full-access"`): the gateway enforces the confirmation, so an old tab or another client can't skip it.
 // A chat is created or reopened by the gateway, inside the bot's queue, so it is never live at a mode its level
-// doesn't allow. (#306) A person (an organization's admin or owner) only picks Ask first or Auto-review, or the default
-// while the default isn't Full access: Full access is the server owner's to give (403 `server-owner-only`, nothing saved).
+// doesn't allow. (#306) A person of the organization, an admin or its owner too, only makes a bot ask more than the server's
+// owner set, or gives it back the level the owner set (`person-marks.mts` keeps it): anything that asks less is
+// 403 `asks-less`, and Full access 403 `server-owner-only`, with nothing saved.
 // A bot an owner put at Full access stays there until someone lowers it.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ACCESS_LEVELS, parseAccessLevel, type AccessLevel } from "../shared/access-level.mts";
+import { ACCESS_LEVELS, asksMore, parseAccessLevel, type AccessLevel } from "../shared/access-level.mts";
+import type { PersonMarks } from "./person-marks.mts";
 import type { AccessReconciler } from "./access-levels.mts";
 import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
 
+const ASKS_LESS = {
+  error: "The server's owner set how much this bot asks. You can only make it ask more.",
+  code: "asks-less",
+};
 const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access$/;
 const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/;
 const THREAD_ENSURE_ROUTE = /^\/api\/access\/threads\/([^/]+)\/ensure$/;
@@ -35,6 +41,8 @@ export function createAccessRoutes({
   told = () => {},
   defaultLevel = async () => "auto-review",
   privateThread = async () => false,
+  marks,
+  levelOf,
 }: {
   reconciler: AccessReconciler;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -52,6 +60,9 @@ export function createAccessRoutes({
    * alone: no route here ensures, reopens or adopts it (404), so an admin's `chat.manage` never reaches one.
    */
   privateThread?: (threadId: string) => Promise<boolean>;
+  marks: Pick<PersonMarks, "ownersLevel" | "levelSet">;
+  /** The bot's own level now; null: it follows the default. */
+  levelOf: (slug: string) => Promise<AccessLevel | null>;
 }) {
   const noStore = { "cache-control": "no-store" };
 
@@ -120,13 +131,24 @@ export function createAccessRoutes({
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       requireJson(req);
       const body = await readBody(req);
-      const level = body && typeof body === "object" && "level" in body ? body.level : undefined;
+      let level = body && typeof body === "object" && "level" in body ? body.level : undefined;
       if (level !== null && !parseAccessLevel(level)) {
         return (send(res, 400, { error: `level must be one of ${ACCESS_LEVELS.join(", ")}, or null` }), true);
       }
       if (askedByPerson(req) && (parseAccessLevel(level) ?? (await defaultLevel())) === "full-access")
         return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
+      const usual = await defaultLevel();
+      const person = askedByPerson(req);
+      const owners = person ? marks.ownersLevel(slug, await levelOf(slug)) : null;
+      if (person) {
+        const asked = parseAccessLevel(level) ?? usual;
+        // The owner's own choice given back, "follow the default" included: a level of its own would outlive a stricter default.
+        if (asked === (owners ?? usual)) level = owners;
+        else if (level === null || !asksMore(asked, owners ?? usual)) return (send(res, 403, ASKS_LESS, noStore), true);
+      }
       try {
+        const next = parseAccessLevel(level) ?? null;
+        await marks.levelSet(slug, person ? owners : next, next);
         await reconciler.setLevel(slug, level, { confirmFullAccess: body.confirmFullAccess === true });
       } catch (error) {
         // A 502 means the level was saved and only T3 refused part of it; a 404 or 409 saved nothing.

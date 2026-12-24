@@ -43,6 +43,30 @@ function setup(t: TestContext, { failures = 0, retryMs = 60_000 } = {}) {
   return { link, today, logged, opens: () => opened };
 }
 
+test("a page that asks during the first placing waits for it, no longer than its limit; opening is said once", async (t) => {
+  const held: (() => void)[] = [];
+  const go = () => held.shift()!();
+  let opens = 0;
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-orgs-live-"));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
+  const link = linkOrganizations({
+    open: () => openOrganizationsStore(dir),
+    unplaced: () => new Promise((resolve) => held.push(() => resolve({ bots: [], rooms: [] }))),
+    onOpen: () => void opens++,
+  });
+  later(t, () => link.close());
+  void link.place();
+  await link.opening(20);
+  assert.equal(link.store(), null, "it doesn't wait for ever");
+  const answered = link.opening().then(() => link.store()?.count());
+  go();
+  assert.equal(await answered, 1);
+  const again = link.place();
+  go();
+  await again;
+  assert.equal(opens, 1);
+});
+
 test("until the first placing goes through there is no store and nothing is checked; it is tried again later", async (t) => {
   const { link, logged, opens } = setup(t, { failures: 1, retryMs: 20 });
   assert.equal(await link.place(), false);

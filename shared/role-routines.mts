@@ -33,6 +33,8 @@ export type RoleRoutine = {
   room: { id: string; name: string } | null;
   /** Whether the one looking may change it, run it and turn it on or off now. */
   mayChange: boolean;
+  /** The server owner's, even after somebody changed it, is not somebody else's to delete. */
+  mayDelete: boolean;
   /** The server owner turned it off: only they turn it on again, unless it is changed (and so becomes the person's). */
   ownerPaused: boolean;
 };

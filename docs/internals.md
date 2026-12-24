@@ -260,6 +260,7 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 - **The routes** are rows of `server/role-route-classes.mts`, about the organization the path names, each asking its switch of the gatekeeper. The server's owner has their own routes (and T3) for the same things, and gets 404 on these. An access key reaches none of them.
 - **What a role reaches** (`server/role-reach.mts`): a ready-made admin, every bot and room of the organization; a custom role, the bots it manages, talks alone with, or meets in a room it reads. It is read after everything else a request waits for and again right before a change, so a right taken away on the way stops the change. What isn't reached is counted, never named, and asking for it by its id is the same 404 as for nothing.
 - **In the app** (`components/kinbot/people/RolePages.tsx`, `lib/kinbot/people/roleRequest.ts`): the owner's components with the owner's data swapped (`inPersonMode()` in the few functions that ask T3). A page whose switch is taken away while it is open is replaced by "Your role no longer has this" (`RightGone`), once the session said so: the gateway ends a person's streams at each change of a role, and any 403 or 404 of these routes asks the session again. A page never held is "Not found".
+- **What a person writes** on these pages and a bot reads by itself goes through `server/person-words.mts`: nothing in it acts (`shared/prompt-words.mts`), and it is said to be that person's, not the server owner's. A page shows the words alone.
 - **T3 is never named** on these pages, and no conversation of T3's is linked.
 - **Tests.** `server/fake-roles.mts` is the door the server tests share (the real gate, people of each kind of role, two organizations), `web/tests/role-app.mts` the whole app as a role holder, `scripts/fixture-role-pages.test.mts` the real gateway.
 
@@ -267,18 +268,22 @@ A custom role's switches for the organization's work (Routines, Manage and Delet
 
 `server/role-routines.mts`, `shared/role-routines.mts`, `web/src/lib/kinbot/people/roleRoutines.ts`. The gateway reads and changes T3's routines for the person.
 
-- **Seen:** the person's own; other people's of the organization, unless it runs in somebody's private chat; the server owner's only when it answers in a room the role reads. Never a dashboard card's, nor one that something other than the clock starts (the owner's mail or calendar, another program's address). The rest is a count.
-- **Whose it is** stays with `routine-authors.mts` (`calling`, as for a bot's own tool): one made or changed here is the person's and each run is judged by what they hold then; a new name or the switch leaves it whose it was. The server owner's routine is not deleted here, and one they paused is turned on again only by them, unless what it does is changed (it is then the person's, and its runs have the bot's level now, not the one it was saved with).
+- **Seen:** the person's own; other people's of the organization, unless it was born in or ran from somebody's private chat; the server owner's only when it answers in a room the role reads. Never a dashboard card's, nor one that something other than the clock starts (the owner's mail or calendar, another program's address). The rest is a count.
+- **Whose it is** stays with `routine-authors.mts` (`calling`, as for a bot's own tool): one made or changed here is the person's and each run is judged by what they hold then; a new name or the switch leaves it whose it was. A routine that was the server owner's is not deleted here, even once changed, and one they paused is turned on or run only by them, unless what it does is changed (it is then the person's, and its runs have the bot's level now, not the one it was saved with).
 - **Made:** on the clock, every 15 minutes at most, for a bot that can work for people (`shareBlockers`), in a conversation of its own each run (the bot's chat is the owner's), within the person's limit. The answer is read in the routine's history (`answers`), which leaves out the owner's runs from before and what the owner's computer was doing.
+- **A private chat's** is its person's alone for good (`alone` in `routine-authors.mts`), written down when it is asked for there, while it is bound there, and before it leaves a chat that is deleted (`room-routines.mts`). A run in somebody's private chat never shows its answer to others.
+- **A password in the text** is shown as a mark. Who wrote it may save the text with the mark in it; anybody else gets `409 hidden-secret`.
 - **One that answers in a room** is changed, run or switched only by who writes there.
 
 ### Bots
 
 `server/role-bots.mts`, `shared/role-bots.mts`, `web/src/lib/kinbot/people/roleBots.ts`, `components/kinbot/people/RoleBots.tsx`. Settings › Bots of a person: the bots their role manages (`GET /api/organizations/<org>/bots`, action `bot.list`, whose handler keeps to the scope), and for each its name and what it does, its level, Apps and tools (`BotAppsPage`), and Delete where `bots.delete` reaches.
 
+- **Its level** is only made to ask more than the server's owner set, or given back to what they set (`403 asks-less`). `server/person-marks.mts` keeps the owner's, so no number of steps passes it, and any change of the owner's is the new limit.
+- **Its name and what it does** are in the instructions of every conversation, the owner's too. `person-marks.mts` keeps whose they are while they are the ones that person wrote, and the instructions then say so: a description by that person, not the owner's order (`person-words.mts`). A name a person gives is a name (`plainName`): no quote, bracket, colon or sign that acts.
 - **Changes** go through the routes the owner's page uses, held by the gate to the role's bots. More freedom stays the server owner's (`403 server-owner-only`) and isn't offered: Full access and "No limits" show only while the owner has them on, to be turned off.
 - **A person is told of a bot** what they may change and its level (`forPeople`, `routes/bots.mts`), never its folder, project, conversation or model.
-- **Not on the page**, though the API allows some of it to who manages a bot: its chats, memory, skills and ZIP, which hold what the owner said and did with it.
+- **The server owner's alone**, whoever manages the bot, an admin included: its memory, chats, chat links and titles, `thread-meta`, skills, commands (`/api/audit`), evidence files and ZIP, which hold what the owner said and did with it (`unscoped` in `route-classes.mts`). A person's own chats are `/api/dm`.
 - **The log** has a kind for each: `bot.changed`, `bot.level`, `bot.rules`, `bot.deleted` (category `bots`), whoever did it.
 
 ### Connectors

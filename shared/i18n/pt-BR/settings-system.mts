@@ -167,6 +167,32 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "health.above.yoursTitle": "Arquivos seus que os bots também leem",
   "health.above.yours":
     "{count, plural, one {Um arquivo das suas pastas também é lido pelos bots, porque está acima da pasta deles.} other {# arquivos das suas pastas também são lidos pelos bots, porque estão acima da pasta deles.}} Se foi você que {count, plural, one {o colocou} other {os colocou}} ali, não precisa fazer nada.",
+  "health.aside.title": "Um arquivo danificado recomeçou",
+  "health.aside.message":
+    "{what} não pôde ser lido em {date}. O {product} guardou uma cópia e começou um arquivo novo.",
+  "health.aside.show": "O que fazer",
+  "health.aside.keep":
+    "Deixe a cópia onde está: enquanto ela existir, o {product} toma mais cuidado com essas conversas.",
+  "health.aside.access": "O arquivo com a senha do app e o acesso remoto",
+  "health.aside.accessDo":
+    "Nada ficou aberto: a senha do app virou uma que ninguém sabe. Se você não entra com uma conta, defina outra com “kinbot password”. Depois ligue de novo, em Configurações › Acesso remoto, os links que usava.",
+  "health.aside.push": "O arquivo com os aparelhos que recebem notificações",
+  "health.aside.pushDo":
+    "Em cada celular e computador, abra Configurações › Notificações e ligue de novo. Até lá eles não recebem nenhuma.",
+  "health.aside.oauth": "O arquivo com as entradas dos seus conectores",
+  "health.aside.oauthDo": "Em Conectores, entre de novo nos que pedirem.",
+  "health.aside.memory": "O arquivo com as memórias que esperavam um sim em conversas privadas",
+  "health.aside.memoryDo": "Não há nada a fazer: o bot pode propor de novo. A cópia se apaga sozinha depois de 7 dias.",
+  "health.aside.stats": "O arquivo com a sua escolha sobre estatísticas de uso",
+  "health.aside.statsDo": "Nada é enviado até você escolher de novo, em Configurações › Estatísticas de uso.",
+  "health.aside.triggers": "O arquivo com o que inicia as rotinas",
+  "health.aside.triggersDo": "Abra as rotinas que começam quando algo acontece e defina isso de novo.",
+  "health.aside.left": "O arquivo com as conversas deixadas por salas apagadas",
+  "health.aside.leftDo":
+    "Não há nada a fazer. Um bot pode dizer que não usa o Cofre enquanto uma conversa antiga ainda estiver em execução.",
+  "health.aside.log": "O registro de quem fez o quê",
+  "health.aside.logDo":
+    "Não há nada a fazer: o registro segue a partir daquele dia. O que veio antes está só na cópia.",
   "health.copies.title": "Cópias de pastas escondidas",
   "health.copies.message":
     "{count, plural, one {Uma cópia de uma pasta que o Kinbot esconde dos bots ainda está onde os bots leem.} other {# cópias de pastas que o Kinbot esconde dos bots ainda estão onde os bots leem.}}",

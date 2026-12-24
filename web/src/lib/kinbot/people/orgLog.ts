@@ -244,7 +244,7 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
       });
     }
     case "bot.changed":
-      return say("orgLog.bot.changed", { bot });
+      return say(details.field === "name" ? "orgLog.bot.words" : "orgLog.bot.changed", { bot });
     case "bot.rules":
       return say("orgLog.bot.rules", { bot });
     case "bot.deleted":

@@ -186,7 +186,7 @@ export const PT_BOTS: Record<keyof typeof EN_BOTS, string> = {
   "words.avatar": "Avatar",
   "words.deleteAsk": "Apagar {name}?",
   "newBotDialog.deleteText":
-    "Isso apaga a conversa, a memória e as rotinas dele. A pasta vai para a lixeira no seu computador.",
+    "Isso apaga a conversa, a memória e as rotinas dele. A pasta vai para a lixeira do servidor.",
   "words.deleteBotFailed": "Não deu para apagar o bot",
   "newBotDialog.plainAsk": "Voltar {name} a ser um projeto comum?",
   "newBotDialog.plainText":

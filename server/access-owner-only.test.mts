@@ -10,6 +10,7 @@ import { createAccessRoutes } from "./access-routes.mts";
 import type { AccessReconciler } from "./access-levels.mts";
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts";
 import { ORG_A, gated, gateFor, membership, person, serverOwner } from "./fake-gate.mts";
+import { createPersonMarks } from "./person-marks.mts";
 import type { Principal } from "./principal.mts";
 import { createBotRoutes } from "./routes/bots.mts";
 import { testDir } from "./testdirs.mts";
@@ -28,6 +29,7 @@ function answer() {
 /** A bot's level as one route keeps it, and what each request was told. */
 function accessDesk(start: AccessLevel | null, defaultLevel: AccessLevel = "auto-review") {
   let level: AccessLevel | null = start;
+  const marks = createPersonMarks({ file: path.join(testDir("access-marks-"), "marks.json") });
   return {
     level: () => level,
     async put(principal: Principal, body: unknown) {
@@ -43,6 +45,8 @@ function accessDesk(start: AccessLevel | null, defaultLevel: AccessLevel = "auto
         requireJson: () => {},
         checkOrigin: () => true,
         defaultLevel: async () => defaultLevel,
+        marks,
+        levelOf: async () => level,
       });
       assert.equal(await routes.handle(req, {} as ServerResponse, url), true);
       return said;
@@ -50,7 +54,7 @@ function accessDesk(start: AccessLevel | null, defaultLevel: AccessLevel = "auto
   };
 }
 
-test("a person lowers a bot's level and picks Ask first or Auto-review, never Full access", async () => {
+test("a person has a bot ask more than the server's owner set, or as much again, never Full access", async () => {
   for (const who of [admin, orgOwner]) {
     const bot = accessDesk("full-access"); // the server's owner put it there: it keeps working
     assert.equal(bot.level(), "full-access");
@@ -61,8 +65,25 @@ test("a person lowers a bot's level and picks Ask first or Auto-review, never Fu
     assert.deepEqual([raised.status, raised.body.code], [403, "server-owner-only"]);
     assert.equal(bot.level(), "auto-review", "nothing was saved");
   }
-  // The default is a level too: a person may follow it only while it isn't Full access.
-  assert.equal((await accessDesk("ask-first", "auto-review").put(admin, { level: null })).status, 200);
+  // Less than the owner set is refused, by a level or by the default, and by any number of steps.
+  const strict = accessDesk("ask-first", "auto-review");
+  for (const level of ["auto-review", null]) {
+    const said = await strict.put(admin, { level });
+    assert.deepEqual([said.status, said.body.code], [403, "asks-less"], String(level));
+  }
+  assert.equal((await strict.put(admin, { level: "ask-first" })).status, 200);
+  assert.equal((await strict.put(orgOwner, { level: "auto-review" })).status, 403);
+  assert.equal(strict.level(), "ask-first");
+  // A bot that followed the default goes back to following it, so a stricter default still reaches it.
+  const usual = accessDesk(null, "auto-review");
+  assert.equal((await usual.put(admin, { level: "ask-first" })).status, 200);
+  assert.equal((await usual.put(admin, { level: "auto-review" })).status, 200);
+  assert.equal(usual.level(), null);
+  // The owner's change is the new limit.
+  assert.equal((await usual.put(admin, { level: "ask-first" })).status, 200);
+  assert.equal((await usual.put(serverOwner, { level: "auto-review" })).status, 200);
+  assert.equal((await usual.put(serverOwner, { level: "ask-first" })).status, 200);
+  assert.equal((await usual.put(admin, { level: "auto-review" })).status, 403);
   const toFull = accessDesk("ask-first", "full-access");
   assert.equal((await toFull.put(admin, { level: null })).status, 403);
   assert.equal(toFull.level(), "ask-first");

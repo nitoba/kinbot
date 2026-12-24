@@ -102,6 +102,7 @@ function OpenOffer({ offer, here }: { offer: SkillOffer; here: string | null }) 
         className="kin-learn"
         data-kin-trusted=""
         data-offer={offer.id}
+        data-may-be-heard={heard ? "" : undefined}
         aria-label={t("offer.label", { bot: offer.bot.name, title: offer.text.title })}
       >
         <RichHeader

@@ -11,7 +11,6 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.row.at": "Trocar quando o plano chegar em",
   "reserve.row.at.help": "Se o plano não diz quanto resta, troca só quando ele para.",
   "reserve.row.bots": "Em cada bot",
-  "reserve.row.plans": "O reserva de cada plano",
   "reserve.row.plans.help": "Onde os bots continuam quando o Claude ou o Codex acaba.",
   "reserve.at.end": "Só no fim",
   "reserve.when": "Quando o {plan} acabar",

@@ -6,7 +6,7 @@ import type { PlanProvider } from "../../../../shared/reserve.mts";
 import { ArrowLeftRightIcon, ChevronDownIcon, CpuIcon, PlugIcon, UnplugIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { modelName } from "../../../../shared/reserve.mts";
-import { loadReserve, saveReserve, usePlans, useReserve } from "../../lib/kinbot/reserve";
+import { loadReserve, reserveUsed, saveReserve, usePlans, useReserve } from "../../lib/kinbot/reserve";
 import { accountsOf, planLine, planName, plansOf } from "../../lib/kinbot/reserveModel";
 import { useFieldSave } from "./useFieldSave";
 import { openSettings, useApp } from "../../store";
@@ -133,9 +133,8 @@ export function ReserveSection() {
     if (!plans) return <BoneRows rows={4} lead="tile" end={120} />;
     const { settings } = view;
     const listed = plansOf(plans, settings);
-    const chosen = Object.keys(settings.plans).length > 0;
     const accounts = accountsOf(plans);
-    if (!chosen && !settings.on && !Object.keys(settings.bots).length) {
+    if (!reserveUsed(settings)) {
       if (accounts.length < 2 && !anyway)
         return (
           <StateCard

@@ -268,7 +268,7 @@ export async function setTaskEnabled(id: string, enabled: boolean) {
 }
 
 export async function runTaskNow(id: string) {
-  await readyForRoutine(id); // (#423) on its reserve model, or back, before it starts
+  if (!get().tasks.find((task: ScheduledTask) => task.id === id)?.environmentId) await readyForRoutine(id); // (#423) on its reserve model, or back, before it starts
   await taskClient(id).call("scheduledTasks.runNow", { id });
 }
 

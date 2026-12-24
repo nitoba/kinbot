@@ -539,11 +539,14 @@ export function createRoutineAuthors({
       usable();
       return state.alone[taskId] ?? null;
     },
-    /** It answers in this person's private chat: theirs alone from now on. Written down before it leaves the chat. */
-    keepAlone: async (taskId: string, personId: string): Promise<void> => {
+    /**
+     * It answers in this person's private chat: theirs alone from now on. Written down before it leaves the chat. With nobody named, it
+     * is whoever it runs for's, or nobody's but the server owner's.
+     */
+    keepAlone: async (taskId: string, personId: string | null): Promise<void> => {
       usable();
       if (state.alone[taskId]) return;
-      state.alone[taskId] = personId;
+      state.alone[taskId] = personId ?? state.tasks[taskId]?.author.personId ?? "";
       await save();
     },
     /** Whether only the server owner deletes it: theirs, or theirs before a person changed it. */

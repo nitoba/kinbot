@@ -51,8 +51,11 @@ export function createRoomRoutines({
   mainThread: (slug: string) => Promise<string | null>;
   /** Whether a routine runs for a person. Throws when it can't be told. */
   isPersons: (taskId: string) => boolean;
-  /** Writes down that a routine was of this person's private chat, before it leaves it (`routine-authors.mts`). */
-  keepAlone: (taskId: string, personId: string) => Promise<void>;
+  /**
+   * Writes down that a routine was of this person's private chat, before it leaves it (`routine-authors.mts`). Null: whose chat it was
+   * isn't known any more.
+   */
+  keepAlone: (taskId: string, personId: string | null) => Promise<void>;
   /** Whether a bot is on a machine that was taken out of Kinbot: nothing there can be asked any more. */
   unlinked?: (slug: string) => Promise<boolean>;
   nameOf?: (slug: string) => Promise<string>;
@@ -72,11 +75,11 @@ export function createRoomRoutines({
     /**
      * Moves out every routine bound to these conversations. Throws when one couldn't, with the others back where they were; the error
      * says why, in words for who asked. `left`: the conversations on a machine taken out of Kinbot, which stay there with theirs.
-     * `personal`: whose own the conversations are, so nothing of theirs goes to the bot's chat, whoever a routine is said to be of.
+     * `personal`: whose own the conversations are (true: a person's no longer known), so nothing of theirs goes to the bot's chat, whoever a routine is said to be of.
      */
     async moveOut(
       threads: readonly { threadId: string; slug: string }[],
-      { personal }: { personal?: string } = {},
+      { personal }: { personal?: string | boolean } = {},
     ): Promise<{ left: string[] }> {
       const moved: { slug: string; task: BoundTask }[] = [];
       const left: string[] = [];
@@ -91,7 +94,7 @@ export function createRoomRoutines({
               main && main !== threadId && !isPersons(task.id)
                 ? { threadId: main, threadMode: "continue" }
                 : { threadId: null, threadMode: "new_thread" };
-            if (personal) await keepAlone(task.id, personal);
+            if (personal) await keepAlone(task.id, personal === true ? null : personal);
             moved.push({ slug, task });
             await upsert(slug, routineSave(task, to));
           }

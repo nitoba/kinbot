@@ -1223,6 +1223,11 @@ test("a routine asked for in a private chat, or bound to one, is remembered as t
   world.chats.set("dm-rita", "rita");
   await authors.enforce();
   world.chats.clear();
+  // Left behind by a chat that is gone: whoever it runs for, or nobody.
+  await authors.changed("left", author);
+  await authors.keepAlone("left", null);
+  await authors.keepAlone("nobodys", null);
   const later = make();
+  assert.deepEqual([later.aloneOf("left"), later.aloneOf("nobodys")], ["rita", ""]);
   assert.deepEqual([later.aloneOf("made"), later.aloneOf("bound"), later.aloneOf("other")], ["rita", "rita", null]);
 });

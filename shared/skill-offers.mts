@@ -48,6 +48,15 @@ export type SkillOffer = {
   createdAt: string;
   expiresAt: string;
   decidedAt: string | null;
+  /** The owner asked for it in so many words, in a conversation of their own. */
+  asked?: boolean;
+  /** Another one the owner asked for took its place. */
+  replaced?: boolean;
+  /**
+   * Not a skill: a change to the bot's own instructions, every line of it. `text.title` is the bot's sentence on it, and `text.when` what it
+   * means. A bot others reach doesn't write them by itself (self-change-mcp.mts).
+   */
+  instructions?: { diff: { op: "-" | "+"; text: string }[] };
   /** Who learned it, and the change each can undo. */
   learned: { slug: string; name: string; changeId: string }[];
   /** Who was chosen and didn't get it, in plain words. */
@@ -113,6 +122,8 @@ const UNSEEN = new RegExp(
   ].join("|"),
   "u",
 );
+/** Whether there is anything in these words that nobody would see on the screen. */
+export const hasUnseen = (text: string) => hasHiddenCharacters(text) || UNSEEN.test(text);
 /**
  * What an agent does something with when it opens a skill, before any model reads it: Claude Code runs a command written as
  * !`command` or in a ```! block, and puts a file named with @ in the text. A skill made here is words only.
@@ -128,7 +139,7 @@ export function skillTextProblem(text: SkillText): SkillTextProblem | null {
   if (!text.steps.length || text.steps.length > OFFER_LIMITS.steps) return "steps";
   if (text.steps.some((step) => step.length > OFFER_LIMITS.step)) return "step";
   const all = [text.title, text.when, ...text.steps].join("\n");
-  if (hasHiddenCharacters(all) || UNSEEN.test(all)) return "hidden";
+  if (hasUnseen(all)) return "hidden";
   // Where a header ends is read in more than one way (skills-tree.mts): words that look like its fence are refused.
   if (all.includes("---")) return "fence";
   return RUNS.test(all) ? "runs" : AT.test(all) ? "at" : null;

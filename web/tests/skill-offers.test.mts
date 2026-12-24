@@ -76,6 +76,12 @@ test("the chat shows the offer the gateway made, and nothing for one it refused 
     entries([item(`{"offered":true,"offerId":"${ID}"}`)]).map((entry: any) => [entry.kind, entry.offerId]),
     [["skill-offer", ID]],
   );
+  const instructions = { toolName: "mcp__bot__self_change_instructions" };
+  assert.deepEqual(
+    entries([item(`{"changed":false,"waiting":true,"offerId":"${ID}"}`, instructions)]).map((entry: any) => entry.kind),
+    ["skill-offer"],
+    "a change that waits is its card, never a change that was made",
+  );
   assert.deepEqual(entries([item('{"offered":false,"note":"…"}')]), []);
   assert.equal(
     entries([item(`{"offerId":"${ID}"}`, { toolName: "mcp__other__skill_offer" })]).some(

@@ -44,6 +44,8 @@ export type ChangeSubject = {
 };
 
 export const CHANGE_LIMITS = Object.freeze({ summary: 120, detail: 200, text: 20_000, kept: 40, diffLines: 8 });
+/** Lines of each text a diff looks at. */
+export const DIFF_LINES = 600;
 const ID = /^chg_[a-f0-9]{16}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const FILE_LIMIT = 4 << 20;
@@ -68,8 +70,8 @@ export function shortDiff(
   after: string | null,
   limit: number = CHANGE_LIMITS.diffLines,
 ): { diff: DiffLine[]; more: number } {
-  const a = (before ?? "").split("\n").slice(0, 600);
-  const b = (after ?? "").split("\n").slice(0, 600);
+  const a = (before ?? "").split("\n").slice(0, DIFF_LINES);
+  const b = (after ?? "").split("\n").slice(0, DIFF_LINES);
   const rows = a.length + 1;
   const cols = b.length + 1;
   const table = new Uint16Array(rows * cols);

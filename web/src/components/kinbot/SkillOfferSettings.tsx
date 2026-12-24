@@ -22,7 +22,7 @@ export function SkillOfferSettings({ slug, botName }: { slug: string; botName: s
   useEffect(() => void loadSkillOffers(), []);
   if (!loaded) return null;
   const on = !off.includes(slug);
-  const mine = offers.filter((one) => one.bot.slug === slug);
+  const mine = offers.filter((one) => one.bot.slug === slug && !one.instructions);
   const waiting = mine.filter(isOpen);
   const declined = mine.filter((one) => one.state === "declined");
   const change = (next: boolean) => {

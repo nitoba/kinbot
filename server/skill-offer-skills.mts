@@ -74,6 +74,17 @@ export function createOfferSkills({
       onChange(slug);
       return change.id;
     },
+    async instructions(slug) {
+      return (await subjectOf(await found(slug), { kind: "instructions", target: "" }).read()) ?? "";
+    },
+    async instruct(slug, { before, after }, words) {
+      const bot = await found(slug);
+      const subject = subjectOf(bot, { kind: "instructions", target: "" });
+      if (((await subject.read()) ?? "") !== before) return null;
+      const change = await changes.apply(bot.slug, { kind: "instructions", target: "", ...words }, subject, after);
+      if (change) onChange(slug);
+      return change?.id ?? null;
+    },
     async undo(slug, changeId) {
       const bot = await botOf(slug);
       if (!bot) return true; // Gone, and its skill with it

@@ -45,11 +45,12 @@ export function useBotChats(bot: Bot, query = "") {
     for (const chat of [...(main ? [main] : []), ...open, ...archived]) {
       const shell = all[chat.threadId];
       const live = chatLive(shell, undefined, !!shell && quiet(shell as ThreadShell)); // a quiet pass is no news
+      const offer = offers.find((one) => isOpen(one) && one.place.threadId === chat.threadId);
       result[chat.threadId] =
         live.kind === "working" && isStuckSignal(stuck[chat.threadId])
           ? { ...live, stuck: true }
-          : offers.some((offer) => isOpen(offer) && offer.place.threadId === chat.threadId)
-            ? withOffer(live)
+          : offer
+            ? withOffer(live, offer.instructions !== undefined)
             : live;
     }
     return result;

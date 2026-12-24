@@ -93,6 +93,9 @@ export function teachOffer(
   const body: OfferAccept = { hash: offer.hash, mode, name, text, file: skillFile(name, text), bots, heard };
   return post(offer, "accept", body);
 }
+/** Yes to a change to the instructions, every line of it on the card; `heard`: it said there that other people may hear it. */
+export const acceptInstructions = (offer: SkillOffer, heard: boolean) =>
+  post(offer, "accept", { hash: offer.hash, heard: heard ? [offer.bot.slug] : [] });
 export const declineOffer = (offer: SkillOffer) => post(offer, "decline");
 export const reopenOffer = (offer: SkillOffer) => post(offer, "reopen");
 export const undoOffer = (offer: SkillOffer) => post(offer, "undo");
@@ -102,7 +105,18 @@ export const setOffers = async (slug: string, on: boolean) =>
     await apiRequest<OffersAnswer>("/api/skill-offers/settings", { method: "PUT", body: JSON.stringify({ slug, on }) }),
   );
 
-const ERRORS = new Set(["answered", "gone", "changed", "read-first", "name-taken", "remote", "stale", "bots", "heard"]);
+const ERRORS = new Set([
+  "answered",
+  "gone",
+  "changed",
+  "read-first",
+  "name-taken",
+  "remote",
+  "stale",
+  "bots",
+  "heard",
+  "instructions",
+]);
 const PROBLEMS = new Set(["title", "when", "steps", "step", "hidden", "runs", "at", "fence", "secret", "override"]);
 /** Why it didn't go through, in the person's words. */
 export function offerError(cause: unknown): string {
@@ -129,6 +143,7 @@ export function sourcesLine(offer: SkillOffer, here: string | null): string {
 
 /** "3 times this month", when every one of them was: the page's own clock and month. */
 export function askedLine(offer: SkillOffer, now = new Date()): string {
+  if (offer.asked) return t("offer.askedFor");
   const since = offer.since ? new Date(offer.since) : null;
   const month = since && since.getMonth() === now.getMonth() && since.getFullYear() === now.getFullYear();
   return t("offer.asked", { count: offer.times, month: month ? "yes" : "no" });

@@ -645,8 +645,12 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           if (entry) out.push(entry);
           break;
         }
-        if (fromBotServer(i) && name === "skill_offer") {
-          const offerId = /"offerId"\s*:\s*"([0-9a-f-]{36})"/.exec(outputText(i))?.[1];
+        // A change to the instructions that waits for the owner is an offer too (server/skill-offer-instructions.mts).
+        const offerId =
+          fromBotServer(i) && (name === "skill_offer" || name === "self_change_instructions")
+            ? /"offerId"\s*:\s*"([0-9a-f-]{36})"/.exec(outputText(i))?.[1]
+            : null;
+        if (offerId || (fromBotServer(i) && name === "skill_offer")) {
           if (offerId)
             out.push({
               kind: "skill-offer",

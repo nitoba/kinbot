@@ -127,3 +127,23 @@ test("what came from the bot's own diary is called that, not something nobody co
   assert.doesNotMatch(document.body.textContent!, /couldn't check|can't tell/);
   assert.ok(buttonNamed("Read the steps"));
 });
+
+test("a change to the instructions shows every line, and its yes says who the card said may hear it", async () => {
+  const diff = [
+    { op: "-", text: "Use the old list." },
+    ...Array.from({ length: 30 }, (_, n) => ({ op: "+", text: `Line ${n}` })),
+  ];
+  const change = {
+    ...offer,
+    text: { title: "Adjusted how I answer", when: "Shorter answers.", steps: [] },
+    instructions: { diff },
+  };
+  useSkillOffers.setState({ offers: [change], off: [], heard: ["atlas"], loaded: true });
+  await env.mount(h(SkillOfferCard, { offer: change, here: "t" }));
+  assert.match(document.body.textContent!, /May I change my instructions\?/);
+  assert.match(document.body.textContent!, /Whoever talks with Atlas may hear this/);
+  assert.equal(document.querySelectorAll(".chg-diff-lines li").length, 31, "none is left out");
+  await click(buttonNamed("Change"));
+  await settle();
+  assert.deepEqual(sent.find((one) => one.path.endsWith("/accept"))!.body, { hash: "h", heard: ["atlas"] });
+});

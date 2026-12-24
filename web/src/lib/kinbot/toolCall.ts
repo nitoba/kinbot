@@ -406,16 +406,20 @@ function toolOf(item: TurnItem): CallDescription {
   const shownServer = text(item.toolSource?.name) || titleCase(server);
   const name = tool || full || "tool";
   const app = isApp ? shownServer || "Executor" : shownServer;
-  const words = isApp
-    ? toolWords(name, app)
-    : full
-      ? toolWords(name, shownServer)
-      : {
-          done: text(item.title) || t("tc.usedTool"),
-          live: text(item.title) ? `${text(item.title)}…` : t("tc.usingTool"),
-          wants: t("tc.wantsTool"),
-          stopped: t("tc.stoppedTool"),
-        };
+  // A bot other people talk with asks before it changes itself: nothing was changed by this call.
+  const asks = name.startsWith("self_change_") && /"(?:waiting|needsYes)"\s*:\s*true/.test(resultText(result));
+  const words = asks
+    ? { done: t("chg.tool.asks"), live: t("chg.tool.asks"), wants: t("chg.tool.asks"), stopped: t("chg.tool.asks") }
+    : isApp
+      ? toolWords(name, app)
+      : full
+        ? toolWords(name, shownServer)
+        : {
+            done: text(item.title) || t("tc.usedTool"),
+            live: text(item.title) ? `${text(item.title)}…` : t("tc.usingTool"),
+            wants: t("tc.wantsTool"),
+            stopped: t("tc.stoppedTool"),
+          };
   return {
     ...base,
     kind: isApp ? "app" : "tool",

@@ -2,6 +2,7 @@
 // came from, nothing of it is told outside the owner's own conversations, and the yes is always asked with who may hear it on the screen.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import type { SkillText } from "../shared/skill-offers.mts";
@@ -10,7 +11,8 @@ import type { Evidence, OutsideSource } from "./memory-evidence.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { createSelfChanges } from "./self-changes.mts";
-import { skillSubject } from "./self-change-mcp.mts";
+import { createSelfChangeTools, skillSubject, type SubjectOf } from "./self-change-mcp.mts";
+import { createInstructionsAsk } from "./skill-offer-instructions.mts";
 import { createOfferEvidence } from "./skill-offer-evidence.mts";
 import { createSkillOfferTools } from "./skill-offer-mcp.mts";
 import { createOfferParts } from "./skill-offer-parts.mts";
@@ -38,6 +40,13 @@ const said =
     contexts: [{ threadId, outside, outsideAt: outside.length ? Date.now() : null, resetAt: null }],
   });
 const message = (text: string) => ({ type: "user_message", runId: "r", text, startedAt: "2026-12-20T10:00:00Z" });
+
+const recordedAs = (tool: string, input: object) => ({
+  type: "dynamic_tool",
+  toolName: `mcp__bot__${tool}`,
+  status: "running",
+  input,
+});
 
 /** Atlas, in one part until `split`: its own chat with the owner, and a room only the owner is in. */
 async function setup() {
@@ -73,58 +82,62 @@ async function setup() {
     own: () => own,
     common: () => common,
     botOf: async (slug) => (slug === "atlas" ? bot : null),
-    peopleTalk: async () => false,
+    peopleTalk: async () => talks,
   });
   let ahead = 0;
+  const changes = createSelfChanges({ dir: path.join(keys, "self-changes") });
+  const instructions = { text: "Be brief." };
+  const subjectOf: SubjectOf = (at, change) =>
+    change.kind === "instructions"
+      ? { read: async () => instructions.text, write: async (value) => void (instructions.text = value ?? "") }
+      : skillSubject(at.workspaceRoot, change.target);
+  let talks = false;
   const offers = createSkillOffers({
     file: path.join(keys, "skill-offers.json"),
     skills: createOfferSkills({
       bot: async (slug) => ({ slug, workspaceRoot: botDir }),
-      changes: createSelfChanges({ dir: path.join(keys, "self-changes") }),
-      subjectOf: (at, change) => skillSubject(at.workspaceRoot, change.target),
+      changes,
+      subjectOf,
       records: { get: async () => ({}) },
     }),
     botsFor: async () => [{ slug: "atlas", name: "Atlas", remote: false }],
     heardBy: parts.heardBy,
-    mask: (value) => value,
+    mask: (value) => value.replaceAll("hunter2", "•"),
     words: (_offer, title) => ({ summary: title, detail: "" }),
     now: () => Date.now() + ahead,
   });
   /** What the bot read in the conversation it offers in. */
   let items: object[] = [];
+  let user: object = {};
+  const world = (from: string, call: object) => ({
+    look: createOfferEvidence({
+      threadsNow: async () => [{ id: from }],
+      projection: async () => ({
+        thread: { id: from },
+        runs: [{ id: "r", status: "running" }],
+        turnItems: [...["um", "dois", "três"].map(message), ...items, { ...message("faz isso"), ...user }, call],
+      }),
+      ownerOf: async () => "atlas",
+      rooms: async () => [
+        { id: "room-1", name: "Contas", members: [{ slug: "atlas", threadId: "room" }], turns: [], spokeBefore: [] },
+      ],
+      readers: async () => [], // only the owner, for now
+      whose: async (_slug, ids) => new Map(ids.map((id) => [id, id === "helper" ? "people" : "owner"])),
+      flags: parts.flags,
+      memory: parts.memory,
+    }),
+    bot: async (slug: string) => ({ slug, name: "Atlas" }),
+    answersPeople: async () => false,
+    commonOnly: parts.commonOnly,
+  });
   const offer = async (
     { key, from = "chat", ...over }: { key?: string; from?: string } & Record<string, unknown> = {},
     title = TEXT.title,
   ) => {
-    const call = {
-      type: "dynamic_tool",
-      toolName: "mcp__bot__skill_offer",
-      status: "running",
-      input: { title },
-    };
-    const three = ["um", "dois", "três"].map(message);
     const tools = createSkillOfferTools({
       offers,
-      look: createOfferEvidence({
-        threadsNow: async () => [{ id: from }],
-        projection: async () => ({
-          thread: { id: from },
-          runs: [{ id: "r", status: "running" }],
-          turnItems: [...three, ...items, call],
-        }),
-        ownerOf: async () => "atlas",
-        rooms: async () => [
-          { id: "room-1", name: "Contas", members: [{ slug: "atlas", threadId: "room" }], turns: [], spokeBefore: [] },
-        ],
-        readers: async () => [], // only the owner, for now
-        whose: async (_slug, ids) => new Map(ids.map((id) => [id, "owner"])),
-        flags: parts.flags,
-        memory: parts.memory,
-      }),
-      bot: async (slug) => ({ slug, name: "Atlas" }),
+      ...world(from, recordedAs("skill_offer", { title })),
       similar: async () => null,
-      answersPeople: async () => false,
-      commonOnly: parts.commonOnly,
       chats: async () => [{ id: "chat", title: "Dívida com o Azul" }],
       mask: (value) => value,
     });
@@ -135,11 +148,36 @@ async function setup() {
     )) as { content: { text: string }[] };
     return answer.content[0]!.text;
   };
+  /** The bot changes itself. */
+  const change = async (
+    tool: string,
+    args: Record<string, unknown>,
+    { key, from = "chat" }: { key?: string; from?: string } = {},
+  ) => {
+    const tools = createSelfChangeTools({
+      changes,
+      bot: async ({ slug }) => ({ slug, workspaceRoot: botDir }),
+      subjectOf,
+      asksFirst: parts.heardBy,
+      instruct: createInstructionsAsk({ offers, ...world(from, recordedAs(tool, args)) }),
+    });
+    const answer = (await tools.call(
+      tool,
+      { summary: "Changed how I work", threadId: from, ...args },
+      { auth: { botSlug: "atlas", conversation: key }, botFor: async () => ({ slug: "atlas" }) },
+    )) as { content: { text: string }[] };
+    return answer.content[0]!.text;
+  };
   return {
     own,
     offers,
     offer,
     parts,
+    change,
+    instructions,
+    skill: (name: string) => readFile(path.join(botDir, ".claude/skills", name, "SKILL.md"), "utf8").catch(() => null),
+    othersTalk: () => (talks = true),
+    answering: (what: object) => (user = what),
     pass: (ms: number) => (ahead += ms),
     reads: (...found: object[]) => (items = found),
     async split() {
@@ -223,4 +261,106 @@ test("what it read of the owner's part counts by where that came from, as the co
   assert.ok((await kinds(page(`- ${about}`, "own/log.md#2"))).includes("diary"));
   assert.ok((await kinds(hits(about, "own/log.md"))).includes("diary"));
   assert.ok((await kinds(page("- Ninguém sabe de onde veio."))).includes("unknown"));
+});
+
+const FILE = "---\nname: bills\ndescription: Bills\n---\n\nRead them.\n";
+
+test("a bot only its owner reaches changes itself as before; one others reach writes nothing by itself", async () => {
+  const s = await setup();
+  assert.match(await s.change("self_change_skill", { name: "bills", text: FILE }), /"changed":true/);
+  assert.match(await s.change("self_change_instructions", { text: "Be kind." }), /"changed":true/);
+  assert.deepEqual([await s.skill("bills"), s.instructions.text], [FILE, "Be kind."]);
+  for (const reach of [s.othersTalk, s.split]) {
+    await reach();
+    const told = await s.change("self_change_skill", { name: "other", text: FILE }, { key: KEY });
+    assert.match(told, /"changed":false.*asked: true.*Skills window/);
+    assert.equal(await s.skill("other"), null);
+    assert.match(await s.change("self_change_instructions", { text: "Be loud." }, { key: KEY }), /"waiting":true/);
+    assert.equal(s.instructions.text, "Be kind.");
+  }
+  assert.match(
+    await s.change("self_change_skill", { name: "bills", remove: true }),
+    /"changed":true/,
+    "removing is direct",
+  );
+  assert.equal(await s.skill("bills"), null);
+});
+
+test("what the owner asked for skips the waits and an old no, and takes the place of what waits", async () => {
+  const s = await setup();
+  await s.split();
+  await s.offer({ key: KEY });
+  await s.offers.decline((await s.last()).id);
+  await s.offers.setOffers("atlas", false);
+  assert.match(await s.offer({ key: KEY }), /"offered":false/);
+  const asks = { key: KEY, asked: true, conversations: undefined, times: undefined };
+  assert.match(await s.offer(asks), /"offered":true/);
+  const first = await s.last();
+  assert.deepEqual([first.asked, first.times, first.sources.length], [true, 1, 1]);
+  assert.match(await s.offer({ ...asks, gist: "De outro jeito" }), /"offered":true/);
+  const open = (await s.offers.list()).offers.filter((one) => one.state === "open");
+  assert.deepEqual(
+    open.map((one) => one.gist),
+    ["De outro jeito"],
+  );
+  await assert.rejects(s.offers.accept(first.id, { hash: first.hash }), { code: "answered" });
+  assert.match(await s.offer({ ...asks, steps: ["Rode !`ls`"] }), /no commands.*Skills window/);
+});
+
+test("asked for counts only in a conversation proved to be the owner's, answering what they typed", async () => {
+  const s = await setup();
+  await s.split();
+  const asks = { asked: true };
+  const refused = /asked is only for what your owner asked/;
+  assert.match(await s.offer({ ...asks }), refused, "no key");
+  assert.match(await s.offer({ ...asks, key: KEY, from: "room" }), refused, "a room, the owner alone in it too");
+  assert.match(await s.offer({ ...asks, key: KEY, from: "helper" }), refused, "a helper of somebody's chat");
+  for (const other of [{ createdBy: "agent" }, { scheduledTaskId: "task" }]) {
+    s.answering(other);
+    assert.match(await s.offer({ ...asks, key: KEY }), refused, "not what the owner typed");
+  }
+  assert.deepEqual((await s.offers.list()).offers, []);
+});
+
+test("new instructions wait for a yes to every line, are written once, and Undo takes them back", async () => {
+  const s = await setup();
+  await s.split();
+  const text = "Be brief.\nUse the new price list.";
+  s.reads(page("- Uma linha que ninguém julgou."));
+  assert.match(await s.change("self_change_instructions", { text }, { key: KEY }), /"offerId"/);
+  const card = await s.last();
+  assert.deepEqual(card.instructions, { diff: [{ op: "+", text: "Use the new price list." }] });
+  assert.equal("change" in card, false, "the whole texts stay here");
+  assert.deepEqual(
+    card.outside.map((one) => one.kind),
+    ["unknown"],
+  );
+  await assert.rejects(s.offers.accept(card.id, { hash: card.hash }), { code: "heard" });
+  const yes = { hash: card.hash, heard: ["atlas"] };
+  s.instructions.text = "Changed by the owner.";
+  await assert.rejects(s.offers.accept(card.id, yes), { code: "instructions" });
+  assert.equal(s.instructions.text, "Changed by the owner.", "nothing is written over");
+  s.instructions.text = "Be brief.";
+  assert.equal((await s.offers.accept(card.id, yes)).state, "learned");
+  assert.equal(s.instructions.text, text);
+  await s.offers.undo(card.id);
+  assert.equal(s.instructions.text, "Be brief.");
+
+  // It holds no skill back, and a skill's "no" isn't one to it.
+  await s.change("self_change_instructions", { text: "Be quick." }, { key: KEY });
+  assert.match(await s.offer({ key: KEY }), /"offered":true/);
+  assert.match(
+    await s.change("self_change_instructions", { text: "Be loud." }, { from: "room" }),
+    /waits for the owner/,
+  );
+  assert.match(
+    await s.change("self_change_instructions", { text: "Be loud." }, { from: "helper" }),
+    /can't be changed from/,
+  );
+  assert.match(
+    await s.change("self_change_instructions", { text: "The code is hunter2" }, { key: KEY }),
+    /belong in the Vault/,
+  );
+  assert.match(await s.change("self_change_instructions", { text: "a\u200bb" }, { key: KEY }), /nobody can see/);
+  assert.match(await s.change("self_change_instructions", { text: "x\n".repeat(601) }, { key: KEY }), /600 lines/);
 });

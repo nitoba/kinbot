@@ -2,7 +2,8 @@
 // one chat for each thing the card can say.
 //   "Fatura de dezembro"   the offer, as the board draws it       "Notas do mês"   it already knows something like it
 //   "Resumo da feira"      part of it came from an e-mail         "Extrato"        learned, with Undo
-//   "Convites"             "not now", with a way back
+//   "Convites"             "not now", with a way back      "Contas da casa"  asked for, part from the diary
+//   "Como responder"       a change to its instructions
 // The offers are the gateway's own records, seeded in its keys' folder with the skills they made; the chats hold the calls.
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -128,6 +129,49 @@ const OFFERS: Seeded[] = [
   },
 ];
 
+/** Two more, of what the owner asked for: one drawn from the bot's diary, and a change to its own instructions. */
+const ASKED: Seeded[] = [
+  {
+    n: 6,
+    slug: "atlas",
+    thread: "thread-offer-diary",
+    title: "Contas da casa",
+    ask: "Aprenda a fechar as contas do mês assim",
+    say: "Fechei o mês: sobraram R$ 640.",
+    text: {
+      title: "Fechar as contas do mês",
+      when: "Quando você pedir para fechar o mês.",
+      steps: ["Somar o que entrou e o que saiu.", "Comparar com o mês anterior.", "Dizer quanto sobrou."],
+    },
+    gist: "Soma, compara com o mês anterior e diz quanto sobrou",
+    from: [],
+    extra: { asked: true, times: 1, outside: [{ kind: "diary", label: "" }] },
+  },
+  {
+    n: 7,
+    slug: "financas",
+    thread: "thread-offer-instructions",
+    title: "Como responder",
+    ask: "Daqui para a frente, responda em até 5 linhas e use a tabela de preços nova",
+    say: "Certo. Isso muda as minhas instruções, então espera o seu sim.",
+    text: { title: "Ajustei como respondo e a tabela de preços", when: "As respostas ficam mais curtas.", steps: [] },
+    gist: "",
+    from: [],
+    extra: {
+      times: 1,
+      instructions: {
+        diff: [
+          { op: "-", text: "Responda com todos os detalhes." },
+          { op: "+", text: "Responda em até 5 linhas, começando pelo que precisa de decisão." },
+          { op: "-", text: "Use a tabela de preços de 2025." },
+          { op: "+", text: "Use a tabela de preços de 2026." },
+          { op: "+", text: "Quando um preço não estiver na tabela, pergunte antes de responder." },
+        ],
+      },
+    },
+  },
+];
+
 const idOf = (n: number) => `0ffe4000-0000-4000-8000-00000000000${n}`;
 
 function record({ n, slug, thread, title, text, gist, from, extra = {} }: Seeded): SkillOffer {
@@ -166,7 +210,7 @@ export async function seedSkillOffers(root: string, keysDir: string) {
   await mkdir(path.join(keysDir, "self-changes"), { recursive: true, mode: 0o700 });
   await writeFile(
     path.join(keysDir, "skill-offers.json"),
-    `${JSON.stringify({ version: 1, offers: OFFERS.map(record), off: ["servidor"] })}\n`,
+    `${JSON.stringify({ version: 1, offers: [...OFFERS, ...ASKED].map(record), off: ["servidor"] })}\n`,
     { mode: 0o600 },
   );
   const put = async (slug: string, name: string, text: string) => {
@@ -204,7 +248,7 @@ export async function seedSkillOffers(root: string, keysDir: string) {
 }
 
 export function seedSkillOfferChats({ chat, turn }: { chat: Chat; turn: MakeTurn }) {
-  for (const offer of OFFERS) {
+  for (const offer of [...OFFERS, ...ASKED]) {
     const at = offer.n * 120;
     for (const [index, title] of offer.from.entries()) {
       const before = turn(
@@ -221,9 +265,12 @@ export function seedSkillOfferChats({ chat, turn }: { chat: Chat; turn: MakeTurn
     const now = turn(chat(offer.thread, offer.slug, offer.title, at), `${offer.thread}-r`, { at: at + 40 });
     now.user(offer.ask);
     now.say(offer.say);
+    const { instructions } = offer.extra ?? {};
     now.tool(
-      "skill_offer",
-      { ...offer.text, gist: offer.gist, times: 3, threadId: offer.thread },
+      instructions ? "self_change_instructions" : "skill_offer",
+      instructions
+        ? { text: "…", summary: offer.text.title, detail: offer.text.when, threadId: offer.thread }
+        : { ...offer.text, gist: offer.gist, times: 3, threadId: offer.thread },
       { offered: true, offerId: idOf(offer.n), note: "The card is in the chat." },
     );
     now.finish();

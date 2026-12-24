@@ -517,6 +517,7 @@ import { createSkillOffers } from "./skill-offers.mts"; // (section 51) A bot of
 import { createOfferEvidence, ownChats } from "./skill-offer-evidence.mts";
 import { createOfferSkills } from "./skill-offer-skills.mts";
 import { createSkillOfferTools } from "./skill-offer-mcp.mts";
+import { createInstructionsAsk } from "./skill-offer-instructions.mts";
 import { createOfferParts } from "./skill-offer-parts.mts";
 import { createSkillOfferRoutes } from "./routes/skill-offers.mts";
 import { createSkillsRunner } from "./skills-runner.mts"; // (#120) The skills store
@@ -4860,6 +4861,8 @@ const selfChangeTools = createSelfChangeTools({
   subjectOf: selfChangeSubject,
   onChange: selfChangeUpdated,
   log: (line) => console.log(line),
+  asksFirst: (slug) => offerParts.heardBy(slug),
+  instruct: (slug, wanted, auth) => askInstructions(slug, wanted, auth),
 });
 const dashboardToolSet = createDashboardTools({ dashboard, log: (line) => console.log(line) });
 const dashboardTools: typeof dashboardToolSet = {
@@ -4893,7 +4896,7 @@ const offerSkills = createOfferSkills({
 });
 const offerPush = (offer: SkillOffer, kind: "waiting" | "resolved") => {
   const payload = {
-    title: tr("offer.push.title", { bot: offer.bot.name }),
+    title: tr(offer.instructions ? "offer.push.instructions" : "offer.push.title", { bot: offer.bot.name }),
     body: kind === "waiting" ? masker.maskNotice(offer.text.title) : "",
     url: "/?page=needs",
     tag: `skill-offer:${offer.id}`,
@@ -4939,24 +4942,29 @@ const skillOffers = createSkillOffers({
   onSettled: (offer) => offerPush(offer, "resolved"),
   log: (line) => console.log(line),
 });
+const offerLook = createOfferEvidence({
+  threadsNow: botThreadsNow,
+  projection: async (threadId) =>
+    (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+  ownerOf: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
+  rooms: () => threadRooms(),
+  readers: async (room) => (onlyOwner() ? [] : roomReaders(room)),
+  whose: whoseConversations,
+  flags: offerParts.flags,
+  memory: offerParts.memory,
+  botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null,
+});
+const offerAsks = {
+  look: offerLook,
+  bot: async (slug: string) => ((await changingBot(slug)) ? { slug, name: (await getBot(slug))?.name ?? slug } : null),
+  answersPeople: async (auth: { botSlug: string }) => peopleOf(await turnsOf(auth)).length > 0,
+  commonOnly: offerParts.commonOnly,
+};
+const askInstructions = createInstructionsAsk({ offers: skillOffers, ...offerAsks });
 const skillOfferTools = createSkillOfferTools({
   offers: skillOffers,
-  look: createOfferEvidence({
-    threadsNow: botThreadsNow,
-    projection: async (threadId) =>
-      (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
-    ownerOf: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
-    rooms: () => threadRooms(),
-    readers: async (room) => (onlyOwner() ? [] : roomReaders(room)),
-    whose: whoseConversations,
-    flags: offerParts.flags,
-    memory: offerParts.memory,
-    botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null,
-  }),
-  bot: async (slug) => ((await changingBot(slug)) ? { slug, name: (await getBot(slug))?.name ?? slug } : null),
+  ...offerAsks,
   similar: offerSkills.similar,
-  answersPeople: async (auth) => peopleOf(await turnsOf(auth)).length > 0,
-  commonOnly: offerParts.commonOnly,
   chats: async (slug) =>
     (
       await ownChats(slug, {

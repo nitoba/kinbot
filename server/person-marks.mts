@@ -81,6 +81,13 @@ export function createPersonMarks({
   const add = (what: string, word: Word) => {
     state.words[what] = [...(state.words[what] ?? []).filter(({ text }) => text !== word.text), word];
   };
+  /** Who wrote the words that are there now; null: the server's owner. */
+  const writer = (what: string, now: string): string | null => {
+    if (!flat(now)) return null;
+    if (!ready()) return SOMEBODY;
+    const marks = (state.words[what] ?? []).filter(({ text }) => text === flat(now));
+    return marks.find(({ by }) => by !== null)?.by ?? (state.lost && !marks.length ? SOMEBODY : null);
+  };
   /** The marks of saves that aren't over. */
   const saving = new Set<Word>();
   /** How many changes of each bot's level aren't over. */
@@ -93,16 +100,22 @@ export function createPersonMarks({
 
   /**
    * Saves words (`save`), `by` a person or, null, the server's owner. `current` reads what is saved now, null when it can't be told.
-   * `what`: `bot:<slug>:label`, `room:<id>:name`.
+   * `what`: `bot:<slug>:label`, `room:<id>:name`; `was`: the words there when the save was asked for. The same words again change
+   * nothing of whose they are, but a person's are marked all the same: somebody may write others before these land.
    */
   async function writing<T>(
-    words: readonly { what: string; text: string }[],
+    words: readonly { what: string; text: string; was: string }[],
     by: string | null,
     current: (what: string) => Promise<string | null>,
     work: () => Promise<T>,
   ): Promise<T> {
-    if (!words.length) return work();
-    const mine = words.map(({ what, text }) => ({ what, word: { text: flat(text), by } }));
+    const mine = words.flatMap(({ what, text, was }) => {
+      const whose = flat(text) === flat(was) ? writer(what, was) : by;
+      return flat(text) === flat(was) && (by === null || whose === null)
+        ? []
+        : [{ what, word: { text: flat(text), by: whose } }];
+    });
+    if (!mine.length) return work();
     if (by !== null) {
       if (!ready()) throw unable();
       for (const { what, word } of mine) {
@@ -208,13 +221,7 @@ export function createPersonMarks({
       add(what, { text: flat(text), by });
       await save();
     },
-    /** Who wrote the words that are there now; null: the server's owner. */
-    writer: (what: string, now: string): string | null => {
-      if (!flat(now)) return null;
-      if (!ready()) return SOMEBODY;
-      const marks = (state.words[what] ?? []).filter(({ text }) => text === flat(now));
-      return marks.find(({ by }) => by !== null)?.by ?? (state.lost && !marks.length ? SOMEBODY : null);
-    },
+    writer,
     /** The level the server's owner left the bot at, given the one it has now. */
     ownersLevel: (slug: string, now: Level): Level => {
       const mark = ready() ? known(slug, now) : null;

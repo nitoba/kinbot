@@ -1424,6 +1424,7 @@ export async function startFakeT3(
             type: payload.type,
             threadId: payload.threadId,
             ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}),
+            ...(payload.freshContext === true ? { freshContext: true, text: payload.text } : {}),
           });
         if (
           browserFx?.handle(tag, payload, {
@@ -1483,6 +1484,13 @@ export async function startFakeT3(
         }
         if (settingsDown && (tag === "server.getSettings" || tag === "tools.list"))
           return fail(ws, id, "T3 is not answering (fixture)."); // connectors
+        // Where T3 starts Claude from, for a test that has the bots isolated: read each time, since it is set once the home is made.
+        if (tag === "server.getSettings" && process.env.FIXTURE_CLAUDE_BINARY)
+          return exit(ws, id, {
+            providerInstances: {
+              claudeAgent: { driver: "claudeAgent", config: { binaryPath: process.env.FIXTURE_CLAUDE_BINARY } },
+            },
+          });
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);

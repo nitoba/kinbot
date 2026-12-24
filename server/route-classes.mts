@@ -539,6 +539,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [template("^/api/mcp/projects/${PROJECT}/effective$", { PROJECT }), "owner"],
   [template("^/api/mcp/projects/${PROJECT}/servers/${NAME}$", { PROJECT, NAME }), "owner"],
   [template("^/api/mcp/servers/${NAME}$", { NAME }), "owner"],
+  // The part of a bot's memory only the owner's own conversations hear: a person's request is answered as any path there isn't.
+  [/^\/api\/own-memory\/([^/]+)\/(sides|split|start)$/u, "owner"],
   [/^\/api\/plan-usage$/, "owner"],
   [/^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/, "owner"],
   [/^\/api\/providers(?:\/(events)|\/([^/]+)(?:\/(install|sign-in|sign-in\/code|sign-out|turn-on))?)?$/, "owner"],

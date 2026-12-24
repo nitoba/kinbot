@@ -150,6 +150,15 @@ export type EngineDeps = {
     /** `check` with what the person's running turn has used so far (T3's live figures): past a limit the run is stopped. */
     live?: (attribution: TurnAttribution, running: readonly LiveTurn[]) => Promise<SpendDecision>;
   };
+  /**
+   * The conversations of a member that hold what the room may not hear (a bot's memory from before it was split, own-memory.mts): the next
+   * message opens a new context in the same thread, with the room's history told again. `can`: whether T3 does that.
+   */
+  startsOver?: {
+    needs: (slug: string, threadId: string) => Promise<boolean>;
+    can: () => Promise<boolean>;
+    done: (slug: string, threadId: string) => Promise<void>;
+  };
 };
 
 type Projection = {
@@ -430,6 +439,7 @@ export function createRoomEngine({
   mayStart,
   guestBlockers,
   spend,
+  startsOver,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
@@ -712,6 +722,14 @@ export function createRoomEngine({
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
+        // Ending its session isn't enough: Claude reads back, when it resumes, all that a conversation ever loaded.
+        const over = (await startsOver?.needs(member.slug, member.threadId)) ?? false;
+        if (over) {
+          if (!(await startsOver!.can().catch(() => false)))
+            throw new Error("this conversation has to start over first: use Start over in the room's menu");
+          member.fresh = true;
+          member.lastTurnAt = null; // it is told what was said here again
+        }
         const messageId = randomUUID();
         part.messageId = messageId; // The room tools tell this member's run by it
         state.threads.set(member.slug, member.threadId);
@@ -756,6 +774,7 @@ export function createRoomEngine({
             await dispatchMessage();
           });
         } else await dispatchMessage();
+        if (over) await startsOver!.done(member.slug, member.threadId).catch(() => {}); // or it starts over once more
         // Accepted: the flag is spent, so a later message continues this new session.
         if (member.fresh === true) {
           member.fresh = false;

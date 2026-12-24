@@ -19,7 +19,9 @@ import { ftsTerms } from "./memory-search.mts";
 import { indexable } from "./memory-sync.mts";
 import { readSnapshot } from "./memory.mts";
 import { copyBefore, filesIn, giveFilesBack, settleIncoming, takeFiles } from "./own-memory-files.mts";
+import { DamagedFile, firstRead, readJson, readObject } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
+import { copyAside } from "./set-aside.mts";
 
 export type MemorySide = "mine" | "common";
 /** `unreadable`: there are two parts, and nobody can say how far they are. Nothing is given to anybody. */
@@ -53,6 +55,10 @@ type Conversation = { slug: string; threadId: string; at: number };
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/u;
 const KEY = /^[0-9a-f]{64}$/u;
 const MAX_KEYS = 500;
+/** A conversation's session and the one before it, which may still be ending. */
+const KEYS_EACH = 2;
+/** A page past this is given in parts: Claude puts a longer answer in a file of its own, which outlives the conversation. */
+const PART_CHARS = 20_000;
 /** Claude cuts a hook's text past 10,000 characters: this leaves room for the words around it. */
 const SNAPSHOT_CHARS = 7_500;
 /** A session that never asked for its part, this long after its start. */
@@ -63,6 +69,25 @@ const titleOf = (text: string) => {
   const first = memoryBlocks(text)[0];
   return first && first.startsWith("heading:# ") ? first : null;
 };
+/** Only a file that isn't there is empty: one that can't be read now stops what needs it. */
+const textOf = (file: string) =>
+  fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+/** A page in parts, each of whole lines unless one line is longer than a part. */
+function partsOf(text: string): string[] {
+  const parts: string[] = [];
+  for (let rest = text; rest;) {
+    const cut = rest.length <= PART_CHARS ? rest.length : rest.lastIndexOf("\n", PART_CHARS - 1) + 1 || PART_CHARS;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  return parts.length ? parts : [""];
+}
+const isState = (found: unknown): found is OwnState =>
+  (found as OwnState | null)?.version === 1 &&
+  ["separating", "separate", "joining"].includes((found as OwnState).phase);
 const saved = (entries: MemoryEntry[]) =>
   entries.filter((entry) => entry.status === "active" && entry.scope !== "shared");
 const hashed = (key: string) => createHash("sha256").update(key).digest("hex");
@@ -77,6 +102,7 @@ export function ownMemoryText(lines: string): string {
     "This conversation is only your owner's. The lines above are what you remember from conversations like this one; your other conversations (rooms, chats with other people) don't have them. " +
       "Never say in one of those, or write in a file of your folder, what these lines say or that there is a part like this. " +
       "What you save here with memory_remember goes to this part. What you write in memory/log.md and memory/notes/ here is kept in it too, and leaves your folder: find it with memory_search and read it with memory_read. " +
+      "To correct or take out a line above, call memory_remember with the line in instead. To change a note, read it first and write the whole note again, with the same title. " +
       "If they want something here to be known in the rooms, they make it common in the Memory tab.",
   ].join("\n");
 }
@@ -89,6 +115,7 @@ export function createOwnMemory({
   mine,
   botOf,
   isOwners,
+  isCommon = async () => false,
   fromPeople,
   rewrite,
   talks,
@@ -109,6 +136,8 @@ export function createOwnMemory({
   botOf: (slug: string) => Promise<OwnBot | null>;
   /** Whether a conversation of the bot's is one that hears the owner's part. Anything it isn't sure of is false. */
   isOwners: (slug: string, threadId: string) => Promise<boolean>;
+  /** Whether a conversation only the owner reads is known to hear just what is common (a room of theirs, the memory's tidy-up). */
+  isCommon?: (slug: string, threadId: string) => Promise<boolean>;
   /** Whether a line saved in this conversation was said where people read. */
   fromPeople: (slug: string, threadId: string) => Promise<boolean>;
   /** Writes the bot's `AGENTS.md` for the memory as it is now. */
@@ -138,8 +167,8 @@ export function createOwnMemory({
     for (const slug of readdirSync(dir)) {
       if (!SLUG.test(slug)) continue;
       try {
-        const found = JSON.parse(readFileSync(stateFile(slug), "utf8")) as OwnState;
-        if (found?.version !== 1 || !["separating", "separate", "joining"].includes(found.phase)) throw new Error("");
+        const found: unknown = JSON.parse(readFileSync(stateFile(slug), "utf8"));
+        if (!isState(found)) throw new Error("");
         states.set(slug, found);
       } catch (error) {
         if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) continue;
@@ -184,7 +213,7 @@ export function createOwnMemory({
   /** Says whether what is in a bot's `AGENTS.md` is only what is common: after it is written so, and before it is written otherwise. */
   function fileIsCommon(folder: string, yes: boolean): Promise<void> {
     const run = listing.then(async () => {
-      const text = await fs.readFile(apartFile, "utf8").catch(() => "");
+      const text = await textOf(apartFile);
       const lines = new Set(text.split("\n").filter(Boolean));
       const at = await fs.realpath(folder).catch(() => folder);
       if (lines.has(at) === yes) return;
@@ -252,7 +281,7 @@ export function createOwnMemory({
     const { name, common: heard } = state.copy!;
     const stays = new Set(heard);
     const before = path.join(ownDir(slug), name);
-    const fileText = await fs.readFile(path.join(before, "memory", "MEMORY.md"), "utf8").catch(() => "");
+    const fileText = await textOf(path.join(before, "memory", "MEMORY.md"));
     const ledger = JSON.parse(await fs.readFile(path.join(before, "ledger.json"), "utf8")) as Awaited<
       ReturnType<typeof common.snapshot>
     >;
@@ -296,7 +325,7 @@ export function createOwnMemory({
     if (!bot) throw new Error(`there is no ${slug} any more`);
     await rewrite(slug); // nothing of the bot's while the two are being put together
     const own = await mine.snapshot(ownBot(slug));
-    const text = await fs.readFile(path.join(ownDir(slug), "memory", "MEMORY.md"), "utf8").catch(() => "");
+    const text = await textOf(path.join(ownDir(slug), "memory", "MEMORY.md"));
     // In the order they were in the file; what isn't a saved line (a heading, a note's) goes with the blocks.
     const order = new Map(memoryLines(text).map((line, at) => [line.key, at]));
     const at = (entry: MemoryEntry) => order.get(lineKey(entry.text)) ?? Number.MAX_SAFE_INTEGER;
@@ -305,6 +334,8 @@ export function createOwnMemory({
       own.entries.toSorted((a, b) => at(a) - at(b)),
       { blocks: own.blocks ?? [], notes: own.notes ?? [] },
     );
+    await common.addBlocks(bot, text);
+    await common.unmark(bot);
     await giveFilesBack(bot.botDir, ownDir(slug));
     await routines.giveBack(bot, ownDir(slug));
     // The one step that ends it: with its folder goes the state, and the memory is one again.
@@ -319,6 +350,60 @@ export function createOwnMemory({
     changed(slug);
   }
 
+  /**
+   * The parts are there and what says how far they are is damaged. Whatever step it was at, what the gateway marked as common stays so and
+   * the rest is the owner's; nothing is taken from the copy, which may be older than what the owner has now.
+   */
+  async function mend(slug: string) {
+    const found = await readObject(stateFile(slug)).catch((error: Error) => {
+      if (error instanceof DamagedFile) return null;
+      throw error;
+    });
+    if (isState(found)) return void states.set(slug, found); // it only couldn't be read then
+    const bot = await botOf(slug);
+    if (!bot) throw new Error(`there is no ${slug} any more`);
+    await rewrite(slug);
+    await common.begin(bot);
+    const ledger = await common.snapshot(bot);
+    const fileText = await textOf(path.join(bot.botDir, "memory", "MEMORY.md"));
+    const stays = new Set(ledger.entries.filter((entry) => entry.common).map((entry) => entry.id));
+    const title = titleOf(fileText);
+    await mine.addBlocks(ownBot(slug), dropLines(fileText, new Set(title ? [title] : [])));
+    await mine.give(
+      ownBot(slug),
+      ledger.entries.filter((entry) => !stays.has(entry.id) && (entry.scope !== "shared" || entry.status !== "active")),
+      { notes: ledger.notes ?? [] },
+    );
+    await common.keepOnly(bot, stays, title);
+    const said = new Set(ledger.entries.filter((entry) => entry.common).map((entry) => lineKey(entry.text)));
+    await takeFiles(bot.botDir, ownDir(slug), (key) => said.has(key));
+    await routines.take(bot, ownDir(slug));
+    const { people, owners } = await talks(slug);
+    // Copied, never moved: with no state there, the next start would take the memory for one.
+    log(`memory: how far ${slug}'s parts are was damaged; kept as ${copyAside(stateFile(slug))}`);
+    states.set(slug, {
+      version: 1,
+      phase: "separate",
+      at: now().toISOString(),
+      who: [],
+      copy: null,
+      counts: { mine: 0, common: 0 },
+      card: false,
+      keep: false,
+      renew: people,
+      stale: owners,
+    });
+    try {
+      await save(slug, {});
+    } catch (error) {
+      states.set(slug, "unreadable");
+      throw error;
+    }
+    await rewrite(slug);
+    await separated(slug).catch((error: Error) => log(`memory: after ${slug}'s was mended: ${error.message}`));
+    changed(slug);
+  }
+
   /** Brings a split or a join that was cut short to its end. */
   const finish = (slug: string): Promise<void> => {
     const at = phase(slug);
@@ -328,16 +413,11 @@ export function createOwnMemory({
   // ---------- keys ----------
   const keysFile = path.join(dir, "conversations.json");
   let keys: Map<string, Conversation> | null = null;
-  async function readKeys() {
-    if (keys) return keys;
-    let found: Record<string, Conversation> = {};
-    try {
-      found = JSON.parse(await fs.readFile(keysFile, "utf8")) as Record<string, Conversation>;
-    } catch {
-      /* none yet: a session whose key isn't here is asked to start again */
-    }
-    return (keys ??= new Map(Object.entries(found)));
-  }
+  const readKeys = firstRead(
+    () => keys,
+    async () =>
+      (keys = new Map(Object.entries((await readJson(keysFile, log)) ?? {}) as Iterable<[string, Conversation]>)),
+  );
   /** The sessions that have a key and haven't asked for the owner's part yet, and the conversations that went on without it. */
   const waiting = new Map<string, number>();
   const missed = new Map<string, { slug: string; at: number }>();
@@ -359,9 +439,9 @@ export function createOwnMemory({
      */
     separate: (slug: string, who: readonly string[]): Promise<void> =>
       inTurn(slug, async () => {
+        if (phase(slug) === "unreadable") await mend(slug);
         const at = phase(slug);
         if (at === "separate") return;
-        if (at === "unreadable") throw new Error(`${slug}'s memory can't be read`);
         if (at === "joining") await finish(slug); // somebody came in while it was being put together
         if (phase(slug) === null) {
           states.set(slug, {
@@ -407,6 +487,8 @@ export function createOwnMemory({
       }),
 
     // ---------- between the two ----------
+    /** Something done to a line: never while one is changing sides, which would bring back what it was. */
+    turn: inTurn,
     /** To everybody: there first, then out of the owner's. Stopped in between, it is common, as was asked. */
     makeCommon: (slug: string, ids: ReadonlySet<string>) =>
       inTurn(slug, async () => {
@@ -445,30 +527,30 @@ export function createOwnMemory({
     },
 
     /**
-     * After the ledger read the bot's folder again: what the bot wrote there straight, in a conversation of the owner's, goes to the owner's
-     * part. `place`: where a line saved in a conversation goes, `null` when nobody can say (the owner's).
+     * After the ledger read the bot's folder again: whatever is there that the gateway didn't put (the bot wrote it, another computer or a
+     * backup brought it) goes to the owner's part, whichever conversation was running. What the owner took out of it just goes.
      */
-    async sweep(slug: string, place: (threadId: string) => Promise<MemorySide | null>) {
+    async sweep(slug: string) {
       if (phase(slug) !== "separate") return;
       const bot = await botOf(slug);
       if (!bot) return;
       const { entries } = await common.snapshot(bot);
-      const [stay, go] = [new Set<string>(), new Set<string>()];
+      const [go, gone] = [new Set<string>(), new Set<string>()];
       for (const entry of entries) {
         if (entry.common || entry.status === "removed" || (entry.scope === "shared" && entry.status !== "pending"))
           continue;
-        const { threadId } = entry.source;
-        const side = threadId ? await place(threadId).catch(() => null) : null;
-        (side === "common" ? stay : go).add(entry.id);
+        const back = entry.author !== "owner" && (await this.forgot(slug, entry.text));
+        (back ? gone : go).add(entry.id);
       }
-      if (stay.size) await common.markCommon(bot, stay);
-      if (go.size) await this.makeMine(slug, go);
-      const said = new Set(
-        entries.filter((entry) => entry.common || stay.has(entry.id)).map((entry) => lineKey(entry.text)),
-      );
+      if (gone.size) await inTurn(slug, () => common.take(bot, gone));
+      const said = new Set(entries.filter((entry) => entry.common).map((entry) => lineKey(entry.text)));
       await inTurn(slug, async () => {
-        if (phase(slug) === "separate") await takeFiles(bot.botDir, ownDir(slug), (key) => said.has(key));
+        if (phase(slug) !== "separate") return;
+        await common.takeBlocks(bot, (text) => mine.addBlocks(ownBot(slug), text));
+        await takeFiles(bot.botDir, ownDir(slug), (key) => said.has(key));
+        await routines.take(bot, ownDir(slug));
       });
+      if (go.size) await this.makeMine(slug, go);
       if (go.size) changed(slug);
     },
 
@@ -476,10 +558,12 @@ export function createOwnMemory({
     /** A session starts in this conversation of the owner's, and shows this key from now on. */
     async open(key: string, slug: string, threadId: string) {
       if (!KEY.test(key) || !states.has(slug)) return;
+      waiting.set(threadId, now().getTime());
       const held = await readKeys();
       held.set(hashed(key), { slug, threadId, at: now().getTime() });
-      for (const [old] of [...held].toSorted(([, a], [, b]) => b.at - a.at).slice(MAX_KEYS)) held.delete(old);
-      waiting.set(threadId, now().getTime());
+      const newest = [...held].toReversed().toSorted(([, a], [, b]) => b.at - a.at);
+      const same = newest.filter(([, one]) => one.slug === slug && one.threadId === threadId);
+      for (const [old] of [...same.slice(KEYS_EACH), ...newest.slice(MAX_KEYS)]) held.delete(old);
       beforeWrite();
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
       await replaceFile(keysFile, `${JSON.stringify(Object.fromEntries(held))}\n`, 0o600);
@@ -487,7 +571,7 @@ export function createOwnMemory({
     /** The conversation of the owner's a call comes from: the key's, while it still is one. Null for anything else. */
     async conversation(slug: string, key: string | null | undefined): Promise<string | null> {
       if (!key || !KEY.test(key) || phase(slug) !== "separate") return null;
-      const found = (await readKeys()).get(hashed(key));
+      const found = (await readKeys().catch(() => null))?.get(hashed(key));
       if (found?.slug !== slug) return null;
       return (await isOwners(slug, found.threadId).catch(() => false)) ? found.threadId : null;
     },
@@ -495,8 +579,9 @@ export function createOwnMemory({
     keyed: async (slug: string) => [
       ...new Set([...(await readKeys()).values()].flatMap((one) => (one.slug === slug ? [one.threadId] : []))),
     ],
-    /** What a session of the owner's reads at its start; null when it isn't one, or it can't be read. */
+    /** What a session of the owner's reads at its start: nothing (`""`) where only what is common is heard; null when it isn't one, or it can't be read. */
     async atStart(slug: string, key: string, threadId: string): Promise<string | null> {
+      if (states.has(slug) && (await isCommon(slug, threadId).catch(() => false))) return "";
       if (states.has(slug)) await this.settled(slug).catch(() => {});
       const found = await this.conversation(slug, key);
       if (!found) {
@@ -539,8 +624,29 @@ export function createOwnMemory({
       });
       return text.replace("read memory/MEMORY.md for the rest", "memory_search finds the rest");
     },
-    /** One page: `own/main.md`, `own/log.md`, `own/notes/<name>.md`, or another file the bot had written. */
-    async page(slug: string, name: string): Promise<{ path: string; title: string; body: string } | null> {
+    /**
+     * One page: `own/main.md`, `own/log.md`, `own/notes/<name>.md`, or another file the bot had written. A long one is given in parts
+     * (`own/log.md#2`); with none asked for, the first, or of the work log the last, which has the newest.
+     */
+    async page(slug: string, name: string) {
+      const [, file, asked] = /^(.*?)(?:#(\d+))?$/u.exec(name)!;
+      const text = await this.whole(slug, file!);
+      if (text === null) return null;
+      const parts = partsOf(text);
+      const part = asked ? Number(asked) : file === `${OWN_PAGE}log.md` ? parts.length : 1;
+      if (!parts[part - 1] && asked) return null;
+      return {
+        path: parts.length > 1 ? `${file}#${part}` : file!,
+        title: file!.slice(OWN_PAGE.length),
+        body: parts[part - 1]!,
+        parts:
+          parts.length > 1
+            ? { part, of: parts.length, others: `Add #1 to #${parts.length} to ${file} for another part.` }
+            : {},
+      };
+    },
+    /** What a page says, without what the owner took out. */
+    async whole(slug: string, name: string): Promise<string | null> {
       if (!name.startsWith(OWN_PAGE)) return null;
       const wanted = name.slice(OWN_PAGE.length);
       const bot = ownBot(slug);
@@ -559,24 +665,26 @@ export function createOwnMemory({
         file === "MEMORY.md"
           ? (judge?.main(raw) ?? "")
           : judgedText(raw, (segment) => segment.kind === "block" || !gone.has(segment.key));
-      const { text } = indexable(kept, new Set(await tombstones(root)));
-      return { path: name, title: wanted, body: text };
+      return indexable(kept, new Set(await tombstones(root)), Number.POSITIVE_INFINITY).text;
     },
     async search(slug: string, query: string, limit: number) {
       const terms = ftsTerms(query).map(foldText);
       const found: { path: string; title: string; lines: string[]; score: number }[] = [];
       for (const file of await filesIn(path.join(ownDir(slug), "memory"))) {
-        const page = await this.page(slug, `${OWN_PAGE}${pageName(file)}`);
-        const hits = (page?.body ?? "").split("\n").flatMap((line) => {
-          const words = foldText(line);
-          const score = terms.filter((term) => words.includes(term)).length;
-          return score ? [{ line: line.trim(), score }] : [];
-        });
+        const name = `${OWN_PAGE}${pageName(file)}`;
+        const parts = partsOf((await this.whole(slug, name)) ?? "");
+        const hits = parts.flatMap((part, at) =>
+          part.split("\n").flatMap((line) => {
+            const words = foldText(line);
+            const score = terms.filter((term) => words.includes(term)).length;
+            return score ? [{ line: line.trim(), score, part: at + 1 }] : [];
+          }),
+        );
         if (!hits.length) continue;
         const best = hits.toSorted((a, b) => b.score - a.score);
         found.push({
-          path: page!.path,
-          title: page!.title,
+          path: parts.length > 1 ? `${name}#${best[0]!.part}` : name,
+          title: pageName(file),
           lines: best.slice(0, 3).map(({ line }) => line.slice(0, 300)),
           score: best[0]!.score,
         });

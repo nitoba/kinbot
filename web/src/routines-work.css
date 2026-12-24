@@ -2025,3 +2025,28 @@ a.work-card:focus-visible {
     animation: none;
   }
 }
+
+/* (custom roles) What a run answered, folded under its line: somebody whose role manages routines has no conversation to open. */
+.run-answer {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.run-answer > summary {
+  width: fit-content;
+  color: var(--fg-muted);
+}
+.run-answer-body {
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  background: var(--rw-fill);
+  padding: 10px 14px;
+}
+.run-answer-body :is(ul, ol) {
+  padding-left: 18px;
+  list-style: revert;
+}
+@media (pointer: coarse) {
+  .run-answer.kin-disclosure > summary {
+    min-height: 44px;
+  }
+}

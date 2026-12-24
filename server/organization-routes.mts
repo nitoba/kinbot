@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
-import { logEvent } from "./action-log.mts";
+import { actorRef, logEvent } from "./action-log.mts";
+import { askedByPerson, gatePrincipalOf } from "./gate.mts";
 import { can, type Actor } from "./organizations.mts";
 import {
   OrganizationError,
@@ -14,8 +15,10 @@ import {
   type OrganizationsStore,
 } from "./organizations-store.mts";
 import { tr } from "./owner-language.mts";
+import { plainName } from "./person-words.mts";
 import { sanitizeSvg } from "./svg-logo.mts";
-import { createRouter, type SendFn } from "./routes/router.mts";
+import { ROLE_LOOK, ROLE_LOOK_LOGO } from "./role-route-classes.mts";
+import { createRouter, type RouteContext, type SendFn } from "./routes/router.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const ONE = /^\/api\/organizations\/(org_[a-f0-9]{12})$/;
@@ -67,9 +70,17 @@ export type Contents = {
   vaultItems?: ReadonlyArray<{ id: string }>;
 };
 
-/** (stage 4) The server owner's change to an organization, in its action log. */
-const note = (orgId: string, kind: "org.created" | "org.changed", field?: "name" | "color" | "logo") =>
-  logEvent({ orgId, actor: { personId: null, serverOwner: true }, kind, details: field ? { field } : {} });
+/** (stage 4) A change to an organization, in its action log: the server owner's, or of whoever's role changes how it looks. */
+const note = (
+  req: IncomingMessage,
+  orgId: string,
+  kind: "org.created" | "org.changed",
+  field?: "name" | "color" | "logo",
+) => {
+  const who = gatePrincipalOf(req);
+  const actor = who?.kind === "person" ? actorRef(who) : { personId: null, serverOwner: true };
+  logEvent({ orgId, actor, kind, details: field ? { field } : {} });
+};
 
 export function createOrganizationRoutes({
   store,
@@ -82,6 +93,7 @@ export function createOrganizationRoutes({
   logoDir,
   onChange,
   onDelete,
+  mayLook = () => true,
 }: {
   store: () => OrganizationsStore | null;
   /** Settles when the store that is being opened now (the gateway just started) is there, or won't be for a while. */
@@ -98,6 +110,11 @@ export function createOrganizationRoutes({
   logoDir?: string;
   /** Something about the organizations changed: other tabs and devices read them again. */
   onChange?: () => void;
+  /**
+   * (custom roles) Whether the one asking may still change how this organization looks: asked right before each change, as the body took
+   * a moment to arrive. The gatekeeper asked it first.
+   */
+  mayLook?: (req: IncomingMessage, id: string) => boolean;
   /** An organization was deleted: what is kept about it elsewhere (its connections, its Executor's file) goes too. */
   onDelete?: (id: string) => Promise<void>;
 }) {
@@ -150,7 +167,7 @@ export function createOrganizationRoutes({
       await beforeCreate?.();
       const made = organizations.create(body.name);
       if (body.color !== undefined) organizations.setColor(made.id, body.color);
-      note(made.id, "org.created");
+      note(req, made.id, "org.created");
       onChange?.();
       return send(res, 201, { organization: view(made, organizations) }, NO_STORE);
     } catch (error) {
@@ -158,15 +175,25 @@ export function createOrganizationRoutes({
     }
   });
 
-  router.patch(ONE, async ({ req, res, match }) => {
+  /** What a change answers: the organization, or, to somebody whose role changed it, that it was done (their session says the rest). */
+  const changed = (req: IncomingMessage, res: Parameters<SendFn>[0], organizations: OrganizationsStore, id: string) =>
+    send(
+      res,
+      200,
+      askedByPerson(req) ? { ok: true } : { organization: view(organizations.find(id)!, organizations) },
+      NO_STORE,
+    );
+  const restyle = async ({ req, res, match }: RouteContext) => {
     requireJson(req);
     const body = await readBody(req, 4096);
     const organizations = open(res);
     if (!organizations) return;
     const id = match![1];
     // An organization the asker doesn't reach is "not found", never "not yours".
-    if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }))
+    if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }) || !mayLook(req, id))
       return send(res, 404, { error: "Organization not found." });
+    if (askedByPerson(req) && body.name !== undefined && !plainName(body.name))
+      return send(res, 400, { error: "A name takes letters, numbers and simple punctuation.", code: "plain-name" });
     try {
       if (body.name === undefined && body.color === undefined)
         throw new OrganizationError("Give the organization a name.");
@@ -174,14 +201,19 @@ export function createOrganizationRoutes({
       if (body.color !== undefined) organizations.setColor(id, body.color);
       const renamed = body.name === undefined ? organizations.find(id) : organizations.rename(id, body.name);
       if (!renamed) throw new OrganizationError("Organization not found.", 404);
-      if (organizations.look(id).color !== before.color) note(id, "org.changed", "color");
-      if (renamed.name !== before.name) note(id, "org.changed", "name");
+      if (organizations.look(id).color !== before.color) note(req, id, "org.changed", "color");
+      if (renamed.name !== before.name) note(req, id, "org.changed", "name");
       onChange?.();
-      return send(res, 200, { organization: view(renamed, organizations) }, NO_STORE);
+      return changed(req, res, organizations, id);
     } catch (error) {
+      // Taken by which organization is not a person's to know, nor that there is another.
+      if (error instanceof OrganizationError && askedByPerson(req) && error.status === 409)
+        return send(res, 409, { error: "That name can't be used.", code: "name-unavailable" });
       return refuse(res, error);
     }
-  });
+  };
+  router.patch(ONE, restyle);
+  router.patch(ROLE_LOOK, restyle);
 
   router.put("/api/organizations/current", async ({ req, res }) => {
     requireJson(req);
@@ -238,7 +270,7 @@ export function createOrganizationRoutes({
     });
   });
 
-  router.put(LOGO_ROUTE, async ({ req, res, match }) => {
+  const putLogo = async ({ req, res, match }: RouteContext) => {
     // Only an image type: a cross-site form can't send one, and the bytes are checked again below.
     if (!/^image\/(png|jpeg|svg\+xml)\b/i.test(String(req.headers["content-type"] ?? "")))
       return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
@@ -253,6 +285,7 @@ export function createOrganizationRoutes({
     if (!logo) return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
     const { kind } = logo;
     try {
+      if (!mayLook(req, id)) return send(res, 404, { error: "Organization not found." });
       if (!organizations.find(id)) throw new OrganizationError("Organization not found.", 404);
       await mkdir(logoDir, { recursive: true, mode: 0o700 });
       const target = logoFile(logoDir, id, kind);
@@ -261,30 +294,34 @@ export function createOrganizationRoutes({
       await rename(temporary, target);
       await dropLogos(logoDir, id, kind);
       organizations.setLogo(id, { kind, version: randomBytes(4).toString("hex") });
-      note(id, "org.changed", "logo");
+      note(req, id, "org.changed", "logo");
       onChange?.();
-      return send(res, 200, { organization: view(organizations.find(id)!, organizations) }, NO_STORE);
+      return changed(req, res, organizations, id);
     } catch (error) {
       return refuse(res, error);
     }
-  });
+  };
+  router.put(LOGO_ROUTE, putLogo);
+  router.put(ROLE_LOOK_LOGO, putLogo);
 
-  router.delete(LOGO_ROUTE, async ({ res, match }) => {
+  const dropLogo = async ({ req, res, match }: RouteContext) => {
     const organizations = open(res);
     if (!organizations) return;
     const id = match![1];
-    if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }))
+    if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }) || !mayLook(req, id))
       return send(res, 404, { error: "Organization not found." });
     try {
       organizations.setLogo(id, null);
       if (logoDir) await dropLogos(logoDir, id);
-      note(id, "org.changed", "logo");
+      note(req, id, "org.changed", "logo");
       onChange?.();
-      return send(res, 200, { organization: view(organizations.find(id)!, organizations) }, NO_STORE);
+      return changed(req, res, organizations, id);
     } catch (error) {
       return refuse(res, error);
     }
-  });
+  };
+  router.delete(LOGO_ROUTE, dropLogo);
+  router.delete(ROLE_LOOK_LOGO, dropLogo);
 
   return router;
 }

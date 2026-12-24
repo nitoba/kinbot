@@ -20,6 +20,7 @@ import { oneLine } from "./room-author.mts";
 import {
   BUILT_IN_ROLES,
   isLogKind,
+  LOG_ACCESS,
   LOG_KINDS,
   LOG_WHAT,
   type LogActorView,
@@ -171,7 +172,13 @@ const FROZEN = `
 const BOT = "bot:";
 
 /** The kinds whose subject is a room, by name and id. */
-const ROOM_SUBJECT = new Set<LogKind>(["privacy.room", "privacy.members-approve"]);
+const ROOM_SUBJECT = new Set<LogKind>([
+  "privacy.room",
+  "privacy.members-approve",
+  "room.created",
+  "room.changed",
+  "room.deleted",
+]);
 /**
  * (stage 4) An entry as someone who doesn't read every room is shown it: a room they don't read has no id, name or limit, and is
  * `""` where the entry names it (the app says "a room"); how many of them there were isn't told either. `reads` answers by id,
@@ -395,6 +402,8 @@ export function createActionLog({
         if (value === "org" || value === "room" || value === "person") out[key] = value;
       } else if (key === "field") {
         if (value === "name" || value === "color" || value === "logo") out[key] = value;
+      } else if (key === "access") {
+        if ((LOG_ACCESS as readonly unknown[]).includes(value)) out[key] = value;
       } else if (key === "connection") {
         if (value === "ai" || value === "mcp" || value === "executor" || value === "app") out[key] = value;
       } else if (key === "from" || key === "to") {

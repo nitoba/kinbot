@@ -23,6 +23,7 @@ import {
   firstNames,
   originLine,
   reachLine,
+  whole,
   type MemoryReader,
   type MemorySide,
   type MemorySplit,
@@ -83,7 +84,7 @@ export function MarkRow({
         <Checkbox checked={checked} onChange={(event) => onChange(event.target.checked)} />
         <span className="min-w-0 flex-1">
           <span className="mem2-text">
-            <MaskedText text={entry.text} interactive={false} />
+            <MaskedText text={whole(entry.text)} interactive={false} />
           </span>
           <span className="mem2-from">
             {side && entry.side && <SideChip side={entry.side} />}
@@ -183,7 +184,7 @@ export function MemoryRow({
               onClick={() => setOpen((value) => !value)}
             >
               <span className="mem2-text">
-                <MaskedText text={entry.text} interactive={false} />
+                <MaskedText text={whole(entry.text)} interactive={false} />
               </span>
             </button>
             <div className="mem2-from">
@@ -335,7 +336,7 @@ export function WhereCard({ name, onSettings }: { name: string; onSettings: () =
   const rows = [
     { icon: MessageSquareIcon, title: t("memTwo.where.chats"), body: t("memTwo.where.chats.body") },
     { icon: HashIcon, title: t("memTwo.where.rooms"), body: t("memTwo.where.rooms.body") },
-    { icon: GlobeIcon, title: t("memTwo.where.outside"), body: t("memTwo.where.outside.body", { name }) },
+    { icon: GlobeIcon, title: whole(t("memTwo.where.outside")), body: t("memTwo.where.outside.body", { name }) },
   ];
   return (
     <Card as="section" pad aria-label={t("memTwo.where")}>
@@ -431,7 +432,7 @@ export function MarkedBar({
           <Count value={count} format={(shown) => t("memTwo.split.marked", { count: shown, total })} />
         </strong>
         {to === "common" && readers.length > 0 && (
-          <span className="mem2-quiet min-w-0 truncate">
+          <span className="mem2-quiet min-w-0">
             {t("memTwo.split.willKnow", { who: firstNames(readers), count: readers.length })}
           </span>
         )}

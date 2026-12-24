@@ -415,6 +415,13 @@ test("the preview says what would move, and changes nothing", async (t) => {
   assert.equal(shown.sharedMemory, true);
   assert.equal(shown.routines, 2);
   const codes = shown.notes.map((note) => note.code);
+  assert.ok(!codes.includes("own-memory"));
+  const apart = path.join(appKeysDir(path.join(s.root, "os"), s.profileDir), "bot-memory", "atlas");
+  await mkdir(apart, { recursive: true });
+  await writeFile(path.join(apart, "state.json"), "{}");
+  const told = (await s.move.preview("work")).notes.filter((note) => note.code === "own-memory");
+  assert.deepEqual(told, [{ code: "own-memory", name: "Atlas" }], "what stays behind is said before");
+  await rm(path.dirname(apart), { recursive: true });
   for (const code of [
     "adopted",
     "chats",
@@ -563,6 +570,36 @@ test("each bot's levels are carried before the bot is there, under its new name"
   await move.start("work");
   await move.idle();
   assert.deepEqual(carried, ["work atlas>atlas-2", "work beam>beam"]);
+});
+
+test("whose a bot's and a room's words are is carried before they are there", needsCopy, async (t) => {
+  const s = await setup(t);
+  const carried: string[] = [];
+  const rooms: string[] = [];
+  const move = createProfileMove({
+    ...s.deps,
+    carryWords: async (profile, words) => {
+      for (const { from, to, was, now } of words) {
+        const [kind, slug] = to.split(":");
+        if (kind === "room") {
+          assert.equal(await s.deps.rooms.get(slug!), null, "not here yet");
+          rooms.push(from.split(":")[2]!);
+          continue;
+        }
+        assert.ok(!existsSync(path.join(s.deps.botsRoot, slug!)), "not here yet");
+        assert.equal(was, now);
+        carried.push(`${profile} ${from}>${to}`);
+      }
+    },
+  });
+  await move.start("work");
+  await move.idle();
+  assert.deepEqual(carried.slice(0, 2), [
+    "work bot:atlas:name>bot:atlas-2:name",
+    "work bot:atlas:label>bot:atlas-2:label",
+  ]);
+  assert.equal(carried.length, 4);
+  assert.deepEqual(rooms.slice(0, 3), ["name", "description", "guidance"]);
 });
 
 test("a move cut anywhere is finished, never doubled, and the profile is never half moved", needsCopy, async (t) => {

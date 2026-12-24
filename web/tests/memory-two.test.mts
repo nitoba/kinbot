@@ -99,11 +99,18 @@ const line = (id: string, text: string, side: string, source: object): Line => (
 });
 const ANA = { id: "ana", name: "Ana Beatriz", color: null, rooms: ["Financeiro"], alone: true, manages: false };
 
-let root: any, host: HTMLElement, lines: Line[], split: any, calls: string[], fail: string, elsewhere: boolean;
+let root: any,
+  host: HTMLElement,
+  lines: Line[],
+  split: any,
+  calls: string[],
+  fail: string,
+  elsewhere: boolean,
+  lost: boolean;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
   fail = "";
-  elsewhere = false;
+  elsewhere = lost = false;
   calls = [];
   lines = [
     line("a", "The accountant is Paulo.", "mine", { kind: "chat", label: "Contracts", threadId: "t-1" }),
@@ -117,6 +124,7 @@ beforeEach(() => {
     const path = String(url);
     const body = init.body ? JSON.parse(String(init.body)) : {};
     if (init.method && init.method !== "GET") calls.push(`${init.method} ${path} ${JSON.stringify(body)}`);
+    if (lost && path.endsWith("/sides")) for (const one of lines) if (body.ids.includes(one.id)) one.side = body.to;
     if (fail && path.includes(fail)) return json({ error: "nope" }, 500);
     if (path.endsWith("/memory/review")) {
       const stats = { remembered: lines.length, writtenByYou: 0, pending: 0, lastAt: null };
@@ -226,6 +234,35 @@ test("making one common says who gets to know first, can be undone, and says so 
   elsewhere = true;
   await click(button("Try again"));
   assert.match(words(), /This was already made common at/);
+});
+
+test("when the answer to a move is lost, who knows is said only after looking", async () => {
+  await render();
+  fail = "/sides";
+  lost = true;
+  await click(button("Make common"));
+  await click(button("Make common", dialog()!));
+  assert.match(words(), /It is common now/, "it had gone");
+  assert.doesNotMatch(words(), /Still only with you/);
+  await click(button("Undo"));
+  assert.doesNotMatch(words(), /It is common now/);
+  fail = "/";
+  await click(button("Make common"));
+  await click(button("Make common", dialog()!));
+  assert.match(words(), /I don't know if it changed/);
+  assert.doesNotMatch(words(), /Still only with you|Nobody else/);
+  fail = "";
+  lost = false;
+  await click(button("Try again"));
+  assert.match(words(), /It is common now/);
+});
+
+test("who will know is said whole, and an e-mail isn't cut in two", async () => {
+  split.card = true;
+  lines[0]!.text = "He answers by e-mail.";
+  await render();
+  assert.ok(!host.querySelector(".mem2-marked .truncate"));
+  assert.ok(host.textContent!.includes("by e-\u2060mail"));
 });
 
 test("keeping one only for the owner warns that what was said stays said", async () => {

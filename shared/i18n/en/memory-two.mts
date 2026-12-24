@@ -103,6 +103,8 @@ export const EN_MEMORY_TWO = {
   "memTwo.failed.common.body": "I couldn't make it common. Nobody else got to know.",
   "memTwo.failed.mine": "Still common",
   "memTwo.failed.mine.body": "I couldn't keep it only for you. Nothing changed.",
+  "memTwo.failed.unknown": "I don't know if it changed",
+  "memTwo.failed.unknown.body": "I couldn't check which side it is on now. Try again and I'll look.",
   "memTwo.already.common": "This was already made common at {time}",
   "memTwo.already.mine": "This was already kept only for you at {time}",
   "memTwo.already.body": "You changed it on another device. This is the newest version.",

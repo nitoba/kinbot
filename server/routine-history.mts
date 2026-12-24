@@ -757,9 +757,32 @@ export function createRoutineHistoryRoutes({
   };
   // The gap inside which two scheduler runs are one slot run twice, from the task's own schedule
   const gapOf = (taskId: string) => duplicateGap(tasks.find((task) => task.id === taskId));
+  /** One routine's runs, each with its state and what the gateway knows of it; null for a routine T3 doesn't have. */
+  async function runsOf(taskId: string) {
+    await ready();
+    await pending;
+    const target = tasks.find((task) => task.id === taskId);
+    if (!target) return null;
+    // New-thread runs: find the conversation from this task's last dispatch, once per open.
+    await findRunThread(target);
+    const result = await history.get(taskId);
+    // Each row says which of the five states it was; a row that is no result (a cancelled run) says null
+    const states = new Map(classifyRuns(result.rows, gapOf).map((row) => [row.id, row.state]));
+    return {
+      ...mask(result),
+      rows: mask(result.rows).map((row) => ({
+        ...(annotate ? annotate(row, target) : row),
+        state: states.get(row.id) ?? null,
+      })),
+      observing: healthy,
+    };
+  }
   let watcher: ReturnType<typeof setInterval> | null = null;
   return {
     history,
+    runsOf,
+    /** The last runs of these routines, as dots. */
+    dotsOf: (ids: string[]) => history.health(ids, HEALTH_DOTS, gapOf),
     /**
      * Connect to T3 now and keep the link up, instead of waiting for a page to ask. Every task snapshot
      * of the connection is then checked for a slot T3 passed over (the first one tells what happened while the gateway
@@ -874,30 +897,9 @@ export function createRoutineHistoryRoutes({
         return true;
       }
       try {
-        await ready();
-        await pending;
-        const target = tasks.find((task) => task.id === taskId);
-        if (!target) {
-          res.writeHead(404);
-          res.end(JSON.stringify({ error: "Routine not found" }));
-          return true;
-        }
-        // New-thread runs: find the conversation from this task's last dispatch, once per open.
-        await findRunThread(target);
-        const result = await history.get(taskId);
-        // Each row says which of the five states it was; a row that is no result (a cancelled run) says null
-        const states = new Map(classifyRuns(result.rows, gapOf).map((row) => [row.id, row.state]));
-        res.writeHead(200);
-        res.end(
-          JSON.stringify({
-            ...mask(result),
-            rows: mask(result.rows).map((row) => ({
-              ...(annotate ? annotate(row, target) : row),
-              state: states.get(row.id) ?? null,
-            })),
-            observing: healthy,
-          }),
-        );
+        const found = await runsOf(taskId);
+        res.writeHead(found ? 200 : 404);
+        res.end(JSON.stringify(found ?? { error: "Routine not found" }));
       } catch {
         res.writeHead(503);
         res.end(JSON.stringify({ error: "Routine history is temporarily unavailable" }));

@@ -2,6 +2,7 @@
 // (server/approval-rules.mts), which also answers T3's approvals with them; this file loads them, keeps them in step with
 // another tab or device (`approval-rules` on /api/events) and sends each change. The model (what a scope covers, Never wins)
 // is shared/approval-rules.mts, so the page and the gateway never disagree about what a rule means.
+import { inPersonMode } from "./people/mode";
 import { create } from "zustand";
 import {
   decide,
@@ -40,7 +41,15 @@ export const rulesOf = (state: Pick<Store, "rules">, slug: string | undefined) =
 let loading: Promise<void> | null = null;
 
 /** `GET /api/approval-rules` and the gateway's recent answers. Callers that ask while it is on its way share it. */
-export function loadApprovalRules(): Promise<void> {
+export function loadApprovalRules(slug?: string): Promise<void> {
+  // Somebody whose role manages the bot reads its rules alone: the list of every bot's is the owner's.
+  if (inPersonMode())
+    return slug
+      ? apiRequest<{ rules: unknown }>(path(slug), { cache: "no-store" }).then(
+          ({ rules }) => put(slug, rules),
+          () => {},
+        )
+      : Promise.resolve();
   loading ??= Promise.all([
     apiRequest<{ rules: Record<string, unknown> }>("/api/approval-rules", { cache: "no-store" }),
     apiRequest<{ decisions: Record<string, GatewayDecision> }>("/api/approval-decisions", { cache: "no-store" }).catch(
@@ -49,7 +58,7 @@ export function loadApprovalRules(): Promise<void> {
   ])
     .then(([{ rules }, { decisions }]) =>
       useApprovalRules.setState({
-        rules: Object.fromEntries(Object.entries(rules ?? {}).map(([slug, list]) => [slug, parseRules(list)])),
+        rules: Object.fromEntries(Object.entries(rules ?? {}).map(([bot, list]) => [bot, parseRules(list)])),
         decisions: decisions ?? {},
         loaded: true,
       }),
@@ -81,30 +90,30 @@ const path = (slug: string, id?: string) =>
  */
 export const notApplied = (error: unknown) => (error as { code?: string } | null)?.code === "not-applied";
 
-async function change(send: () => Promise<{ rules: unknown }>) {
+async function change(slug: string, send: () => Promise<{ rules: unknown }>) {
   try {
     return await send();
   } catch (error) {
-    if (notApplied(error)) await loadApprovalRules();
+    if (notApplied(error)) await loadApprovalRules(slug);
     throw error;
   }
 }
 
 /** Saves a rule. Rejects with the gateway's own words (for example, that a Never rule blocks that scope, or `not-applied`). */
 export async function addApprovalRule(slug: string, effect: RuleEffect, scope: RuleScope) {
-  const { rules } = await change(() =>
+  const { rules } = await change(slug, () =>
     apiRequest<{ rules: unknown }>(path(slug), { method: "POST", body: JSON.stringify({ effect, scope }) }),
   );
   put(slug, rules);
 }
 export async function editApprovalRule(slug: string, id: string, patch: { effect?: RuleEffect; scope?: RuleScope }) {
-  const { rules } = await change(() =>
+  const { rules } = await change(slug, () =>
     apiRequest<{ rules: unknown }>(path(slug, id), { method: "PATCH", body: JSON.stringify(patch) }),
   );
   put(slug, rules);
 }
 export async function removeApprovalRule(slug: string, id: string) {
-  const { rules } = await change(() => apiRequest<{ rules: unknown }>(path(slug, id), { method: "DELETE" }));
+  const { rules } = await change(slug, () => apiRequest<{ rules: unknown }>(path(slug, id), { method: "DELETE" }));
   put(slug, rules);
 }
 

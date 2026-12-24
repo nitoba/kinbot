@@ -643,3 +643,31 @@ test("on a Mac the isolated bot's tab says its SSH keys are hidden, and ssh stil
   assert.match(text(), /On a Mac this bot can't read your SSH keys/);
   assert.doesNotMatch(text(), /This bot can read your SSH keys/);
 });
+
+test("Vault items: a bot that goes without one only still takes in the new ones, unless the owner says otherwise", async () => {
+  const items = ["a", "b"].map((id) => ({ id, type: "login", title: id, domain: `${id}.test`, hasPassword: true }));
+  const fallback = globalThis.fetch;
+  const puts: unknown[] = [];
+  globalThis.fetch = async (url, init: RequestInit = {}) => {
+    if (url === "/api/vault") return Response.json({ items });
+    if (url !== "/api/bots/atlas/vault") return fallback(url, init);
+    if (init.method !== "PUT") return Response.json({ items: ["b"], later: true });
+    puts.push(JSON.parse(String(init.body)));
+    return Response.json({ items: ["b"] });
+  };
+  await render(h(AccessTab, { bot }));
+  await settle();
+  for (const off of [false, true]) {
+    await click(button("Vault · "));
+    await settle();
+    const dialog = document.querySelector("[data-vault-choice]")!;
+    assert.match(dialog.textContent!, /New items too/);
+    if (off) await click(dialog.querySelectorAll('[role="switch"]')[1]);
+    await click([...dialog.querySelectorAll("button")].find((el) => el.textContent === "Save"));
+    await settle();
+  }
+  assert.deepEqual(puts, [
+    { items: ["b"], shown: ["a", "b"], later: true },
+    { items: ["b"], shown: ["a", "b"] },
+  ]);
+});

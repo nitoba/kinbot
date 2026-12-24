@@ -2,7 +2,7 @@
 // a conversation of the owner's finds the owner's part too; any other finds what is common, in the same words as where there is only that.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { createFileOnce } from "./safe-write.mts";
+import { writeInside } from "./safe-write.mts";
 import { filesIn } from "./own-memory-files.mts";
 import { OWN_PAGE, type OwnBot, type OwnMemory } from "./own-memory.mts";
 import { safeRoutineId } from "./routine-progress.mts";
@@ -24,7 +24,7 @@ export function withOwnMemory(inner: ExtraTools, own: () => OwnMemory): ExtraToo
       if (name === "memory_read" && typeof args?.path === "string" && args.path.startsWith(OWN_PAGE)) {
         const page = await own().page(slug, args.path);
         return page
-          ? json({ note: NOTE, scope: "bot", path: page.path, title: page.title, content: page.body })
+          ? json({ note: NOTE, scope: "bot", path: page.path, title: page.title, ...page.parts, content: page.body })
           : { content: [{ type: "text", text: "That page isn't in your memory. Search again." }], isError: true };
       }
       const answer = (await inner.call(name, args, context)) as ToolResult;
@@ -44,13 +44,22 @@ export function withOwnMemory(inner: ExtraTools, own: () => OwnMemory): ExtraToo
 }
 
 const NOTES = path.join(".bot", "routines");
+/** Each note to the same place below `to`, whole or not at all. Of two of the same routine, the one saved last stays. */
 const moveAll = async (from: string, to: string, stays: (name: string) => boolean) => {
-  for (const name of await filesIn(from)) {
+  for (const name of await filesIn(path.join(from, NOTES))) {
     if (name.includes(path.sep) || stays(name)) continue;
-    const text = await fs.readFile(path.join(from, name), "utf8");
-    await fs.mkdir(to, { recursive: true, mode: 0o700 });
-    await createFileOnce(path.join(to, name), text, 0o600); // one there is newer
-    await fs.unlink(path.join(from, name));
+    const [at, target] = [from, to].map((root) => path.join(root, NOTES, name)) as [string, string];
+    const saved = await fs.lstat(at);
+    const there = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!there || saved.mtimeMs > there.mtimeMs) {
+      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+      await writeInside(to, target, await fs.readFile(at, "utf8"), 0o600);
+      await fs.utimes(target, saved.atime, saved.mtime);
+    }
+    await fs.unlink(at);
   }
 };
 /** A link on the way to the bot's notes takes nothing anywhere. */
@@ -64,11 +73,11 @@ export function ownRoutineNotes(common: (slug: string) => Promise<readonly strin
     async take(bot: OwnBot, ownDir: string) {
       if (!(await inPlace(bot.folder))) return;
       const stay = new Set((await common(bot.slug)).map((id) => `${safeRoutineId(id)}.md`));
-      await moveAll(path.join(bot.folder, NOTES), path.join(ownDir, NOTES), (name) => stay.has(name));
+      await moveAll(bot.folder, ownDir, (name) => stay.has(name));
     },
     async giveBack(bot: OwnBot, ownDir: string) {
       await fs.mkdir(path.join(bot.folder, NOTES), { recursive: true, mode: 0o700 });
-      if (await inPlace(bot.folder)) await moveAll(path.join(ownDir, NOTES), path.join(bot.folder, NOTES), () => false);
+      if (await inPlace(bot.folder)) await moveAll(ownDir, bot.folder, () => false);
     },
   };
 }

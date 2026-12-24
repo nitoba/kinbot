@@ -4,6 +4,7 @@
 // each run ran on, so the editor can say when a run didn't use the model the routine was given.
 import { create } from "zustand";
 import { apiRequest } from "../api";
+import { inPersonMode } from "./people/mode.ts";
 import { parseModelSelection, sameModel } from "../../../../shared/model.mts";
 import type { ModelSelection } from "../types";
 
@@ -39,6 +40,7 @@ let loadedFor: string | null = null;
  * a new thing to read back). A gateway without the route simply has no pins.
  */
 export function loadRoutineModels(key = ""): Promise<void> {
+  if (inPersonMode()) return Promise.resolve();
   if (!loading && loadedFor === key && useRoutineModels.getState().loaded) return Promise.resolve();
   loadedFor = key;
   loading ??= apiRequest<unknown>("/api/routine-models", { cache: "no-store" })

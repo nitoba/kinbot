@@ -72,4 +72,7 @@ export const firstNames = (readers: readonly MemoryReader[]) => fmt.list(readers
 export const onOtherSide = (found: readonly MemoryEntry[], filter: SideFilter) =>
   filter === "all" ? 0 : found.filter((entry) => entry.side !== filter).length;
 
+/** "e-mail" stays whole at the end of a line. */
+export const whole = (text: string) => text.replaceAll(/\b(e-)(?=mail)/giu, "$1\u2060");
+
 export const quoted = (text: string) => `“${text.length > 60 ? `${text.slice(0, 58).trimEnd()}…` : text}”`;

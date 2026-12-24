@@ -21,8 +21,10 @@ import {
   useCurrentOrganization,
   useOrganizations,
   type OrgColor,
+  type Organization,
 } from "../../lib/kinbot/organizations";
 import { deleteOrganization, loadOrganizations, openSettings, useApp } from "../../store";
+import { inPersonMode } from "../../lib/kinbot/people/mode";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
 import { Chip, Loading, Saved, Section, Tile } from "./finish";
@@ -46,39 +48,18 @@ export function OrganizationSection() {
   );
 }
 
-function OrganizationPage() {
-  const org = useCurrentOrganization()!;
-  const list = useOrganizations((s) => s.list) ?? [];
-  const first = firstOrganization(list);
-  const bots = useApp((s) => s.bots);
-  const rooms = useApp((s) => s.rooms);
-  const tasks = useApp((s) => s.tasks);
-  const vault = useApp((s) => s.vault);
-  const account = useOrgAccount();
-  const connections = useConnectionsOf(org.id);
-  /** The first organization keeps everything no other one took: it chooses nothing here. */
-  const chooses = !org.personal && !!connections && !connections.first;
-  const [choosing, setChoosing] = useState<"account" | "apps" | null>(null);
+/** Its name (saved as it is typed), logo and colour: of the server's owner's page, and of whoever's role has Settings. */
+export function OrgIdentity({ org }: { org: Organization }) {
   const [name, setName] = useState(org.name);
   const [nameError, setNameError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const saveTimer = useRef<number | undefined>(undefined);
   /** The name typed and not sent yet, and the number of the last one sent: only its answer is shown. */
   const pending = useRef<string | null>(null);
   const sent = useRef(0);
   const mounted = useRef(true);
-
-  const counts = useMemo(() => {
-    const projects = new Set(Object.values(bots).map((bot) => bot.projectId));
-    return {
-      bots: Object.keys(bots).length,
-      rooms: Object.keys(rooms).length,
-      routines: tasks.filter((task) => !task.environmentId && projects.has(task.projectId)).length,
-    };
-  }, [bots, rooms, tasks]);
 
   /** Sends the name waiting to be sent, now. An answer to an earlier one that arrives late changes nothing. */
   const flushName = () => {
@@ -98,7 +79,7 @@ function OrganizationPage() {
       })
       .catch((error: Error & { status?: number }) => {
         if (request !== sent.current || !mounted.current) return;
-        setNameError(error.status === 409 ? t("org.name.taken") : error.message);
+        setNameError(error.status === 409 && !inPersonMode() ? t("org.name.taken") : error.message);
       });
   };
   // Leaving the page (or another organization opening) sends what was typed, never drops it.
@@ -145,51 +126,80 @@ function OrganizationPage() {
       .then(({ organization }) => keepOrganization(organization))
       .catch(() => setLogoError(t("org.logo.failed")));
 
+  return (
+    <SettingBlock id="organization.name" bare>
+      <div className="org-identity" data-org-color={org.color}>
+        <OrgMark org={org} size={72} className="org-identity-mark kin-swap" key={`${org.color}${org.logo}`} />
+        <div className="org-identity-fields">
+          <div className="org-identity-name">
+            <input
+              className="kf-input org-input"
+              aria-label={t("org.name")}
+              value={name}
+              maxLength={60}
+              aria-invalid={nameError ? true : undefined}
+              onChange={(event) => {
+                setName(event.currentTarget.value);
+                setNameError(null);
+                saveName(event.currentTarget.value);
+              }}
+              onBlur={flushName}
+            />
+            <span className="org-saved-slot" aria-live="polite">
+              {saved && <Saved />}
+            </span>
+          </div>
+          {nameError && (
+            <p className="org-field-error" role="alert">
+              <CircleAlertIcon size={13} aria-hidden="true" />
+              {nameError}
+            </p>
+          )}
+          <LogoPicker
+            org={org}
+            logo={org.logo}
+            progress={progress}
+            error={logoError}
+            onPick={pickLogo}
+            onRemove={removeLogo}
+          />
+          <p className="org-hint">{t("org.logo.hint")}</p>
+          <OrgColors value={org.color} onChange={recolour} />
+        </div>
+      </div>
+    </SettingBlock>
+  );
+}
+
+function OrganizationPage() {
+  const org = useCurrentOrganization()!;
+  const list = useOrganizations((s) => s.list) ?? [];
+  const first = firstOrganization(list);
+  const bots = useApp((s) => s.bots);
+  const rooms = useApp((s) => s.rooms);
+  const tasks = useApp((s) => s.tasks);
+  const vault = useApp((s) => s.vault);
+  const account = useOrgAccount();
+  const connections = useConnectionsOf(org.id);
+  /** The first organization keeps everything no other one took: it chooses nothing here. */
+  const chooses = !org.personal && !!connections && !connections.first;
+  const [choosing, setChoosing] = useState<"account" | "apps" | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const counts = useMemo(() => {
+    const projects = new Set(Object.values(bots).map((bot) => bot.projectId));
+    return {
+      bots: Object.keys(bots).length,
+      rooms: Object.keys(rooms).length,
+      routines: tasks.filter((task) => !task.environmentId && projects.has(task.projectId)).length,
+    };
+  }, [bots, rooms, tasks]);
+
   const empty = counts.bots === 0 && counts.rooms === 0;
   const deletable = !org.personal && empty;
   return (
     <>
-      <SettingBlock id="organization.name" bare>
-        <div className="org-identity" data-org-color={org.color}>
-          <OrgMark org={org} size={72} className="org-identity-mark kin-swap" key={`${org.color}${org.logo}`} />
-          <div className="org-identity-fields">
-            <div className="org-identity-name">
-              <input
-                className="kf-input org-input"
-                aria-label={t("org.name")}
-                value={name}
-                maxLength={60}
-                aria-invalid={nameError ? true : undefined}
-                onChange={(event) => {
-                  setName(event.currentTarget.value);
-                  setNameError(null);
-                  saveName(event.currentTarget.value);
-                }}
-                onBlur={flushName}
-              />
-              <span className="org-saved-slot" aria-live="polite">
-                {saved && <Saved />}
-              </span>
-            </div>
-            {nameError && (
-              <p className="org-field-error" role="alert">
-                <CircleAlertIcon size={13} aria-hidden="true" />
-                {nameError}
-              </p>
-            )}
-            <LogoPicker
-              org={org}
-              logo={org.logo}
-              progress={progress}
-              error={logoError}
-              onPick={pickLogo}
-              onRemove={removeLogo}
-            />
-            <p className="org-hint">{t("org.logo.hint")}</p>
-            <OrgColors value={org.color} onChange={recolour} />
-          </div>
-        </div>
-      </SettingBlock>
+      <OrgIdentity org={org} />
 
       <SettingBlock id="organization.account" bare>
         <Section title={t("org.data.title")} hint={t("org.data.lead")}>

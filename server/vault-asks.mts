@@ -239,7 +239,7 @@ export function createVaultAskRoutes({
   /** Every login in the Vault. */
   loginIds: () => Promise<readonly string[]>;
   /** The items this request's organization holds. */
-  visible?: (req: IncomingMessage) => (id: string) => boolean;
+  visible?: (req: IncomingMessage) => ((id: string) => boolean) | Promise<(id: string) => boolean>;
   /** A switch was turned, for the action log and what the bots already have of that login. */
   changed?: (req: IncomingMessage, id: string, ask: boolean) => void | Promise<void>;
   /** Every one of these logins asks from now on. */
@@ -252,7 +252,7 @@ export function createVaultAskRoutes({
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       if (url.pathname === "/api/vault-asks" && req.method === "GET") {
         const answer = await store.view();
-        const inScope = visible(req);
+        const inScope = await visible(req);
         const items = Object.fromEntries(Object.entries(answer.items).filter(([id]) => inScope(id)));
         return (send(res, 200, { ...answer, items }, noStore), true);
       }
@@ -271,7 +271,7 @@ export function createVaultAskRoutes({
       const body = (await readBody(req, 1 << 10)) ?? {};
       if (typeof body.ask !== "boolean") return (send(res, 400, { error: "Send ask: true or false." }), true);
       if (!body.ask && isPerson(req)) return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
-      if (!(await loginIds()).includes(id!) || !visible(req)(id!))
+      if (!(await loginIds()).includes(id!) || !(await visible(req))(id!))
         return (send(res, 404, { error: "No login with that id." }, noStore), true);
       try {
         await store.set(id!, body.ask);

@@ -292,6 +292,7 @@ test("the Vault's routes write what was saved, removed, imported and exported by
     list: async () => [item],
     get: async () => item,
     create: async () => item,
+    earlier: async () => new Map(),
     update: async () => item,
     remove: async () => ({ ok: true }),
     importItems: async () => ({ added: 2, updated: 1, skipped: 0, addedIds: [] }),
@@ -330,6 +331,7 @@ test("a contact in the Vault is only said to be one, whoever saves it: its title
   const routes = createVaultRoutes({
     vault: {
       create: async () => contact,
+      earlier: async () => new Map(),
       update: async () => contact,
       get: async () => contact,
       remove: async () => ({}),

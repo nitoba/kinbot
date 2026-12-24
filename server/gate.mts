@@ -228,6 +228,8 @@ export function createGate({
       const rooms = (await world.botRooms?.(value)) ?? [];
       return rooms.some((room) => can(membership, "rooms.read", room)) ? null : "a bot outside the role";
     }
+    // The list of the bots a role manages names none: its handler keeps to them (role-bots.mts).
+    if (action === "bot.list") return null;
     // Deleting a bot is held to the scope of `bots.delete`, the rest of a bot's actions to that of `bots.manage`.
     const botPerm = ACTION_PERMISSION[action]?.includes("bots.delete") ? "bots.delete" : "bots.manage";
     const ofBots = ACTION_PERMISSION[action]?.includes(botPerm) || (action === "vault.manage" && of === "bot");

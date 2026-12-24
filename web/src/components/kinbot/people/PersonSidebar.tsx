@@ -1,15 +1,16 @@
 // The sidebar of someone invited (option A of board section 45, "mesmo app, enxuto"): the same sidebar, with what is theirs: the
-// organizations they are in, Início, Needs you, and the rooms they were given. No Bots, All chats, Routines, Work or Bot map; the
-// account row opens Settings, which holds their account and how the app looks (and the people, for an admin). On a phone it is the
-// menu (board "45 · Celular · Menu da Ana").
+// organizations they are in, Início, Needs you, and the rooms they were given. No Bots, All chats, Work or Bot map, and
+// Routines only for a role that manages them. The account row opens Settings, which holds their account and how the app looks (and what
+// their role runs there). On a phone it is the menu (board "45 · Celular · Menu da Ana").
 import { clsx } from "clsx";
 import { useEffect } from "react";
-import { BellIcon, HashIcon, HomeIcon, SettingsIcon } from "../../../icons";
+import { BellIcon, CalendarClockIcon, HashIcon, HomeIcon, SettingsIcon } from "../../../icons";
 import { GroupAvatar } from "../../Avatar";
 import { t } from "../../../lib/i18n";
+import { mayOpenPage, permissionsOf } from "../../../lib/kinbot/people/model";
 import { roomUnread } from "../../../lib/kinbot/roomUnread";
 import { useMembership } from "../../../lib/kinbot/people/personStore";
-import { loadRooms, openHome, openNeeds, openSettings, selectRoom, useApp } from "../../../store";
+import { loadRooms, openHome, openNeeds, openRoutines, openSettings, selectRoom, useApp } from "../../../store";
 import { NavRow } from "../NavRow";
 import { SidebarBrand } from "../SidebarBrand";
 import { OrgSwitcher } from "../Organizations";
@@ -86,6 +87,15 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
             current={page === "needs"}
             onClick={() => openNeeds()}
           />
+          {membership && mayOpenPage("routines", permissionsOf(membership)) && (
+            <NavRow
+              icon={CalendarClockIcon}
+              label={t("routines.title")}
+              large={wide}
+              current={page === "routines"}
+              onClick={() => openRoutines()}
+            />
+          )}
         </nav>
         <div className="room-list mb-2">
           <div className="bot-section-title flex h-7 items-center px-2.5 text-[12.5px] text-muted">

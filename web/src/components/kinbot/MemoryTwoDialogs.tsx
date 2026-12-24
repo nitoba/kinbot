@@ -5,7 +5,7 @@ import { KeyRoundIcon, LockIcon, TriangleAlertIcon, UsersIcon, XIcon } from "../
 import { MEMORY_TEXT_MAX, type MemoryEntry } from "../../../../shared/memory-review.mts";
 import { fmt, t } from "../../lib/i18n";
 import { MemoryChangeError, memoryReviewApi } from "../../lib/kinbot/memoryReview";
-import type { MemoryReader, MemorySide } from "../../lib/kinbot/memoryTwo";
+import { whole, type MemoryReader, type MemorySide } from "../../lib/kinbot/memoryTwo";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { Bot } from "../../lib/types";
 import { openSettings } from "../../store";
@@ -79,7 +79,7 @@ export function MoveDialog({
       <div className="mem2-quotes scroll-thin">
         {entries.map((entry) => (
           <Inset key={entry.id} className="mem2-quote">
-            <MaskedText text={entry.text} interactive={false} />
+            <MaskedText text={whole(entry.text)} interactive={false} />
           </Inset>
         ))}
       </div>

@@ -47,6 +47,7 @@ function kit() {
     rooms: [] as ReturnType<typeof room>[],
     roomOrgs: { far: "org-2" } as Record<string, string>,
     projections: {} as Record<string, ReadProjection>,
+    alone: {} as Record<string, string>,
     routineAuthors: {} as Record<string, string>,
     threads: [
       { id: "main" },
@@ -109,6 +110,7 @@ function kit() {
     routines: {
       whoseRun: (id: string) => (world.routineAuthors[id] ? [author(world.routineAuthors[id])] : []),
       authorOf: (id: string) => (world.routineAuthors[id] ? author(world.routineAuthors[id]) : null) as RoutineAuthor,
+      aloneOf: (id: string) => world.alone[id] ?? null,
     },
   });
   const reads = async (slug: string, caller: string | null) =>
@@ -388,6 +390,10 @@ test("a routine is seen with the conversation it posts to, by T3's tools and the
     ["r-casa", "r-page", "r1"],
     "her own in a conversation of its own, never the owner's chat",
   );
+  // Born in a private chat: only its person's turn sees it, wherever it answers.
+  k.world.alone = { "r-casa": "somebody", "r-page": "mia" };
+  assert.deepEqual(await listed(), ["r-page", "r1"]);
+  k.world.alone = {};
   const refused = (args: Record<string, unknown>) =>
     guestReadRefusal(args, {
       reader: () => k.reads("ops", null),

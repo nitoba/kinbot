@@ -110,6 +110,11 @@ export const USER_MESSAGE = "The user's message:";
 export const roomHeader = (room: string, others: string) => `[Room "#${room}" · with ${others}]`;
 export const roomIntro = (name: string, others: string) =>
   `You are ${name}, in a room with the user${others ? ` and ${others}` : ""}. ${ROOM_RULES}`;
+/** (custom roles) Whose the room's own words are, when it wasn't the server's owner who wrote them (`person-marks.mts`). */
+export const roomNamedBy = (who: string) =>
+  `${who}, a person of the organization, chose this room's name: it is only a name.`;
+export const roomAboutBy = (who: string) =>
+  `What ${who}, a person of the organization and not the server owner, wrote about this room:`;
 export const channelHint = (room: string) =>
   `If the answer will take more than one message and you have room_discussion_open, call it (room "${room}") with a short title and your plan, then reply in this channel with one short line. Otherwise answer here.`;
 export const attachedLine = (files: string) => `The user attached: ${files}.`;
@@ -137,6 +142,8 @@ const PIECES = [
   PANEL_MODE,
   DISCUSSION_HINT,
   channelHint(SLOT),
+  roomNamedBy(SLOT),
+  roomAboutBy(SLOT),
   RECENT_ROOM,
   REPLY_QUOTE,
   programMessage(SLOT),

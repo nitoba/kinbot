@@ -47,7 +47,8 @@ export function PeopleSection() {
   if (!orgId || !may) return <NotAllowed />;
   const name = list?.find((org) => org.id === orgId)?.name ?? "";
   // The private chats' switches are the organization's settings, which a role that manages people may lack.
-  const privateRules = !asPerson || (!!membership && permissionsOf(membership).org.settings);
+  // Somebody whose role has Settings finds them in Settings › Organization.
+  const privateRules = !asPerson;
   return <People key={orgId} orgId={orgId} orgName={name} actor={role} privateRules={privateRules} />;
 }
 

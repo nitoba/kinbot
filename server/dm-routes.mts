@@ -350,10 +350,11 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const viewer = await deps.viewerOf(req);
     if (!principal || !viewer || (principal.kind !== "server-owner" && principal.kind !== "person"))
       return (none(res), true);
-    const mine =
+    const rights = () =>
       principal.kind === "server-owner"
         ? { orgId, role: "owner" as const, rooms: [] }
         : held(principal.personId, orgId);
+    let mine = rights();
     if (!can(mine, "org.settings") || !deps.world.orgExists(orgId)) return (none(res), true);
     /** The rooms and bots the role reaches: a custom role's switches are those inside its scope. */
     const reached = async () => {
@@ -361,15 +362,18 @@ export function createDmRoutes(deps: DmRoutesDeps) {
       return {
         rooms: all.rooms.filter((room) => can(mine, "rooms.read", room.id)),
         bots: all.bots.filter((bot) => can(mine, "bots.private", bot.slug) || can(mine, "bots.manage", bot.slug)),
+        all: all.rooms.length + all.bots.length,
       };
     };
     const view = async () => {
       const snapshot = deps.rules.snapshot();
-      const named = await reached();
+      const { all, ...named } = await reached();
       const botIds = new Set(named.bots.map((bot) => bot.slug));
       const roomIds = new Set(named.rooms.map((room) => room.id));
       return {
         ...named,
+        // How many rooms and bots the role doesn't reach: never which.
+        more: all - named.rooms.length - named.bots.length,
         rules: {
           bots: only(snapshot.bots, botIds),
           rooms: only(snapshot.rooms, roomIds),
@@ -385,6 +389,9 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const approves = switchesOf(body.membersApprove);
     if (!bots || !rooms || !approves)
       return (send(res, 400, { error: "Send each switch as true or false." }, NO_STORE), true);
+    // The body took a moment to arrive, and the right may be gone.
+    mine = rights();
+    if (!can(mine, "org.settings")) return (none(res), true);
     // Only things this organization has: another's bot or room, or one that isn't there, is not found, and nothing is changed.
     const there = await reached();
     const botIds = new Set(there.bots.map((bot) => bot.slug));

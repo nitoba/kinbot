@@ -3,6 +3,7 @@
 // action answers with the new view, so what the person changed is on screen at once. The watch is quiet where it can be:
 // nothing is read while the tab is hidden, and the gateway is asked for a current ledger only while a screen that shows
 // money is mounted (`passive` watchers, like the app's own, only need to know what is paused).
+import { inPersonMode } from "./people/mode.ts";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { apiRequest } from "../api";
@@ -90,6 +91,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
  */
 export function useWatchSpend({ passive = false }: { passive?: boolean } = {}) {
   useEffect(() => {
+    if (inPersonMode()) return; // the owner's money: no person's page asks for it
     watchers += 1;
     if (!passive) showingMoney += 1;
     void loadSpend();

@@ -8,6 +8,7 @@
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
 import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
 import { PRIVATE_CHAT_ROUTES } from "./private-chat-route-classes.mts";
+import { ROLE_ROUTES } from "./role-route-classes.mts";
 import { PEOPLE_ACTIONS, type PeopleAction } from "./people-rules.mts";
 import type { OrgRole } from "./principal.mts";
 import type { Perm } from "../shared/permissions.mts";
@@ -46,6 +47,7 @@ export type OrgAction =
   | "room.manage" // make, change and delete rooms
   | "events.listen"
   | "bot.avatar"
+  | "bot.list" // (stage 4) the bots a role manages: the handler keeps the list to them
   | "bot.manage" // a bot's settings, access, export, token; making bots
   | "bot.delete" // (stage 4) deleting a bot: its own permission, inside managing it
   | "chat.manage" // a bot's own chats and conversations
@@ -60,6 +62,7 @@ export type OrgAction =
   | "audit.read"
   | "dashboard.manage"
   | "personal.use" // the person's own things: push, voice, themes, what's new
+  | "organization.look" // (stage 4) an organization's name, colour and logo
   | "app.manage" // the app's own settings
   // (stage 3) Private chats: the person's own (a Member's, and only the chat's own person), an admin answering an approval of one, and
   // the organization's switches for them. See private-chat-route-classes.mts.
@@ -86,6 +89,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "room.manage": "admin",
   "events.listen": "visitor",
   "bot.avatar": "visitor",
+  "bot.list": "admin",
   "bot.manage": "admin",
   "bot.delete": "admin",
   "chat.manage": "admin",
@@ -100,6 +104,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "audit.read": "admin",
   "dashboard.manage": "admin",
   "personal.use": "visitor",
+  "organization.look": "admin",
   "app.manage": "admin",
   "dm.use": "member",
   "dm.approve": "admin",
@@ -120,6 +125,7 @@ export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
   "room.manage": ["org.settings"],
   "events.listen": null,
   "bot.avatar": null,
+  "bot.list": ["bots.manage"],
   "bot.manage": ["bots.manage"],
   "bot.delete": ["bots.delete"],
   "chat.manage": ["bots.manage"],
@@ -134,6 +140,7 @@ export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
   "oauth.manage": ["org.connectors"],
   "dashboard.manage": ["org.settings"],
   "personal.use": null,
+  "organization.look": ["org.settings"],
   "app.manage": ["org.settings"],
   "dm.use": ["bots.private"],
   "dm.approve": ["rooms.approve"],
@@ -200,10 +207,6 @@ const ofBot = (action: OrgAction, where: Where = { from: "path" }): OrgRule => (
   action,
   about: { of: "bot", ...where },
 });
-const ofThread = (action: OrgAction, where: Where = { from: "path" }): OrgRule => ({
-  action,
-  about: { of: "thread", ...where },
-});
 const ofVaultItem = (action: OrgAction): OrgRule => ({ action, about: { of: "vault-item", from: "path" } });
 /** The organization of the tab's header, which the handler reads (`requestOrganization`). */
 const inTab = (action: OrgAction): OrgRule => ({
@@ -252,7 +255,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/approval-notice", unscoped("approvals.manage")],
   ["/api/approval-notice/keep", unscoped("approvals.manage")],
   ["/api/approval-rules", unscoped("approvals.manage")],
-  ["/api/audit", reads(ofBot("audit.read", { from: "query", name: "bot" }))],
+  ["/api/audit", unscoped("audit.read")],
   ["/api/bot-identities", unscoped("bot.manage")],
   ["/api/bot-map", unscoped("bot.manage")],
   ["/api/bot-talk", unscoped("bot.manage")],
@@ -264,9 +267,10 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access\/always\/([0-9a-f-]{36})$/u, ofBot("bot.manage")],
   // A call waiting for a person: the handler shows and takes only what the one asking may approve.
   ["/api/call-approvals", mine],
-  // A list of every chat's link and title: the handler keeps to the chats of the organizations the gate's scope names.
-  ["/api/chat-links", reads({ action: "chat.manage", about: { of: "list" } })],
-  ["/api/chat-titles", reads({ action: "chat.manage", about: { of: "list" } })],
+  // What a bot remembers, its conversations, its skills, its commands and its ZIP hold what the server's owner said and did: theirs
+  // alone, whoever manages the bot. A person's own chats are `/api/dm`.
+  ["/api/chat-links", unscoped("chat.manage")],
+  ["/api/chat-titles", unscoped("chat.manage")],
   ["/api/connectors/bots", unscoped("connectors.manage")],
   ["/api/connectors/executor-bots", unscoped("connectors.manage")],
   ["/api/dashboard", unscoped("dashboard.manage")],
@@ -331,7 +335,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/routine-history/latest", unscoped("routines.manage")],
   ["/api/secrets/reveal", unscoped("app.manage")],
   ["/api/site-icon", unscoped("personal.use")],
-  ["/api/thread-meta", reads(ofThread("chat.manage", { from: "query", name: "thread" }))],
+  ["/api/thread-meta", unscoped("chat.manage")],
   ["/api/thread-meta/reactions", unscoped("chat.manage")],
   ["/api/thread-meta/voice-calls", unscoped("chat.manage")],
   ["/api/thread-previews", unscoped("chat.manage")],
@@ -352,26 +356,26 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/voice/service/transcribe", unscoped("personal.use")],
   ["/api/watchdog", unscoped("app.manage")],
   ["/api/whats-new", unscoped("personal.use")],
-  [/^\/api\/access\/threads\/([^/]+)\/ensure$/, ofThread("chat.manage")],
+  [/^\/api\/access\/threads\/([^/]+)\/ensure$/, unscoped("chat.manage")],
   // A bot by its slug: deleting it asks its own permission (stage 4), the rest managing it.
   [/^\/api\/bots\/([^/]+)$/, ({ method }) => ofBot(method === "DELETE" ? "bot.delete" : "bot.manage")],
   [/^\/api\/bots\/([^/]+)\/access$/, ofBot("bot.manage")],
   [/^\/api\/bots\/([^/]+)\/approval-rules(?:\/([^/]+))?$/, ofBot("approvals.manage")],
-  [/^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/, ofBot("chat.manage")],
+  [/^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/, unscoped("chat.manage")],
   [
     /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u,
-    ofBot("memory.manage"),
+    unscoped("memory.manage"),
   ],
-  [/^\/api\/bots\/([^/]+)\/memory\/notes(?:\/([^/]+))?$/u, ofBot("memory.manage")],
-  [/^\/api\/bots\/([^/]+)\/memory\/page$/u, ofBot("memory.manage")],
-  [/^\/api\/bots\/([^/]+)\/memory\/search$/u, ofBot("memory.manage")],
-  [/^\/api\/bots\/([^/]+)\/skills(?:\/(updates)|\/([^/]+)(?:\/(diff))?)?$/, ofBot("skills.manage")],
+  [/^\/api\/bots\/([^/]+)\/memory\/notes(?:\/([^/]+))?$/u, unscoped("memory.manage")],
+  [/^\/api\/bots\/([^/]+)\/memory\/page$/u, unscoped("memory.manage")],
+  [/^\/api\/bots\/([^/]+)\/memory\/search$/u, unscoped("memory.manage")],
+  [/^\/api\/bots\/([^/]+)\/skills(?:\/(updates)|\/([^/]+)(?:\/(diff))?)?$/, unscoped("skills.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/access$/u, ofBot("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\.png$/, reads(ofBot("bot.avatar"))],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\/([a-f0-9]{64})\.png$/, reads(ofBot("bot.avatar"))],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/badge\.png$/, reads(ofBot("bot.avatar"))],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/evidence\/files$/, ofBot("bot.manage")],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/export$/, ofBot("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/evidence\/files$/, unscoped("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/export$/, unscoped("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/mcp-token\/revoke$/, ofBot("bot.manage")],
   [/^\/api\/bots\/[a-z0-9][a-z0-9-]{0,62}\/avatar\/([a-f0-9]{64})\.png$/, reads(ofBot("bot.avatar"))],
   [/^\/api\/dashboard\/cards\/(card_[a-z0-9]{8,16})(\/restore|\/refresh)?$/, unscoped("dashboard.manage")],
@@ -390,10 +394,13 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue|seen))?)?$/, unscoped("app.manage")],
   [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
   [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
+  [/^\/api\/vault\/([\w-]+)\/earlier$/, unscoped("vault.manage")], // what somebody wrote over: the server owner's to bring back
   [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
   [/^\/api\/vault\/([\w-]{1,64})\/ask$/u, ofVaultItem("vault.manage")], // ("Acesso fino") a login that asks before each use
   // Private chats (private-chat-route-classes.mts).
   ...PRIVATE_CHAT_ROUTES,
+  // The pages a custom role opens (role-route-classes.mts).
+  ...ROLE_ROUTES,
   // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.
   ...PEOPLE_ROUTES.filter((route) => route.class === "org").map(
     (route) =>

@@ -82,7 +82,13 @@ export async function servingAlpha(fixture: Awaited<ReturnType<typeof createFixt
   const commands = async () =>
     (
       (await (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/commands`)).json()) as {
-        commands: { type: string; threadId?: string; freshContext?: boolean; text?: string }[];
+        commands: {
+          type: string;
+          threadId?: string;
+          freshContext?: boolean;
+          text?: string;
+          instructions?: string | null;
+        }[];
       }
     ).commands;
   /** The message T3 was given for Alpha, for one more of the owner's in the room. */

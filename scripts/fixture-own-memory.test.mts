@@ -23,6 +23,9 @@ test(
     });
     const { owner, org, room, talk, remembers, join, agents, review, keys, alpha, bin, bots } =
       await servingAlpha(fixture);
+    // The room starts over: whoever comes in later can't read what was said before, and what was saved then is no word of theirs.
+    await talk("[saves] The PELICAN plan was dropped.");
+    assert.ok((await owner.post(`/api/rooms/${room}/reset`, {})).status < 300);
     const { thread } = await talk("[saves] Reports go out as PDF.");
     // A room only the owner is in, before and after others come.
     const madeOwn = await owner.post("/api/rooms", { name: "so eu", members: ["alpha", "beta"] });
@@ -37,6 +40,7 @@ test(
       ["mem_room", "Reports go out as PDF.", thread],
       ["mem_old", "A PELICAN fact from who knows where.", null],
       ["mem_guess", "The PELICAN lawyer is Dr. Reis.", thread], // written in the file, and only guessed to be the room's
+      ["mem_before", "The PELICAN plan was dropped.", thread],
     ] as const;
     remembers(lines);
     await until(() => agents().includes("PELICAN contract"), "the memory in AGENTS.md");
@@ -65,13 +69,13 @@ test(
     const both = await review();
     assert.deepEqual(
       Object.fromEntries((both.entries as Entry[]).map((one) => [one.id, one.side])),
-      { mem_owner: "mine", mem_room: "common", mem_old: "mine", mem_guess: "mine" },
+      { mem_owner: "mine", mem_room: "common", mem_old: "mine", mem_guess: "mine", mem_before: "mine" },
       JSON.stringify(both),
     );
     const { split } = both;
     assert.deepEqual(
       [split.phase, split.card, split.counts, split.alone],
-      ["separate", true, { mine: 3, common: 1 }, false],
+      ["separate", true, { mine: 4, common: 1 }, false],
     );
     assert.deepEqual(split.who, ["Carla"]);
     assert.deepEqual(
@@ -202,11 +206,13 @@ test(
     for (const other of [
       plain.replace("- Reports go out", "- The PELICAN is back\n- Reports go out"),
       `${plain}\n<memory>\n- The PELICAN is back\n</memory>\n`,
+      `${plain}\n<memory>\n- The PELICAN is back, and cut\n`,
     ]) {
       assert.notEqual(other, plain);
       writeFileSync(path.join(alpha, "AGENTS.md"), other);
-      await talk("anything else?");
-      assert.doesNotMatch(agents(), /PELICAN/);
+      const { given: next } = await talk("anything else?");
+      assert.match(next.instructions!, /Reports go out as PDF/);
+      assert.doesNotMatch(next.instructions!, /PELICAN/, "already right when the message goes, not only soon after");
     }
     // With no message, by the watcher: at once where the system tells of the change, within the minute anyway.
     writeFileSync(

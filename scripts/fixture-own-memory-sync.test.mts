@@ -91,6 +91,24 @@ test(
     assert.deepEqual(marks(), before);
     assert.deepEqual(shown, []);
 
+    // One linked now has none of the bot's instructions, and may have them as everybody's conversations read them.
+    const cluster = JSON.parse(readFileSync(path.join(a.bots, ".botapp", "machines", "cluster.json"), "utf8"));
+    const asked = async (at: string) =>
+      fetch(`${a.fixture.url}/api/cluster/${at}`, { headers: { authorization: `Bearer ${cluster.clusterToken}` } });
+    const listed = await (await asked("manifest")).json();
+    assert.deepEqual(
+      listed.offers.map((one: { path: string }) => one.path),
+      ["alpha/AGENTS.md"],
+    );
+    assert.doesNotMatch(JSON.stringify(listed.files), /alpha\/(AGENTS|memory)/);
+    const given = await (await asked("file?path=alpha%2FAGENTS.md")).text();
+    assert.match(given, /Reports go out as PDF/);
+    assert.doesNotMatch(given, /PELICAN/);
+    assert.equal((await asked("file?path=alpha%2Fmemory%2FMEMORY.md")).status, 404);
+    const instructions = async (one: typeof a) => (await one.owner.get("/api/instructions?slug=alpha")).body.elsewhere;
+    assert.equal((await instructions(b))?.length, 1);
+    assert.equal(await instructions(a), undefined);
+
     // Each owner is told what they need: the second, where it is kept separately; the first has the two parts.
     const there = await b.review();
     assert.equal(there.elsewhere?.length, 1, JSON.stringify(there.elsewhere));

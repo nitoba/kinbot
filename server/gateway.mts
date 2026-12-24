@@ -31,6 +31,7 @@ import {
   memoryIs,
   mergeManaged,
   onlyOwnMemory,
+  withoutMemory,
   type BotIsolation,
   type TemplateSettings,
 } from "./bot-template.mts";
@@ -354,7 +355,7 @@ import { createRoleVault } from "./role-vault.mts";
 import { createRoleReach } from "./role-reach.mts"; // (custom roles) which bots and rooms a role reaches
 import { createRoleRoutines, type T3Task } from "./role-routines.mts";
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
-import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
+import { createGuestReads, guestReadRefusal, keptSince } from "./guest-reads.mts"; // which conversations a bot reads for a person
 import {
   createGuestToolGuard,
   EXECUTOR_NEED,
@@ -1367,6 +1368,14 @@ const memoryElsewhere = createMemoryElsewhere({
 });
 const nodeSync = createNodeSync({
   apart: (slug) => ownMemory.kept(slug),
+  // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.
+  offer: async (slug, text) => {
+    if (ownMemory.phase(slug) === null) return withoutMemory(text);
+    const bot = ownMemory.phase(slug) === "separate" ? await getBot(slug) : null;
+    return bot && !(await ownPartInFile(bot)) && memoryIs(text, renderMemoryBlock(await judgedSnapshot(bot)))
+      ? text
+      : null;
+  },
   onApart: (peer, slugs) => memoryElsewhere.heard(peer, slugs),
   botsRoot: cfg.botsRoot,
   appDir,
@@ -3933,6 +3942,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     throw new Error(
       `${bot.slug}'s instructions would have more of its memory than what is common, so they weren't written`,
     );
+  // The owner's own words may have been beside what came out: the file as it was is kept with their part.
+  if (content !== merged) await ownMemory.keepAside(bot.slug, "AGENTS.md", existing);
   if (!commonOnly) await ownMemory.fileIsCommon(dir, false);
   await writeInside(dir, file, content);
   if (commonOnly) await ownMemory.fileIsCommon(dir, true);
@@ -5310,10 +5321,15 @@ const ownMemory: OwnMemory = createOwnMemory({
   isCommon: async (slug, threadId) =>
     (await whoseConversation(slug, threadId)) === "owner" && (await memorySideOf(slug, threadId)) === "common",
   heard: async (slug, threadId) => {
-    if (!new Set(await memoryRooms()).has(threadId) || (await whoseConversation(slug, threadId)) !== "people")
-      return null;
-    const found = await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
-    return found && savedIn(found);
+    const room = (await threadRooms()).find((one) =>
+      [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
+    );
+    if (!room) return null;
+    const found = await t3RecordOf(threadId);
+    if (!found) return null;
+    const whose = await whoseConversation(slug, threadId);
+    if (whose !== "people" && whose !== "owner") throw new Error("Kinbot can't tell now whose a conversation is.");
+    return whose === "people" ? savedIn(found, keptSince(room)) : null;
   },
   routinesOf: async (slug) => {
     const projectId = await botProject(slug);
@@ -7535,7 +7551,10 @@ const botRoutes = () =>
     }),
     memoryTidyPrompt,
     setMemoryTidy,
-    loadInstructions,
+    loadInstructions: async (bot: Bot) => {
+      const away = memoryElsewhere.of(bot.slug, (await nodeSync.status()).peers);
+      return { ...(await loadInstructions(bot)), ...(away.length ? { elsewhere: away } : {}) };
+    },
     instructionsTarget,
     saveInstructions: syncAfter(saveInstructions),
     writeAgentsMd,

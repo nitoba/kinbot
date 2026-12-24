@@ -93,7 +93,7 @@ function RunState({ kind, day, title, note }: { kind: RunKind; day: string; titl
 function RunAnswer({ text }: { text: string | undefined }) {
   if (!text) return <span className="block text-[12.5px] text-muted">{t("roleRoutines.noAnswer")}</span>;
   return (
-    <details className="run-answer">
+    <details className="kin-disclosure run-answer">
       <summary>{t("roleRoutines.answer")}</summary>
       <div className="run-answer-body">
         <PersonMarkdown>{text}</PersonMarkdown>

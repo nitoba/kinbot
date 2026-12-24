@@ -38,10 +38,15 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   const detailsOpen = useApp((state) => state.detailsOpen);
   // A bot its cap holds says so, in place of "Ready when you are".
   const paused = pausedLine(useBudgetPausedBot(bot.slug));
-  const onReserve = !!useReserveThread(chats.selected)?.on; // (#423) said when nothing else is
+  const reserve = useReserveThread(chats.selected); // (#423) said when nothing else is; a message it keeps is no failure
   const busy = botLine(chats.lives, chats.selected);
   const line =
-    paused ?? (onReserve && busy.tone === "idle" ? ({ text: t("reserve.line"), tone: "waiting" } as const) : busy);
+    paused ??
+    (reserve?.waiting && busy.tone === "failed"
+      ? ({ text: t("reserve.waitLine"), tone: "waiting" } as const)
+      : reserve?.on && busy.tone === "idle"
+        ? ({ text: t("reserve.line"), tone: "waiting" } as const)
+        : busy);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuItem[] = [

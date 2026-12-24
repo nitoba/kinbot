@@ -134,6 +134,7 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.chipTitle": "No modelo reserva até o plano renovar",
   "reserve.badge": "Reserva",
   "reserve.line": "No modelo reserva",
+  "reserve.waitLine": "Esperando o plano",
   "reserve.phoneLine": "no reserva, {model}",
   "reserve.room.on": "{names} {count, plural, one {está} other {estão}} no reserva",
   "reserve.room.waiting": "{names} {count, plural, one {espera} other {esperam}} o plano voltar {when}.",

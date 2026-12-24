@@ -1,7 +1,7 @@
 // The reserve model in a conversation (#423, boards hPxqn and kRZJr): the bot went to another model and why, came back, stopped in
 // the middle, waits with the message kept, or couldn't go. Only the newest card acts; an older one is history. In rooms and in a
 // routine's history the same facts are one card each.
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { A_HELPER, A_TOOL, modelName, type PlanProvider, type ReserveEvent } from "../../../../shared/reserve.mts";
 import type { ModelSelection } from "../../../../shared/model.mts";
@@ -23,7 +23,7 @@ import { fmt, t } from "../../lib/i18n";
 import { useChatModel } from "../../lib/kinbot/chatModel";
 import { reserveAction, useReserve, useReserveThread } from "../../lib/kinbot/reserve";
 import { planName, when } from "../../lib/kinbot/reserveModel";
-import type { Bot, Provider, ScheduledTask } from "../../lib/types";
+import type { Bot, ScheduledTask } from "../../lib/types";
 import { interrupt, openSettings, useApp } from "../../store";
 import { ModelPicker } from "../ModelPicker";
 import { ProviderFlowDialog } from "./ProviderFlow";
@@ -40,11 +40,18 @@ type Shown = {
   actions?: ReactNode;
 };
 
-const named = (providers: readonly Provider[], selection: ModelSelection) =>
-  modelName(providers as readonly PlanProvider[], selection);
-const accountName = (providers: readonly Provider[], selection: ModelSelection) =>
+/** What accounts and models are called: as T3 offers them now, or as the gateway last knew one it doesn't (it asks to sign in). */
+function useNames(): readonly PlanProvider[] {
+  const providers = useApp((state) => state.providers) as readonly PlanProvider[];
+  const known = useReserve((state) => state.view?.names);
+  return useMemo(() => {
+    const has = new Set(providers.map((entry) => entry.instanceId));
+    return [...providers, ...(known ?? []).filter((entry) => !has.has(entry.instanceId))];
+  }, [providers, known]);
+}
+const accountName = (names: readonly PlanProvider[], selection: ModelSelection) =>
   planName(
-    (providers as readonly PlanProvider[]).find((entry) => entry.instanceId === selection.instanceId),
+    names.find((entry) => entry.instanceId === selection.instanceId),
     selection.instanceId,
   );
 
@@ -126,14 +133,14 @@ export function ReserveCard({
   threadId: string;
   readOnly?: boolean;
 }) {
-  const providers = useApp((state) => state.providers);
+  const names = useNames();
   const now = useReserveThread(threadId);
   const running = useApp((state) => state.threads[threadId]?.activeRunId);
   const [signIn, setSignIn] = useState(false);
   const last = now?.events.at(-1)?.id === event.id;
   const acts = last && !readOnly;
-  const model = named(providers, event.to);
-  const plan = accountName(providers, event.from);
+  const model = modelName(names, event.to);
+  const plan = accountName(names, event.from);
   const name = bot.name;
 
   const shown = ((): Shown => {
@@ -187,11 +194,11 @@ export function ReserveCard({
           icon: <CircleCheckIcon size={19} />,
           title: t("reserve.card.back", { bot: name, model }),
           text: (() => {
-            const home = accountName(providers, event.to);
+            const home = accountName(names, event.to);
             if (event.why === "asked") return t("reserve.card.backAsked", { bot: name });
             if (event.why === "off") return t("reserve.card.backOff", { bot: name });
             if (event.why === "reserve-out")
-              return t("reserve.card.backOut", { model: named(providers, event.from), bot: name, plan: home });
+              return t("reserve.card.backOut", { model: modelName(names, event.from), bot: name, plan: home });
             return t("reserve.card.backText", { plan: home, bot: name, count: event.answers });
           })(),
         };
@@ -209,7 +216,7 @@ export function ReserveCard({
             look: "warn",
             tone: "warn",
             icon: <CircleHelpIcon size={19} />,
-            title: t("reserve.card.unsure", { plan }),
+            title: t("reserve.card.unsure", { plan: accountName(names, event.stopped ?? event.from) }),
             text: t("reserve.card.unsureText", { bot: name, tools: fmt.list(event.unsure.map(toolWords)) }),
             actions: !readOnly && (
               <>
@@ -257,14 +264,19 @@ export function ReserveCard({
           icon: <CircleAlertIcon size={19} />,
           title: t("reserve.card.failed", { model }),
           text: t(FAILED[event.problem as keyof typeof FAILED] ?? "reserve.card.failed.other", {
-            plan: accountName(providers, event.to),
+            plan: accountName(names, event.to),
           }),
           actions:
             acts &&
             (event.problem === "sign-in" ? (
-              <button type="button" className={richButton("outline")} onClick={() => setSignIn(true)}>
-                {t("reserve.signIn")}
-              </button>
+              <>
+                <button type="button" className={richButton("outline")} onClick={() => setSignIn(true)}>
+                  {t("reserve.signIn")}
+                </button>
+                <Action threadId={threadId} action={() => reserveAction(threadId, "ready")}>
+                  {t("reserve.card.retry")}
+                </Action>
+              </>
             ) : event.problem !== "refused" && event.problem !== "busy" ? (
               <button type="button" className={richButton("outline")} onClick={() => openSettings("usage")}>
                 {t("reserve.card.chooseReserve")}
@@ -347,7 +359,7 @@ function ReserveRow({
 export function RoomReserve({ members }: { members: readonly { slug: string; threadId?: string | null }[] }) {
   const view = useReserve((state) => state.view);
   const bots = useApp((state) => state.bots);
-  const providers = useApp((state) => state.providers);
+  const names = useNames();
   const [open, setOpen] = useState(false);
   const rows = members.flatMap((member) => {
     const thread = member.threadId ? view?.threads[member.threadId] : undefined;
@@ -358,13 +370,13 @@ export function RoomReserve({ members }: { members: readonly { slug: string; thr
   if (!rows.length) return null;
   const on = rows.filter((row) => !row.thread.waiting);
   const waiting = rows.filter((row) => row.thread.waiting);
-  const names = (list: typeof rows) => ({ names: fmt.list(list.map((row) => row.name)), count: list.length });
+  const whose = (list: typeof rows) => ({ names: fmt.list(list.map((row) => row.name)), count: list.length });
   const until = waiting.map((row) => row.thread.waiting!.until).filter((at) => at !== null);
   const waits = !waiting.length
     ? null
     : until.length === waiting.length
-      ? t("reserve.room.waiting", { ...names(waiting), when: when(Math.max(...until)) })
-      : t("reserve.room.waitingNoTime", names(waiting));
+      ? t("reserve.room.waiting", { ...whose(waiting), when: when(Math.max(...until)) })
+      : t("reserve.room.waitingNoTime", whose(waiting));
   return (
     <div className="rsv-room">
       <ReserveRow
@@ -374,7 +386,7 @@ export function RoomReserve({ members }: { members: readonly { slug: string; thr
           look: on.length ? "plain" : "warn",
           tone: on.length ? undefined : "warn",
           icon: on.length ? <UsersIcon size={19} /> : <HourglassIcon size={19} />,
-          title: on.length ? t("reserve.room.on", names(on)) : t("reserve.room.waitingTitle", names(waiting)),
+          title: on.length ? t("reserve.room.on", whose(on)) : t("reserve.room.waitingTitle", whose(waiting)),
           text: waits ?? t("reserve.room.back", { count: on.length }),
           actions: (
             <button type="button" className={richButton("outline")} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -387,7 +399,7 @@ export function RoomReserve({ members }: { members: readonly { slug: string; thr
           <ul className="rsv-room-list kin-swap">
             {rows.map(({ slug, name, thread }) => {
               const at = thread.waiting ? thread.waiting.until : thread.on!.renewsAt;
-              const model = thread.on && named(providers, thread.on.to);
+              const model = thread.on && modelName(names, thread.on.to);
               return (
                 <li key={slug}>
                   <strong>{name}</strong>
@@ -428,12 +440,12 @@ export function OthersReserve({ members }: { members: readonly { name: string; o
 
 /** In a routine's history: its last run was made on the reserve. */
 export function RoutineReserve({ task, onOpen }: { task: ScheduledTask; onOpen?: () => void }) {
-  const providers = useApp((state) => state.providers);
+  const names = useNames();
   const run = useReserve((state) => state.view?.runs.findLast((entry) => entry.taskId === task.id));
   if (!run || !task.lastRunAt || Date.parse(task.lastRunAt) !== run.at) return null;
-  const plan = accountName(providers, run.from);
+  const plan = accountName(names, run.from);
   const time = fmt.date(run.at, "time");
-  const title = t("reserve.routine.title", { title: task.title, model: named(providers, run.to) });
+  const title = t("reserve.routine.title", { title: task.title, model: modelName(names, run.to) });
   return (
     <ReserveRow
       state="routine"
@@ -458,9 +470,9 @@ export function RoutineReserve({ task, onOpen }: { task: ScheduledTask; onOpen?:
 
 /** The reserve model a conversation is on, by its name; null on its own. */
 export function useReserveModel(threadId: string | null | undefined): string | null {
-  const providers = useApp((state) => state.providers);
+  const names = useNames();
   const on = useReserveThread(threadId)?.on;
-  return on ? named(providers, on.to) : null;
+  return on ? modelName(names, on.to) : null;
 }
 
 /** "GPT-5 · reserve" at the top of the conversation. */

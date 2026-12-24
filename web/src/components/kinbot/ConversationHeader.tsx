@@ -2,6 +2,7 @@
 // title opening the chat switcher, then the chips (the subagents running now; the model is in the composer), Open
 // computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
 import { ReserveChip, useReserveModel } from "./ReserveCard"; // (#423)
+import { useReserveThread } from "../../lib/kinbot/reserve";
 import { clsx } from "clsx";
 import {
   ArchiveIcon,
@@ -237,7 +238,12 @@ export function PhoneHeader({
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
   const reserve = useReserveModel(threadId);
-  const line = statusText || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine", { model: reserve }));
+  const live = chatLive(shell);
+  const waits = !!useReserveThread(threadId)?.waiting && live.kind === "failed"; // (#423) its message is kept: no failure
+  const line =
+    statusText ||
+    (waits ? t("reserve.waitLine") : phoneLine(live)) ||
+    (reserve && t("reserve.phoneLine", { model: reserve }));
   const startChat = async () => {
     if (creating) return;
     setCreating(true);

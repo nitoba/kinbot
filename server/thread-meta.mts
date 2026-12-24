@@ -3,6 +3,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { roomMessage } from "./room-preamble.mts";
+import { firstRead } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { didWork, fromPerson } from "../shared/turn.mts"; // What the latest turn was and did (#57)
@@ -342,16 +343,16 @@ function checked(value: unknown, pattern: RegExp, label: string): string {
 export function createThreadMeta({ file, now = () => new Date().toISOString() }: { file: string; now?: () => string }) {
   let state: Record<string, ThreadState> | null = null;
   let writes = Promise.resolve();
-  const read = async () => {
-    if (state) return state;
+  const read = firstRead(() => state, readStore);
+  async function readStore(): Promise<Record<string, ThreadState>> {
     try {
-      state = JSON.parse(await fs.readFile(file, "utf8"));
+      state = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, ThreadState>;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       state = {};
     }
     return state;
-  };
+  }
   const save = () => {
     const text = JSON.stringify(state, null, 2) + "\n";
     writes = writes

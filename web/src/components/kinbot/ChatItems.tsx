@@ -148,7 +148,7 @@ export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLiv
       : chat.preview;
   if (!text) return null;
   const tone =
-    kind === "approval" || kind === "question"
+    kind === "approval" || kind === "question" || kind === "plan"
       ? "text-warn-text"
       : kind === "failed"
         ? "text-danger-text"

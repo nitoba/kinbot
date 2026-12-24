@@ -1,4 +1,4 @@
-import { CONTINUE_PREFIX, type ReserveEvent } from "../../../shared/reserve.mts";
+import { CONTINUE_PREFIX, NOTE_PREFIX, type ReserveEvent } from "../../../shared/reserve.mts";
 import { automatedMessage, type AutomatedMessage } from "./automatedMessage";
 import { parseVoiceNote, type VoiceNote } from "./kinbot/voiceNote";
 import { REASONING_SELECT_DESCRIPTOR_IDS } from "./modelTraits";
@@ -304,7 +304,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const sorted = [...items].sort(
     (a, b) => a.ordinal - b.ordinal || (a.startedAt ?? "").localeCompare(b.startedAt ?? ""),
   );
-  // (#423) The runs a plan stopped that went on, or wait to.
+  // (#423) The runs of a note to a model that took over: its own "ok" to it is no answer to anybody.
+  const noted = new Set(
+    items.flatMap((item) =>
+      item.type === "user_message" && item.messageId?.startsWith(NOTE_PREFIX) && item.runId ? [item.runId] : [],
+    ),
+  );
+  // The runs a plan stopped that went on, or wait to.
   const reserved = new Set([
     ...items.flatMap((item) =>
       item.type === "user_message" && item.messageId?.startsWith(CONTINUE_PREFIX)
@@ -408,6 +414,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
       case "user_message": {
+        if (i.messageId?.startsWith(NOTE_PREFIX)) break; // (#423) what a model that took over was told
         if (i.messageId?.startsWith(CONTINUE_PREFIX)) break; // (#423) the note that went on with a stopped answer: its card says it
         if (answeredMessages.has(i.messageId) || appConnectedCardId(i.messageId)) break;
         const location = fromPerson(i) ? readLocationAnswerId(i.messageId) : null;
@@ -523,6 +530,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
       case "assistant_message": {
+        if (i.runId && noted.has(i.runId) && /^ok[.!]?$/iu.test(i.text?.trim() ?? "")) break; // (#423)
         if (!i.text && !(i.attachments?.length > 0)) break;
         const at = i.startedAt ?? i.updatedAt;
         // Split on blank-line-separated "message breaks" the agent marks with a lone '---'? Keep one bubble per message.

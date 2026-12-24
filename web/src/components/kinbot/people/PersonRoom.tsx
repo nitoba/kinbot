@@ -356,6 +356,8 @@ const ENDED: Record<string, MessageKey> = {
 /** Why a bot has no words, when it hasn't. */
 function endedLine(reply: TurnReply, name: string): string | null {
   if (reply.status === "working" || reply.text) return null;
+  if (reply.why === "plan")
+    return t(reply.status === "waiting" ? "reserve.reply.waits" : "reserve.reply.out", { name }); // (#423)
   if (reply.why === "timeout") return t("people.reply.timeout", { name });
   if (reply.why === "no-reply") return t("people.reply.noReply", { name });
   if (reply.why === "passed") return t("people.reply.passed", { name });

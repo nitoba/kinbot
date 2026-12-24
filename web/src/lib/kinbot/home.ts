@@ -369,12 +369,13 @@ function chatLine(row: AllChatRow): Pick<HomeChat, "line" | "tone"> {
   if (row.state === "approval") return { line: t("home.chat.approval"), tone: "warn" };
   if (row.state === "question") return { line: row.preview || t("home.chat.question"), tone: "warn" };
   if (row.state === "failed") return { line: t("home.chat.failed"), tone: "warn" };
+  if (row.state === "plan") return { line: t("reserve.waitLine"), tone: "warn" };
   if (row.state === "running") return { line: row.preview || t("home.chat.running"), tone: "live" };
   return { line: row.preview, tone: "muted" };
 }
 
 const moodOf = (state: AllChatRow["state"]): Mood =>
-  state === "approval" || state === "question"
+  state === "approval" || state === "question" || state === "plan"
     ? "waiting"
     : state === "failed"
       ? "failed"

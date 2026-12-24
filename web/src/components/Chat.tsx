@@ -1585,7 +1585,11 @@ function statusLine(status: string) {
       ? tr("words.waitingForYou")
       : status === "failed"
         ? tr("words.somethingWrong")
-        : "";
+        : status === "plan-wait"
+          ? tr("reserve.waitLine")
+          : status === "plan-ask"
+            ? tr("reserve.askLine")
+            : "";
 }
 
 // ---------- file viewer ----------

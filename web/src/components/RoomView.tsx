@@ -68,6 +68,7 @@ import {
 } from "../lib/kinbot/roomDiscussions";
 import "../mobile-chat.css";
 import { RoomReserve } from "./kinbot/ReserveCard"; // (#423) who is on the reserve model
+import { useReserve } from "../lib/kinbot/reserve";
 import { OwnMemoryHint } from "./kinbot/OwnMemoryLines"; // what a bot knows only with the owner, for their eyes alone
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what starting over does to the routines there
 import { t } from "../lib/i18n";
@@ -76,7 +77,7 @@ import { CallRequests } from "./kinbot/CallApprovalCard";
 import { openBotApps } from "../store";
 
 type Reply = RoomLine;
-type EventRow = { kind: "event"; id: string; at: string; text: string; tone?: "danger" };
+type EventRow = { kind: "event"; id: string; at: string; text: string; tone?: "danger" | "warn" };
 type TimelineRow =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
   | { kind: "reply"; id: string; at: string; reply: Reply }
@@ -181,6 +182,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     return (slug: string) => names.get(slug) ?? slug;
   }, [historyMembers]);
 
+  const reserve = useReserve((state) => state.view);
   /** Room-level outcomes that have no bubble of their own: stops, crashes and silent members. */
   const events = useMemo<EventRow[]>(() => {
     const rows: EventRow[] = [];
@@ -194,7 +196,20 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           at: turn.at,
           text: t("roomView.restarted"),
         });
-      const failedRuns = (turn.runs ?? []).filter((run) => run.status === "failed");
+      // (#423) One whose message is kept until its AI plan is back waits: the card above the composer says until when.
+      const kept = (run: { slug: string; runId?: string | null }) => {
+        const threadId = historyMembers.find((member) => member.slug === run.slug)?.threadId;
+        return !!threadId && !!run.runId && reserve?.threads[threadId]?.waiting?.runId === run.runId;
+      };
+      for (const run of (turn.runs ?? []).filter(kept))
+        rows.push({
+          kind: "event",
+          id: `event:${turn.id}:plan:${run.runId}`,
+          at: run.at ?? turn.at,
+          text: t("reserve.reply.waits", { name: nameOf(run.slug) }),
+          tone: "warn",
+        });
+      const failedRuns = (turn.runs ?? []).filter((run) => run.status === "failed" && !kept(run));
       for (const run of failedRuns) {
         rows.push({
           kind: "event",
@@ -204,7 +219,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           tone: "danger",
         });
       }
-      for (const run of (turn.runs ?? []).filter((candidate) => candidate.status === "timeout")) {
+      for (const run of (turn.runs ?? []).filter((candidate) => candidate.status === "timeout" && !kept(candidate))) {
         rows.push({
           kind: "event",
           id: `event:${turn.id}:late:${run.runId ?? run.slug}`,
@@ -227,7 +242,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       }
     }
     return rows;
-  }, [room?.turns, nameOf]);
+  }, [room?.turns, nameOf, historyMembers, reserve]);
 
   const timeline = useMemo<TimelineRow[]>(() => {
     const rows: TimelineRow[] = [
@@ -427,7 +442,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               {row.kind === "user" ? (
                 <RoomUserMessage turn={row.turn} roomId={roomId} /> /* left-aligned, with an avatar and a header */
               ) : row.kind === "event" ? (
-                <p role="status" className={`room-event ${row.tone === "danger" ? "room-event-danger" : ""}`}>
+                <p
+                  role="status"
+                  className={`room-event ${row.tone === "danger" ? "room-event-danger" : row.tone === "warn" ? "text-warn-text" : ""}`}
+                >
                   {row.text}
                 </p>
               ) : row.kind === "join" ? (

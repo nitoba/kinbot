@@ -72,14 +72,15 @@ function Action({
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"busy" | "failed" | null>(null);
+  const [failed, setFailed] = useState<"busy" | "sent" | "failed" | null>(null);
   const run = async () => {
     setBusy(true);
     setFailed(null);
     try {
       await action();
     } catch (error) {
-      setFailed((error as { code?: string }).code === "busy" ? "busy" : "failed");
+      const { code } = error as { code?: string };
+      setFailed(code === "busy" ? "busy" : code === "already-sent" ? "sent" : "failed");
     }
     setBusy(false);
   };
@@ -97,7 +98,8 @@ function Action({
       </button>
       {failed && (
         <span role="alert" className="rsv-card-failed">
-          {(failed === "busy" && busyText) || t("reserve.card.actionFailed")}
+          {(failed === "busy" && busyText) ||
+            t(failed === "sent" ? "reserve.card.alreadySent" : "reserve.card.actionFailed")}
         </span>
       )}
     </>
@@ -119,7 +121,22 @@ const FAILED = {
   isolation: "reserve.card.failed.isolation",
   "no-price": "reserve.card.failed.noPrice",
   gone: "reserve.card.failed.gone",
-  "not-allowed": "reserve.card.failed.gone",
+  "not-allowed": "reserve.card.failed.notAllowed",
+  "needs-limit": "reserve.card.failed.needsLimit",
+  "no-meter": "reserve.card.failed.noMeter",
+  "no-cost": "reserve.card.failed.noCost",
+  refused: "reserve.card.failed.refused",
+} as const;
+/** Why it came back early, in words of its own; the plan's renewal is the usual reason and says so. */
+const BACK = {
+  "sign-in": "reserve.card.back.signIn",
+  isolation: "reserve.card.back.isolation",
+  "no-price": "reserve.card.back.noPrice",
+  gone: "reserve.card.back.gone",
+  "not-allowed": "reserve.card.back.notAllowed",
+  "needs-limit": "reserve.card.back.needsLimit",
+  "no-meter": "reserve.card.back.noMeter",
+  "no-cost": "reserve.card.back.noCost",
 } as const;
 
 export function ReserveCard({
@@ -199,6 +216,8 @@ export function ReserveCard({
             if (event.why === "off") return t("reserve.card.backOff", { bot: name });
             if (event.why === "reserve-out")
               return t("reserve.card.backOut", { model: modelName(names, event.from), bot: name, plan: home });
+            if (event.why in BACK)
+              return t(BACK[event.why as keyof typeof BACK], { model: modelName(names, event.from), bot: name });
             return t("reserve.card.backText", { plan: home, bot: name, count: event.answers });
           })(),
         };

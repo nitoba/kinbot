@@ -1,7 +1,15 @@
 // One chat of the All chats list: the bot's face (a checkbox while selecting), the title, the bot's name and the
 // last words, what the chat is doing, and when. A search shows the lines it found under the title.
 import { clsx } from "clsx";
-import { ArchiveIcon, CheckIcon, CircleHelpIcon, HandIcon, MessageSquareIcon, TriangleAlertIcon } from "../../icons";
+import {
+  ArchiveIcon,
+  CheckIcon,
+  CircleHelpIcon,
+  HandIcon,
+  HourglassIcon,
+  MessageSquareIcon,
+  TriangleAlertIcon,
+} from "../../icons";
 import type { CSSProperties, ReactNode } from "react";
 import { rowTime, type AllChatRow, type ChatState } from "../../lib/kinbot/allChats";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -43,6 +51,13 @@ const PILL: Record<ChatState | "archived", { label: string; className: string; i
     },
     className: "bg-danger-bg text-danger-text",
     icon: <TriangleAlertIcon size={12} />,
+  },
+  plan: {
+    get label() {
+      return t("reserve.waitLine");
+    },
+    className: "bg-warn-bg text-warn-text",
+    icon: <HourglassIcon size={12} />,
   },
   archived: {
     get label() {

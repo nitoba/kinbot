@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { continueId, type PlanProvider, type ReserveEvent } from "../../shared/reserve.mts";
+import { continueId, NOTE_PREFIX, type PlanProvider, type ReserveEvent } from "../../shared/reserve.mts";
 import { candidatesFor, otherCompany, planLine, plansOf } from "../src/lib/kinbot/reserveModel.ts";
 import { setLocale } from "../src/lib/i18n.ts";
 import { buildOnce, entryChunk } from "./support.mts";
@@ -112,6 +112,22 @@ test("a stopped answer: the error and the gateway's note leave, the card stays",
   assert.deepEqual(kinds(items.slice(0, 2), [waiting]), ["user", "reserve"]);
 });
 
+const said = (text: string) => [
+  item(1, {
+    type: "user_message",
+    messageId: `${NOTE_PREFIX}r1`,
+    text: "[Kinbot] …",
+    createdBy: "agent",
+    creationSource: "server",
+    runId: "r2",
+  }),
+  item(2, { type: "assistant_message", text, runId: "r2" }),
+];
+test("the note a model that took over is told never shows, nor its 'ok'; what it answers besides that does", () => {
+  assert.deepEqual(kinds(said("ok"), []), []);
+  assert.deepEqual(kinds(said("Dois aceitam."), []), ["bot"]);
+});
+
 const window = (percent: number) => ({ windows: [{ id: "x", usedPercent: percent }] });
 const plans: PlanProvider[] = [
   {
@@ -130,7 +146,7 @@ const plans: PlanProvider[] = [
   },
   {
     instanceId: "google",
-    driver: "gemini",
+    driver: "opencode",
     displayName: "Gemini",
     auth: { type: "apiKey" },
     models: [{ slug: "pro" }],

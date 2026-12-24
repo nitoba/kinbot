@@ -36,6 +36,7 @@ import { ShimmerText } from "./Shimmer";
 import { ChangeBot } from "./ChangeCard";
 import { useWorkLog } from "./WorkLog";
 import { t } from "../../lib/i18n";
+import { useReserve } from "../../lib/kinbot/reserve";
 
 const CAP = 3;
 /** More things than this and the open block shows the first rows and "Show all N". */
@@ -202,9 +203,19 @@ function TurnBlock({
   const paths = useMemo(() => pathsToCheck(turn.evidence, turn.answer), [turn]);
   const [open, setOpen] = useState(false);
   const { checks, failed } = useFileChecks(bot.slug, paths, turn.evidence.bases, !!machine || offlineStore, open);
+  // (#423) A half its AI plan stopped wasn't stopped by anybody: it goes on in another run, or waits.
+  const plan = useReserve((state) => {
+    const here = state.view?.threads[threadId];
+    if (!here || !run) return undefined;
+    if (here.waiting?.runId === run.id) return "waits" as const;
+    return here.events.some((event) => "runId" in event && event.runId === run.id && event.kind !== "cancelled")
+      ? ("went" as const)
+      : undefined;
+  });
   const block = useMemo(
     () =>
       buildBlock({
+        ...(plan ? { plan } : {}),
         evidence: turn.evidence,
         answer: turn.answer,
         run,
@@ -214,7 +225,7 @@ function TurnBlock({
         offline: offlineStore || failed === "offline",
         checkFailed: failed === "error",
       }),
-    [turn, run, name, paths, checks, machine, offlineStore, failed],
+    [plan, turn, run, name, paths, checks, machine, offlineStore, failed],
   );
   // It opens by itself once per run on this device, and only for the latest turn, when the check finds something; the
   // person's own opening or closing is never undone. An old turn never opens again on a visit or a reload.

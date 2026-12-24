@@ -418,6 +418,8 @@ export type BuildInput = {
   offline: boolean;
   /** The gateway was reached but the check failed (a 404, a 500): nothing is checked, and it isn't called "offline". */
   checkFailed?: boolean;
+  /** (#423) Its AI plan stopped it: it went on in another run, or waits for the plan. */
+  plan?: "went" | "waits";
 };
 
 const FAILED = new Set(["failed", "interrupted", "cancelled", "canceled", "stopped", "aborted"]);
@@ -428,7 +430,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
   // An error is drawn like offline (nothing checked); only the words differ.
   const offline = input.offline || checkFailed;
   const claims = openClaims(evidence, answer);
-  const turnFailed = !!run && FAILED.has(String(run.status));
+  const turnFailed = !input.plan && !!run && FAILED.has(String(run.status));
   const checking =
     !offline && !machine && checks === null && (evidence.files.some((f) => f.inside) || claims.length > 0);
   const rows: EvidenceRow[] = [];
@@ -648,6 +650,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
 
   let tone: Tone;
   if (turnFailed) tone = "stopped";
+  else if (input.plan === "waits") tone = "unchecked";
   else if (checking && rows.some((row) => row.status === "pending")) tone = "checking";
   else if (looks > 0) tone = "look";
   else if (checkFailed) tone = "error";
@@ -676,7 +679,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
     summary,
     parts: parts.join(", "),
     tone,
-    badge: badge[tone],
+    badge: input.plan === "waits" ? t("reserve.waitLine") : badge[tone],
     looks,
     opensItself: tone === "look" || tone === "unchecked" || tone === "stopped",
     flagged,

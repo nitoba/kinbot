@@ -39,6 +39,13 @@ const said =
   });
 const message = (text: string) => ({ type: "user_message", runId: "r", text, startedAt: "2026-12-20T10:00:00Z" });
 
+/** The owner asked three times in the room. */
+const asked = Array.from({ length: 3 }, () => ({
+  status: "done",
+  at: "2026-12-20T10:00:00Z",
+  runs: [{ slug: "atlas" }],
+}));
+
 /** Atlas, in one part until `split`: its own chat with the owner, and a room only the owner is in. */
 async function setup() {
   const root = testDir("offer-parts-");
@@ -114,7 +121,13 @@ async function setup() {
         }),
         ownerOf: async () => "atlas",
         rooms: async () => [
-          { id: "room-1", name: "Contas", members: [{ slug: "atlas", threadId: "room" }], turns: [], spokeBefore: [] },
+          {
+            id: "room-1",
+            name: "Contas",
+            members: [{ slug: "atlas", threadId: "room" }],
+            turns: asked,
+            spokeBefore: [],
+          },
         ],
         readers: async () => [], // only the owner, for now
         whose: async (_slug, ids) => new Map(ids.map((id) => [id, "owner"])),

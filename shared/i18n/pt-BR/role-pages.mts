@@ -17,6 +17,8 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
 
   // ---------- routines ----------
   "rolePage.error.room-read-only": "Esta rotina responde em uma sala que você só lê.",
+  "rolePage.error.hidden-secret":
+    "Este texto tem uma senha que você não vê. Tire a marca dela ou deixe o texto como está.",
   "rolePage.error.owners": "Esta rotina é do dono do servidor. Só ele a apaga.",
   "rolePage.error.owner-paused": "O dono do servidor pausou esta rotina. Só ele a liga de novo.",
   "rolePage.error.limit": "Um limite de gasto do bot está segurando esta rotina.",

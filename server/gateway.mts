@@ -2015,7 +2015,17 @@ const routineGate = createRoutineGate({
 });
 // (custom roles) Whose each routine is, and what a person started that is still going: a bot's tools ask before each call.
 const botProject = async (slug: string) => (await getBot(slug))?.projectId ?? null;
+/** The private chats' conversations, each with the person whose it is. */
+const privateThreads = async () =>
+  new Map(
+    ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
+      [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) =>
+        threadId && chat.privateChat ? [[threadId, chat.privateChat.personId] as const] : [],
+      ),
+    ),
+  );
 const routineAuthors = createRoutineAuthors({
+  privateThreads,
   file: path.join(appDir, "routine-authors.json"),
   rights: (personId, slug) => botRights(personId, slug),
   orgOf: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -4860,7 +4870,10 @@ const t3Tools = createT3ToolsProxy({
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId) => (await whoseConversation(slug, threadId)) === "owner",
-  routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
+  routineCall: async (slug, name, args, turns) =>
+    routineAuthors.calling(name, args, callingPerson(slug, turns), {
+      alone: turns.some(({ privateChat }) => privateChat),
+    }),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
@@ -6496,6 +6509,7 @@ const roomRoutines = createRoomRoutines({
   },
   nameOf: async (slug) => (await getBot(slug).catch(() => null))?.name ?? slug,
   isPersons: (id) => routineAuthors.authorOf(id) !== null,
+  keepAlone: (id, personId) => routineAuthors.keepAlone(id, personId),
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
@@ -7584,7 +7598,7 @@ async function deletePrivateChat(chat: Room) {
   const threads = [...chat.members, ...chat.formerMembers].flatMap(({ threadId, slug }) =>
     threadId ? [{ threadId, slug }] : [],
   );
-  await roomRoutines.moveOut(threads, { personal: true });
+  await roomRoutines.moveOut(threads, { personal: chat.privateChat!.personId });
   for (const member of [...chat.members, ...chat.formerMembers])
     if (member.threadId)
       await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch(async (error: Error) => {
@@ -7768,12 +7782,7 @@ const roleRoutines = createRoleRoutines({
   zone: () => routineZoneNow,
   botOf: async (task) => (await routineOwnerOf(task as unknown as (typeof routineTasks)[number]))?.slug ?? null,
   dashboards: (id) => dashboard.owns(id),
-  privateThreads: async () =>
-    new Set(
-      ((await privateChatsRef.current?.list()) ?? []).flatMap((chat) =>
-        [...chat.members, ...chat.formerMembers].flatMap(({ threadId }) => (threadId ? [threadId] : [])),
-      ),
-    ),
+  privateThreads,
   blockers: botGuestBlockers,
   runsAs: async (slug) => {
     const bot = await getBot(slug);
@@ -7792,6 +7801,7 @@ const roleRoutines = createRoleRoutines({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   mayRun: async (id) => (await spendGuard.mayRun(id)).ok,
+  restore: masker.restore,
   spend: teamSpend,
   nameOf: async (req) => (await viewerOf(req))?.name ?? null,
   mask: masker.maskValue,

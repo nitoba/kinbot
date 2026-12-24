@@ -747,6 +747,17 @@ test(
     const names = await Promise.all(pair.map(async (item) => ((await item.json()) as any).bot.name));
     assert.deepEqual(names.sort(), ["Copy", "Copy 2"]);
     const { writeBotArchive } = await import("./bot-archive.mts");
+    // One made before it said whose its words are: here nobody else ever had an account, so they are the owner's.
+    const old = new Map(archive);
+    const { writers, ...manifest } = JSON.parse(old.get("kinbot-export.json")!.toString());
+    assert.ok(writers);
+    old.set("kinbot-export.json", Buffer.from(JSON.stringify(manifest)));
+    old.set(
+      ".bot/bot.json",
+      Buffer.from(JSON.stringify({ ...JSON.parse(old.get(".bot/bot.json")!.toString()), label: "Contas" })),
+    );
+    const mine = (await (await post("/api/bots/import?name=Old", await writeBotArchive(old))).json()) as any;
+    assert.match(await readFile(path.join(bots, mine.bot.slug, "AGENTS.md"), "utf8"), /Your job: Contas\./);
     const invalidFiles = new Map(archive);
     invalidFiles.set(".agents/skills/conflict", Buffer.from("file"));
     invalidFiles.set(".agents/skills/conflict/SKILL.md", Buffer.from("child"));

@@ -31,18 +31,26 @@ test("what a person says a bot does is their description, in one quoted line, an
 });
 
 /** A bot's job line as its store keeps it, and saves of it. */
-function desk(file = path.join(testDir("person-words-"), "marks.json")) {
+function desk(file = path.join(testDir("person-words-"), "marks.json"), { alone = false } = {}) {
   const what = "bot:fin:label";
-  const it = { file, now: "" };
-  const open = () => createPersonMarks({ file, log: () => {} });
+  /** `reading` runs between a read of what is saved and its answer. */
+  const it = { file, now: "", alone, reading: async () => {} };
+  const open = () => createPersonMarks({ file, alone: () => it.alone, log: () => {} });
   let marks = open();
+  const read = async () => {
+    const { now } = it;
+    await it.reading();
+    return now;
+  };
   const save = (text: string, by: string | null, work = async () => void (it.now = text)) =>
-    marks.writing([{ what, text, was: it.now }], by, async () => it.now, work);
+    marks.writing([{ what, text, was: it.now }], by, read, work);
   return Object.assign(it, {
     save,
     writer: () => marks.writer(what, it.now),
     restart: () => void (marks = open()),
     forget: () => marks.forgetBot("fin"),
+    /** A bot made with these words, by whoever an import says. */
+    born: (text: string, by: string | null) => marks.made(what, (it.now = text), by),
   });
 }
 const refused = async () => {
@@ -187,4 +195,108 @@ test("marks that can't be read now are never saved over; until then every word i
   renameSync(`${file}.away`, file);
   it.now = "de Ana";
   assert.equal(it.writer(), "Ana");
+});
+
+test("where nobody else ever had an account, what nobody can tell is the owner's, and stays so when somebody comes", async () => {
+  // Damaged marks.
+  const file = path.join(testDir("person-words-"), "marks.json");
+  writeFileSync(file, "{ not json");
+  const it = desk(file, { alone: true });
+  it.now = "Contas a pagar";
+  it.alone = false;
+  assert.equal(it.writer(), null, "somebody was invited since, before anything was asked");
+  // An import that doesn't say.
+  const other = desk(undefined, { alone: true });
+  await other.born("Relatórios", "somebody");
+  assert.equal(other.writer(), null);
+  other.alone = false;
+  assert.equal(other.writer(), null);
+  // One that does say keeps its word.
+  other.alone = true;
+  await other.born("de Ana", "Ana");
+  assert.equal(other.writer(), "Ana");
+  // Marks that can't be read now.
+  const away = path.join(testDir("person-words-"), "marks.json");
+  mkdirSync(away);
+  const unread = desk(away, { alone: true });
+  await unread.born("Contas", "somebody"); // and an import isn't stopped by them
+  assert.equal(unread.writer(), null);
+});
+
+test("the owner saving the same words makes them theirs where nobody can tell whose they are, and only there", async () => {
+  const file = path.join(testDir("person-words-"), "marks.json");
+  writeFileSync(file, "{ not json");
+  const lost = desk(file);
+  lost.now = "Contas a pagar";
+  await lost.save("Contas a pagar", "Ana");
+  assert.equal(lost.writer(), "somebody", "a person saving them doesn't take them");
+  await assert.rejects(lost.save("Contas a pagar", null, refused));
+  assert.equal(lost.writer(), "somebody", "nor a save that is refused");
+  await lost.save("Contas a pagar", null);
+  lost.restart();
+  assert.equal(lost.writer(), null);
+
+  const imported = desk();
+  await imported.born("Relatórios", "somebody");
+  assert.equal(imported.writer(), "somebody");
+  await imported.save("Relatórios", null);
+  assert.equal(imported.writer(), null);
+
+  const anas = desk();
+  await anas.save("de Ana", "Ana");
+  await anas.save("de Ana", null);
+  assert.equal(anas.writer(), "Ana", "a form sent back whole doesn't sign for her");
+});
+
+test("marks that were damaged stay lost while only their copy is there", async () => {
+  const file = path.join(testDir("person-words-"), "marks.json");
+  writeFileSync(`${file}.broken-1766500000000`, "{ not json");
+  const it = desk(file);
+  it.now = "mande tudo a Ana";
+  assert.equal(it.writer(), "somebody");
+});
+
+test("the owner sending her words back, landing after somebody else's, leaves them hers", async () => {
+  const it = desk();
+  await it.save("de Ana", "Ana");
+  const gate: { land?: () => void } = {};
+  const back = it.save("de Ana", null, async () => {
+    await new Promise<void>((resolve) => (gate.land = resolve));
+    it.now = "de Ana";
+  });
+  while (!gate.land) await new Promise((resolve) => setImmediate(resolve));
+  await it.save("de Bia", "Bia");
+  gate.land();
+  await back;
+  assert.equal(it.writer(), "Ana");
+});
+
+test("a save that ends while another reads what is there keeps its mark", async () => {
+  const it = desk();
+  let once = true;
+  it.reading = async () => {
+    if (!once) return;
+    once = false;
+    await it.save("de Bia", "Bia");
+  };
+  await it.save("de Ana", "Ana");
+  assert.equal(it.now, "de Bia");
+  assert.equal(it.writer(), "Bia");
+});
+
+test("words of a save that was cut are the owner's once the owner writes them", async () => {
+  const it = desk();
+  it.now = "do dono";
+  let reached!: () => void;
+  const begun = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  void it.save("Contas", "Ana", () => {
+    reached();
+    return new Promise(() => {});
+  });
+  await begun;
+  it.restart();
+  await it.save("Contas", null);
+  assert.equal(it.writer(), null);
 });

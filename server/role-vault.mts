@@ -41,8 +41,8 @@ export type RoleVaultDeps = {
   typedBy: (id: string) => Promise<string | null>;
   /** The person who made an item, or null. */
   madeBy: (id: string) => Promise<string | null>;
-  /** Whether what somebody else had there is kept for the server's owner (`vault.mts` `earlier`). */
-  holdsEarlier: (id: string) => Promise<boolean>;
+  /** Whether words that aren't this person's are kept in it for the server's owner (`vault.mts` `earlier`). */
+  holdsOthers: (id: string, personId: string) => Promise<boolean>;
   itemOrg: (id: string) => string | null;
   /** What a bot may use, inside its organization. */
   grant: (slug: string) => Promise<VaultGrant>;
@@ -93,7 +93,7 @@ export function createRoleVault(deps: RoleVaultDeps) {
 
   /** What they made, unless it would take words of somebody else's with it. */
   const mayDelete = async (id: string, personId: string) =>
-    (await deps.madeBy(id)) === personId && !(await deps.holdsEarlier(id));
+    (await deps.madeBy(id)) === personId && !(await deps.holdsOthers(id, personId));
 
   async function view(personId: string, orgId: string): Promise<RoleVaultView> {
     const items = await deps.items();

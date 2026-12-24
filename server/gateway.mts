@@ -1631,7 +1631,12 @@ const noteApp = (req: IncomingMessage, app: { id: string; name: string }, connec
     details: { connection: "app" },
   });
 /** (custom roles) What a person, not the owner, wrote or set on what every conversation of a bot uses. */
-const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json") });
+const personMarks = createPersonMarks({ file: path.join(appDir, "person-marks.json"), alone: onlyOwner });
+/** Whose the words of a bot being made are, before they are there: the owner's, or whoever's an import says. */
+async function bornWith(slug: string, { name, label }: { name?: string; label?: string }, writers?: BotWriters) {
+  await personMarks.made(`bot:${slug}:name`, name ?? "", writers?.name ?? null);
+  await personMarks.made(`bot:${slug}:label`, label ?? "", writers?.label ?? null);
+}
 const writersOfBot = ({ slug, name, label }: Pick<Bot, "slug" | "name" | "label">): BotWriters => ({
   name: personMarks.writer(`bot:${slug}:name`, name),
   label: personMarks.writer(`bot:${slug}:label`, label ?? ""),
@@ -3183,6 +3188,7 @@ const vaultAccess = createVaultAccess({
 });
 /** (#306) A bot being made starts with no Vault item and no Executor, and in a folder of its own with every MCP server off. */
 async function startsWithNothing(slug: string, { project = false }: { project?: boolean } = {}) {
+  await personMarks.forgetBot(slug); // nor whose words one that had its name had
   // ("Acesso fino") Nor with a "No limits" left by one that had its name: when that can't be taken away, no bot is made.
   await fineAccess.startsLimited(slug);
   // Written down, so it is never taken for a bot from before the lists. A list that can't be written never stops a bot being made:
@@ -4069,10 +4075,7 @@ async function createBotUnlocked(
     await createFileOnce(mem, `# ${input.name} memory\n\n`);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
-    // Whose its words are, before they are there: the owner's, or whoever's an import says.
-    await personMarks.forgetBot(slug);
-    await personMarks.made(`bot:${slug}:name`, input.name ?? "", writers.name);
-    await personMarks.made(`bot:${slug}:label`, input.label ?? "", writers.label);
+    await bornWith(slug, input, writers);
     freshBotDirs.add(path.resolve(dir)); // a running session may have written its .claude already
     const bot = await mainBots.save(
       slug,
@@ -4278,6 +4281,7 @@ async function adoptProject(input: AdoptRequest) {
         const dir = botDir(slug);
         await startsWithNothing(slug, { project: true }); // the project's MCP servers are the owner's own
         await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // (#89) The guarded write a local adoption makes
+        await bornWith(slug, { name: String(adoption.patch.name ?? ""), label: input.label });
         const saved = await mainBots.save(
           slug,
           {
@@ -4362,6 +4366,7 @@ async function adoptProject(input: AdoptRequest) {
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
     await registerAdopted(cfg.botsRoot, entry);
     adoptedProjectsChanged();
+    await bornWith(slug, { name, label: input.label });
     await mainBots.save(
       slug,
       {
@@ -7159,6 +7164,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
   organizationsLink.forgetBot(slug);
+  await personMarks.forgetBot(slug).catch(() => {}); // nor who wrote its words
   forgetInRoles({ bot: slug }); // (stage 4) a bot adopted later with this name is in no custom role's scope
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
@@ -7173,13 +7179,20 @@ const botRoutes = () =>
         kind: `bot.${what}`,
         details: { bot: name, ...(words ? { field: "name" } : {}) },
       }),
-    writes: async (req, slug, words, save) =>
-      personMarks.writing(
+    writes: async (req, slug, words, save) => {
+      const saved = await personMarks.writing(
         words.map(({ what, ...text }) => ({ what: `bot:${slug}:${what}`, ...text })),
         askedByPerson(req) ? (await viewerOf(req))?.name || SOMEBODY : null,
         async (what) => (await getBot(slug))?.[what.endsWith(":name") ? "name" : "label"] ?? null,
         save,
-      ),
+      );
+      // The same words, the owner's now: the instructions were written while they were still somebody's.
+      if (!askedByPerson(req) && words.some(({ text, was }) => text.trim() === was.trim())) {
+        const bot = await getBot(slug);
+        if (bot) await writeAgentsMd(bot, await getSettings());
+      }
+      return saved;
+    },
     appDir,
     listBots,
     getBot,
@@ -7925,7 +7938,10 @@ const roleVault = createRoleVault({
   items: () => vault.list(),
   typedBy: (id) => vault.typedBy(id),
   madeBy: (id) => vault.madeBy(id),
-  holdsEarlier: async (id) => (await vault.earlier()).has(id),
+  holdsOthers: async (id, personId) => {
+    const kept = (await vault.earlier()).get(id);
+    return kept !== undefined && kept.whose !== personId;
+  },
   itemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
   grant: async (slug) => vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug)),
   setGrant: async (slug, id, on) => void (await (on ? vaultAccess.add(slug, id) : vaultAccess.take(slug, [id]))),

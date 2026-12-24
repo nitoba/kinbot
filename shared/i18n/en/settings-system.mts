@@ -186,6 +186,9 @@ export const EN_SETTINGS_SYSTEM = {
   "health.aside.left": "The list of conversations left by deleted rooms",
   "health.aside.leftDo":
     "There is nothing to do. A bot may say it can’t use the Vault while an old conversation is still running.",
+  "health.aside.marks": "The file with who wrote the names and descriptions of bots and rooms",
+  "health.aside.marksDo":
+    "If other people use this Kinbot, bots take these words for somebody else’s until you save them. Open each bot and room, check the name and what it does, and save it, even with nothing changed.",
   "health.aside.log": "The log of who did what",
   "health.aside.logDo": "There is nothing to do: the log goes on from that day. What came before is only in the copy.",
   "health.copies.title": "Copies of hidden folders",

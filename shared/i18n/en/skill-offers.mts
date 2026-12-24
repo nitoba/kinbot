@@ -23,6 +23,7 @@ export const EN_OFFERS = {
   "offer.learn": "Learn",
   "offer.learning": "Learning",
 
+  "offer.heard": "Whoever talks with {bots} may hear this",
   "offer.room.title": "Only you see this offer",
   "offer.room.text": "Others in the room can't see it or accept it.",
   "offer.similar.title": "I already know “{title}”",
@@ -105,6 +106,7 @@ export const EN_OFFERS = {
   "offer.error.remote": "Skills for bots on another computer come later.",
   "offer.error.stale": "The skill changed since, so it stayed. You can remove it by hand.",
   "offer.error.bots": "Pick at least one bot.",
+  "offer.error.heard": "Somebody else talks with this bot now. See who may hear it, and say yes again.",
   "offer.error.failed": "It couldn't be saved. Nothing changed. Try again.",
 
   "offer.set.title": "Offer to learn",

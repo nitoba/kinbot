@@ -22,9 +22,10 @@ import {
   PlusIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  UsersIcon,
   XIcon,
 } from "../../icons";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { declineOffer, offerError, outsideList, previewOffer, teachOffer } from "../../lib/kinbot/skillOffers";
 import { useNarrow } from "../../lib/kinbot/useNarrow";
@@ -117,6 +118,9 @@ export function SkillOfferSheet({
   const others = (preview?.bots ?? []).filter((one) => !improving || one.slug === offer.bot.slug);
   const count = offer.sources.length;
 
+  // A skill is in every conversation of the bot: said for each one that is chosen, as the choice changes.
+  const heard = (preview?.bots ?? []).filter((one) => one.heard && chosen.includes(one.slug));
+
   const run = (which: "teach" | "no", work: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(which);
@@ -124,10 +128,21 @@ export function SkillOfferSheet({
     work().then(onClose, (cause: unknown) => {
       setError(offerError(cause));
       setBusy(null);
+      // Somebody may hear it since this was opened: who, is read again and said, with the words as they were left.
+      if ((cause as { code?: unknown } | null)?.code === "heard")
+        void previewOffer(asked.id).then(setPreview, () => {});
     });
   };
   const teach = () =>
-    run("teach", () => teachOffer(offer, { name, text: said, bots: chosen, mode: improving ? "improve" : "new" }));
+    run("teach", () =>
+      teachOffer(offer, {
+        name,
+        text: said,
+        bots: chosen,
+        heard: heard.map((one) => one.slug),
+        mode: improving ? "improve" : "new",
+      }),
+    );
   const setStep = (at: number, value: string) =>
     setText((now) => ({ ...now, steps: now.steps.map((step, index) => (index === at ? value : step)) }));
 
@@ -315,6 +330,11 @@ export function SkillOfferSheet({
                 !error && <Skeleton width={260} height={44} radius={22} />
               )}
             </Part>
+          )}
+          {heard.length > 0 && (
+            <Note tone="warn" icon={<UsersIcon size={16} />} data-heard="">
+              {t("offer.heard", { bots: fmt.list(heard.map((one) => one.name)) })}
+            </Note>
           )}
           {(error || (editing && problem)) && (
             <Note tone={error ? "danger" : "warn"}>{error ?? offerError({ code: problem })}</Note>

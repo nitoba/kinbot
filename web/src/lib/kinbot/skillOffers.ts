@@ -14,15 +14,16 @@ import { apiRequest } from "../api";
 import { fmt, getLocale, t } from "../i18n";
 
 type Store = OffersAnswer & { loaded: boolean };
-export const useSkillOffers = create<Store>(() => ({ offers: [], off: [], loaded: false }));
+export const useSkillOffers = create<Store>(() => ({ offers: [], off: [], heard: [], loaded: false }));
 
 let loading: Promise<void> | null = null;
 let again = false;
 
-const take = ({ offers, off }: OffersAnswer) =>
+const take = ({ offers, off, heard }: OffersAnswer) =>
   useSkillOffers.setState({
     offers: Array.isArray(offers) ? offers : [],
     off: Array.isArray(off) ? off : [],
+    heard: Array.isArray(heard) ? heard : [],
     loaded: true,
   });
 
@@ -74,9 +75,22 @@ export const learnOffer = (offer: SkillOffer) => post(offer, "accept", { hash: o
 /** Yes from "See first": the very file that was on the screen goes with it. */
 export function teachOffer(
   offer: SkillOffer,
-  { name, text, bots, mode }: { name: string; text: SkillText; bots: string[]; mode: "new" | "improve" },
+  {
+    name,
+    text,
+    bots,
+    heard,
+    mode,
+  }: {
+    name: string;
+    text: SkillText;
+    bots: string[];
+    /** Of those, the ones the page said other people talk with. */
+    heard: string[];
+    mode: "new" | "improve";
+  },
 ) {
-  const body: OfferAccept = { hash: offer.hash, mode, name, text, file: skillFile(name, text), bots };
+  const body: OfferAccept = { hash: offer.hash, mode, name, text, file: skillFile(name, text), bots, heard };
   return post(offer, "accept", body);
 }
 export const declineOffer = (offer: SkillOffer) => post(offer, "decline");
@@ -88,7 +102,7 @@ export const setOffers = async (slug: string, on: boolean) =>
     await apiRequest<OffersAnswer>("/api/skill-offers/settings", { method: "PUT", body: JSON.stringify({ slug, on }) }),
   );
 
-const ERRORS = new Set(["answered", "gone", "changed", "read-first", "name-taken", "remote", "stale", "bots"]);
+const ERRORS = new Set(["answered", "gone", "changed", "read-first", "name-taken", "remote", "stale", "bots", "heard"]);
 const PROBLEMS = new Set(["title", "when", "steps", "step", "hidden", "runs", "fence", "secret", "override"]);
 /** Why it didn't go through, in the person's words. */
 export function offerError(cause: unknown): string {

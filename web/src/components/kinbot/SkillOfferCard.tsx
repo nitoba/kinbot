@@ -86,11 +86,12 @@ function OpenOffer({ offer, here }: { offer: SkillOffer; here: string | null }) 
   const color = useApp((state) => state.bots[offer.bot.slug]?.color);
   const { busy, error, run } = useAnswer();
   const [sheet, setSheet] = useState<"new" | "improve" | null>(null);
+  const heard = useSkillOffers((state) => state.heard.includes(offer.bot.slug));
   const { icon: Icon, title, text } = headOf(offer);
   const outside = offer.outside.length > 0;
   const similar = !outside && offer.similar !== null;
-  // What came from outside, and what others can read, is looked at before it is learned.
-  const direct = !outside && !similar && !offer.place.people;
+  // What came from outside, and what others can read or may hear, is looked at before it is learned.
+  const direct = !outside && !similar && !offer.place.people && !heard;
   const see = outside ? t("offer.outside.read") : similar ? t("offer.similar.see") : t("offer.see");
   return (
     <>
@@ -132,7 +133,11 @@ function OpenOffer({ offer, here }: { offer: SkillOffer; here: string | null }) 
           hint={
             <>
               <LockIcon size={13} aria-hidden="true" />
-              {offer.place.people && (outside || similar) ? t("offer.room.title") : t("offer.safe")}
+              {offer.place.people && (outside || similar)
+                ? t("offer.room.title")
+                : heard
+                  ? t("offer.heard", { bots: offer.bot.name })
+                  : t("offer.safe")}
             </>
           }
         >

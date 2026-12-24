@@ -11,7 +11,7 @@ import { botIdentity } from "./bot-icons.mts";
 import { markerOf } from "../shared/routine-run-state.mts"; // T3's own words for a slot it passed over
 import { createMissedNotice } from "./routine-missed-notice.mts"; // a routine's missed run (#58)
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
-import { firstRead } from "./first-read.mts";
+import { firstRead, readJson } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // a bot's own chats notify like its main conversation
 import { t3LinkNotice } from "./notices.mts"; // T3 lost and back
@@ -372,12 +372,7 @@ export function createPushStore({
 
   const load = firstRead(() => state, readStore);
   async function readStore(): Promise<PushState> {
-    let parsed: Partial<PushState> | null = null;
-    try {
-      parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<PushState>;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error("push: couldn't read its store", error);
-    }
+    const parsed = (await readJson(file)) as Partial<PushState> | null;
     const keys =
       parsed?.vapid && typeof parsed.vapid.publicKey === "string" && typeof parsed.vapid.privateKey === "string"
         ? parsed.vapid

@@ -1,6 +1,9 @@
 // A small store's file, read once and then held in memory (#387). The first read is shared by everyone who asks before it ends:
 // with a read each, one that began before a save and ended after it put the old state back in memory, and the next save took it
 // to the disk, over what had been saved.
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { setAside } from "./set-aside.mts";
 
 /** `held`: what the store has in memory, if anything. `read` reads the file and sets it; one that fails is tried again by the next caller. */
 export function firstRead<T>(held: () => T | null | undefined, read: () => Promise<T>): () => Promise<T> {
@@ -10,4 +13,50 @@ export function firstRead<T>(held: () => T | null | undefined, read: () => Promi
     (reading ??= read().finally(() => {
       reading = null;
     }));
+}
+
+/** A file that was read and isn't what a store writes: it never will be. */
+export class DamagedFile extends Error {}
+
+/**
+ * The object a store's JSON file holds; null when there is no file. Only a file that doesn't exist is empty (#406): one that can't be
+ * read now (a busy disk, too many files open) throws, so nothing is saved over it and the next call reads it again. Changes nothing.
+ */
+export async function readObject(file: string): Promise<object | null> {
+  let text: string;
+  try {
+    text = await fs.readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  let value: unknown = null;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    /* said below */
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  throw new DamagedFile(`${path.basename(file)} is damaged`);
+}
+
+/** `readObject`, where a damaged file is kept beside its place (Health says so) and a new one starts. */
+export async function readJson(file: string, log: (line: string) => void = console.warn): Promise<object | null> {
+  try {
+    return await readObject(file);
+  } catch (error) {
+    if (!(error instanceof DamagedFile)) throw error;
+    log(`${error.message}; kept as ${setAside(file)}, and a new one started`);
+    return null;
+  }
+}
+
+/** Does `job` now, and again every `everyMs` until it goes through: a file that couldn't be read at the start. Settles after the first try. */
+export async function keepTrying(job: () => Promise<unknown>, failed: (error: Error) => void, everyMs = 30_000) {
+  try {
+    await job();
+  } catch (error) {
+    failed(error as Error);
+    setTimeout(() => void keepTrying(job, failed, everyMs), everyMs).unref?.();
+  }
 }

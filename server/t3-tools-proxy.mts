@@ -196,7 +196,12 @@ export function createT3ToolsProxy({
    */
   working?: (slug: string, threadId: string | null) => Promise<readonly GuestTurn[]>;
   /** (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. */
-  guard?: (slug: string, name: string, turns: readonly GuestTurn[]) => Promise<string | null>;
+  guard?: (
+    slug: string,
+    name: string,
+    turns: readonly GuestTurn[],
+    args: Readonly<Record<string, unknown>>,
+  ) => Promise<string | null>;
   /** Why this bot may not use one of the owner's MCP servers now, or null: what a connector's account needs. */
   upGuard?: (slug: string) => Promise<string | null>;
   /**
@@ -543,7 +548,7 @@ export function createT3ToolsProxy({
       refused = "Kinbot couldn't check with T3 Code whose this is. Try again in a few seconds.";
     }
     if (refused === null && guard)
-      refused = await guard(session.bot.slug, name, turns).catch(
+      refused = await guard(session.bot.slug, name, turns, args).catch(
         () => "Kinbot couldn't check whose message you are answering.",
       );
     let answered: ((result: unknown) => Promise<void>) | undefined;

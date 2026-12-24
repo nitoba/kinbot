@@ -73,6 +73,7 @@ const note = (orgId: string, kind: "org.created" | "org.changed", field?: "name"
 
 export function createOrganizationRoutes({
   store,
+  opening = async () => {},
   send,
   readBody,
   requireJson,
@@ -83,6 +84,8 @@ export function createOrganizationRoutes({
   onDelete,
 }: {
   store: () => OrganizationsStore | null;
+  /** Settles when the store that is being opened now (the gateway just started) is there, or won't be for a while. */
+  opening?: () => Promise<void>;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<Record<string, unknown>>;
   requireJson: (req: IncomingMessage) => void;
@@ -112,6 +115,8 @@ export function createOrganizationRoutes({
   const forbidden = (res: Parameters<SendFn>[0]) => send(res, 403, { error: "You can't do that here." });
 
   router.get("/api/organizations", async ({ res }) => {
+    // Right after the start the page asks before the bots and rooms are placed: a 503 would leave it without its organizations.
+    await opening();
     const organizations = open(res);
     if (!organizations) return;
     if (!can(serverOwner(organizations), "organization.list", { kind: "server" })) return forbidden(res);

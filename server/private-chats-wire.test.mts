@@ -37,7 +37,9 @@ test("what lists, searches, counts or tells people of rooms never reads the priv
   // only to who approves everywhere.
   // The twelfth: whether other people talk with a bot, for the warning before its limits are taken off (hears-from.mts). It gives the
   // server's owner a yes or a no, never whose chat it is or a word of it, and nothing to anyone else.
-  assert.equal(uses, 12, "a new place that reads the chats' threads is a decision: say why in this test");
+  // The thirteenth: which threads a room or a chat still has, so the cleanup of deleted ones never touches them (left-cleanup.mts). It
+  // takes their ids alone.
+  assert.equal(uses, 13, "a new place that reads the chats' threads is a decision: say why in this test");
 });
 
 test("the private chats' requests reach the admins only as needs, and a chat is the gate's alone to open", () => {

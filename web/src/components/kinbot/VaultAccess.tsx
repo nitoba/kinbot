@@ -61,9 +61,12 @@ function VaultDialog({
 }) {
   const [items, setItems] = useState<VaultItem[] | null>(null);
   const [grant, setGrant] = useState<VaultGrant>([]);
+  /** Somebody took a login from a bot that uses them all: it still takes in the new ones, until the owner says otherwise here. */
+  const [later, setLater] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const allId = useId();
+  const laterId = useId();
   useEffect(() => {
     let live = true;
     Promise.all([vaultApi.list(botOrganization(slug)), getVaultAccess(slug)]).then(
@@ -71,6 +74,7 @@ function VaultDialog({
         if (!live) return;
         setItems(list);
         setGrant(saved.items);
+        setLater(saved.later ?? null);
       },
       (error: unknown) => live && setFailure(error instanceof Error ? error.message : t("acc.vault.failed")),
     );
@@ -86,7 +90,7 @@ function VaultDialog({
     setFailure("");
     try {
       const shown = (items ?? []).map((item) => item.id);
-      const saved = await setVaultAccess(slug, grant, shown);
+      const saved = await setVaultAccess(slug, grant, shown, grant !== "all" && later === true);
       // An item the bot saved while this was open stays on its list (the gateway keeps it), and counts.
       const now = await vaultApi.list(botOrganization(slug)).catch(() => items ?? []);
       onSaved(vaultCounts(now, saved.items));
@@ -122,6 +126,14 @@ function VaultDialog({
                 onChange={(on) => setGrant(on ? "all" : items.map((item) => item.id))}
               />
             </div>
+            {later !== null && grant !== "all" && (
+              <div className="kin-cx-botall">
+                <span id={laterId} className="text-[14px] font-medium">
+                  {t("acc.vault.later")}
+                </span>
+                <Switch checked={later} labelledBy={laterId} onChange={setLater} />
+              </div>
+            )}
             <ul aria-label={t("acc.vault.items")} className="kin-cx-botlist">
               {items.map((item) => (
                 <ItemRow key={item.id} item={item} on={picked.includes(item.id)} onToggle={() => toggle(item.id)} />

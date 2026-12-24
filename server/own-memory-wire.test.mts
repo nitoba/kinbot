@@ -68,6 +68,7 @@ function world() {
     serves: true,
     side: "mine" as "mine" | "common" | null,
     busy: false,
+    alone: true,
     tasks: [] as BoundTask[],
     saved: [] as Record<string, unknown>[],
     rested: [] as string[],
@@ -88,6 +89,7 @@ function world() {
       own: {
         memory: () => own,
         place: async () => state.side,
+        alone: async () => state.alone,
         sharedAsks: async () => true,
         asks: () => true,
         split: async () => null,
@@ -230,6 +232,83 @@ test("a refusal in a room says nothing of the owner's part", async () => {
   const answer = await remember(w, "the OLD address");
   assert.match(answer, waits);
   assert.doesNotMatch(answer, /removed|earlier|owner|forg/i);
+});
+
+test("the bot corrects and takes out a line of its own on either side, and only in the owner's conversations", async () => {
+  const w = world();
+  w.state.readers = [ANA];
+  await w.wire.look();
+  await w.own.open(KEY, "atlas", "t");
+  const at = async () => {
+    const texts = async (ledger: typeof w.own.mine, bot: { slug: string; botDir: string }) =>
+      (await ledger.snapshot(bot)).entries.filter((one) => one.status === "active").map((one) => one.text);
+    return [await texts(w.own.mine, w.own.ownBot("atlas")), await texts(w.review.ledger, w.bot)];
+  };
+  await remember(w, "The price is 5", {}, KEY);
+  w.state.side = "common";
+  await remember(w, "Reports go out as PDF");
+  w.state.side = "mine";
+  const old = "Something old";
+  assert.deepEqual(await at(), [[old, "The price is 5"], ["Reports go out as PDF"]]);
+  assert.match(await remember(w, "The price is 7", { instead: "- the price is 5" }, KEY), /Corrected/);
+  assert.deepEqual(await at(), [[old, "The price is 7"], ["Reports go out as PDF"]]);
+  assert.doesNotMatch(await w.own.snapshot("atlas"), /is 5/);
+
+  // Without the key it finds no more there than in a memory that never had it, and in people's conversations it changes nothing.
+  const nothing = await remember(w, "", { instead: "Never said" });
+  assert.equal(await remember(w, "", { instead: "The price is 7" }), nothing);
+  w.state.alone = false;
+  const refused = await remember(w, "", { instead: "Reports go out as PDF" });
+  assert.equal(await remember(w, "", { instead: "The price is 7" }), refused);
+  assert.match(refused, /"refused"/);
+  assert.doesNotMatch(refused, /owner|part/i);
+  w.state.alone = true;
+
+  // What waits for a yes, or is the owner's own words, leaves the old line where it is.
+  w.state.evidence = {
+    ...w.state.evidence,
+    outside: [{ outside: "web", label: "evil.test", turnsAgo: 0 }] as Evidence["outside"],
+  };
+  assert.match(await remember(w, "The price is 9", { instead: "The price is 7" }, KEY), /"pending"/);
+  w.state.evidence = { ...w.state.evidence, outside: [] };
+  await w.own.mine.add(w.own.ownBot("atlas"), { text: "My own words" });
+  assert.match(await remember(w, "", { instead: "My own words" }, KEY), /"refused"/);
+  assert.deepEqual(await at(), [[old, "The price is 7", "My own words"], ["Reports go out as PDF"]]);
+
+  assert.match(await remember(w, "", { instead: "The price is 7" }, KEY), /Taken out/);
+  assert.match(await remember(w, "", { instead: "Reports go out as PDF" }, KEY), /Taken out/);
+  assert.deepEqual(await at(), [[old, "My own words"], []]);
+});
+
+test("a line forgotten while it changes sides is forgotten where it ends up", async () => {
+  const w = world();
+  w.state.readers = [ANA];
+  await w.wire.look();
+  const mine = w.own.ownBot("atlas");
+  const added = await w.own.mine.add(mine, { text: "The old address" });
+  assert.ok(added.ok);
+  const { id } = added.entry;
+  // The line is asked to move after it was found on the owner's side and before it is forgotten there.
+  const { forget } = w.own.mine;
+  let reached: (() => void) | undefined;
+  const there = new Promise<void>((resolve) => (reached = resolve));
+  w.own.mine.forget = async (...args) => {
+    reached?.();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return forget(...args);
+  };
+  const asked = w.review.handle(
+    { method: "POST", headers: {} } as never,
+    {} as never,
+    new URL(`http://x/api/bots/atlas/memory/entries/${id}/forget`),
+  );
+  await there;
+  await Promise.all([w.own.makeCommon("atlas", new Set([id])), asked]);
+  const active = [
+    ...(await w.own.mine.snapshot(mine)).entries,
+    ...(await w.review.ledger.snapshot(w.bot)).entries,
+  ].filter((one) => one.id === id && one.status === "active");
+  assert.deepEqual(active, []);
 });
 
 test("a fact for every bot from the owner's conversation asks first; from a room it is as before", async () => {

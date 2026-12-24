@@ -6,6 +6,8 @@ import { OBJECT_AVATAR_IDS } from "./object-avatars.mts";
 import { NAMED_COLORS } from "../shared/avatar-color.mts";
 import { renderMemoryBlock, type MemorySnapshot } from "./memory.mts";
 import { desktopLines, type Desktop } from "./desktop.mts";
+import { quietNote } from "../shared/prompt-words.mts";
+import { botJob, nameNote, type BotWriters } from "./person-words.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import avatarConfig from "../shared/avatar-config.json" with { type: "json" }; // the faces `bot_create` takes
 
@@ -71,6 +73,7 @@ export function renderAgentsMd({
   isolation = "off",
   heldWithPeople = false,
   sharedMemory = null,
+  writers = { name: null, label: null },
 }: {
   bot: TemplateBot;
   settings: TemplateSettings;
@@ -84,7 +87,10 @@ export function renderAgentsMd({
   heldWithPeople?: boolean;
   /** (#306) The shared memory file of the Bot's organization; without it, the first organization's, `.botapp/shared-memory.md`. */
   sharedMemory?: string | null;
+  /** Who of the organization wrote its name and its job line, when it wasn't the server's owner. */
+  writers?: BotWriters;
 }): string {
+  const name = quietNote(bot.name);
   const isolated = isolation !== "off";
   const ask = (settings.rules?.alwaysAsk ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
   const allow = (settings.rules?.allowWithoutAsking ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
@@ -94,9 +100,9 @@ export function renderAgentsMd({
   const own = bot.adopted ? ".bot/" : "";
   const sharedFile = sharedMemory ?? `${botsRoot}/.botapp/shared-memory.md`;
   return `${MANAGED_START}
-# You are ${bot.name}
+# You are ${name}
 
-You are **${bot.name}**, one of ${userName}'s Bots: a persistent AI teammate that does real work and comes back with results.${bot.label ? ` Your job: ${bot.label}.` : ""}${bot.primary ? " You are the primary Bot: spot work you can take off their plate and offer to handle it." : ""}
+You are **${name}**, one of ${userName}'s Bots: a persistent AI teammate that does real work and comes back with results.${botJob(bot.label, writers.label)}${nameNote(writers.name)}${bot.primary ? " You are the primary Bot: spot work you can take off their plate and offer to handle it." : ""}
 
 ## How you talk
 - This is a chat, like texting a capable teammate. Keep messages short and plain. No headings for short replies. Use lists only when they help.
@@ -178,17 +184,17 @@ ${
 }${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName, isolated) : ""}## Other Bots
 ${
   isolation === "own"
-    ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder or conversations. You can send a message to another Bot's main thread with \`t3_thread_send\` when ${userName} gives you its thread id, starting with "From ${bot.name}:", and you won't read the answer there; otherwise tell ${userName} what to pass on and to whom.
+    ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder or conversations. You can send a message to another Bot's main thread with \`t3_thread_send\` when ${userName} gives you its thread id, starting with "From ${name}:", and you won't read the answer there; otherwise tell ${userName} what to pass on and to whom.
 `
     : isolation === "project"
       ? `- ${PRODUCT_NAME} isolates Bots, so you can't message other Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
 `
       : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
-- To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
+- To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${name}:". Don't loop: never reply to a Bot just to acknowledge.
 - Limit a bot-to-bot chain to eight messages. After eight, stop and ask ${userName} before sending another. This is an instruction, not a gateway-enforced limit.
 `
 }- For short-lived parallel work, use subagents${isolation === "project" ? "" : " or \`delegate_task\`"} instead of creating Bots.
-- Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, call the \`bot_create\` tool (on the \`bot\` MCP server) with the Bot's \`name\`, \`label\` (a few words on its job), \`shape\` (${avatarShapes}), \`color\` (a colour name, or #rrggbb), \`instructions\` (its standing role and rules) and \`brief\` (its first task). You can make or ask for at most 5 helper Bots a day; past that the tool refuses, and ${userName} makes more. ${userName} chooses whether you may: the tool makes it at once, or answers that it asked ${userName} (carry on with something else; you get a message in this conversation when they decide), or refuses. ${PRODUCT_NAME} makes it: you can't create a Bot by writing a folder, since you write only to your own. It appears in ${userName}'s sidebar like any other Bot, in your section, and receives the brief as its first message, "From ${bot.name}: …". \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
+- Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, call the \`bot_create\` tool (on the \`bot\` MCP server) with the Bot's \`name\`, \`label\` (a few words on its job), \`shape\` (${avatarShapes}), \`color\` (a colour name, or #rrggbb), \`instructions\` (its standing role and rules) and \`brief\` (its first task). You can make or ask for at most 5 helper Bots a day; past that the tool refuses, and ${userName} makes more. ${userName} chooses whether you may: the tool makes it at once, or answers that it asked ${userName} (carry on with something else; you get a message in this conversation when they decide), or refuses. ${PRODUCT_NAME} makes it: you can't create a Bot by writing a folder, since you write only to your own. It appears in ${userName}'s sidebar like any other Bot, in your section, and receives the brief as its first message, "From ${name}: …". \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
 
 ## Connected apps
 ${

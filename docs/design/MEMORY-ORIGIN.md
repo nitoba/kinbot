@@ -87,7 +87,7 @@ O que isso decidiu:
 
 **Onde fica.** Em `~/.config/kinbot/keys/<instalação>/bot-memory/<slug>/`, com o registro dela em `bot-memory-ledger/`. Não em `$KINBOT_HOME/bot-memory/`, como estava aprovado: uma versão anterior do Kinbot não esconde essa pasta, e quem voltasse à 0.12.0 abriria tudo ao shell de uma sala. A pasta das chaves toda versão esconde.
 
-**Quem recebe.** O wrapper cria uma chave nova para cada sessão de um bot separado e a manda ao Kinbot junto com a pergunta "de quem é esta conversa?". O Kinbot só a guarda (o hash) se a conversa é do dono, e pergunta de novo a cada uso. O hook e as ferramentas `memory_*` mostram a chave. Sem chave, com uma chave que não vale mais, ou sem saber de quem é a conversa: só o que é comum. Uma sala é sempre comum, mesmo quando só o dono está nela. A arrumação da memória também: ela mexe nos arquivos da pasta do bot.
+**Quem recebe.** O wrapper cria uma chave nova para cada sessão de um bot separado e a manda ao Kinbot junto com a pergunta "de quem é esta conversa?". O Kinbot só a guarda (o hash) se a conversa é do dono, e pergunta de novo a cada uso. O hook e as ferramentas `memory_*` mostram a chave. Sem chave, com uma chave que não vale mais, ou sem saber de quem é a conversa: só o que é comum. Uma sala é sempre comum, mesmo quando só o dono está nela. A arrumação da memória também: ela mexe nos arquivos da pasta do bot. Onde se sabe que só o comum vale (uma sala só do dono, a arrumação), o hook não diz nada, não espera e não fala de outra parte. Cada conversa guarda a chave da sessão atual e a da anterior, que pode ainda estar terminando.
 
 **O que uma conversa com pessoas não acha na pasta do bot:** `memory/`, `.bot/routines/` e o `.git` (que tem as três como eram) aparecem vazios. Enquanto a memória não está separada, o wrapper tira também o bloco `<memory>` do `AGENTS.md`.
 
@@ -95,7 +95,7 @@ O que isso decidiu:
 
 **As conversas de antes recomeçam.** As salas e as conversas a sós com o bot abrem um contexto novo na próxima mensagem, com o que foi dito ali contado de novo. Uma rotina presa a uma delas passa a abrir um contexto novo a cada execução. As do dono só ganham uma sessão nova, com chave.
 
-**O que o bot escreve direto na pasta** numa conversa do dono (o diário, uma nota, uma linha em `MEMORY.md`) sai dela em seguida para a parte do dono. O bot é avisado, e lê de volta por `memory_search` e `memory_read`.
+**O que aparece na pasta do bot sem passar pelo Kinbot** (o diário, uma nota, uma linha, um título ou um bloco em `MEMORY.md`, e o que outro computador ou uma cópia restaurada trouxer) é do dono, qualquer que seja a conversa que estava rodando: adivinhar quem escreveu poria em comum o que é só dele. Só o Kinbot põe algo em comum, pelas ferramentas ou pela aba, e só isso chega a uma sessão com pessoas. O que o dono já tinha esquecido some, em vez de voltar. Uma nota escrita de novo com o mesmo título toma o lugar da anterior, que fica guardada em `older/`. Para corrigir ou tirar uma linha sua, dos dois lados, o bot usa `memory_remember` com `instead`, e só nas conversas em que está só o dono. A arrumação também: uma linha comum que ela reescreve direto no arquivo passa a ser só do dono.
 
 **Ninguém fica sabendo.** Uma recusa numa sala usa as palavras de sempre. Algo que o dono esqueceu na parte dele e que volta numa sala espera o sim do dono, como o que vem de uma página. Quem gerencia o bot vê só a memória comum, sem etiqueta.
 
@@ -107,6 +107,6 @@ O que isso decidiu:
 | Um bot já separado que perde o isolamento ou muda para um desses | Com outras pessoas ainda nas salas, o `AGENTS.md` fica só com o que é comum, e o dono fica sem a parte dele até voltar. Sem mais ninguém, as duas partes vão no `AGENTS.md` |
 | Exportar, importar, mover um perfil, outro computador | Só a memória comum vai. A do dono fica neste computador e neste perfil |
 | Apagar o bot | A do dono vai para `bot-memory/.removed/`, fora do alcance de um bot novo com o mesmo nome |
-| Voltar a uma versão anterior | Ela lê só a comum; a do dono fica guardada e escondida. O que o bot salvar enquanto isso vai para a comum; de volta a esta versão, o que veio de uma conversa do dono passa para a parte dele |
+| Voltar a uma versão anterior | Ela lê só a comum; a do dono fica guardada e escondida. O que o bot salvar enquanto isso fica no arquivo comum; de volta a esta versão, tudo isso passa para a parte do dono, que torna comum o que quiser |
 
 **Fica para depois:** a pasta `people/<conversa>/`.

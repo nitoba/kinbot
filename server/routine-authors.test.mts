@@ -51,6 +51,8 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
     /** Threads T3 kept of rooms that are gone. */
     left: undefined as ReturnType<typeof createLeftThreads> | undefined,
     reads: 0,
+    /** The private chats' conversations. */
+    chats: new Map<string, string>(),
     /** What happens once T3 switched a routine, before it answers. */
     switched: async (_enabled: boolean): Promise<void> => {},
   };
@@ -63,6 +65,7 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
       freshTasks: async () => world.tasks,
       projectOf: async (slug) => `p-${slug}`,
       ready: () => world.ready,
+      privateThreads: async () => world.chats,
       onMissed: (task, at) => void world.missed.push(`${task.id} ${at}`),
       setEnabled: async (id, enabled) => {
         if (world.stuck.includes(id)) throw new Error("T3 refused");
@@ -1206,4 +1209,25 @@ test("a T3 that doesn't answer makes nobody's conversation people's, and hides n
   }
   k.world.down = null;
   assert.deepEqual(await whose(), { "ops-main": "owner", "room-thread": "owner" });
+});
+
+test("a routine asked for in a private chat, or bound to one, is remembered as that person's alone, across a restart", async (t) => {
+  const { world, make } = kit(t);
+  const authors = make();
+  const author = { personId: "rita", name: "Rita", orgId: "org", bot: "bot" };
+  const call = await authors.calling("schedule_task", { prompt: "x" }, author, { alone: true });
+  await (call as { answered: (result: unknown) => Promise<void> }).answered({
+    structuredContent: { task: { id: "made" } },
+  });
+  world.tasks = [{ id: "bound", threadId: "dm-rita", enabled: true }];
+  world.chats.set("dm-rita", "rita");
+  await authors.enforce();
+  world.chats.clear();
+  // Left behind by a chat that is gone: whoever it runs for, or nobody.
+  await authors.changed("left", author);
+  await authors.keepAlone("left", null);
+  await authors.keepAlone("nobodys", null);
+  const later = make();
+  assert.deepEqual([later.aloneOf("left"), later.aloneOf("nobodys")], ["rita", ""]);
+  assert.deepEqual([later.aloneOf("made"), later.aloneOf("bound"), later.aloneOf("other")], ["rita", "rita", null]);
 });

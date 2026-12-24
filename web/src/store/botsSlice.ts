@@ -1,3 +1,5 @@
+import { inPersonMode } from "../lib/kinbot/people/mode";
+import { changeRoleBot, loadRoleBots } from "../lib/kinbot/people/roleBots";
 import { forgetAside } from "../lib/kinbot/composerField";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { isCustomColor } from "../../../shared/avatar-color.mts";
@@ -125,6 +127,7 @@ export async function refreshRoutineRuns(taskIds: string[]): Promise<void> {
 }
 
 export async function refreshBots() {
+  if (inPersonMode()) return loadRoleBots();
   const revision = storeShared.botsRevision;
   const [bots, historical] = await Promise.all([
     api.bots(deadline(GATEWAY_PATIENCE_MS)).catch(() => null),
@@ -460,6 +463,7 @@ export function setMainBot(slug: string) {
 }
 
 export function updateBot(slug: string, patch: Partial<Bot>) {
+  if (inPersonMode()) return changeRoleBot(slug, { method: "PUT", body: patch });
   return mutateBots(async () => {
     const bot = get().bots[slug];
     if (!bot) return;
@@ -527,6 +531,7 @@ export function releaseBot(slug: string) {
 }
 
 export function deleteBot(slug: string) {
+  if (inPersonMode()) return changeRoleBot(slug, { method: "DELETE" });
   return mutateBots(async () => {
     const bot = get().bots[slug];
     if (!bot) return;

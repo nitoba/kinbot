@@ -69,7 +69,7 @@ export type FineAccessDeps = {
   recordVault: (req: IncomingMessage, loginId: string, on: boolean) => void | Promise<void>;
   /** An entry in the log of every organization: what was started over is theirs all. */
   recordReset: (req: IncomingMessage, kind: "tool.reset" | "vault.asks-reset") => void;
-  vaultVisible: (req: IncomingMessage) => (id: string) => boolean;
+  vaultVisible: (req: IncomingMessage) => ((id: string) => boolean) | Promise<(id: string) => boolean>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;

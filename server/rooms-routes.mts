@@ -7,6 +7,7 @@
 //   POST   /api/rooms/:id/messages  start or queue a turn
 //   POST   /api/rooms/:id/stop      interrupt the members that are answering
 //   POST   /api/rooms/:id/reset     forget the messages and start every Bot a fresh session
+import { plainName } from "./person-words.mts";
 import { tr } from "./owner-language.mts";
 import type { IncomingHttpHeaders } from "node:http";
 import { isDeepStrictEqual } from "node:util";
@@ -84,6 +85,22 @@ export type RoomView = Omit<Room, "members" | "formerMembers" | "spokeBefore"> &
   formerMembers: MemberView[];
 };
 
+/** The words of a room its bots read in every turn. */
+const ROOM_WORDS = ["name", "description", "guidance"] as const;
+export type RoomWord = { what: (typeof ROOM_WORDS)[number]; text: string; was: string };
+/** Whether a room says or does something else than before: being pinned or put in a section is how a list looks. */
+const changesRoom = (before: Room, after: Room) => {
+  const what = ({ name, description, guidance, settings, members, routing }: Room) => ({
+    name,
+    description,
+    guidance,
+    settings,
+    routing: routing ?? null,
+    members: members.map((member) => member.slug),
+  });
+  return !isDeepStrictEqual(what(before), what(after));
+};
+
 export function createRoomRoutes<Req extends RoomsRequest, Res>({
   rooms,
   engine,
@@ -105,12 +122,21 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   removed = () => {},
   moveRoutines = async () => ({ left: [] }),
   leaving = () => () => {},
+  told = () => () => {},
+  writes = (_req, _id, _words, save) => save(),
 }: {
   rooms: RoomsStore;
   /** Moves the routines bound to these conversations out before they are deleted, since T3 deletes them too (room-routines.mts). */
   moveRoutines?: (threads: { threadId: string; slug: string }[]) => Promise<{ left: string[] }>;
   /** The room is being deleted: no routine is bound to it from now until what this gives is called. */
   leaving?: (roomId: string) => () => void;
+  /**
+   * (custom roles) Somebody makes, changes or deletes a room, for the action log. Asked before, while the room still has its
+   * organization; what it gives is called once it is done.
+   */
+  told?: (req: Req, what: "created" | "changed" | "deleted", room: Room) => () => void;
+  /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
+  writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -396,6 +422,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         if (!person || model === undefined || model === "inherit") return false;
         return !room || !isDeepStrictEqual(model, room.settings.model);
       };
+      const refuseName = () =>
+        send(res, 400, { error: "A name takes letters, numbers and simple punctuation.", code: "plain-name" });
       const refuseModel = () =>
         send(res, 400, {
           error: "Only the server's owner changes a room's model.",
@@ -453,6 +481,13 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               members.map((bot) => bot.slug),
               roster,
             );
+            await writes(
+              req,
+              created.id,
+              ROOM_WORDS.map((what) => ({ what, text: created[what] ?? "", was: "" })),
+              async () => {},
+            );
+            told(req, "created", created)();
             return (send(res, 201, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
           return (send(res, 405, { error: "method not allowed" }), true);
@@ -469,20 +504,35 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
             if (modelRefused(body.settings, room)) return (refuseModel(), true);
+            if (person && body.name !== undefined && !plainName(body.name)) return (refuseName(), true);
             const members = Array.isArray(body.members)
               ? (room.parentId ? discussionMembers : validateMembers)(body.members, choices(roster, room))
               : null; // a discussion may hold one member
             // (#125) a room on the router describes each member in a line of its own, copied from the bot's role the first time and the person's to edit after.
             const updated = await seedRouting(
               rooms,
-              await rooms.update(id, { ...body, ...(members ? { members } : {}) }),
+              await writes(
+                req,
+                id,
+                ROOM_WORDS.flatMap((what) => {
+                  const text: unknown = body[what];
+                  return typeof text === "string" ? [{ what, text, was: room[what] ?? "" }] : [];
+                }),
+                () => rooms.update(id, { ...body, ...(members ? { members } : {}) }),
+              ),
               [...roster.values()],
             );
+            if (changesRoom(room, updated)) told(req, "changed", updated)();
             const pending = updated.members.filter((member) => !member.threadId).map((member) => member.slug);
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;
             return (send(res, 200, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
-          if (method === "DELETE") return (send(res, 200, { ok: true, threads: await deleteRoom(room) }), true);
+          if (method === "DELETE") {
+            const tell = told(req, "deleted", room);
+            const threads = await deleteRoom(room);
+            tell();
+            return (send(res, 200, { ok: true, threads }), true);
+          }
           return (send(res, 405, { error: "method not allowed" }), true);
         }
 

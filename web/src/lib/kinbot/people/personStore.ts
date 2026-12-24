@@ -4,7 +4,15 @@
 import { create } from "zustand";
 import { useAccount } from "../account/accountStore.ts";
 import { useOrganizations } from "../organizations.ts";
-import { type PersonSession, type Role, type SessionMembership, roleIn } from "./model.ts";
+import {
+  type PersonSection,
+  type PersonSession,
+  type Role,
+  type SessionMembership,
+  permissionsOf,
+  personSettingsSections,
+  roleIn,
+} from "./model.ts";
 
 /** Why the app shows a screen of "your access ended" in place of what the person was doing. */
 export type AccessNotice =
@@ -44,6 +52,13 @@ export function useMembership(): SessionMembership | null {
   const person = usePerson((state) => state.person);
   const current = useOrganizations((state) => state.current);
   return person ? (person.memberships.find((entry) => entry.orgId === current) ?? person.memberships[0] ?? null) : null;
+}
+
+/** Whether the one looking has a section of Settings: the server's owner every one, a person what their role opens. */
+export function useMayOpenSection(section: PersonSection): boolean {
+  const person = usePerson((state) => state.person);
+  const membership = useMembership();
+  return !person || (membership !== null && personSettingsSections(permissionsOf(membership)).includes(section));
 }
 
 /** The one looking: a person's id, or the account's (the owner's), for "You" on a message. */

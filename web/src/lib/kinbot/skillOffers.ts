@@ -103,7 +103,7 @@ export const setOffers = async (slug: string, on: boolean) =>
   );
 
 const ERRORS = new Set(["answered", "gone", "changed", "read-first", "name-taken", "remote", "stale", "bots", "heard"]);
-const PROBLEMS = new Set(["title", "when", "steps", "step", "hidden", "runs", "fence", "secret", "override"]);
+const PROBLEMS = new Set(["title", "when", "steps", "step", "hidden", "runs", "at", "fence", "secret", "override"]);
 /** Why it didn't go through, in the person's words. */
 export function offerError(cause: unknown): string {
   const code = String((cause as { code?: unknown } | null)?.code ?? "");
@@ -152,7 +152,9 @@ export function outsideList(offer: SkillOffer): string {
         offer.outside.map(({ kind, label }) =>
           (kind === "web" || kind === "file") && /[.]/.test(label)
             ? t(`offer.outside.a.${kind}At`, { label })
-            : t(`offer.outside.a.${kind}`),
+            : kind === "diary"
+              ? t("offer.outside.a.diary", { bot: offer.bot.name })
+              : t(`offer.outside.a.${kind}`),
         ),
       ),
     ]),

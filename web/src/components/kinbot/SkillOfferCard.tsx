@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 import type { SkillOffer } from "../../../../shared/skill-offers.mts";
 import {
+  BookOpenIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -61,6 +62,14 @@ function headOf(offer: SkillOffer) {
   const kind = outsideKind(offer);
   if (kind === "unknown")
     return { icon: GlobeIcon, title: t("offer.outside.unknown"), text: t("offer.outside.unknownText") };
+  if (kind === "diary") {
+    const { name: bot } = offer.bot;
+    return {
+      icon: BookOpenIcon,
+      title: t("offer.outside.diary", { bot }),
+      text: t("offer.outside.diaryText", { bot }),
+    };
+  }
   if (kind)
     return { icon: GlobeIcon, title: t("offer.outside.title", { kind }), text: t("offer.outside.text", { kind }) };
   if (offer.similar)

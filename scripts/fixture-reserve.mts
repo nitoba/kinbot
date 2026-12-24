@@ -149,7 +149,7 @@ export function seedReserve({
           ...(now.codexSignedOut ? { auth: { status: "unauthenticated" }, status: "error" } : {}),
           usageLimits: { checkedAt: new Date().toISOString(), windows: [window("primary", "Session", now.codex, 250)] },
         }),
-        provider("gemini", "gemini", "Google", [{ slug: "gemini-3-pro", name: "Gemini 3 Pro", isDefault: true }], {
+        provider("gemini", "opencode", "Google", [{ slug: "gemini-3-pro", name: "Gemini 3 Pro", isDefault: true }], {
           auth: { status: "authenticated", type: "apiKey" },
         }),
       ].slice(0, now.claudeOnly ? 1 : undefined),
@@ -158,6 +158,7 @@ export function seedReserve({
     /** Ends the run a message started: an answer, or the plan's limit. */
     answer(thread: FixtureThread, run: FixtureRun, text: string, publish: () => void) {
       run.modelSelection = structuredClone(thread.modelSelection);
+      Object.assign(thread, { limitRecovery: null });
       const line = (type: string, extra: object) => {
         const list = items.get(thread.id)!;
         const at = new Date().toISOString();
@@ -202,6 +203,15 @@ export function seedReserve({
           latestRunCompletedAt: at,
           updatedAt: at,
           lastErrorClass: stops ? "usage_limit" : null,
+          // As T3 marks a conversation its plan stopped, for the notices that say so on their own.
+          limitRecovery: stops
+            ? {
+                runId: run.id,
+                resetAt: new Date(Date.now() + now.resetsInMinutes * 60_000).toISOString(),
+                autoResume: true,
+                snooze: false,
+              }
+            : null,
           usageLimitResetAt: stops ? new Date(Date.now() + now.resetsInMinutes * 60_000).toISOString() : null,
         });
         publish();

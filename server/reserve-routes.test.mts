@@ -30,10 +30,17 @@ const PLANS: PlanProvider[] = [
   { instanceId: "codex", driver: "codex", displayName: "Codex", models: [{ slug: "gpt" }], usageLimits: plan(1) },
   {
     instanceId: "google",
-    driver: "gemini",
-    displayName: "Gemini",
+    driver: "opencode",
+    displayName: "Google",
     auth: { type: "apiKey" },
     models: [{ slug: "pro" }, { slug: "new" }],
+  },
+  {
+    instanceId: "cursor",
+    driver: "cursor",
+    displayName: "Cursor",
+    auth: { type: "apiKey" },
+    models: [{ slug: "auto" }],
   },
 ];
 
@@ -53,7 +60,7 @@ async function serve(t: TestContext, isolated = false) {
     projection: none,
     withAccess: (_slug, _id, send) => send(),
     setTaskModel: none,
-    pins: { get: none, hold: async () => false, release: none },
+    pins: { get: none, hold: async () => false, adopted: async () => true, release: none },
     paidUse: async () => ({ usd: 0, unpriced: false }),
     usd: async () => 0,
     inRoom: async () => false,
@@ -62,7 +69,7 @@ async function serve(t: TestContext, isolated = false) {
     reserve,
     store,
     botInstance: async (slug) => (slug === "atlas" ? "claude" : null),
-    priced: async (model) => model !== "new",
+    priceOf: async (model) => (model === "new" ? null : { input: 2, output: 12 }),
     send: (res, status, body, headers) => void res.writeHead(status, headers).end(JSON.stringify(body)),
     readBody: async (req) => {
       let text = "";
@@ -117,6 +124,13 @@ test("an account paid by use needs a limit, and a price for the limit to hold", 
   );
   const saved = await put({ plans: { claude: to("google", "pro", { ...accepted, limit }) } });
   assert.deepEqual(saved.body.settings.plans.claude.limit, limit);
+  assert.deepEqual(saved.body.settings.plans.claude.price, { input: 2, output: 12 }, "T3 forgets it after a month");
+});
+
+test("an account paid by use whose provider says nothing while it answers is refused", async (t) => {
+  const { put } = await serve(t);
+  const asked = to("cursor", "auto", { acceptsCompany: "Cursor", limit: { amount: 50, currency: "BRL" } });
+  assert.equal((await put({ plans: { claude: asked } })).body.code, "no-meter");
 });
 
 test("isolated bots: a reserve that isn't Claude is refused, and nothing of the save stays", async (t) => {

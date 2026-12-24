@@ -166,6 +166,8 @@ export type EngineDeps = {
   };
   /** (#423) Goes on with an answer its AI plan stopped (`goOn` in reserve.mts). Without it such an answer failed. */
   goOn?: Reserve["goOn"];
+  /** (#423) What a model that took over has to be told of the apps another used, on top of the next message. */
+  carry?: Reserve["carry"];
   /**
    * The conversations of a member that hold what the room may not hear (a bot's memory from before it was split, own-memory.mts): the next
    * message opens a new context in the same thread, with the room's history told again. `can`: whether T3 does that.
@@ -458,6 +460,7 @@ export function createRoomEngine({
   pollMs = 1_000,
   nowMs = () => Date.now(),
   goOn,
+  carry,
   withAccess,
   userName,
   router,
@@ -766,6 +769,7 @@ export function createRoomEngine({
       parts.push(part);
       const cut = () => state.abort || state.left.has(candidate.slug);
       let lastLiveCheck = 0;
+      const stoppedRuns: string[] = [];
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
@@ -789,20 +793,26 @@ export function createRoomEngine({
         const before = history.filter((line) => line.author.kind === "bot" || line.at < turn.at);
         if (cut()) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
-        const dispatchMessage = () =>
-          rpc.dispatch({
+        const dispatchMessage = async () => {
+          const note = member.fresh === true ? null : await carry?.(member.threadId!);
+          await rpc.dispatch({
             type: "message.dispatch",
             threadId: member.threadId,
             messageId,
-            text: promptFor({
-              room,
-              member,
-              message,
-              lines: [...linesFor(room, member, before), ...floor],
-              nameOf,
-              ownerOnly: alone,
-              writers: writersOf(room),
-            }),
+            text: [
+              note?.text,
+              promptFor({
+                room,
+                member,
+                message,
+                lines: [...linesFor(room, member, before), ...floor],
+                nameOf,
+                ownerOnly: alone,
+                writers: writersOf(room),
+              }),
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
             attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
             // Start over: the member's next message opens a new provider session. T3 refuses this
             // while the last session still runs background work; the failed part says so below.
@@ -811,6 +821,8 @@ export function createRoomEngine({
             creationSource: "server",
             dispatchMode: { type: "queue_after_active" },
           });
+          await note?.done().catch(() => {}); // or it is told once more
+        };
         await rooms.setTurnRun(roomId, turn.id, part); // The member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {
           // The bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
@@ -871,7 +883,8 @@ export function createRoomEngine({
             },
             onChain: (runIds, childThreadIds) => {
               // Recorded as T3 names them, so the spend of a wake-up or a delegated thread is the person's from its first read.
-              const chained = runIds.filter((id) => id !== part.runId);
+              // (#423) A half its AI plan stopped is still the person's: it isn't in the chain of the run that went on.
+              const chained = [...new Set([...stoppedRuns, ...runIds])].filter((id) => id !== part.runId);
               if (
                 chained.join() === (part.chainRunIds ?? []).join() &&
                 childThreadIds.join() === (part.childThreadIds ?? []).join()
@@ -922,6 +935,8 @@ export function createRoomEngine({
                       mayKeep: !guest,
                       record: async (nextId) => {
                         part.messageId = nextId;
+                        stoppedRuns.push(runId);
+                        part.chainRunIds = [...new Set([...(part.chainRunIds ?? []), runId])];
                         await rooms.setTurnRun(roomId, turn.id, { ...part });
                       },
                     }),

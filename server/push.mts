@@ -35,7 +35,7 @@ import {
 } from "./push-quiet.mts"; // Quiet while a desktop is active, and why a send failed
 import type { NotifyTopic, NotifyVerdict } from "../shared/notify-rules.mts"; // #289
 import { parseExpiry } from "../shared/approval-expiry.mts";
-import { limitOf, limitPushLine, limitTitle, providerName } from "../shared/limit-alert.mts"; // (#291) the plan's limit
+import { limitedRun, limitOf, limitPushLine, limitTitle, providerName } from "../shared/limit-alert.mts"; // (#291) the plan's limit
 
 /** The server owner's devices, as before people. */
 const MAX_SUBSCRIPTIONS = 20;
@@ -892,6 +892,7 @@ type ShellThread = {
   updatedAt?: string | null;
   /** (#291) T3's mark on a conversation its provider stopped for the plan's limit: `{ resetAt, ... }`. */
   limitRecovery?: unknown;
+  latestRunId?: string | null;
   modelSelection?: { instanceId?: string | null } | null;
 };
 
@@ -974,9 +975,12 @@ export function createPushNotifier({
   log = (line: string) => console.log(line),
   now = () => new Date(),
   timeZone = async () => undefined,
+  handled = async () => false,
 }: {
   /** (#291) The owner's time zone, for "back at 18h40". Undefined: the machine's. */
   timeZone?: () => Promise<string | undefined>;
+  /** (#423) Whether an answer the plan stopped goes on in the reserve model or waits there: then its end is no news. */
+  handled?: (threadId: string, runId: string) => Promise<boolean>;
   connect: () => Promise<T3Client>;
   bots: () => Promise<Bot[]>;
   send: (payload: PushPayload) => Promise<unknown>;
@@ -1282,6 +1286,8 @@ export function createPushNotifier({
     const owner = await ownerFor(thread);
     const limit = limitOf(thread);
     if (!owner || !limit) return;
+    const run = limitedRun(thread);
+    if (run && (await handled(thread.id, run).catch(() => false))) return;
     const locale = ownerLocale();
     const zone = await timeZone().catch(() => undefined);
     await send({

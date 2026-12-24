@@ -87,8 +87,7 @@ export const EN_ROLE_PAGES = {
   "roleBots.deleteText": "Its chats, memory and routines go with it, the server owner's too.",
 
   // ---------- connectors ----------
-  "roleConnectors.sub":
-    "The apps this organization's bots use. Your sign-ins stay in the app: the bots never see a password.",
+  "roleConnectors.sub": "The apps this organization's bots use. The bots never see a password.",
   "roleConnectors.loading": "Reading the apps",
   "roleConnectors.shared.title": "These apps are the server owner's",
   "roleConnectors.shared.text":

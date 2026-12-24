@@ -88,8 +88,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "roleBots.deleteText": "As conversas, a memória e as rotinas dele vão junto, também as do dono do servidor.",
 
   // ---------- connectors ----------
-  "roleConnectors.sub":
-    "Os apps que os bots desta organização usam. Os logins ficam no próprio app: os bots nunca veem uma senha.",
+  "roleConnectors.sub": "Os apps que os bots desta organização usam. Os bots nunca veem uma senha.",
   "roleConnectors.loading": "Lendo os apps",
   "roleConnectors.shared.title": "Estes apps são do dono do servidor",
   "roleConnectors.shared.text":

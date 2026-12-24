@@ -307,7 +307,6 @@ import { requestClass, t3Socket } from "./route-classes.mts";
 import {
   createGate,
   gatePrincipalOf,
-  askedByPerson,
   gateScopeOf,
   chatsInScope,
   threadBotIn,

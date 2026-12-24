@@ -11,7 +11,8 @@ const accounts = (app: ExecutorApp) => app.requirements.flatMap((requirement) =>
 
 /** Connected, an account that needs signing in again, or neither. */
 export function appTone(app: ExecutorApp): AppTone {
-  if (app.status === "connected") return "connected";
+  // One that asks for no sign-in works as soon as it is there.
+  if (app.status === "connected" || (app.status === "ready" && !app.requirements.length)) return "connected";
   return accounts(app).some((account) => account.signIn === "reconnect") ? "reconnect" : "idle";
 }
 

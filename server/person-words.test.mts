@@ -82,13 +82,14 @@ test("a Kinbot that stops in the middle of a save, before or after the words are
   for (const landed of [false, true]) {
     const it = desk();
     await it.save("de Ana", "Ana");
-    let reached = false;
+    let stopped!: () => void;
+    const reached = new Promise<void>((resolve) => (stopped = resolve));
     void it.save("de Bia", "Bia", () => {
       if (landed) it.now = "de Bia";
-      reached = true;
+      stopped();
       return new Promise(() => {}); // and never comes back
     });
-    while (!reached) await new Promise((resolve) => setImmediate(resolve));
+    await reached;
     it.restart();
     assert.equal(it.writer(), landed ? "Bia" : "Ana");
   }

@@ -360,6 +360,10 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "plan.sub",
     rows: [
       row("usage.forecast", "plan.row.forecast", "plan.row.forecast.help"),
+      row("usage.reserve", "reserve.row.auto", "reserve.row.auto.help"),
+      row("usage.reservePlans", "reserve.row.plans", "reserve.row.plans.help"),
+      row("usage.reserveAt", "reserve.row.at", "reserve.row.at.help"),
+      row("usage.reserveBots", "reserve.row.bots", "reserve.hint"),
       row("usage.prices", "plan.row.prices", "plan.row.prices.help"),
       row("usage.unit", "plan.row.unit", "plan.row.unit.help"),
       row("usage.warn", "plan.row.warn", "plan.row.warn.help"),

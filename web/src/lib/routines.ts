@@ -1,3 +1,4 @@
+import { readyForRoutine } from "./kinbot/reserve";
 import { fmt, getLocale, t } from "./i18n.ts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { environmentT3, uuid } from "./t3";
@@ -501,6 +502,7 @@ export async function changeRoutineEnabled(task: ScheduledTask, enabled: boolean
 }
 export async function testRoutine(task: ScheduledTask) {
   if (task.schedule.type === "webhook") throw new Error(t("rd.webhookNoTest"));
+  if (!task.environmentId) await readyForRoutine(task.id); // (#423) on its reserve model, or back, before it starts
   const result = record(
     await environmentT3(task.environmentId).call<unknown>("scheduledTasks.runNow", { id: task.id }),
   );

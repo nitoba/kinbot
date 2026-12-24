@@ -129,6 +129,7 @@ export const PT_ROLE_PAGES: Record<keyof typeof EN_ROLE_PAGES, string> = {
   "vaultEarlier.keep": "Ficar com o novo",
   "vaultEarlier.isBack": "O login anterior voltou",
   "vaultEarlier.kept": "Ficou o novo",
+  "vaultEarlier.short": "Mudado",
   "vaultEarlier.chip": "Mudado por {name}",
   "roleVault.sub": "Os logins que os bots que você alcança usam. Você só vê uma senha se foi você quem digitou.",
   "roleVault.add": "Adicionar login",

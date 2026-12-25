@@ -37,7 +37,7 @@ export type SeenCall = { app: string; tool: string; input: unknown };
 export type Asked =
   | { kind: "calls"; calls: SeenCall[] }
   | { kind: "program"; code: string }
-  | { kind: "resume"; requestId: string; accepts: boolean }
+  | { kind: "resume"; ids: string[]; accepts: boolean }
   | { kind: "reads" };
 
 /** Executor's own tools that only read what there is. */
@@ -53,9 +53,11 @@ export function askedOfExecutor(params: unknown): Asked {
   const args = object(given.arguments) ? given.arguments : {};
   if (DISCOVERY.has(name)) return { kind: "reads" };
   if (name === "execute") return { kind: "program", code: typeof args.code === "string" ? args.code : "" };
-  if (name === "resume" && typeof args.requestId === "string") {
-    const said = object(args.response) ? args.response.action : null;
-    return { kind: "resume", requestId: args.requestId, accepts: said !== "decline" && said !== "cancel" };
+  // Line 1 of Executor (1.6.12) calls it `executionId`, with the answer beside it. Each line reads only its own, so with both, both count.
+  const ids = [args.requestId, args.executionId].filter((one) => typeof one === "string");
+  if (name === "resume" && ids.length) {
+    const said = object(args.response) ? args.response.action : args.action;
+    return { kind: "resume", ids, accepts: said !== "decline" && said !== "cancel" };
   }
   if (name !== "call") return { kind: "calls", calls: [{ app: "", tool: name, input: args }] };
   const calls = (Array.isArray(args.calls) ? args.calls : [args.calls]).map((one): SeenCall => {
@@ -134,7 +136,8 @@ export const refusedFor = (error: Json): "input" | "approval" | null =>
 const RESPONDED = /^The app's API call failed: (?:[A-Z]+ \S+|The API request) responded with HTTP (\d{3})(?!\d)/;
 /**
  * The number an app's API answered with. Executor's own is always 502, and the app's is in its sentence, before the app's words, which
- * are a stranger's and are never looked in. Null when it isn't there.
+ * are a stranger's and are never looked in. Null when it isn't there, and for `AppProviderFailed`, the name Executor gives to 401, 403,
+ * 429 and 5xx: it says of those that something may have been done.
  */
 export function appStatus(error: Json): number | null {
   const { code, message } = responseOf(error);
@@ -169,6 +172,18 @@ export function resultBody(result: Json): Json | null {
   }
 }
 
+/**
+ * What a result says is waiting, by the name each line of Executor gives it. In line 1 (1.6.12) only a program waits, for whoever asks
+ * or for its page: it had started.
+ */
+function pauseOf(body: Json): CallEnd | null {
+  const { status } = body;
+  const old = status === "waiting_for_interaction" || status === "user_approval_required";
+  if (!old && status !== "approval-required" && status !== "input-required") return null;
+  const requestId = old ? body.executionId : body.requestId;
+  return typeof requestId === "string" ? { state: "paused", requestId, midway: status !== "approval-required" } : null;
+}
+
 /** How each of `count` calls ended, from the answer to their message. */
 export function endsOfCalls(message: Json, count: number): CallEnd[] {
   const all = (end: CallEnd): CallEnd[] => Array.from({ length: count }, () => end);
@@ -182,8 +197,8 @@ export function endsOfCalls(message: Json, count: number): CallEnd[] {
   const body = resultBody(result);
   if (!body) return all({ state: "unanswered" });
   if (body.status === "capacity-exceeded") return all({ state: "not-run" });
-  if ((body.status === "approval-required" || body.status === "input-required") && typeof body.requestId === "string")
-    return all({ state: "paused", requestId: body.requestId, midway: body.status === "input-required" });
+  const pause = pauseOf(body);
+  if (pause) return all(pause);
   const execution = object(body.execution) ? body.execution : null;
   if (body.status !== "completed" || !execution) return all({ state: "unanswered" });
   if (execution.ok !== true) {
@@ -215,9 +230,10 @@ export function endOfProgram(message: Json): { end: CallEnd; tools: string[] | n
   const list = body?.status === "completed" && Array.isArray(execution?.toolCalls) ? execution.toolCalls : null;
   const tools = list?.map((one) => (object(one) && typeof one.name === "string" ? one.name : "")) ?? null;
   // Its value is the program's own: whatever it looks like, it says nothing of how the calls went.
-  const ended: CallEnd =
-    body?.status === "completed" ? (execution?.ok === true ? { state: "done", value: null } : { state: "error" }) : end;
-  return { end: ended, tools };
+  if (body?.status !== "completed") return { end, tools };
+  // Line 1 of Executor (1.6.12) gives no `execution`: one that went wrong is `isError`, with a status of its own.
+  const went = body.execution === undefined ? end.state !== "error" : execution?.ok === true;
+  return { end: went ? { state: "done", value: null } : { state: "error" }, tools };
 }
 
 // ---------- what it was ----------

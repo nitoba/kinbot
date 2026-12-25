@@ -2,7 +2,7 @@
 
 Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway vê de verdade, porque o recibo não promete mais do que isso. Lido no código do Kinbot, no do Executor (público, UsefulSoftwareCo/executor, branch `v2`, commit `b96e676f`, a linha 2.0 ainda em teste) e na definição pública das APIs do Google, em 2026-12-24. **Nada foi conferido com uma conta real do Google.**
 
-**Executor mais antigo.** O 1.6.12, o último da linha 1, não tem a ferramenta `call`: ali o bot só usa os apps por programa (`execute`). O recibo mostra uma linha por programa, com o aviso de que não é conferido e com "Pedir para desfazer". Não há "Desfazer" em nenhuma linha, porque o Kinbot não sabe o que cada programa mudou e não tem como chamar a volta.
+**Executor mais antigo.** O 1.6.12, o último da linha 1, não tem a ferramenta `call`: ali o bot só usa os apps por programa (`execute`). O recibo mostra uma linha por programa, com o aviso de que não é conferido e com "Pedir para desfazer". Não há "Desfazer" em nenhuma linha, porque o Kinbot não sabe o que cada programa mudou e não tem como chamar a volta. A resposta dele tem outra forma, lida na tag `v1.6.12`: `completed` com `result` e sem `execution` é feito, `error` é "deu erro", e `waiting_for_interaction` (ou `user_approval_required`, quando o sim é dado na página do Executor) é uma pausa. Nas pausas, o número é `executionId`, e a mesma linha segue até o fim.
 
 ## O que o gateway vê passar
 
@@ -20,17 +20,19 @@ Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway v�
 
 ## Quando uma chamada dá errado
 
-O Executor diz o erro com um nome e um número dele. O número que o app respondeu só aparece no texto, depois de "responded with HTTP".
+O Executor diz o erro com um nome e um número dele. O número que o app respondeu só aparece no texto: depois de "responded with HTTP" em `ToolCallFailed`, e como "(HTTP 403)" em `AppProviderFailed`, o nome que ele dá a 401, 403, 429 e 5xx.
 
 | O Executor responde | O recibo |
 | --- | --- |
 | `InputInvalid`, `ToolBlocked`, `ToolApprovalRequired`, `ToolKindMismatch`, `AppAccountRequired`, `ToolNotRunYet`, ferramenta que não existe, sem lugar (`capacity-exceeded`), um não da pessoa | sem linha: é certo que nada rodou |
-| `ToolCallFailed`, com qualquer número do app, ou um nome que o Kinbot não conhece | "deu erro": pode ter mudado algo no caminho |
+| `ToolCallFailed` ou `AppProviderFailed`, com qualquer número do app, ou um nome que o Kinbot não conhece | "deu erro": pode ter mudado algo no caminho |
 | `ToolResultTooLarge` (413) | feito: a ferramenta terminou, só a resposta não coube |
 | `approval-required`, numa chamada só | sem linha até a resposta: ainda não rodou |
 | `input-required` | a linha fica à vista, esperando: a ferramenta já tinha começado quando perguntou |
 
 Um número sozinho nunca tira uma linha, porque os apps também mandam os deles.
+
+**Limite.** Um app pode declarar um erro com o mesmo nome e o mesmo número de um do Executor (`InputInvalid`, 422). Os dois chegam iguais, e o Kinbot entende que nada rodou: a linha dessa chamada some, mesmo que o app tenha mudado algo antes.
 
 ## O que as ferramentas devolvem
 
@@ -62,7 +64,7 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 | --- | --- | --- |
 | criou um evento | apaga o evento | tem convidados ou se repete |
 | apagou um evento | volta o evento como era, confirmado ou "talvez" | tem convidados, se repete, é de outra pessoa ou o Google não o devolve mais |
-| mudou um evento | põe de volta só os campos que o bot mandou e que mudaram (título, lugar, início, fim, cor, ocupado, visível) | tem convidados, se repete, trocou dia inteiro por hora marcada (ou o contrário), ganhou uma cor que não tinha, ou mudou outro campo: a descrição, por exemplo, teria de ser guardada, e o cartão não a mostra |
+| mudou um evento | põe de volta só os campos que o bot mandou e que mudaram (título, lugar, início e fim com o fuso, cor, ocupado, visível) | tem convidados, se repete, trocou dia inteiro por hora marcada (ou o contrário), ganhou uma cor que não tinha, ou mudou outro campo: a descrição, por exemplo, teria de ser guardada, e o cartão não a mostra |
 | mexeu em marcadores do Gmail | devolve a cada e-mail os marcadores que ele perdeu e tira os que ganhou | são mais de 100 e-mails |
 
 - **Os valores são fixos.** Ficam na linha do recibo quando a mudança é feita. A página manda só o número da linha.
@@ -72,7 +74,7 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 - **Olha antes e olha depois.** Se já voltou, não faz nada. Se alguém mudou o evento, diz quando e não mexe; "Desfazer assim mesmo" vale só para a versão que a pessoa viu. Depois de mandar, o que conta é o que está no app, não a resposta do pedido.
 - **Convidados são procurados três vezes:** no pedido do bot, na resposta do app (também quando ela diz que os deixou de fora) e de novo na hora de desfazer. Se alguém convidou gente depois, o Kinbot não desfaz.
 - **A mesma conta.** Junto da linha fica um resumo (hash) de qual conta recebeu a mudança, quando o app diz. Se o app foi conectado a outra conta, o Kinbot não tenta. Se o bot perdeu a permissão de ver de quem é a conta, isso é dito, e não "não respondeu". Não achar o evento ou o e-mail nunca vira "desfeito" nem "apagado": é "não encontrei nesta conta", e dá para tentar de novo.
-- **"Nada mudou" só com um não do app.** O número que vale é o que o app respondeu ("responded with HTTP 404"), nunca o do Executor nem as palavras do app. Se a resposta não veio, ou o app quebrou, e a coisa ainda não voltou, a linha diz "Não sei se voltou".
+- **"Nada mudou" só com um não do app.** O número que vale é o que o app respondeu ("responded with HTTP 404"), nunca o do Executor nem as palavras do app. Se a resposta não veio, ou o Executor respondeu `AppProviderFailed` (401, 403, 429 ou 5xx), que ele mesmo trata como "pode ter mudado algo", e a coisa ainda não voltou, a linha diz "Não sei se voltou".
 - **Uma vez só.** Um toque de cada vez por linha: duas pessoas ou duas páginas recebem o mesmo resultado, com o nome de quem desfez.
 - **Escrito antes de feito.** Se o Kinbot parar no meio, a linha fica "Não sei se voltou" e nada é repetido sozinho.
 - **24 horas** no relógio do servidor. Depois o recibo fica, com "Pedir para desfazer".
@@ -85,6 +87,8 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 
 - **Entre olhar e mexer.** O Google aceita "só se ninguém mudou" (`If-Match`), mas as ferramentas do Executor só mandam os cabeçalhos que a API declara, e a do Google não declara esse. Se alguém muda o evento no instante entre a leitura e a escrita do Kinbot, a mudança dessa pessoa nos mesmos campos se perde. É uma ida e volta ao app, menos de um segundo no comum.
 - **Mudança antes do bot, no mesmo campo.** Se alguém muda o horário entre a leitura de antes e a mudança do bot, desfazer volta para o horário que foi lido.
+- **Uma leitura lenta tira o Desfazer do grupo.** O que há antes de várias mudanças de um pedido é lido junto, até 100 leituras por vez. Se uma delas passa de 1 segundo, a resposta do grupo inteiro não chega a tempo, e todas as mudanças dele ficam com "Pedir para desfazer".
+- **Marcador de cor da agenda.** O Google Agenda tem `eventLabelId` ao lado de `colorId`, e não se sabe se mudar um muda o outro. O Kinbot confere só a cor: se o bot mudou a cor e o Google trocou também o `eventLabelId`, o Desfazer devolve a cor e pode deixar o outro como ficou.
 - **Cheio.** Passou de 1.000 linhas, as mais velhas saem, mas nunca antes das que não têm volta. A página mostra 500 e diz quantas ficaram de fora.
 
 ## Teste com uma conta de verdade

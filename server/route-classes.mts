@@ -563,6 +563,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/own-memory-hints\/([^/]+)$/u, "owner"],
   [/^\/api\/own-memory\/([^/]+)\/(sides|split|start)$/u, "owner"],
   [/^\/api\/plan-usage$/, "owner"],
+  [/^\/api\/reserve(?:\/threads\/([^/]+)\/(ready|back|cancel|resume)|\/routines\/([^/]+)\/ready)?$/, "owner"],
   [/^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/, "owner"],
   [/^\/api\/providers(?:\/(events)|\/([^/]+)(?:\/(install|sign-in|sign-in\/code|sign-out|turn-on))?)?$/, "owner"],
   [/^\/t3\/(environments\/[^/]+\/)?api\/assets\/[^/.]+\.[^/.]+\/./, "owner"],

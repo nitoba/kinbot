@@ -627,6 +627,7 @@ import { findAbove } from "./above-folders.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createRoutineEndRoutes, createRoutineEnds, type EndTask } from "./routine-end.mts"; // (section 54) When a routine ends
+import { botGone } from "./bot-pause-owner.mts";
 import { createBotPauseWire } from "./bot-pause-wire.mts"; // (section 54) Pausing a whole bot
 import { createBotPauseRoutes } from "./bot-pause-routes.mts";
 import type { PauseTask } from "./bot-pause-types.mts";
@@ -1841,6 +1842,7 @@ const {
   ...pauseLinks
 } = createBotPauseWire({
   file: path.join(appDir, "bot-pauses.json"),
+  gone: (slug) => botGone(cfg.botsRoot, slug),
   owner: {
     bots: () => listBots(),
     rooms: () => threadRooms(),
@@ -1855,8 +1857,9 @@ const {
   withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   engineOf: (roomId) => (PRIVATE_CHAT_ID.test(roomId) ? privateEngine : roomEngine),
   runTask: (id) => runRoutine(id),
+  // One that ended meanwhile stays off, and isn't asked about again.
   mayResume: async (id) =>
-    routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok && !(await routineEnds.holds(id)),
+    (await routineEnds.holds(id)) ? "never" : routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
   zone: async () => routineZoneNow ?? (await spendToday()).zone,
   locale: () => ownerLocale(),
   t: (key, params) => tr(key, params),

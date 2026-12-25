@@ -25,6 +25,13 @@ export type Kept = {
   command?: Command;
   room?: { id: string; name: string; turnId: string };
   state: "waiting" | "go" | "sending" | "failed";
+  /**
+   * Whose words these are couldn't be told: they aren't kept, only where T3 has them. It is looked at again until it can
+   * (`identify`), and nothing of it is shown or sent before.
+   */
+  from?: { threadId: string; messageId: string };
+  /** This run of it was stopped as it began: it goes again only once T3 says that run ended without an answer. */
+  stopped?: { threadId: string; runId: string };
   /** It is in T3's queue as this run and must come out of it. */
   taking?: string;
   /** Kinbot can't tell whether it was answered: a person says. */
@@ -38,10 +45,14 @@ export type PauseRecord = {
   until: string | null;
   running: PauseRunning;
   phase: "paused" | "back";
+  /** The machine its routines were switched off on. */
+  env?: string | null;
   /** The conversations that had work under way when the pause began: what that work wakes later is still it. */
   work: string[];
   endedAt?: string;
   late?: boolean;
+  /** The bot was deleted or let go: only its routines, on this machine, are still given back. */
+  gone?: { env: string | null };
   /** What it left was seen; the record stays only for the routines still to switch on. */
   seen?: boolean;
   off: Off[];

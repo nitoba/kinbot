@@ -701,8 +701,8 @@ export function createReserve(deps: ReserveDeps) {
   }
   const sendOn = (send: Send) =>
     sendIt(send).catch(async (error) => {
-      // Its bot is paused: the message waits as it is, and nobody is asked about it.
-      if (isBotPaused(error)) return swallow(send.threadId)(error);
+      // Its bot is paused: back again, only the owner's own messages go by themselves (bot-pause.mts), so a person says.
+      if (isBotPaused(error)) return asks(send.threadId, send.runId, "paused");
       await missed(send.threadId, send.runId);
       throw error;
     });
@@ -748,9 +748,22 @@ export function createReserve(deps: ReserveDeps) {
         const kept = state.kept[threadId];
         if (kept?.runId !== runId) return;
         kept.fails = (kept.fails ?? 0) + 1;
-        if (kept.fails < FAILED_SENDS || now() - kept.since < STUCK_MS) return;
+      })
+      .then(async () => {
+        const kept = (await store.state()).kept[threadId];
+        if (kept?.runId !== runId || (kept.fails ?? 0) < FAILED_SENDS || now() - kept.since < STUCK_MS)
+          return changed();
+        await asks(threadId, runId, "stuck");
+      })
+      .catch(swallow(threadId));
+  /** A message that was on its way waits for a person instead, and its card says why. */
+  const asks = (threadId: string, runId: string, ask: "stuck" | "paused") =>
+    store
+      .change((state) => {
+        const kept = state.kept[threadId];
+        if (kept?.runId !== runId) return;
         delete kept.going;
-        kept.ask = "stuck";
+        kept.ask = ask;
         const model = parseModelSelection(threads.get(threadId)?.modelSelection);
         const from = state.moves[threadId]?.from ?? model;
         if (from && model)
@@ -762,11 +775,11 @@ export function createReserve(deps: ReserveDeps) {
             to: model,
             until: null,
             runId,
-            ask: "stuck",
+            ask,
           });
       })
       .then(async () => {
-        if ((await store.state()).kept[threadId]?.ask === "stuck") await stayed(threadId);
+        if ((await store.state()).kept[threadId]?.ask === ask) await stayed(threadId);
         changed();
       })
       .catch(swallow(threadId));

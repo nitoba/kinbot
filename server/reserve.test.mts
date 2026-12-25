@@ -12,6 +12,7 @@ import {
   type ReserveChoice,
   type ReserveSettings,
 } from "../shared/reserve.mts";
+import { BotPausedError } from "./bot-pause-gate.mts";
 import { createPinStore } from "./model-guard.mts";
 import { createReserve, type PaidUse, type ReserveTask } from "./reserve.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -81,6 +82,8 @@ async function world(
     /** T3 fails to give one item. */
     noItem: false,
     refuse: null as string | null,
+    /** The gate of a bot that is paused (bot-pause-gate.mts), before T3 hears of anything. */
+    paused: false,
     /** T3 does this one, and its answer is lost. */
     lose: null as string | null,
     /** The bot's own queue: what is sent to its conversations waits for it. */
@@ -133,6 +136,8 @@ async function world(
       startsOver: async () => over.startsOver?.() ?? false,
       dispatch: (command) => {
         const sent = command as Record<string, any>;
+        if (t3.paused && sent.type === "message.dispatch")
+          return Promise.reject(new BotPausedError("atlas", "Atlas is paused."));
         return t3
           .receipts(sent, () => {
             if (t3.refuse === sent.type) throw new Error("T3 said no");
@@ -548,6 +553,21 @@ test("a stop that T3 didn't take is sent again under the same id", async (t) => 
   await w.restart();
   await w.tick();
   assert.deepEqual([...w.t3.sent.keys()], [continueId("r1")]);
+});
+
+test("held by its bot's pause, it doesn't go by itself when the bot is back: a person says", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.paused = true;
+  await w.stops();
+  await w.tick();
+  const kept = async () => (await w.store.state()).kept.t1;
+  assert.equal((await kept())?.ask, "paused");
+  w.t3.paused = false;
+  await w.tick(HOUR);
+  assert.equal(w.t3.sent.size, 0);
+  await w.reserve.resume("t1");
+  assert.deepEqual([...w.t3.sent.keys()], [continueId("r1")]);
+  assert.equal(await kept(), undefined);
 });
 
 test("a conversation that stopped before this was turned on doesn't wake up", async (t) => {

@@ -22,7 +22,8 @@ const until = async (is: () => Promise<boolean>) => {
   throw new Error("it never came");
 };
 
-async function room(over: { onDispatch?: (threadId: string) => void } = {}) {
+async function room(over: { onDispatch?: (threadId: string) => void; hangs?: boolean } = {}) {
+  const world = { hangs: over.hangs ?? false };
   const dir = await mkdtemp(path.join(tmpdir(), "pause-room-"));
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
   const made = await rooms.create({ name: "home", members: validateMembers(["alpha", "beta"], [...bots.values()]) });
@@ -52,8 +53,8 @@ async function room(over: { onDispatch?: (threadId: string) => void } = {}) {
       call: async (_tag: string, { threadId }: any) => {
         const runs = threads.get(threadId) ?? [];
         return {
-          runs: runs.map((run, ordinal) => ({ ...run, ordinal, status: "completed" })),
-          turnItems: runs.map((run) => ({
+          runs: runs.map((run, ordinal) => ({ ...run, ordinal, status: world.hangs ? "queued" : "completed" })),
+          turnItems: (world.hangs ? [] : runs).map((run) => ({
             id: `i-${run.id}`,
             runId: run.id,
             type: "assistant_message",
@@ -69,6 +70,7 @@ async function room(over: { onDispatch?: (threadId: string) => void } = {}) {
   return {
     rooms,
     id: made.id,
+    world,
     engine,
     paused,
     kept,
@@ -120,6 +122,36 @@ test("paused while its message was on its way: kept the same, not failed", async
   await until(async () => !r.engine.isBusy(r.id) && (await r.turnNow(turn.id)).status !== "running");
   assert.deepEqual((await r.turnNow(turn.id)).skipped, [{ slug: "beta", reasons: ["paused"] }]);
   assert.deepEqual(r.kept, [`${turn.id}:beta`]);
+  await r.close();
+});
+
+test("taken back from T3's queue: the turn stops waiting, and it is answered later, once", async () => {
+  const r = await room({ hangs: true });
+  r.paused.clear();
+  const { turn } = await r.engine.send(r.id, { text: "wifi?", mentions: ["alpha"] });
+  await until(async () => r.sent.length === 1);
+  await r.engine.heldBack(r.id, turn.id, "alpha");
+  await until(async () => !r.engine.isBusy(r.id));
+  assert.deepEqual((await r.turnNow(turn.id)).skipped, [{ slug: "alpha", reasons: ["paused"] }]);
+  r.world.hangs = false;
+  await r.engine.answerLate(r.id, turn.id, "alpha");
+  await until(async () => !r.engine.isBusy(r.id));
+  assert.equal((await r.turnNow(turn.id)).runs.at(-1)!.status, "replied");
+  await r.engine.answerLate(r.id, turn.id, "alpha");
+  assert.equal(r.sent.length, 2);
+  await r.close();
+});
+
+test("a stop between taking the note off and sending: asked again, it is still answered", async () => {
+  const r = await room();
+  const { turn } = await r.engine.send(r.id, { text: "wifi?", mentions: ["alpha"] });
+  await until(async () => !r.engine.isBusy(r.id));
+  r.paused.clear();
+  // As the gateway would leave it: the note is off, and nothing was sent.
+  await r.rooms.patchTurn(r.id, turn.id, { skipped: [], runs: [] });
+  await r.engine.answerLate(r.id, turn.id, "alpha");
+  await until(async () => !r.engine.isBusy(r.id));
+  assert.equal(r.sent.length, 1);
   await r.close();
 });
 

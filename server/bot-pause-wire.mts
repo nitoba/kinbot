@@ -8,9 +8,10 @@ import { createPageGate } from "./bot-pause-gate.mts";
 import { createPauseOwner } from "./bot-pause-owner.mts";
 import { createBotPause } from "./bot-pause.mts";
 import type { BotPauseDeps, PauseProjection } from "./bot-pause-types.mts";
+import { threadNotFound } from "./t3rpc.mts";
 
 type Owner = Parameters<typeof createPauseOwner>[0];
-type Engine = Pick<RoomEngine, "answerLate">;
+type Engine = Pick<RoomEngine, "answerLate" | "heldBack">;
 
 /** The name a kept message of a room goes by; none for the owner's own. */
 function whoWrote({ fromKey, author }: Pick<RoomTurn, "fromKey" | "author">): { who?: string } {
@@ -21,6 +22,7 @@ function whoWrote({ fromKey, author }: Pick<RoomTurn, "fromKey" | "author">): { 
 
 export function createBotPauseWire({
   file,
+  gone,
   owner,
   call,
   dispatch,
@@ -35,6 +37,7 @@ export function createBotPauseWire({
   log,
 }: {
   file: string;
+  gone: (slug: string) => Promise<boolean>;
   owner: Omit<Owner, "thread">;
   call: <T>(environmentId: string | null, tag: string, payload: object) => Promise<T>;
   dispatch: (environmentId: string | null, command: object) => Promise<unknown>;
@@ -42,21 +45,24 @@ export function createBotPauseWire({
   /** The engine that runs a room, or a private chat. */
   engineOf: (roomId: string) => Engine;
   runTask: (id: string) => Promise<unknown>;
-  mayResume: (id: string) => Promise<boolean>;
+  mayResume: BotPauseDeps["mayResume"];
   zone: () => Promise<string>;
   locale: () => string;
   t: (key: "pause.until" | "pause.open", params: { name: string; when: string }) => string;
   onChange: () => void;
   log: (line: string) => void;
 }) {
+  const asked = (environmentId: string | null, threadId: string) =>
+    call<PauseProjection>(environmentId, "orchestration.getThreadProjection", { threadId });
   const projection = (environmentId: string | null, threadId: string) =>
-    call<PauseProjection & { thread?: object | null }>(environmentId, "orchestration.getThreadProjection", {
-      threadId,
+    asked(environmentId, threadId).catch((error) => {
+      if (threadNotFound(error)) return null; // deleted: no answer to wait for
+      throw error;
     });
   const whose = createPauseOwner({
     ...owner,
     thread: async (environmentId, threadId) =>
-      (await projection(environmentId, threadId))?.thread as Awaited<ReturnType<Owner["thread"]>>,
+      (await asked(environmentId, threadId))?.thread as Awaited<ReturnType<Owner["thread"]>>,
   });
   const words = async (slug: string, until: string | null) => {
     const name = (await owner.bots().catch(() => [])).find((bot) => bot.slug === slug)?.name ?? slug;
@@ -65,11 +71,12 @@ export function createBotPauseWire({
   };
   const pause = createBotPause({
     file,
-    bots: owner.bots,
+    gone,
     ownerOf: whose.ownerOf,
     environmentOf: owner.environmentOf,
     threads: whose.threads,
     tasks: whose.tasks,
+    tasksOn: owner.tasksOn,
     projection,
     dispatch,
     setTaskEnabled: (environmentId, id, enabled) => call(environmentId, "scheduledTasks.setEnabled", { id, enabled }),
@@ -81,6 +88,7 @@ export function createBotPauseWire({
     withAccess: withThreadAccess,
     answerInRoom: (roomId, turnId, slug) => engineOf(roomId).answerLate(roomId, turnId, slug),
     roomTurn: whose.roomTurn,
+    heldInRoom: (roomId, turnId, slug) => engineOf(roomId).heldBack(roomId, turnId, slug),
     botOfThread: (threadId) => whose.ownerOf(null, { threadId }),
     zone,
     words,
@@ -109,10 +117,9 @@ export function createBotPauseWire({
       keep: pause.keepCommand,
       waiting: async (slug: string, messageId: string) => {
         const standing = await pause.standing(messageId);
-        return {
-          standing,
-          line: standing === "kept" ? await words(slug, (await pause.paused(slug))?.until ?? null) : "",
-        };
+        const notice = standing === "kept" ? await pause.paused(slug) : null;
+        // The bot may be back, with this one waiting for those before it: nobody is told it is paused.
+        return { standing, line: notice ? await words(slug, notice.until) : "" };
       },
     },
   };

@@ -26,6 +26,8 @@ import { Strip } from "./Strip";
 import { Pill } from "../ui";
 import { ZoneHint } from "./ZoneHint";
 import { useRoutines } from "./useRoutines";
+import { MonthView } from "./MonthView";
+import { Segmented } from "./Segmented";
 import { WeekView } from "./WeekView";
 
 type Selection =
@@ -66,6 +68,8 @@ export function RoutinesScreen({
   }) {
   const role = hidden !== undefined;
   const openWeek = useApp((s) => s.routinesWeek);
+  // The week, or the month beside it (section 54), and which week "See this week" opened.
+  const [scale, setScale] = useState({ month: false, week: 0 });
   const week = openWeek && !role; // the full week reads every routine's runs, which are the owner's
   const connection = useApp((s) => s.connection);
   const offline = connection !== "open";
@@ -210,26 +214,41 @@ export function RoutinesScreen({
     </div>
   );
 
-  if (week && !loading)
+  if (week && !loading) {
+    const shared = {
+      views,
+      now,
+      zone,
+      narrow,
+      scale: (
+        <Segmented
+          value={scale.month ? "month" : "week"}
+          onChange={(next: "week" | "month") => setScale({ month: next === "month", week: 0 })}
+          items={(["week", "month"] as const).map((id) => ({ id, label: t(`month.${id}`) }))}
+          className="mo-scale"
+          label={t("month.scale")}
+        />
+      ),
+      onBack: () => showRoutinesWeek(false),
+      onAdjust: (id: string) => {
+        setSelection({ kind: "routine", id });
+        showRoutinesWeek(false);
+      },
+      onNew: () => {
+        showRoutinesWeek(false);
+        start();
+      },
+    };
     return (
       <div className="routines-page flex min-h-0 min-w-0 flex-1 flex-col">
-        <WeekView
-          views={views}
-          now={now}
-          zone={zone}
-          narrow={narrow}
-          onBack={() => showRoutinesWeek(false)}
-          onAdjust={(id) => {
-            setSelection({ kind: "routine", id });
-            showRoutinesWeek(false);
-          }}
-          onNew={() => {
-            showRoutinesWeek(false);
-            start();
-          }}
-        />
+        {scale.month ? (
+          <MonthView {...shared} onWeek={(offset) => setScale({ month: false, week: offset })} />
+        ) : (
+          <WeekView {...shared} start={scale.week} />
+        )}
       </div>
     );
+  }
   return (
     <div
       ref={page}

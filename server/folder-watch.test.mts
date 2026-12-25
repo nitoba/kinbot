@@ -50,6 +50,33 @@ function setup(t: TestContext, options: Partial<Parameters<typeof watchFolders>[
   return { root, seen, lines, start, sees, write, shut };
 }
 
+test(
+  "the bots' folder may be the person's own link to another disk, and one that isn't there is said",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const link = `${l.root}-link`;
+    symlinkSync(l.root, link);
+    t.after(() => rmSync(link));
+    const made = watchFolders({
+      root: link,
+      wanted: () => true,
+      onChange: (rel) => l.seen.push(rel),
+      log: (line) => l.lines.push(line),
+    });
+    t.after(() => made.close());
+    await l.sees("alpha/memory/a.md");
+    assert.deepEqual(l.lines, []);
+    watchFolders({
+      root: `${l.root}-none`,
+      wanted: () => true,
+      onChange: () => {},
+      log: (line) => l.lines.push(line),
+    }).close();
+    assert.equal(l.lines.length, 1);
+  },
+);
+
 test("a folder that can't be read, there at the start or made later, stops nothing else", asPerson, async (t) => {
   const l = setup(t, { rescanMs: 100 });
   l.shut("alpha/before");

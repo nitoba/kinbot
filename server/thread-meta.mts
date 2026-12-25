@@ -9,7 +9,8 @@ import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { didWork, fromPerson } from "../shared/turn.mts"; // What the latest turn was and did (#57)
 import { readLocationAnswerId } from "../shared/location-answer.mts";
 import { tr } from "./owner-language.mts";
-import { originRun, scheduledIn } from "../shared/reserve.mts";
+import { originRun } from "../shared/reserve.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;

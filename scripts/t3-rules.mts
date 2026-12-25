@@ -1,8 +1,9 @@
 // How the installed T3 behaves where a kinder fake hides a mistake (read in its server bundle, nightly 0.1.17 of 2026-12-17). The fakes of
 // the tests and the fixture share it:
-//  - `orchestration.getThreadProjection` answers a window: every run, but only the newest 75 or so items, and it doesn't say that it
-//    left some out, nor that a finished answer's own user message is among them. `orchestration.subscribeThread` opens with the whole
-//    conversation unless it is asked for a bounded one.
+//  - `orchestration.getThreadProjection` answers a window: the newest 75 items, or 1 MB of them, and the requests that still wait. The
+//    messages and the runs are the ones those items are of, the newest run, and the runs still going with all their messages. An older
+//    run or message isn't there, nor the message of the newest answer once it is finished and long, and nothing says so.
+//    `orchestration.subscribeThread` opens with the whole conversation unless it is asked for a bounded one.
 //  - Neither has what a call to an app returned (`outputOmitted: true`); `orchestration.getTurnItem` has it.
 //  - Taking a message, T3 first lets out what is queued in the conversation, unless the model that would answer is at its limit or
 //    `thread.stop` held the queue. A message with a `modelSelection` moves the conversation as it is taken.
@@ -11,15 +12,16 @@
 //  - A message has at most 120,000 characters.
 export const WINDOW_ITEMS = 75;
 export const MAX_MESSAGE = 120_000;
-/** And no more than this of them, in characters. */
-export const WINDOW_SIZE = 1_000_000;
+/** And no more than this of them. */
+export const WINDOW_BYTES = 1_048_576;
 
 type Item = {
-  id?: string;
-  type?: string;
-  runId?: string | null;
-  messageId?: string;
-  ordinal?: number;
+  id?: unknown;
+  type?: unknown;
+  status?: unknown;
+  runId?: unknown;
+  messageId?: unknown;
+  ordinal?: unknown;
   output?: unknown;
   outputOmitted?: boolean;
 };
@@ -27,13 +29,13 @@ type Seen = {
   turnItems?: Item[] | null;
   visibleTurnItems?: { item: Item }[] | null;
   messages?: unknown[] | null;
-  runs?: { id: string; userMessageId?: string; status?: string }[] | null;
+  runs?: { id?: unknown; status?: unknown; userMessageId?: unknown }[] | null;
 };
 
 const APP_CALLS = new Set(["dynamic_tool", "mcp_tool_call"]);
 /** An item as it comes in a conversation: without what a call returned. */
 const onWire = <I extends Item>(item: I): I => {
-  if (!APP_CALLS.has(item.type ?? "") || item.output === undefined || item.output === null) return item;
+  if (!APP_CALLS.has(String(item.type)) || item.output === undefined || item.output === null) return item;
   const { output: _left, ...rest } = item;
   return { ...rest, outputOmitted: true } as I;
 };
@@ -46,30 +48,39 @@ export const wholeOf = <T extends Seen>(whole: T): T => ({
     : {}),
 });
 
+const LIVE = new Set(["queued", "preparing", "starting", "running", "waiting"]);
+const ASKS = new Set(["approval_request", "user_input_request"]);
+const place = (item: Item) => (typeof item.ordinal === "number" ? item.ordinal : 0);
+
 /** What `getThreadProjection` gives of a conversation. `withOutputs`: for the fixture's cards, which are drawn from them. */
 export function windowOf<T extends Seen>(full: T, withOutputs = false): T {
   const whole = withOutputs ? full : wholeOf(full);
-  const items = whole.turnItems ?? [];
-  const newest = items.toSorted((a, b) => (b.ordinal ?? 0) - (a.ordinal ?? 0));
-  let size = 0;
-  const over = newest.findIndex((item, at) => (size += JSON.stringify(item).length) > WINDOW_SIZE && at > 0);
-  const fits = newest.slice(0, over < 0 ? WINDOW_ITEMS : Math.min(over, WINDOW_ITEMS));
-  if (fits.length === items.length) return whole;
-  const ids = new Set(fits.map((item) => item.id ?? item));
-  const kept = { has: (item: Item) => ids.has(item.id ?? item) };
-  const said = new Set(fits.map((item) => item.messageId));
-  const latest = whole.runs?.at(-1);
+  const items = (whole.turnItems ?? []).toSorted((a, b) => place(a) - place(b));
+  const kept = new Set<Item>();
+  let bytes = 0;
+  for (const item of items.toReversed()) {
+    bytes += JSON.stringify(item).length;
+    if (kept.size === WINDOW_ITEMS || (kept.size > 0 && bytes > WINDOW_BYTES)) break;
+    kept.add(item);
+  }
+  if (kept.size === items.length) return whole;
+  for (const item of items) if (ASKS.has(String(item.type)) && item.status === "waiting") kept.add(item);
+  const ids = new Set([...kept].map((item) => item.id ?? item));
+  const messages = new Set([...kept].map((item) => item.messageId));
+  const ran = new Set([...kept].map((item) => item.runId));
+  const live = new Set((whole.runs ?? []).filter((run) => LIVE.has(String(run.status))).map((run) => run.id));
+  const newest = whole.runs?.at(-1);
   return {
     ...whole,
-    turnItems: items.filter((item) => kept.has(item)),
-    ...(whole.visibleTurnItems ? { visibleTurnItems: whole.visibleTurnItems.filter((row) => kept.has(row.item)) } : {}),
+    turnItems: whole.turnItems!.filter((item) => kept.has(item)),
+    ...(whole.visibleTurnItems
+      ? { visibleTurnItems: whole.visibleTurnItems.filter((row) => ids.has(row.item.id ?? row.item)) }
+      : {}),
+    ...(whole.runs ? { runs: whole.runs.filter((run) => ran.has(run.id) || live.has(run.id) || run === newest) } : {}),
     ...(whole.messages
       ? {
-          messages: (whole.messages as { id?: string; runId?: string | null }[]).filter(
-            (message) =>
-              said.has(message.id) ||
-              (!["completed", "failed", "interrupted", "cancelled"].includes(latest?.status ?? "") &&
-                (message.id === latest?.userMessageId || message.runId === latest?.id)),
+          messages: (whole.messages as { id?: unknown; runId?: unknown }[]).filter(
+            (message) => messages.has(message.id) || live.has(message.runId),
           ),
         }
       : {}),

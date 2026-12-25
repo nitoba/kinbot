@@ -12,7 +12,8 @@
 //
 // Verified against T3 Code's contract (OrchestrationV2ThreadProjection). A provider whose running turn carries no
 // `tokenUsage` is `reported: false`: its runs can only be judged when a turn finishes, and the app says so.
-import { originRun, scheduledIn } from "../shared/reserve.mts";
+import { originRun } from "../shared/reserve.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 import type { Tokens } from "../shared/spend.mts";
 
 export type LiveTurn = { key: string; model: string; tokens: Tokens };

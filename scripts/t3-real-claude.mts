@@ -2,6 +2,7 @@
 //   MAIL       sends an e-mail through an app (a call that ended), then goes on with the rest
 //   READ<n>    reads n times through an app, each with a long result
 //   CUT        begins a call to an app that never ends
+//   WAIT       goes on until somebody stops it
 //   STOP       the account is at its limit; STOP-TWO only on the second account
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -103,6 +104,10 @@ async function answer(text: string) {
     const reads = Number(/READ(\d+)/u.exec(asked)?.[1] ?? 0);
     for (let at = 0; at < reads; at++) call("mcp__gmail__search", { q: `k${at}` }, "x".repeat(4_000));
     if (asked.includes("CUT")) call("mcp__gmail__send_email", { to: "bia@example.com" });
+    if (asked.includes("WAIT")) {
+      while (!turn.stopped) await pause(100);
+      return result("stopped");
+    }
     if (asked.includes("STOP") && (second || !asked.includes("STOP-TWO"))) {
       for (let waited = 0; waited < 30 && !turn.stopped; waited++) await pause(100);
       return result("You've hit your limit", true);

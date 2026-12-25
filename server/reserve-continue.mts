@@ -4,7 +4,8 @@
 // them: of every run of the answer, since one that already went on may stop again, and of the helpers it started.
 //
 // A call that was cut has no known result: it may have happened. An answer with one never goes on by itself.
-import { A_GAP, A_HELPER, A_TOOL, CONTINUE_PREFIX, NOTE_PREFIX, originRun, scheduledIn } from "../shared/reserve.mts";
+import { A_GAP, A_HELPER, A_TOOL, CONTINUE_PREFIX, NOTE_PREFIX, originRun } from "../shared/reserve.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 
 type Item = {
   id?: string;
@@ -29,6 +30,7 @@ export type StoppedProjection = {
   runs?:
     | {
         id: string;
+        ordinal?: number;
         userMessageId?: string;
         requestedAt?: string;
         modelSelection?: unknown;

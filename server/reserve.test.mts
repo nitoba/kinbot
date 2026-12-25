@@ -97,7 +97,7 @@ async function world(
     projection: async (threadId: string) => ({
       thread: { projectId: "p", modelSelection: t3.threads.get(threadId)?.modelSelection },
       turnItems: itemsOf(threadId),
-      runs: t3.runs,
+      runs: t3.runs.map((run, index) => ({ ordinal: index + 1, ...run })),
       messages: t3.messages,
       ...(t3.cut ? { cut: true } : {}),
     }),
@@ -1008,22 +1008,33 @@ test("P1: a second stop lists what an answer the person wrote over had done", as
   assert.match(text, /don't make these calls again[^]*gmail\.send_email.*sent 42/u);
 });
 
-test("P1: 'Go back now' and a model picked by hand owe the same note", async (t) => {
+test("P1: 'Go back now' takes the note along, before what was queued; a model picked by hand owes it", async (t) => {
   const w = await world(t);
   w.plan("claude", 95);
   await w.ask();
   w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
   w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: GPT }];
+  w.t3.waiting.held = true; // what waited there: nothing of it is let out before
+  w.t3.waiting.waiting.push("did the e-mail go?");
   await w.reserve.goBack("t1");
-  assert.equal(notes(w).length, 0, "with the next message");
-  assert.equal(
-    (await w.reserve.view()).threads.t1?.owes,
-    true,
-    "the app knows to ask first, also with this turned off",
-  );
+  w.t3.waiting.held = false;
+  assert.deepEqual(notes(w)[0]![1].model, OPUS);
+  assert.deepEqual(w.t3.threads.get("t1")!.modelSelection, OPUS);
+  assert.equal((await w.reserve.view()).threads.t1?.owes, undefined);
+  assert.deepEqual(await kinds(w), ["switched", "back"]);
   await w.reserve.beforeAnswer("t1");
   await w.reserve.beforeWork("t1");
-  assert.deepEqual(notes(w)[0]![1].model, OPUS);
+  assert.equal(notes(w).length, 1, "once");
+
+  const room = await world(t, {}, { inRoom: true });
+  room.plan("claude", 95);
+  await room.ask();
+  room.t3.items.t1 = w.t3.items.t1;
+  room.t3.runs = w.t3.runs;
+  await room.reserve.goBack("t1");
+  assert.equal(room.t3.sent.size, 0, "a room's own message has it");
+  assert.equal((await room.reserve.view()).threads.t1?.owes, true, "the app knows to ask first");
+  assert.match((await room.reserve.carry("t1"))!.text, /sent 42/u);
 
   const h = await world(t);
   h.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
@@ -1422,7 +1433,12 @@ test("P2: a routine's own run in the middle doesn't hide what a cut answer had d
   w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
   w.t3.runs = [
     { id: "r1", status: "interrupted", modelSelection: OPUS },
-    { id: "r2", status: "completed", userMessageId: "scheduled-task-message:task:1", freshContext: true },
+    {
+      id: "r2",
+      status: "completed",
+      userMessageId: "scheduled-task-message:scheduled-task:7f:1766577600000:schedule",
+      freshContext: true,
+    },
   ];
   w.plan("claude", 95);
   await w.ask();
@@ -1614,4 +1630,46 @@ test("P2: a helper inside the answer that T3 shows idle, with work going, isn't 
   });
   await w.stops("r1");
   assert.match(sent(w)[0]!.text, /still working[^]*Search the prices/u);
+});
+
+test("P2: an e-mail of an older answer that was cut is told, though T3's window lost its run", async (t) => {
+  const w = await world(t);
+  w.t3.items.t1 = [
+    { ...call("r1", "gmail.send_email", "sent 42"), ordinal: 1 },
+    ...Array.from({ length: 90 }, (_, at) => ({ ...call("r2", "files.read", "ok"), ordinal: at + 2 })),
+  ];
+  w.t3.runs = [
+    { id: "r1", status: "interrupted", modelSelection: OPUS },
+    { id: "r2", status: "completed", modelSelection: OPUS },
+  ];
+  w.plan("claude", 95);
+  await w.ask();
+  await w.reserve.beforeWork("t1");
+  assert.match(notes(w)[0]?.[1].text ?? "", /gmail\.send_email.*sent 42/u);
+});
+
+test("P3: an account whose limits couldn't be read (one on Bedrock) isn't taken for a plan with room", async (t) => {
+  for (const reason of ["probeFailed", "unsupported"]) {
+    const w = await world(t);
+    Object.assign(w.plans.codex!, {
+      driver: "claudeAgent",
+      auth: { status: "authenticated", type: "bedrock" },
+      usageLimits: { windows: [], unavailable: { reason } },
+    });
+    w.plan("claude", 95);
+    assert.deepEqual(await w.ask(), OPUS, reason);
+  }
+});
+
+test("paid by use is off in a bot's own rule too, and when the plan stops", async (t) => {
+  const w = await world(t, { plans: {}, bots: { atlas: { mode: "own", choice: paid(5) } } });
+  w.plan("claude", 100);
+  assert.deepEqual(await w.ask(), OPUS);
+  await w.stops();
+  await w.tick();
+  assert.deepEqual(w.t3.threads.get("t1")!.modelSelection, OPUS);
+  assert.equal(
+    sent(w).some((one) => one.model.instanceId === API.instanceId),
+    false,
+  );
 });

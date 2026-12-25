@@ -56,6 +56,7 @@ export function createLeftCleanup({
   machines: () => Promise<readonly string[]>;
   /** Every conversation a machine has now, helpers and archived ones too. */
   threads: (machine: string) => Promise<readonly FoundThread[]>;
+  /** All of a conversation (`readWhole`): what the owner wrote long ago is in it too. */
   projection: (machine: string, threadId: string) => Promise<LateProjection>;
   /** The conversations of the rooms and private chats there are. This and `bots` throw when it can't be told. */
   rooms: () => Promise<ReadonlySet<string>>;

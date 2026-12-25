@@ -12,7 +12,7 @@ import { alwaysSpec, changes, covers, parseAmount, roundUp, toolSubject } from "
 import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
-import { createToolGate } from "./tool-gate.mts";
+import { callKey, createToolGate } from "./tool-gate.mts";
 import { parseToolPath } from "./tool-path.mts";
 import {
   classifyTool,
@@ -358,7 +358,11 @@ test("a yes given before the call begins to wait is found by it, and used once",
     options.naming = undefined;
     await approvals.decide(request!.id, "approve", "Bruno");
   };
-  assert.deepEqual(await soon(gate.decide("gama", again)), { ok: true, approved: true });
+  assert.deepEqual(await soon(gate.decide("gama", again)), {
+    ok: true,
+    approved: true,
+    yes: new Set([callKey(again[0]!)]),
+  });
   assert.equal(await approvals.take("gama", [request!.hash]), null, "one yes, one call");
 
   // The first of two in one list, as the second is still being asked.

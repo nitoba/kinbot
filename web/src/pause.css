@@ -311,7 +311,7 @@
     flex-wrap: nowrap;
   }
   .kin-end-row > .kin-select {
-    flex: 0 1 auto;
+    flex: 1 1 150px;
     height: 46px;
   }
   .kin-end-row b {

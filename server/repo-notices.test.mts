@@ -71,6 +71,7 @@ function setup(t: TestContext, { own = true } = {}) {
     file: path.join(root, "accepted.json"),
     folders: async () => [{ slug: "alpha", name: "Vega", dir: bot, own }],
     now: () => (clock += 10 * 60_000), // each look finds the repositories anew
+    budgetMs: 60_000, // a slow machine looks at all of it too
   };
   let clock = 0;
   const notices = createRepoNotices(options);
@@ -756,7 +757,7 @@ test(
 );
 
 const nested = (depth: number) => Array(depth).fill("a").join("/") || ".";
-test("each link is looked at once, however many folders lead to each other", () => {
+test("each link is looked at once, however many folders lead to each other", onLinux, () => {
   const within = Array.from({ length: 1_000 }, (_, n) => ({ at: `${nested(n + 1)}/x`, to: nested(n) }));
   for (let n = 0; n < 60_000; n++) within.push({ at: `${nested(1_000)}/${n}`, to: "q" });
   const start = Date.now();

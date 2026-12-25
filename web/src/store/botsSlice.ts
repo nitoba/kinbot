@@ -344,6 +344,7 @@ export function botStatus(bot: Bot, s = get()): BotStatus {
       : t.latestRunCompletedAt;
   if (unreadAt && (!t.lastVisitedAt || unreadAt > t.lastVisitedAt) && s.selected !== bot.slug) return "unread";
   if (isSettled(t) && s.settings?.beta?.settleBotThreads !== true) return t.status === "failed" ? "failed" : "done";
+  if (t.status === "plan-wait" || t.status === "plan-ask") return "waiting"; // (#423)
   if (t.status === "failed" || t.lastErrorClass) return "failed";
   return "idle";
 }

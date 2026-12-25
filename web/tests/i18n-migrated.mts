@@ -13,6 +13,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/lib/kinbot/whatsNew.ts",
   // The reserve model (#423)
   "web/src/components/kinbot/ReserveBot.tsx",
+  "web/src/components/kinbot/ReserveCard.tsx",
   "web/src/components/kinbot/ReserveParts.tsx",
   "web/src/components/kinbot/ReservePick.tsx",
   "web/src/components/kinbot/ReserveSection.tsx",

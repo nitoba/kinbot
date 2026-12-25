@@ -31,9 +31,11 @@ function next(weekday: number, hours: number, minutes = 0) {
   at.setHours(hours, minutes, 0, 0);
   return at.toISOString();
 }
+/** A moment as Google gives it, with its zone. */
+const moment = (dateTime: string) => ({ dateTime, timeZone: "America/Sao_Paulo" });
 const span = (start: string, hours = 1) => ({
-  start: { dateTime: start },
-  end: { dateTime: new Date(Date.parse(start) + hours * HOUR).toISOString() },
+  start: moment(start),
+  end: moment(new Date(Date.parse(start) + hours * HOUR).toISOString()),
 });
 const timed = (at: string) => ({ at, allDay: false });
 const DENTIST = next(4, 14);
@@ -83,7 +85,7 @@ export function receiptGoogle() {
     const tool = String(one.path).replace(/^tools\["[^"]+"\]\.|^tools\.[^.]+\./, "");
     // This one's app takes no change.
     if (one.input?.input?.path?.eventId === "broken" && tool.endsWith("Delete"))
-      return fails.app("DELETE /calendars/{calendarId}/events/{eventId}", 403, "Forbidden");
+      return fails.app("DELETE /calendars/{calendarId}/events/{eventId}", 400, "Bad Request");
     return google.call(tool, one.input);
   };
   const mcp = (message: any): unknown => {
@@ -249,8 +251,8 @@ const TURNS: Turn[] = [
         back: back("dinner", {
           kind: "event-changed",
           tool: `${CALENDAR}Patch`,
-          was: { start: { dateTime: DINNER.was } },
-          left: { start: { dateTime: DINNER.is } },
+          was: { start: moment(DINNER.was) },
+          left: { start: moment(DINNER.is) },
         }),
       },
     ],

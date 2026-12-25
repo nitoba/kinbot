@@ -97,7 +97,7 @@ export const PT_RECEIPT: Record<keyof typeof EN_RECEIPT, string> = {
   "appReceipt.failedWhy": "{app} não respondeu ou não aceitou. Nada mudou.",
   "appReceipt.again": "Tentar de novo",
   "appReceipt.unknown": "Não sei se voltou",
-  "appReceipt.unknownWhy": "{app} não respondeu depois do pedido. Ao tentar de novo, o Kinbot olha primeiro como está.",
+  "appReceipt.unknownWhy": "{app} não respondeu ou recusou. Ao tentar de novo, o Kinbot olha primeiro como está.",
   "appReceipt.gone": "Foi apagado depois. Não falta fazer nada.",
   "appReceipt.notHere": "Esta ação não está mais no recibo.",
   "appReceipt.missing": "Não encontrei nesta conta",

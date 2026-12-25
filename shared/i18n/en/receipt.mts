@@ -89,7 +89,7 @@ export const EN_RECEIPT = {
   "appReceipt.failedWhy": "{app} didn't answer or didn't take it. Nothing changed.",
   "appReceipt.again": "Try again",
   "appReceipt.unknown": "I don't know if it went back",
-  "appReceipt.unknownWhy": "{app} didn't answer after the request. Trying again, Kinbot looks at how it is first.",
+  "appReceipt.unknownWhy": "{app} didn't answer or refused. Trying again, Kinbot looks at how it is first.",
   "appReceipt.gone": "It was deleted since. There is nothing left to do.",
   "appReceipt.notHere": "This action isn't in the receipt any more.",
   "appReceipt.missing": "I didn't find it in this account",

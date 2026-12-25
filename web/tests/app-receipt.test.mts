@@ -387,6 +387,12 @@ test("not found, guests and a series say what is known, and no more", async () =
   assert.ok(text().includes("It was deleted since.") && !text().includes("Somebody"));
 });
 
+test("one that may have gone back says the app refused or didn't answer: Executor doesn't always tell which", async () => {
+  await card([undone({ state: "unknown" })]);
+  assert.ok(text().includes("Calendar didn't answer or refused."), text());
+  await env.unmount();
+});
+
 test("once the day is over, one that failed can still be asked for", async () => {
   for (const state of ["failed", "unknown", "missing"]) {
     await card([{ ...undone({ state }), late: true }]);

@@ -1,18 +1,19 @@
 // A made-up Google Calendar and Gmail behind Executor, for the receipt's tests and its fixture. No kinder than the real ones: what they
 // take is written from Google's public definition of each API (calendar v3 rev. 20261216, gmail v1), and how a call fails is Executor's
-// own way of saying it (UsefulSoftwareCo/executor, branch v2, b96e676f). A change here changes what the next read says.
+// own way of saying it (UsefulSoftwareCo/executor, branch v2, b96e676f). A change here changes what the next read says. The calendar's
+// tool paths, the account every call names and the words of the rate limit are as a real account gave them on 2026-12-25.
 import type { ToolFacts } from "../shared/tool-access.mts";
 
 type Json = Record<string, any>;
 const reads = (name: string) => ({ name, readOnly: true, annotations: { readOnlyHint: true } });
 export const APP_TOOLS: Record<string, ToolFacts[]> = {
   agenda: [
-    reads("api.events.calendarEventsGet"),
-    reads("api.events.calendarEventsList"),
-    { name: "api.events.calendarEventsInsert", title: "Create event" },
-    { name: "api.events.calendarEventsPatch", title: "Change event" },
-    { name: "api.events.calendarEventsUpdate" },
-    { name: "api.events.calendarEventsDelete", title: "Delete event" },
+    reads("api.calendars.calendarEventsGet"),
+    reads("api.calendars.calendarEventsList"),
+    { name: "api.calendars.calendarEventsInsert", title: "Create event" },
+    { name: "api.calendars.calendarEventsPatch", title: "Change event" },
+    { name: "api.calendars.calendarEventsUpdate" },
+    { name: "api.calendars.calendarEventsDelete", title: "Delete event" },
     reads("api.calendars.calendarCalendarsGet"),
   ],
   gmail: [
@@ -64,6 +65,15 @@ export const fails = {
           502,
           `The app's API call failed: ${request} responded with HTTP ${status} (application/json; charset=UTF-8, 210 bytes), which matches no error with a message in the API's OpenAPI document. It stated: ${JSON.stringify(stated)} (code: ${status}).`,
         ),
+  /** Google's own limit, which comes as a 403. Its sentence names whose account it is. */
+  limited: (account: string) =>
+    failure(
+      "AppProviderFailed",
+      502,
+      `Google Calendar is limiting requests for account “${account}” (HTTP 403) while calling a tool. The service reported 403: "Rate Limit Exceeded".`,
+    ),
+  /** No account was named. */
+  noAccount: () => failure("AppAccountRequired", 409, "Choose the account to call this tool with."),
   /** No answer came from the app's API. */
   silent: (request: string) =>
     failure("ToolCallFailed", 502, `The app's API call failed: ${request} failed before a response arrived.`),
@@ -287,8 +297,9 @@ export function fakeGoogle() {
     change,
     relabel,
     call(tool: string, given: Json): Json {
-      const input = given?.input ?? given ?? {};
       const name = tool.split(".").at(-1)!;
+      if (/^(calendar|gmail|sheets)/.test(name) && !given?.accountId) return fails.noAccount();
+      const input = given?.input ?? {};
       const refused = refusedInput(name, input);
       if (refused.length) return fails.input(refused);
       if (name === "gmailUsersGetProfile") return done({ emailAddress: state.account });

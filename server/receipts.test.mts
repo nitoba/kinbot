@@ -11,7 +11,7 @@ import { fails } from "./fake-google.mts";
 import { words } from "./receipt-calls.mts";
 import { PLACE, setup } from "./receipts-testkit.mts";
 
-const INSERT = "agenda.api.events.calendarEventsInsert";
+const INSERT = "agenda.api.calendars.calendarEventsInsert";
 const EVENT = {
   summary: "Consulta com a dentista",
   start: { dateTime: "2026-01-08T14:00:00-03:00" },
@@ -21,7 +21,7 @@ const insert = { path: { calendarId: "primary" }, body: EVENT };
 const paused = (requestId: string) => ({ structuredContent: { status: "approval-required", requestId } });
 
 const change = (id: string) => ({
-  path: "tools.agenda.api.events.calendarEventsPatch",
+  path: "tools.agenda.api.calendars.calendarEventsPatch",
   input: { path: { calendarId: "primary", eventId: id }, body: { summary: "X" } },
 });
 const message = (id: number, name: string, args: unknown) => ({
@@ -76,7 +76,7 @@ test("a change a bot made by itself is one line, with what the app answered", as
 
 test("what only reads leaves nothing; a tool that sounds like it but says it writes does", async (t) => {
   const { call, settled } = await setup(t);
-  await call("agenda.api.events.calendarEventsList", {});
+  await call("agenda.api.calendars.calendarEventsList", {});
   await call("gmail.api.users.gmailUsersMessagesGet", { path: { id: "x" } });
   assert.deepEqual(await settled(), []);
   await call("notas.notes.get", {});
@@ -101,7 +101,7 @@ test("what a person approved isn't in it, and what went with it unasked is", asy
   await Promise.all([call(INSERT, insert), yes()]);
   assert.deepEqual(await settled(), []);
   const calls = [
-    { path: "tools.agenda.api.events.calendarEventsInsert", input: insert },
+    { path: "tools.agenda.api.calendars.calendarEventsInsert", input: insert },
     {
       path: "tools.gmail.api.users.gmailUsersMessagesModify",
       input: { path: { userId: "me", id: "m1" }, body: { addLabelIds: ["X"] } },
@@ -192,6 +192,17 @@ test("a line goes only when it is sure that nothing ran; a number alone, or the 
   assert.deepEqual(await ends(fails.tooLarge()), ["done"], "it ran: only its answer didn't fit");
 });
 
+test("whose account it is, in Google's words for too many requests, is written nowhere", async (t) => {
+  const { call, executor, settled, logged, dir } = await setup(t);
+  executor.state.on = answering(fails.limited("me@x.test"));
+  const { answer } = await call(INSERT, insert);
+  assert.ok(JSON.stringify(answer).includes("me@x.test"), "the bot that asked gets its answer whole");
+  executor.state.on = null;
+  assert.equal((await settled())[0]!.outcome, "error");
+  const kept = await fs.readFile(path.join(dir, "receipts", "atlas.json"), "utf8");
+  assert.ok(![kept, ...logged].some((text) => text.includes("me@x.test")));
+});
+
 test("a message nobody had a place for never ran; one Executor's door turned down by its size may have", async (t) => {
   const { call, executor, settled } = await setup(t);
   executor.state.room = 0;
@@ -209,9 +220,12 @@ test("a message nobody had a place for never ran; one Executor's door turned dow
 
 test("a program is a program; only when Executor itself lists nothing but reads is it left out", async (t) => {
   const { tool, executor, lines } = await setup(t);
-  executor.state.on = ran("tools.agenda.api.events.calendarEventsList", "tools.search");
+  executor.state.on = ran("tools.agenda.api.calendars.calendarEventsList", "tools.search");
   await tool("execute", { code: "reads" });
-  executor.state.on = ran("tools.agenda.api.events.calendarEventsList", "tools.gmail.api.users.gmailUsersMessagesSend");
+  executor.state.on = ran(
+    "tools.agenda.api.calendars.calendarEventsList",
+    "tools.gmail.api.users.gmailUsersMessagesSend",
+  );
   await tool("execute", { code: "sends" });
   executor.state.on = ran("something odd");
   await tool("execute", { code: "odd" });
@@ -379,7 +393,7 @@ test("a bot can't keep a call out of it: a mark at the start, a path nobody can 
   const { send, tool, settled } = await setup(t);
   await send(
     "atlas",
-    `﻿${JSON.stringify(message(900, "call", { calls: { path: `tools.${INSERT}`, input: insert } }))}`,
+    `﻿${JSON.stringify(message(900, "call", { calls: { path: `tools.${INSERT}`, input: { accountId: "acc", input: insert } } }))}`,
   );
   await tool("call", { calls: { path: "tools.agenda.%%odd path%%", input: {} } });
   await tool("agenda_run", { anything: 1 });

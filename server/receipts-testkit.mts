@@ -145,6 +145,10 @@ export async function fakeExecutor(t: TestContext) {
 
 export const PLACE: CallPlace = { threadId: "chat-1", rooms: [], privateChat: false };
 
+/** Every call names its account, as Executor wants. */
+const named = (one: Json): Json =>
+  one.input?.accountId ? one : { ...one, input: { accountId: "acc", input: one.input ?? {} } };
+
 export async function setup(
   t: TestContext,
   {
@@ -220,8 +224,11 @@ export async function setup(
     const data = /^data: (.*)$/m.exec(text)?.[1] ?? text;
     return { status: response.status, answer: data ? JSON.parse(data) : null };
   }
-  const tool = (name: string, args: unknown, { bot = "atlas", signal }: { bot?: string; signal?: AbortSignal } = {}) =>
-    send(bot, { jsonrpc: "2.0", id: ++next, method: "tools/call", params: { name, arguments: args } }, signal);
+  const tool = (name: string, asked: any, { bot = "atlas", signal }: { bot?: string; signal?: AbortSignal } = {}) => {
+    const { calls } = asked ?? {};
+    const args = name === "call" ? { calls: Array.isArray(calls) ? calls.map(named) : named(calls) } : asked;
+    return send(bot, { jsonrpc: "2.0", id: ++next, method: "tools/call", params: { name, arguments: args } }, signal);
+  };
   const call = (toolPath: string, input: unknown = {}, bot = "atlas") =>
     tool("call", { calls: { path: `tools.${toolPath}`, input } }, { bot });
   /** The bot's lines, once `ready` says they are as they will be. */

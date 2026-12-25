@@ -139,7 +139,11 @@ function routineForRun(projection: ThreadProjection | null | undefined, run: Pro
       typeof item.scheduledTaskId === "string" &&
       item.scheduledTaskId,
   );
-  const taskId = message?.scheduledTaskId ?? scheduledIn(from.userMessageId); // T3 leaves older messages out
+  const taskId = message
+    ? message.scheduledTaskId
+    : (projection?.messages ?? []).some((one) => one?.id === from.userMessageId)
+      ? null
+      : scheduledIn(from.userMessageId); // T3 leaves older messages out
   return typeof taskId === "string" ? { taskId, runId: run.id } : null;
 }
 

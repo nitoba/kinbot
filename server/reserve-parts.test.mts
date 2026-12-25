@@ -145,10 +145,13 @@ const routineChain = {
   attempts: [{ id: "a2", runId: "r2" }],
 };
 
-for (const [when, chain] of [
-  ["", routineChain],
-  [", with its message out of T3's window", { ...routineChain, messages: [] }],
-] as const)
+for (const { when, chain } of [
+  { when: "", chain: routineChain },
+  {
+    when: ", with its message out of T3's window",
+    chain: { ...routineChain, messages: [] as typeof routineChain.messages },
+  },
+])
   test(`a routine that goes on in its reserve is still the routine: its spend, its limit, its history and what is to read${when}`, async (t) => {
     const used = { inputTokens: 10, outputTokens: 1 };
     const [spent] = turnsFromProjection(

@@ -418,7 +418,8 @@ export function createRoutineHistory({
         for (const run of runs) {
           // T3 leaves older messages out of what it gives; the id of a routine's says whose it is, and an answer that waited hours for its
           // plan (#423) may end long after.
-          const named = scheduledIn(run.userMessageId);
+          const there = (projection.messages ?? []).some((one) => one.id === run.userMessageId);
+          const named = there ? null : scheduledIn(run.userMessageId);
           const message: ProjectionMessage | undefined =
             messages.get(run.userMessageId) ??
             (named && taskIds.has(named) ? { id: run.userMessageId, scheduledTaskId: named } : undefined);

@@ -153,7 +153,7 @@ export function turnsFromProjection(
     const message = messageId?.startsWith(NOTE_PREFIX)
       ? (projection.messages ?? []).find((one) => one.runId === origin!.id && one.id !== messageId)
       : messageOfId.get(messageId ?? "");
-    const scheduled = text(message?.scheduledTaskId ?? scheduledIn(messageId), 200);
+    const scheduled = text(message ? message.scheduledTaskId : scheduledIn(messageId), 200);
     const source: UsageSource =
       scheduled !== null
         ? "routine"

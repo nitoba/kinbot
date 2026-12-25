@@ -46,7 +46,7 @@ async function world(t: TestContext, over: Partial<TriggerDeps> = {}) {
   t.after(async () => {
     // What is still being written would land in a folder being deleted.
     for (const one of made) await one.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10 });
   });
   const it = {
     now: START,

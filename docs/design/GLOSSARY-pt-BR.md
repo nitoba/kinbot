@@ -60,6 +60,7 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Store (skills) | Loja |
 | Official / From the community | Oficial / Da comunidade |
 | Runs programs | Executa programas |
+| Offer (a bot offers to learn) | Proposta ("{bot} quer aprender algo"; botões: Aprender, Ver antes, Agora não) |
 | Technical details | Detalhes técnicos |
 | Who has it | Quem tem |
 | Notifications | Notificações |

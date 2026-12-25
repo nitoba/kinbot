@@ -31,6 +31,7 @@ import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
 import { seedRoutineTriggers } from "./fixture-routine-triggers.mts";
 import { seedPeople } from "./fixture-people.mts"; // organizations stage 2: an owner, a member, a visitor and an admin
 import { seedChangeLedger } from "./fixture-change-connect.mts"; // (#297) a bot's changes to itself, with Undo
+import { seedComputerSkills, seedSkillOffers } from "./fixture-skill-offers.mts"; // (section 51) what bots offer to learn
 import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
 import { seedDashboard } from "./fixture-dashboard.mts"; // (#307) the dashboard of cards
 import { seedRoutineGate } from "./fixture-routine-gate.mts"; // (#296, #299) A routine's check, and this computer's nights
@@ -436,6 +437,10 @@ async function seed(root: string, scenario = "basic") {
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "generative-ui")
     await seedChangeLedger(appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (#297) the changes' records
+  if (scenario === "skill-offers") {
+    await seedSkillOffers(root, appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (section 51)
+    await seedComputerSkills(root);
+  }
   if (scenario === "what-i-did") await seedDidFiles(root);
   if (scenario === "whats-new") await seedWhatsNew(root, packageVersion);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
@@ -1171,7 +1176,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|people|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|routine-triggers|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions|fine-access] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|people|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|routine-triggers|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions|skill-offers|fine-access] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }

@@ -50,6 +50,9 @@ export const EN_MEMORY_TWO = {
     "{count, plural, =0 {None stayed only with you} one {# stayed only with you} other {# stayed only with you}}",
   "memTwo.split.mine.body": "They came from your chats, or there is no telling where from",
   "memTwo.split.common": "{count, plural, =0 {None became common} one {# is common} other {# are common}}",
+  "memTwo.split.skills":
+    "{count, plural, one {# skill is also there for whoever came in} other {# skills are also there for whoever came in}}",
+  "memTwo.split.skills.see": "See",
   "memTwo.split.common.body": "They were saved in rooms with other people",
   "memTwo.split.mine.short": "{count} only with you",
   "memTwo.split.common.short": "{count} common",

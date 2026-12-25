@@ -43,7 +43,7 @@ test("the Portuguese is written with its accents and is not left in English", ()
     if (CATALOG["pt-BR"][key] !== EN[key]) return false;
     // Names of products and sites, which are the same in every language.
     const words = EN[key]
-      .replace(/Cloudflare Access|Open Bot Avatar/g, " ")
+      .replace(/Cloudflare Access|Open Bot Avatar|Claude Code/g, " ")
       .replace(/\{[^}]*\}/g, "")
       .replace(/[^\p{L}\s]/gu, " ");
     return (

@@ -149,6 +149,29 @@ export async function readInstructions(target: InstructionsTarget): Promise<Inst
   };
 }
 
+/** The file with this text in it, and what the largest one it lands in would weigh. */
+async function fitted(
+  target: InstructionsTarget,
+  { existing, text: before }: { existing: string; text: string },
+  text: string,
+) {
+  const next = sanitizeInstructions(text).trim();
+  const content = target.kind === "agents" ? replaceCustom(existing, next) : next ? `${next}\n` : "";
+  // An adopted Bot's text lands inside other files; estimate the largest one after the change.
+  const totalBytes =
+    target.kind === "agents"
+      ? Buffer.byteLength(content, "utf8")
+      : (await renderedBytes(target, existing)) - adoptedSectionBytes(before) + adoptedSectionBytes(content);
+  return { content, totalBytes };
+}
+
+/** Why `saveInstructions` would refuse this text for its size, or null: asked before somebody is shown it. */
+export async function instructionsProblem(target: InstructionsTarget, text: string): Promise<string | null> {
+  return (
+    instructionTextError(text) ?? instructionTotalError((await fitted(target, await current(target), text)).totalBytes)
+  );
+}
+
 /**
  * Save the Instructions tab's text. The save only goes through if the owner's text still has
  * the revision the tab loaded; otherwise the Bot (or another tab) changed it, and the caller
@@ -187,13 +210,7 @@ export function saveInstructions(
         text: before,
       };
     }
-    const next = sanitizeInstructions(text).trim();
-    const content = target.kind === "agents" ? replaceCustom(existing, next) : next ? `${next}\n` : "";
-    // An adopted Bot's text lands inside other files; estimate the largest one after the change.
-    const totalBytes =
-      target.kind === "agents"
-        ? Buffer.byteLength(content, "utf8")
-        : (await renderedBytes(target, existing)) - adoptedSectionBytes(before) + adoptedSectionBytes(content);
+    const { content, totalBytes } = await fitted(target, { existing, text: before }, text);
     const totalError = instructionTotalError(totalBytes);
     if (totalError) return { ok: false, code: "invalid", message: totalError };
     // One that stops half way loses nothing (`written-over.mts`).

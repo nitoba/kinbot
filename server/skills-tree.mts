@@ -31,8 +31,8 @@ export async function readTree(dir: string): Promise<SkillTree> {
   return { files, truncated };
 }
 
-/** The first `limit` bytes of a plain file as text (never more is read), or null for a link, a folder or a missing file. */
-export async function readText(dir: string, file: string, limit = MAX_TEXT): Promise<string | null> {
+/** The first `limit` bytes of a plain file (never more is read), or null for a link, a folder or a missing file. */
+async function readBytes(dir: string, file: string, limit: number): Promise<Buffer | null> {
   const full = path.join(dir, ...file.split("/"));
   const info = await lstat(full).catch(() => null);
   if (!info?.isFile()) return null;
@@ -41,7 +41,7 @@ export async function readText(dir: string, file: string, limit = MAX_TEXT): Pro
     try {
       const buffer = Buffer.alloc(Math.min(limit, info.size));
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      return buffer.subarray(0, bytesRead).toString("utf8");
+      return buffer.subarray(0, bytesRead);
     } finally {
       await handle.close();
     }
@@ -49,6 +49,9 @@ export async function readText(dir: string, file: string, limit = MAX_TEXT): Pro
     return null;
   }
 }
+/** The same, as text. */
+export const readText = async (dir: string, file: string, limit = MAX_TEXT): Promise<string | null> =>
+  (await readBytes(dir, file, limit))?.toString("utf8") ?? null;
 
 export type Frontmatter = {
   name?: string;
@@ -170,29 +173,117 @@ export function parseFrontmatter(source: string): { meta: Frontmatter; body: str
   return { meta, body };
 }
 
+/** What of a skill wasn't read: these files, whole or their end, and with `many` whatever comes after the first MAX_FILES. */
+export type Unread = { files: string[]; many: boolean };
+
 export type Runs = {
   scripts: { count: number; language: string | null; examples: string[]; names: string[] };
+  /** Texts that run a command as the agent opens them, before anything is asked. */
+  inline: string[];
   hooks: boolean;
   allowedTools: string | null;
   /** True when a script mentions the network; false when none does (it was looked for, not proven absent). */
   network: boolean;
-  /** True when some of it wasn't read (too many files, or a long program): a finding of "none" doesn't cover everything. */
+  /** True when some of it wasn't read (too many files, or a long one): a finding of "none" doesn't cover everything, and it needs a yes. */
   partial: boolean;
+  unread: Unread;
 };
 
 const MAX_SCRIPTS = 40;
 const MAX_SCRIPT_BYTES = 60_000;
 
+/** What an agent runs by itself as it opens a text of a skill, as Claude Code tells it (2.1.346): !`command` where a word starts, over several lines too, and a fence whose first word is "!". */
+const INLINE = /(?<=^|\s)!`[^`]+`|(?:`{3,}|~{3,})[ \t]*!/u;
+export const runsWhenOpened = (text: string) => INLINE.test(text);
+const TEXT = /\.(?:md|markdown|mdx|txt)$/iu;
+/** A text longer than this is looked at up to here, and said to be looked at in part. */
+const LOOKED = 1 << 20;
+
+/** Enough of a file to tell what it is. */
+const HEAD = 4096;
+/** Pictures, sound, fonts and PDF, by their first bytes and never by their name: what isn't text and still isn't a program. */
+const DRAWN = [
+  /^89504e47/u, // png
+  /^ffd8ff/u, // jpeg
+  /^47494638/u, // gif
+  /^52494646.{8}57454250/u, // webp
+  /^00000100/u, // ico
+  /^.{8}66747970(?:61766966|68656963|6d696631)/u, // avif, heic
+  /^(?:00010000|4f54544f|74746366|774f4646|774f4632)/u, // ttf, otf, ttc, woff, woff2
+  /^255044462d/u, // pdf
+  /^(?:494433|fff[ab23])/u, // mp3
+];
+/** A Word, Excel or PowerPoint file with no macros: a zip that says so in its name and in what it holds. One with macros is a program. */
+const OFFICE = /\.(?:docx|xlsx|pptx)$/iu;
+const isOffice = (file: string, head: Buffer) =>
+  OFFICE.test(file) &&
+  head.subarray(0, 4).toString("hex") === "504b0304" &&
+  /\[Content_Types\]\.xml|_rels\/\.rels|docProps\/|(?:word|xl|ppt)\//u.test(head.toString("latin1")) &&
+  !/META-INF\/|vbaProject/u.test(head.toString("latin1"));
+
+/** Bytes no text has, in any of the ways one is written. */
+const CONTROL = /[^\P{Cc}\t\n\v\f\r\u007f-\u009f]|\ufffd/u;
+/** A text in the letters its first bytes say it has: UTF-16 with its mark, else UTF-8. */
+function textFrom(bytes: Buffer): string {
+  const mark = bytes.subarray(0, 2).toString("hex");
+  if (mark !== "fffe" && mark !== "feff") return bytes.toString("utf8");
+  const even = Buffer.from(bytes.subarray(2, bytes.length - (bytes.length % 2)));
+  return (mark === "feff" ? even.swap16() : even).toString("utf16le");
+}
+/** Whether these first bytes are of something built, not written: neither text (UTF-8, UTF-16 with its mark, Latin-1) nor drawn. */
+function isBuilt(file: string, head: Buffer): boolean {
+  if (/^(?:fffe|feff)/u.test(head.toString("hex", 0, 2))) return CONTROL.test(textFrom(head));
+  if (!head.includes(0)) {
+    // A letter cut at the end of what was read isn't a broken one.
+    const text = head.toString("utf8").slice(0, head.length < HEAD ? undefined : -3);
+    if (!text.includes("\ufffd") || !CONTROL.test(head.toString("latin1"))) return false;
+  }
+  const start = head.subarray(0, 12).toString("hex");
+  return !DRAWN.some((kind) => kind.test(start)) && !isOffice(file, head);
+}
+
+/**
+ * What a list of names doesn't show (`scriptFiles` goes by folder and extension): a text that runs a command as it is opened, and a
+ * program with no extension, or another one: it says so in its first bytes (`#!`), or is neither text nor drawn. The store and the owner's own skills both ask here.
+ */
+export async function hiddenPrograms(dir: string, files: readonly TreeFile[]) {
+  const known = new Set(scriptFiles(files.map((file) => file.path)));
+  const inline: string[] = [];
+  const programs: string[] = [];
+  const unread: string[] = [];
+  for (const { path: file, size } of files) {
+    const isText = TEXT.test(file);
+    const bytes = await readBytes(dir, file, isText ? LOOKED : HEAD);
+    if (bytes === null) {
+      unread.push(file);
+      continue;
+    }
+    const text = textFrom(bytes);
+    if (isText) {
+      if (runsWhenOpened(text)) inline.push(file);
+      if (size > LOOKED) unread.push(file);
+    }
+    if (!known.has(file) && (text.startsWith("#!") || isBuilt(file, bytes.subarray(0, HEAD)))) programs.push(file);
+  }
+  return { inline, programs, unread };
+}
+
+/** A folder's files with its SKILL.md among them: past MAX_FILES it may not have been listed, and it is the one that is always opened. */
+const withHeader = ({ files }: SkillTree): TreeFile[] =>
+  files.some((file) => file.path === "SKILL.md") ? files : [{ path: "SKILL.md", size: 0 }, ...files];
+
 /** What the skill can run: its scripts, hooks, pre-approved tools and whether a script reaches for the network. */
 export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatter): Promise<Runs> {
-  const scripts = scriptFiles(tree.files.map((file) => file.path));
+  const hidden = await hiddenPrograms(dir, withHeader(tree));
+  const scripts = [...scriptFiles(tree.files.map((file) => file.path)), ...hidden.programs];
   const sizes = new Map(tree.files.map((file) => [file.path, file.size]));
   let network = false;
-  let partial =
-    tree.truncated || scripts.length > MAX_SCRIPTS || scripts.some((file) => (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES);
+  const unread = new Set([
+    ...hidden.unread,
+    ...scripts.filter((file, index) => index >= MAX_SCRIPTS || (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES),
+  ]);
   for (const file of scripts.slice(0, MAX_SCRIPTS)) {
     const text = await readText(dir, file, MAX_SCRIPT_BYTES);
-    if (text === null) partial = true;
     if (text !== null && usesNetwork(text)) {
       network = true;
       break;
@@ -205,10 +296,12 @@ export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatt
       examples: scripts.slice(0, 3).map((file) => file.split("/").pop()!),
       names: scripts,
     },
+    inline: hidden.inline,
     hooks: meta.hooks,
     allowedTools: meta.allowedTools ?? null,
     network,
-    partial,
+    partial: tree.truncated || unread.size > 0,
+    unread: { files: [...unread], many: tree.truncated },
   };
 }
 
@@ -287,27 +380,6 @@ export async function diffTrees(before: string, after: string): Promise<FileChan
       });
   }
   return changes;
-}
-
-/** Plain-words notes on a change that matter more than the line counts: new scripts, and scripts that now reach for the network. */
-export async function changeNotes(before: string, after: string, changes: readonly FileChange[]): Promise<string[]> {
-  const notes: string[] = [];
-  const added = changes.filter((change) => change.script && change.change === "added");
-  if (added.length)
-    notes.push(added.length === 1 ? "New: one script was added." : `New: ${added.length} scripts were added.`);
-  let newNetwork = 0;
-  for (const change of changes.filter((c) => c.script && c.change !== "removed")) {
-    const now = await readText(after, change.path, 60_000);
-    const was = change.change === "added" ? null : await readText(before, change.path, 60_000);
-    if (now !== null && usesNetwork(now) && !(was !== null && usesNetwork(was))) newNetwork++;
-  }
-  if (newNetwork)
-    notes.push(
-      newNetwork === 1
-        ? "New: one script now reaches for the network."
-        : `New: ${newNetwork} scripts now reach for the network.`,
-    );
-  return notes;
 }
 
 /** What the `skills` package leaves out of a skill's hash; the copy into a bot leaves the same out (`hashedFiles`). */

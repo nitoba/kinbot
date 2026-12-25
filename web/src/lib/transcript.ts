@@ -144,6 +144,8 @@ export type Entry =
       /** The person wrote something else instead: the card stays as "not connected". */
       moved: boolean;
     }
+  /** (section 51) The bot offered to learn something: the offer is read by its id, from the gateway and not from the call. */
+  | { kind: "skill-offer"; id: string; at: string; runId: string | null; offerId: string }
   | { kind: "ui-failed"; id: string; at: string; runId: string | null; errors: string[] }
   /** (#307) The bot pinned a card to the dashboard because the person asked: one line with Undo. */
   | { kind: "dash-pinned"; id: string; at: string; runId: string | null; cardId: string; title: string }
@@ -643,6 +645,22 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           if (entry) out.push(entry);
           break;
         }
+        // A change to the instructions that waits for the owner is an offer too (server/skill-offer-instructions.mts).
+        const offerId =
+          fromBotServer(i) && (name === "skill_offer" || name === "self_change_instructions")
+            ? /"offerId"\s*:\s*"([0-9a-f-]{36})"/.exec(outputText(i))?.[1]
+            : null;
+        if (offerId || (fromBotServer(i) && name === "skill_offer")) {
+          if (offerId)
+            out.push({
+              kind: "skill-offer",
+              id: i.id,
+              at: i.startedAt ?? i.updatedAt,
+              runId: i.runId ?? null,
+              offerId,
+            });
+          break;
+        }
         if (fromBotServer(i) && (name === "app_connect" || name.startsWith("self_change_"))) {
           const entry = selfEntry(i, name, input, appConnected.get(i.id) ?? null);
           if (entry) out.push(entry);
@@ -733,7 +751,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   for (let at = out.length - 1; at >= 0; at--) {
     const entry = out[at]!;
     if (
-      !["self-change", "app-connect", "dash-pinned", "dash-suggest"].includes(entry.kind) ||
+      !["self-change", "skill-offer", "app-connect", "dash-pinned", "dash-suggest"].includes(entry.kind) ||
       !("runId" in entry) ||
       !entry.runId
     )

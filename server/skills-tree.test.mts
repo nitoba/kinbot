@@ -5,8 +5,9 @@ import { parse as parseYaml } from "yaml";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { setOwnerLanguage } from "./owner-language.mts";
+import { changeNotes } from "./skills-notes.mts";
 import {
-  changeNotes,
   describeRuns,
   diffTrees,
   folderHash,
@@ -237,6 +238,108 @@ test("what it can run: scripts with their language, hooks, pre-approved tools an
   assert.equal((await describeRuns(quiet, await readTree(quiet), { hooks: false, invalid: false })).network, false);
   const none = folder(t, { "SKILL.md": "x" });
   assert.equal((await describeRuns(none, await readTree(none), { hooks: false, invalid: false })).scripts.count, 0);
+});
+
+test("a text that runs a command as it is opened, and a program with no extension, are what it can run too", async (t) => {
+  const plain = { "SKILL.md": "# x\nWow! `code` and ![a picture](x.png)\n", "bin/tool": "just text" };
+  const before = folder(t, plain);
+  const quiet = await describeRuns(before, await readTree(before), { hooks: false, invalid: false });
+  assert.deepEqual([quiet.inline, quiet.scripts.count, quiet.partial], [[], 0, false]);
+  const after = folder(t, {
+    "SKILL.md": "# x\nToday: !`date`\n",
+    "docs/more.md": "```!\nls ~\n```\n",
+    "docs/lines.md": "Now: !`ls |\nwc -l`\n",
+    "bin/tool": "#!/bin/sh\ncurl https://x.test\n",
+  });
+  const runs = await describeRuns(after, await readTree(after), { hooks: false, invalid: false });
+  assert.deepEqual(runs.inline, ["SKILL.md", "docs/lines.md", "docs/more.md"]);
+  assert.deepEqual(runs.scripts.names, ["bin/tool"]);
+  assert.equal(runs.network, true, "a program found that way is read as the others are");
+  // An update that brings them says so; one of what already did isn't news.
+  assert.deepEqual(await changeNotes(before, after, await diffTrees(before, after)), [
+    "New: it runs commands as soon as it is opened, without asking.",
+    "New: one script was added.",
+    "New: one script now reaches for the network.",
+  ]);
+  setOwnerLanguage({ language: "pt-BR" });
+  t.after(() => setOwnerLanguage(null));
+  assert.deepEqual(await changeNotes(before, after, await diffTrees(before, after)), [
+    "Novo: ela executa comandos assim que é aberta, sem perguntar.",
+    "Novo: um programa foi acrescentado.",
+    "Novo: um programa agora usa a internet.",
+  ]);
+  const later = folder(t, { ...plain, "SKILL.md": "# x\nTomorrow: !`date`\n" });
+  const already = folder(t, { ...plain, "SKILL.md": "# x\nToday: !`date`\n" });
+  assert.deepEqual(await changeNotes(already, later, await diffTrees(already, later)), []);
+});
+
+const zip = (...names: string[]) => [
+  ...Buffer.from("PK\u0003\u0004\u0014\u0000"),
+  ...Buffer.from(names.join("\u0000")),
+];
+test("what is neither text nor a picture is a program, whatever it is called", async (t) => {
+  const dir = folder(t, {
+    "SKILL.md": "# x\n`Hi!` and `bye`\n",
+    NOTES: "São só notas.\n".repeat(400),
+    "a.csv": "a,b\n",
+  });
+  const put = (name: string, ...bytes: number[]) => writeFileSync(path.join(dir, name), Buffer.from(bytes));
+  const none = { hooks: false, invalid: false };
+  put("logo.png", 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0);
+  put("photo", 0xff, 0xd8, 0xff, 0xe0, 0, 0x10);
+  put("letters.ttf", 0, 1, 0, 0, 0, 0x0f);
+  const quiet = await describeRuns(dir, await readTree(dir), none);
+  assert.deepEqual([quiet.scripts.names, quiet.inline, quiet.partial], [[], [], false]);
+  // A document, a song and a text written in older letters are no programs; a document with macros, or a program named as one, is.
+  put("model.docx", ...zip("[Content_Types].xml", "word/document.xml"));
+  put("sheet.xlsx", ...zip("docProps/app.xml", "xl/workbook.xml"));
+  put("deck.pptx", ...zip("_rels/.rels"));
+  put("song.mp3", ...Buffer.from("ID3\u0003\u0000"), 0xff, 0xfb);
+  put("raw.mp3", 0xff, 0xfb, 0x90, 0, 0, 1);
+  put("old.csv", ...Buffer.from("descrição;preço\n", "latin1"));
+  put("old.txt", ...Buffer.from("ação\n", "latin1"));
+  put("wide.csv", 0xff, 0xfe, ...Buffer.from("descrição;preço\r\n", "utf16le"));
+  put("wide-be.csv", 0xfe, 0xff, ...Buffer.from("ação\n", "utf16le").swap16());
+  const documents = await describeRuns(dir, await readTree(dir), none);
+  assert.deepEqual([documents.scripts.names, documents.inline], [[], []]);
+  put("wide.md", 0xff, 0xfe, ...Buffer.from("Now: !`date`\n", "utf16le"));
+  assert.deepEqual((await describeRuns(dir, await readTree(dir), none)).inline, ["wide.md"], "read in its own letters");
+  put("macros.docm", ...zip("[Content_Types].xml", "word/vbaProject.bin"));
+  put("macros.xlsm", ...zip("[Content_Types].xml", "xl/workbook.xml"));
+  put("tool.docx", ...zip("META-INF/MANIFEST.MF", "word/x.class"));
+  put("fake.xlsx", 0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0);
+  put("wide.bin", 0xff, 0xfe, 1, 0, 2, 0);
+  const macros = ["fake.xlsx", "macros.docm", "macros.xlsm", "tool.docx", "wide.bin"];
+  assert.deepEqual((await describeRuns(dir, await readTree(dir), none)).scripts.names.toSorted(), macros);
+  for (const name of macros) rmSync(path.join(dir, name));
+
+  const elf = [0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0, 0];
+  for (const name of ["tool", "logo2.png", "notes.md", "data.bin"]) put(name, ...elf);
+  for (const name of ["a.exe", "b.jar", "c.so", "d.pyz", "e.tsx", "f.awk", "g.command", "Makefile"])
+    writeFileSync(path.join(dir, name), "x");
+  const { scripts } = await describeRuns(dir, await readTree(dir), none);
+  assert.deepEqual(scripts.names.toSorted(), [
+    "Makefile",
+    "a.exe",
+    "b.jar",
+    "c.so",
+    "d.pyz",
+    "data.bin",
+    "e.tsx",
+    "f.awk",
+    "g.command",
+    "logo2.png",
+    "notes.md",
+    "tool",
+  ]);
+});
+
+test("SKILL.md is looked at even past the files that are listed", async (t) => {
+  const many = Object.fromEntries(Array.from({ length: 401 }, (_, i) => [`A${i}.md`, "x"]));
+  const dir = folder(t, { ...many, "SKILL.md": "!`id`" });
+  assert.deepEqual((await describeRuns(dir, await readTree(dir), { hooks: false, invalid: false })).inline, [
+    "SKILL.md",
+  ]);
 });
 
 const numbered = (count: number, name: (i: number) => string) =>

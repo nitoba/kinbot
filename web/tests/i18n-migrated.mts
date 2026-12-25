@@ -499,4 +499,13 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/PlanCard.tsx",
   "web/src/components/kinbot/PlanMoney.tsx",
   "web/src/lib/kinbot/planWords.ts",
+  // What a bot offers to learn (section 51)
+  "web/src/components/kinbot/SkillOfferCard.tsx",
+  "web/src/components/kinbot/SkillOfferSheet.tsx",
+  "web/src/components/kinbot/SkillOfferSettings.tsx",
+  "web/src/lib/kinbot/skillOffers.ts",
+  // The owner's own skills of Claude Code and Codex (section 51)
+  "web/src/components/kinbot/SkillsComputer.tsx",
+  "web/src/components/kinbot/SkillsComputerReview.tsx",
+  "web/src/components/kinbot/SkillsOriginal.tsx",
 ];

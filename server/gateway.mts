@@ -450,7 +450,7 @@ import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"
 import { createPrivateChats, mayOpenChat } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
 import { createPrivateMemory, KEEP_MS as PRIVATE_MEMORY_KEEP_MS } from "./private-memory.mts";
-import { keepTrying } from "./first-read.mts";
+import { keepTrying, saidToOwner } from "./first-read.mts";
 import { dropSetAside } from "./set-aside.mts";
 import { setAsideFiles } from "./health-aside.mts";
 import { createDmRoutes } from "./dm-routes.mts";
@@ -2999,7 +2999,7 @@ await keepTrying(
     )
       await lockAppPassword();
   },
-  (error) => console.warn("[access] The app password couldn't be looked at:", error.message),
+  (error) => console.warn("[access] The app password couldn't be looked at:", saidToOwner(error)),
 );
 
 // ---------- helpers ----------

@@ -683,7 +683,9 @@ test("each damaged file that started again is a row with what to do, and goes wi
     assert.ok(isCheckId(row.id) && row.id.startsWith("set-aside:"));
     const keep = row.id.endsWith("left-threads.json"); // nothing to do about that one
     assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [!keep, "guide", 2]);
-    assert.doesNotMatch(row.message + row.guide!.join(), /T3/);
+    // The temporary folders' own names may have any letters.
+    const words = [row.message, ...row.guide!].join().replaceAll(keys, "").replaceAll(app, "");
+    assert.doesNotMatch(words, /T3/);
     assert.equal(row.guide![1]!.includes(row.detail!), !keep, "the copy that keeps Kinbot careful isn't to be deleted");
   }
   rmSync(path.join(keys, "push.json.broken-1766500000000"));

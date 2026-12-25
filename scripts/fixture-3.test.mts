@@ -775,7 +775,9 @@ test(
         ["thread-alpha-child", "thread-work-side"],
         "an approval and a question wait on you",
       );
-      assert.equal(by("thread-gamma").status, "failed", "and Gamma's own conversation failed");
+      // Its own run: Kinbot writes to Gamma a few seconds after the start, and on a slow one that answer is the newest run by now.
+      const own = (await projection("thread-gamma")).runs.find((run: Json) => run.id === "run-thread-gamma");
+      assert.equal(own?.status, "failed", "and Gamma's own conversation failed");
       assert.deepEqual(
         ids((t) => t.id.startsWith("thread-work-") && t.status === "running"),
         ["thread-work-measure", "thread-work-personal", "thread-work-routine", "thread-work-tests"],

@@ -20,6 +20,12 @@ const IN_THE_WAY: Record<string, string> = {
   ELOOP: "A link that leads back to itself is where one of Kinbot's files should be. Take it away and try again.",
 };
 
+/** What went wrong, for who runs Kinbot: with the file it is about, which the words themselves leave out. */
+export function saidToOwner(error: unknown): string {
+  const { file } = (error ?? {}) as { file?: unknown };
+  return `${error instanceof Error ? error.message : String(error)}${typeof file === "string" ? ` (${file})` : ""}`;
+}
+
 /** A file that was read and isn't what a store writes: it never will be. */
 export class DamagedFile extends Error {}
 

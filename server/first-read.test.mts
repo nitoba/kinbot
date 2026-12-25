@@ -12,7 +12,7 @@ import { createTelegramConfig } from "./channel-config.mts";
 import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
 import { createDashboard } from "./dashboard.mts";
 import { createDataWatch } from "./data-watch.mts";
-import { firstRead, keepTrying, readObject } from "./first-read.mts";
+import { firstRead, keepTrying, readObject, saidToOwner } from "./first-read.mts";
 import { createOAuthSignIn, type OAuthSignInDeps } from "./oauth-signin.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { createPlanUsage, createRateSource } from "./plan-usage.mts";
@@ -25,6 +25,7 @@ import { createRooms, type BotIdentity, type Room } from "./rooms.mts";
 import { createRoutinePrefs } from "./routine-alerts.mts";
 import { dropSetAside } from "./set-aside.mts";
 import { createSpendGuard } from "./spend.mts";
+import { testDir } from "./testdirs.mts";
 import { createTelemetry } from "./telemetry.mts";
 import { createThreadMeta } from "./thread-meta.mts";
 import { createToRead } from "./to-read.mts";
@@ -616,4 +617,18 @@ test("the gateway tries remote access, the held notices and the app password aga
   assert.match(gateway, /await keepTrying\(\s*async \(\) => \{\s*if \(await accessStore\.repair\(\)\)/);
   assert.match(gateway, /dropSetAside\(privateMemoryFile, PRIVATE_MEMORY_KEEP_MS\)/);
   assert.match(gateway, /setAside: setAsideFiles\(\[keysDir, appDir\]\)/);
+});
+
+test("who runs Kinbot is told which file is in the way, and no page is", async () => {
+  const dir = testDir("first-read-said-");
+  const file = path.join(dir, "access.json");
+  await fs.mkdir(file);
+  const error = await readObject(file).then(
+    () => null,
+    (failed: Error) => failed,
+  );
+  assert.ok(!error!.message.includes(dir));
+  assert.ok(saidToOwner(error).endsWith(`(${file})`));
+  assert.equal(saidToOwner(new Error("The disk is full")), "The disk is full");
+  assert.equal(saidToOwner("plain"), "plain");
 });

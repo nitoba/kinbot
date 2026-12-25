@@ -103,6 +103,7 @@ import { binary, guardBinaries, lockedOf } from "./binaries.mts";
 import { envFileSettings } from "./env-keys.mts";
 import { T3Client } from "./t3rpc.mts";
 import { runImportCommand } from "./import-cli.mts";
+import { saidToOwner } from "./first-read.mts";
 import { portBusyMessage, strangerOnPort } from "./port-busy.mts";
 import { ownerEnvironment } from "./unit-env.mts";
 import { createSavedExecutorStore } from "./executor-saved.mts";
@@ -1727,6 +1728,5 @@ try {
     await channelsCommand(args, { keysDir: keys, ask, say, explain, fail, json: Boolean(flags.json) });
   } else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
-  const at = (error as { file?: unknown } | null)?.file; // what is in a store's way (first-read.mts)
-  fail(`${error instanceof Error ? error.message : String(error)}${typeof at === "string" ? ` (${at})` : ""}`);
+  fail(saidToOwner(error));
 }

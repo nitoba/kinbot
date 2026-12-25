@@ -206,8 +206,8 @@ export function createWholeThreads<T extends Seen>({
     );
     if (going && now() - at >= RENEW_MS && !renewing.has(threadId)) {
       renewing.add(threadId);
-      void begin(threadId)
-        .read.then((again) => keepWhole(threadId, again))
+      void (waiting.get(threadId) ?? begin(threadId)).read
+        .then((again) => keepWhole(threadId, again))
         .catch(() => {})
         .finally(() => renewing.delete(threadId));
     }

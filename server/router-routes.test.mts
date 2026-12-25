@@ -41,7 +41,7 @@ async function provider(mode: () => Mode = () => "good") {
       if (m === "slow") return;
       if (m === "redirect") return void (res.writeHead(302, { location: "http://127.0.0.1:9/login" }), res.end());
       if (m === "html") return void res.end("<html>hello</html>");
-      const thanks = /thanks/i.test(body.state ?? "");
+      const thanks = /thanks/i.test(body?.state ?? "");
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({

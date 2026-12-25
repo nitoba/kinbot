@@ -152,7 +152,9 @@ export function findOnPath(name: string, pathEnv: string = process.env.PATH ?? "
   }
   return null;
 }
+/** `TAILSCALE_PATH=off`: as if this computer had none (the fixture, whose sample data shows nothing of the real one). */
 export function findTailscale(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.TAILSCALE_PATH === "off") return null;
   return (
     env.TAILSCALE_PATH ||
     findBinary("tailscale", { pathEnv: env.PATH }) ||

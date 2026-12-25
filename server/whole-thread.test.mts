@@ -485,6 +485,41 @@ test("a conversation that always takes long is had whole once it came, with what
   assert.equal(began.length, 2);
 });
 
+test("a kept conversation that is to be read again joins the read of it that is in the line", async () => {
+  const at = long();
+  const running = { type: "command_execution", status: "running" };
+  const first = { said: { id: "typed" }, items: [running], steps: 90 };
+  at.world.all = conversation([first]);
+  const { began, whole } = slow(at);
+  let time = 0;
+  const reads = createWholeThreads({ window: at.window, whole, most: 1, waitMs: 5, restMs: 1000, now: () => time });
+  await assert.rejects(reads.all("t"), /takes long/);
+  began[0]!.give();
+  await settled();
+  // Who wrote in it is known up to a newer thing than the kept one has, and T3 moves that one.
+  at.world.all = conversation([first, { said: { id: "since" }, steps: 5 }]);
+  await reads.writtenIn("t");
+  at.world.all.turnItems.at(-1)!.ordinal = 1000;
+  time = 61_000;
+  await assert.rejects(reads.all("other"), /takes long/); // it has the line for itself
+  const asked = reads.writtenIn("t");
+  await settled();
+  await reads.all("t");
+  await assert.rejects(asked, /takes long/);
+  began[1]!.give();
+  await settled();
+  began[2]!.give();
+  await settled();
+  assert.deepEqual(
+    began.map(({ id }) => id),
+    ["t", "other", "t"],
+  );
+  // Nothing failed, so the next one that is needed is asked for at once.
+  at.world.all = conversation([first, { said: { id: "since" }, steps: 300 }]);
+  await assert.rejects(reads.writtenIn("t"), /takes long/);
+  assert.equal(began.length, 4);
+});
+
 test("what was still going long ago in a kept conversation is asked for again, with nobody waiting for it", async () => {
   const at = long();
   const command = { type: "command_execution", status: "running" };

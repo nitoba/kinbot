@@ -6,6 +6,7 @@
 // What never leaves here: a thread id, a run id, a user message (the room's framed prompt: the guidance, the other bots' lines,
 // the memory the bot was handed), reasoning, a tool's input or output, a title or path a tool row carries, an approval's details
 // (they go through `/api/rooms/:id/requests`), and anything from a thread's other chats.
+import { SKILL_OFFER } from "./guest-turn-tools.mts";
 import { createHash } from "node:crypto";
 import type {
   PersonTurnView,
@@ -190,7 +191,7 @@ export function reduceProgress(items: readonly Item[], running: boolean): ReplyP
       else if (WAITING_QUESTION.has(type)) waitingOn ??= "question";
     }
     const step = kindOf(item);
-    if (!step) continue;
+    if (!step || step.tool === SKILL_OFFER) continue;
     steps.set(step.kind, (steps.get(step.kind) ?? 0) + 1);
     if (step.tool && tools.size < 8) tools.add(step.tool);
     now = running && ACTIVE.has(String(item.status ?? "")) ? step.kind : null;

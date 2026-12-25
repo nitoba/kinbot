@@ -361,6 +361,8 @@ test("start() runs the first pass by itself and stop() ends the timers", async (
   for (let i = 0; i < 150 && !watch.checkpoints().length; i += 1)
     await new Promise((resolve) => setTimeout(resolve, 20));
   watch.stop();
+  // The pass is told of before it is written down: another one waits for that, or its file lands in a folder being taken away.
+  await watch.checkpoint("schedule");
   assert.equal(watch.checkpoints()[0]?.by, "schedule");
   assert.ok(SCHEDULE_MS <= 6 * 60 * 60 * 1000, "at least four times a day");
 });

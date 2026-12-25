@@ -6,7 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import { fmt, t } from "../../lib/i18n";
 import {
   getWhere,
+  powersOf,
   reportUrl,
+  unreadOf,
   type Confirmation,
   type Detail,
   type Job,
@@ -69,13 +71,9 @@ export function SkillAdd({
       ? detail.audit.verdict
       : null;
   const scripts = detail?.runs.scripts.count ?? 0;
-  const power = detail
-    ? [
-        detail.runs.hooks ? t("skills.add.power.hooks") : null,
-        detail.runs.allowedTools ? t("skills.add.power.tools", { tools: detail.runs.allowedTools }) : null,
-      ].filter((word): word is string => word !== null)
-    : [];
-  const strong = codex.length > 0 || risk !== null || power.length > 0;
+  const power = detail ? powersOf(detail.runs) : [];
+  const unread = detail ? unreadOf(detail.runs) : null;
+  const strong = codex.length > 0 || risk !== null || power.length > 0 || unread !== null;
   const first = bots[chosen[0]?.slug ?? currentSlug];
 
   const toggle = (slug: string) =>
@@ -226,9 +224,9 @@ export function SkillAdd({
               {t("skills.add.scripts", { count: scripts })}
             </Note>
           )}
-          {detail?.runs.partial && (
-            <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
-              {t("skills.add.partial")}
+          {unread && (
+            <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
+              {t("skills.add.partial", { what: unread })}
             </Note>
           )}
           {extra.length > 0 && (

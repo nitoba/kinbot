@@ -36,9 +36,18 @@ export type DiffLine = { op: "-" | "+"; text: string };
 export type ChangeView = Omit<SelfChange, "before" | "after"> & { diff: DiffLine[]; more: number };
 
 /** Where one thing a bot can change about itself is read and written. */
-export type ChangeSubject = { read(): Promise<string | null>; write(value: string | null): Promise<void> };
+export type ChangeSubject = {
+  read(): Promise<string | null>;
+  write(value: string | null): Promise<void>;
+  /** Why this wouldn't be written, asked before anybody is shown it; null when it would. */
+  problem?(value: string): Promise<string | null>;
+  /** Whether every place it is kept in holds exactly this (null: none of them holds anything), when it is kept in more than one. */
+  holds?(value: string | null): Promise<boolean>;
+};
 
 export const CHANGE_LIMITS = Object.freeze({ summary: 120, detail: 200, text: 20_000, kept: 40, diffLines: 8 });
+/** Lines of each text a diff looks at. */
+export const DIFF_LINES = 600;
 const ID = /^chg_[a-f0-9]{16}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const FILE_LIMIT = 4 << 20;
@@ -63,8 +72,8 @@ export function shortDiff(
   after: string | null,
   limit: number = CHANGE_LIMITS.diffLines,
 ): { diff: DiffLine[]; more: number } {
-  const a = (before ?? "").split("\n").slice(0, 600);
-  const b = (after ?? "").split("\n").slice(0, 600);
+  const a = (before ?? "").split("\n").slice(0, DIFF_LINES);
+  const b = (after ?? "").split("\n").slice(0, DIFF_LINES);
   const rows = a.length + 1;
   const cols = b.length + 1;
   const table = new Uint16Array(rows * cols);
@@ -231,7 +240,8 @@ export function createSelfChanges({
         if (found.undoneAt) return { ok: false, reason: "undone", change: viewOf(found) };
         const subject = subjectOf(found);
         const current = await subject.read();
-        if (current !== found.after)
+        // A skill is in two folders: one of them changed alone is a change since, too.
+        if (current !== found.after || !((await subject.holds?.(found.after)) ?? true))
           return { ok: false, reason: current === null ? "gone" : "stale", change: viewOf(found) };
         await subject.write(found.before);
         const undone = { ...found, undoneAt: now().toISOString() };

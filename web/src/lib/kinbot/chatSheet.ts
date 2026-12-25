@@ -81,7 +81,8 @@ export type SheetGroup = {
   count: number | null;
 };
 
-const waitsOnYou = (live: ChatLive | undefined) => live?.kind === "approval" || live?.kind === "question";
+const waitsOnYou = (live: ChatLive | undefined) =>
+  live?.kind === "approval" || live?.kind === "question" || live?.kind === "offer";
 
 /**
  * The sheet's groups: the column's groups, with the chats that wait on you moved into a first "Needs you" group once

@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAutoUpdateStore, createAutoUpdater } from "./auto-update.mts";
-import { pausesWarning } from "./rollback-limits.mts";
+import { endsWarning, pausesWarning } from "./rollback-limits.mts";
 import { appKeysDir } from "./app-keys.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
 
@@ -146,5 +146,18 @@ test("`kinbot rollback` says what a version from before the pauses would leave b
   assert.equal(says({ bots: { atlas: { phase: "back", off: [] } }, kept: [] }), "");
   assert.equal(says(null), "");
   assert.equal(says(paused, path.dirname(import.meta.dirname)), "", "a version that knows them");
+  rmSync(dir, { recursive: true });
+});
+
+test("`kinbot rollback` says that a routine with an end goes on for ever in a version from before ends", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "rollback-ends-"));
+  const says = (ends: object, target = path.join(dir, "older")) => {
+    writeFileSync(path.join(dir, "routine-ends.json"), JSON.stringify({ version: 1, ends }));
+    return endsWarning(target, dir);
+  };
+  assert.match(says({ a: { phase: "on" }, b: { phase: "over" } }), /one routine has an end.*for ever/);
+  assert.match(says({ a: { phase: "on" }, b: { phase: "on" } }), /2 routines have an end/);
+  assert.equal(says({ b: { phase: "over" } }), "", "an ended one is off in T3 already");
+  assert.equal(says({ a: { phase: "on" } }, path.dirname(import.meta.dirname)), "", "a version that knows them");
   rmSync(dir, { recursive: true });
 });

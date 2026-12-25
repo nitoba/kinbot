@@ -121,7 +121,7 @@ import {
 } from "./migrate.mts";
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./uninstall.mts";
 import { memoryCommand, memoryDoctor } from "./memory-cli.mts";
-import { limitsIgnored, limitsWarning, pausesWarning, reserveLeft } from "./rollback-limits.mts";
+import { limitsIgnored, limitsWarning, pausesWarning, endsWarning, reserveLeft } from "./rollback-limits.mts";
 import { openAutoUpdateStore, skipInLegacyCopy } from "./auto-update-file.mts"; // a rollback skips the version it left (#144: in the keys' folder)
 import { describeLaunchd, launchdIfMac, loginNote } from "./service-status.mts"; // What launchd says about the service, on macOS
 import {
@@ -883,6 +883,8 @@ async function rollbackCommand(flags: Flags) {
     if (ignored.length) say(limitsWarning(path.basename(target), ignored));
     const paused = pausesWarning(target, appDirOf());
     if (paused) say(paused);
+    const endless = endsWarning(target, appDirOf());
+    if (endless) say(endless);
     const reserve = reserveLeft(target, appDirOf());
     if (reserve) say(reserve);
     // (#85) The gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that

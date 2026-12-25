@@ -12,6 +12,7 @@ import {
   emptyDraft,
   isDirty,
   rebase,
+  scheduleOf,
   type DraftErrors,
   type RoutineDraft,
 } from "../../lib/kinbot/routineDraft";
@@ -20,6 +21,10 @@ import { rovingKeys } from "../../lib/kinbot/roving";
 import { nextText, upperFirst, type RoutineView } from "../../lib/kinbot/routines";
 import { botCapKey, isCapPaused, routineCapKey } from "../../lib/kinbot/spend";
 import { setCapLimit, useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
+import type { EndingTask, RoutineEndView } from "../../../../shared/routine-end.mts";
+import { slotTimes } from "../../../../shared/routine-run-state.mts";
+import { endAsIs, loadRoutineEnds, runLastAgain, saveEnd, useRoutineEnds } from "../../lib/kinbot/routineEnds";
+import { RoutineEndBanner, RoutineEndBlock, RoutineEndDialog, type EndChoice } from "./RoutineEnd";
 import { loadRoutineModels, useRoutineModels } from "../../lib/kinbot/routineModels";
 import type { TriggerView } from "../../../../shared/routine-triggers.mts";
 import { cheaperModel, sameModel as sameChoice } from "../../../../shared/model.mts";
@@ -64,6 +69,8 @@ function useRoutineModel(task: ScheduledTask | null, bot: Bot | undefined): Mode
       ? (own?.modelSelection ?? task.modelSelection ?? null)
       : (task.modelSelection ?? null);
 }
+
+const isoOf = (at: number | undefined) => (at === undefined ? null : new Date(at).toISOString());
 
 export function RoutineEditor({
   view,
@@ -182,6 +189,11 @@ export function RoutineEditor({
   useEffect(() => {
     void loadRoutineModels(lastRunKey);
   }, [lastRunKey]);
+  // (section 54) When it ends is the gateway's, on a page of its own with its own Save; a new routine's is kept until it is created.
+  const savedEnd = useRoutineEnds((s) => (task && !deleted ? (s.ends[task.id] ?? null) : null));
+  const [newEnd, setNewEnd] = useState<EndChoice | null>(null);
+  const [ending, setEnding] = useState(false);
+  useEffect(() => void loadRoutineEnds(), []);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
 
@@ -235,6 +247,8 @@ export function RoutineEditor({
         base,
         now,
       });
+      if (!over && newEnd?.rule) await saveEnd(saved.id, newEnd.rule, newEnd.notify).catch(() => toast(t("end.error"))); // the routine is there without it
+      setNewEnd(null);
       setBase(draft);
       setShown({});
       const next =
@@ -286,6 +300,36 @@ export function RoutineEditor({
       await updateRoom(roomId, { members: [...room.members.map((member) => member.slug), bot.slug] });
       if (task) await checkTrigger(task.id);
     });
+
+  const drawnSchedule = scheduleOf(draft, now);
+  /** A new routine as T3 would have it, for the last date: the clock's first time after now. */
+  const planned: EndingTask = live ?? {
+    enabled: true,
+    schedule: drawnSchedule as EndingTask["schedule"],
+    nextRunAt:
+      drawnSchedule?.type === "fixed_time"
+        ? isoOf(slotTimes(drawnSchedule, zone, now, Infinity, 1)?.[0])
+        : drawnSchedule?.type === "interval"
+          ? isoOf(now + drawnSchedule.everyMs)
+          : null,
+  };
+  const end: RoutineEndView | null =
+    savedEnd ?? (newEnd?.rule ? { rule: newEnd.rule, notify: newEnd.notify, done: 0, phase: "on" } : null);
+  const repeats = !role && !deleted && (live ? live.schedule.type : draft.frequency) !== "once";
+  const act2 = (what: "more" | "one" | "never" | "again" | "finish") => {
+    if (!task || !savedEnd) return;
+    void act("pause", t("end.error"), async () => {
+      if (what === "again") await runLastAgain(task.id);
+      else if (what === "finish") await endAsIs(task.id);
+      else
+        await saveEnd(
+          task.id,
+          what === "never" ? null : what === "one" ? { type: "times", times: 1 } : savedEnd.rule,
+          savedEnd.notify,
+        );
+      toast(t("end.toast"));
+    });
+  };
 
   const place = live ? routineDestination(live, bot) : "chat";
   const where = {
@@ -455,7 +499,17 @@ export function RoutineEditor({
               <DeletedElsewhere onSaveNew={save} onDiscard={onClose} locked={locked} saving={pending === "save"} />
             ) : (
               view &&
-              !failure && (
+              !failure &&
+              (savedEnd && savedEnd.phase !== "on" ? (
+                <RoutineEndBanner
+                  end={savedEnd}
+                  title={view.title}
+                  event={view.task.schedule.type === "webhook"}
+                  locked={locked}
+                  onAct={act2}
+                  onChange={() => setEnding(true)}
+                />
+              ) : (
                 <StateBanner
                   view={view}
                   offline={offline}
@@ -467,7 +521,7 @@ export function RoutineEditor({
                   limit={limited}
                   role={own}
                 />
-              )
+              ))
             )}
             <RoutineSetup
               draft={draft}
@@ -513,6 +567,17 @@ export function RoutineEditor({
               }
               more={more}
               onMore={setMore}
+              end={
+                repeats ? (
+                  <RoutineEndBlock
+                    end={end}
+                    task={planned}
+                    zone={zone}
+                    disabled={locked}
+                    onOpen={() => setEnding(true)}
+                  />
+                ) : null
+              }
               check={
                 task &&
                 !deleted &&
@@ -596,6 +661,23 @@ export function RoutineEditor({
             </>
           )}
         </footer>
+      )}
+      {ending && (
+        <RoutineEndDialog
+          bot={bot}
+          title={task?.title ?? draft.title}
+          when={view?.when ?? ""}
+          end={end}
+          task={planned}
+          zone={zone}
+          now={now}
+          onSave={async (choice) => {
+            if (task && !deleted) await saveEnd(task.id, choice.rule, choice.notify);
+            else setNewEnd(choice);
+            toast(t("end.toast"));
+          }}
+          onClose={() => setEnding(false)}
+        />
       )}
     </section>
   );

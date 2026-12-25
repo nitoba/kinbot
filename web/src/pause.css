@@ -279,6 +279,125 @@
     background: color-mix(in srgb, var(--action) 14%, var(--surface-control));
     color: var(--fg);
   }
+  /* "When it ends": the number, the day, the last date. */
+  .kin-end-of {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  .kin-end-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 14px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px solid var(--edge);
+    background: var(--surface-raised);
+  }
+  .kin-pause-label + .kin-end-row {
+    margin-top: 0;
+  }
+  .kin-end-row > span:first-child {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  /* The switch stays beside its words. */
+  .kin-end-row:has(> .switch) {
+    flex-wrap: nowrap;
+  }
+  .kin-end-row > .kin-select {
+    flex: 1 1 150px;
+    height: 46px;
+  }
+  .kin-end-row b {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+  .kin-end-row small {
+    display: block;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--fg-muted);
+  }
+  .kin-end-row small[role="alert"] {
+    color: var(--danger-text);
+  }
+  .kin-end-stepper {
+    display: flex;
+    align-items: center;
+    border-radius: 13px;
+    background: var(--surface-control);
+  }
+  .kin-end-stepper button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .kin-end-stepper button:hover {
+    background: var(--surface-tile);
+  }
+  .kin-end-stepper button:disabled {
+    opacity: 0.4;
+  }
+  .kin-end-stepper input {
+    width: 48px;
+    height: 44px;
+    text-align: center;
+    font-size: 16px;
+    font-weight: 600;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-end-last {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    padding: 13px 16px;
+    border-radius: 14px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--fg);
+    background: color-mix(in srgb, var(--action) 14%, var(--surface-raised));
+  }
+  .kin-end-last > svg {
+    flex: none;
+    color: var(--action);
+  }
+  .kin-end-note {
+    margin-top: 14px;
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--fg-muted);
+  }
+  .kin-end-banner {
+    margin-top: 0;
+  }
+  .kin-end-mark {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--surface-tile);
+    color: var(--fg-muted);
+  }
+  .kin-end-mark[data-phase="over"] {
+    color: var(--success);
+    background: color-mix(in srgb, var(--success) 16%, var(--surface-tile));
+  }
+  .kin-end-mark[data-phase="failed"] {
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 16%, var(--surface-tile));
+  }
   .kin-pause-foot {
     display: flex;
     flex-direction: row-reverse;

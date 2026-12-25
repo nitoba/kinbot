@@ -7,6 +7,7 @@
 // A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
 import { PAUSE_ROUTE, PAUSES_ROUTE } from "./bot-pause-gate.mts";
+import { END_ROUTE, ENDS_ROUTE } from "./routine-end.mts";
 import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
 import { PRIVATE_CHAT_ROUTES } from "./private-chat-route-classes.mts";
 import { ROLE_ROUTES } from "./role-route-classes.mts";
@@ -330,6 +331,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/routine-authors/", unscoped("routines.manage")],
   ["/api/routine-checks", unscoped("routines.manage")],
   ["/api/routine-checks/", unscoped("routines.manage")],
+  [ENDS_ROUTE, unscoped("routines.manage")],
+  [END_ROUTE, unscoped("routines.manage")],
   ["/api/routine-triggers", unscoped("routines.manage")],
   ["/api/routine-triggers/", unscoped("routines.manage")],
   ["/api/routine-history", unscoped("routines.manage")],

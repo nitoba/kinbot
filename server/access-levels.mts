@@ -1025,12 +1025,17 @@ export function createSharedConnection<C>({
  * that stays down isn't hammered. The gateway connects to T3 lazily; this makes the first connection happen at
  * startup and a lost one come back even when nobody asks for T3, so the access levels are reapplied without a request.
  */
-export function createReconnector(connect: () => Promise<unknown>, retryMs = 5_000, maxRetryMs = 60_000) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
+export function createReconnector(
+  connect: () => Promise<unknown>,
+  retryMs = 5_000,
+  maxRetryMs = 60_000,
+  later: (job: () => void, ms: number) => void = (job, ms) => void setTimeout(job, ms).unref?.(),
+) {
+  let waiting = false;
   let running = false;
   let failures = 0;
   const attempt = () => {
-    timer = null;
+    waiting = false;
     running = true;
     connect().then(
       () => {
@@ -1045,9 +1050,9 @@ export function createReconnector(connect: () => Promise<unknown>, retryMs = 5_0
     );
   };
   function soon(delayMs = retryMs) {
-    if (timer || running) return;
-    timer = setTimeout(attempt, delayMs);
-    timer.unref?.();
+    if (waiting || running) return;
+    waiting = true;
+    later(attempt, delayMs);
   }
   return { soon };
 }

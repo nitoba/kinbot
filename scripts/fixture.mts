@@ -882,6 +882,10 @@ export async function createFixture({
         });
       });
     },
+    /** Ends the gateway, for a test that writes what it keeps. `restart` brings it back. */
+    async stop() {
+      await stopChild(child);
+    },
     async reset() {
       if (closed) throw new Error("Fixture already closed");
       await stopChild(child);

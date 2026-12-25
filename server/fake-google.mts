@@ -188,7 +188,7 @@ export function fakeGoogle() {
   const events = new Map<string, Json>();
   const mails = new Map<
     string,
-    { id: string; threadId: string; labelIds: string[]; subject: string; from: string; historyId?: string }
+    { id: string; threadId: string; labelIds: string[]; subject: string; from: string; to?: string; historyId?: string }
   >();
   const put = (id: string, event: Json) => {
     const kept = Object.fromEntries(
@@ -202,7 +202,7 @@ export function fakeGoogle() {
   /** What anybody changes, in the app or through it: only what is named, and a start or an end key by key. */
   const change = (id: string, body: Json) => {
     const old = events.get(id)!;
-    const next: Json = { ...old, ...stamp(), ...body };
+    const next: Json = { ...old, ...stamp(), ...body, ...(state.still ? { updated: old.updated } : {}) };
     for (const key of ["start", "end"]) if (body[key]) next[key] = { ...old[key], ...body[key] };
     return put(id, next);
   };
@@ -227,6 +227,7 @@ export function fakeGoogle() {
     const headers = [
       { name: "From", value: mail.from },
       { name: "Subject", value: mail.subject },
+      ...(mail.to ? [{ name: "To", value: mail.to }] : []),
     ];
     const { threadId, historyId = "0" } = mail;
     return { id, threadId, historyId, labelIds: [...mail.labelIds], payload: { headers } };
@@ -240,7 +241,7 @@ export function fakeGoogle() {
     omit: false,
     slow: 0 as number | ((id: string) => number),
     quota: Infinity,
-    /** A Gmail whose `historyId` doesn't move. */
+    /** A Gmail whose `historyId` doesn't move, and a calendar whose `updated` doesn't. */
     still: false,
   };
   /** Changes that don't show yet: what an event was, for as many reads as `slow` says. */
@@ -262,7 +263,8 @@ export function fakeGoogle() {
     if (name.endsWith("List")) return done({ items: [...events.values()].map((event) => structuredClone(event)) });
     if (name.endsWith("Insert")) {
       if (badTime(body)) return fails.app("POST /calendars/{calendarId}/events", 400, "Missing end time.");
-      const made = put(`ev${++serial}`, { id: `ev${serial}`, status: "confirmed", ...stamp(), ...body });
+      const own = body.id ?? `ev${++serial}`;
+      const made = put(own, { id: own, status: "confirmed", ...stamp(), ...body });
       if (!state.omit) return done(structuredClone(made));
       const { attendees: _attendees, ...rest } = made;
       return done(rest);
@@ -324,7 +326,7 @@ export function fakeGoogle() {
     addMail: (
       id: string,
       labelIds: string[],
-      more: Partial<{ subject: string; from: string; threadId: string }> = {},
+      more: Partial<{ subject: string; from: string; to: string; threadId: string }> = {},
     ) =>
       mails.set(id, {
         id,

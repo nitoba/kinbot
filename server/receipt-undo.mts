@@ -248,11 +248,15 @@ export function createReceiptUndo({
           { writes },
         );
       if (writes) {
-        const told = await go(calls);
-        for (const [index, { tool, ...input }] of calls.entries()) {
-          const one = told[index]!;
-          if (one.ok) keepLeft(key, leftBy({ app, tool, input }, { answer: one.value }, null));
-        }
+        const keep = ({ tool, ...input }: AppCall, sure: { answer: unknown } | null) =>
+          keepLeft(key, leftBy({ app, tool, input }, sure, null));
+        const told = await go(calls).catch((error) => {
+          for (const one of calls) keep(one, null); // it may have been made
+          throw error;
+        });
+        for (const [index, one] of told.entries())
+          if (one.ok === true) keep(calls[index]!, { answer: one.value });
+          else if (!one.refused) keep(calls[index]!, null);
         return told;
       }
       const read = async (some: readonly AppCall[]) => {
@@ -321,7 +325,10 @@ export function createReceiptUndo({
     keepLeft(key, leftBy(call, sure, was));
     return good;
   }
-  /** A program ran: Executor says which tools it called, or doesn't (null), and never on what. */
+  /**
+   * A program ran: Executor says which tools it called, never on what, or doesn't say (null). Then it may have been any of the apps
+   * connected there: only a bot with no limits runs one, and which app it calls may be made up as it goes.
+   */
   function sawProgram(slug: string, tools: readonly string[] | null) {
     for (const name of tools ?? [""]) {
       const found = programTool(name);

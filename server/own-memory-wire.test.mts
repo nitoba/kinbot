@@ -341,6 +341,19 @@ test("what a person confirmed or the owner wrote waits for a split that is on, a
   );
 });
 
+test("a look at who came in, as the owner puts the memory together, doesn't split it again", async () => {
+  const w = world();
+  w.state.readers = [ANA];
+  await w.wire.ensure("atlas");
+  assert.equal(w.own.phase("atlas"), "separate");
+  w.state.readers = [];
+  const joining = w.own.join("atlas");
+  while (w.own.phase("atlas") === "separate") await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(w.own.phase("atlas"), "joining");
+  await Promise.all([w.wire.look(), joining]);
+  assert.equal(w.own.phase("atlas"), null);
+});
+
 test("a line forgotten while it changes sides is forgotten where it ends up", async () => {
   const w = world();
   w.state.readers = [ANA];

@@ -1242,13 +1242,16 @@
 
 /* The conversation: a pane of conversations beside the column, as the owner's bot conversation is laid out. */
 .private-chat {
+  display: flex;
+  min-width: 0;
+  flex: 1;
   flex-direction: row;
+  background: var(--bg-chat, var(--bg));
 }
 .private-chat.private-solo {
   position: relative;
   align-items: center;
   justify-content: center;
-  background: var(--bg-chat, var(--bg));
 }
 .private-col {
   display: flex;

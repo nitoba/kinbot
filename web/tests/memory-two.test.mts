@@ -107,12 +107,14 @@ let root: any,
   fail: string,
   elsewhere: boolean,
   lost: boolean,
-  away: string[];
+  away: string[],
+  onlyHere: boolean;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
   fail = "";
   elsewhere = lost = false;
   away = [];
+  onlyHere = false;
   calls = [];
   lines = [
     line("a", "The accountant is Paulo.", "mine", { kind: "chat", label: "Contracts", threadId: "t-1" }),
@@ -131,7 +133,7 @@ beforeEach(() => {
     if (path.endsWith("/memory/review")) {
       const stats = { remembered: lines.length, writtenByYou: 0, pending: 0, lastAt: null };
       const settings = { mode: "auto", showInChat: true };
-      const more = { ...(split ? { split } : {}), ...(away.length ? { elsewhere: away } : {}) };
+      const more = { ...(split ? { split } : {}), ...(away.length ? { elsewhere: away } : {}), onlyHere };
       return json({ settings, entries: lines, stats, revision: calls.length + 1, ...more });
     }
     if (path.endsWith("/memory/entries")) {
@@ -279,6 +281,14 @@ test("a bot whose memory another computer keeps says so, and keeps the page it h
   await render();
   assert.match(words(), /Atlas's memory is kept separately on Air M5 ?Other people talk to Atlas there/);
   assert.ok(!host.querySelector(".mem2"));
+  assert.doesNotMatch(words(), /stays on this computer/);
+});
+
+test("put together again, the computer that had it in two says that it stays there", async () => {
+  split = null;
+  onlyHere = true;
+  await render();
+  assert.match(words(), /Atlas's memory stays on this computer ?It was separated here before/);
 });
 
 test("the split says what stayed common by what is on record", async () => {

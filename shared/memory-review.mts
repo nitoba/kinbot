@@ -192,6 +192,8 @@ export type MemoryReview = {
   split?: MemorySplit;
   /** Only to the server's owner: the linked computers that keep this bot's memory to themselves, by name. */
   elsewhere?: string[];
+  /** Only to the server's owner: nothing of this bot's memory goes to the linked computers or comes from them, though it is one again. */
+  onlyHere?: boolean;
 };
 
 export type MemoryReviewEvent = {

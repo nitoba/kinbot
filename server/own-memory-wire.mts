@@ -164,7 +164,9 @@ export function createOwnMemoryWire({
             slug,
             readers.map(({ name }) => name),
           );
-        } else await part(slug, []);
+        } else if (own.phase(slug) === "joining" && (await world.readers(slug))?.length === 0)
+          await own.finish(slug); // the owner is putting it together, and nobody came: it isn't to be split again after
+        else await part(slug, []);
       } catch (error) {
         log(`memory: ${slug}'s couldn't be put in two parts: ${(error as Error).message}`);
       }

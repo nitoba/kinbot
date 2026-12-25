@@ -124,6 +124,9 @@ export const PT_MEMORY_TWO: Record<keyof typeof EN_MEMORY_TWO, string> = {
   "memTwo.elsewhere": "A memória de {name} fica separada em {computers}",
   "memTwo.elsewhere.body":
     "Lá, outras pessoas falam com {name}. O que há neste computador continua como estava, e nada da memória nem das instruções passa mais de um para o outro.",
+  "memTwo.onlyHere": "A memória de {name} fica só neste computador",
+  "memTwo.onlyHere.body":
+    "Ela já foi separada aqui. Desde então, a memória e as instruções de {name} não vão para os seus outros computadores, e as de lá não vêm para cá. Cada um guarda as suas.",
   "memTwo.elsewhere.instructions": "As instruções de {name} ficam separadas em {computers}",
   "memTwo.elsewhere.instructions.body":
     "Lá, outras pessoas falam com {name}. O que você muda aqui vale só neste computador, e o que muda lá não chega aqui.",

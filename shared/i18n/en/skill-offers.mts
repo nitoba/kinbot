@@ -98,6 +98,7 @@ export const EN_OFFERS = {
   "offer.sheet.file": "See the file as it will be saved",
   "offer.sheet.changes": "What changes in “{name}”",
   "offer.sheet.noChanges": "Nothing changes.",
+  "offer.sheet.moved": "changed place",
   "offer.sheet.edit": "Edit the text",
   "offer.sheet.editDone": "Done editing",
   "offer.sheet.teach": "{count, plural, one {Teach {bot}} other {Teach # bots}}",

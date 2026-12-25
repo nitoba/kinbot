@@ -122,6 +122,9 @@ export const EN_MEMORY_TWO = {
   "memTwo.elsewhere": "{name}'s memory is kept separately on {computers}",
   "memTwo.elsewhere.body":
     "Other people talk to {name} there. What is on this computer stays as it was, and nothing of the memory or the instructions goes between them any more.",
+  "memTwo.onlyHere": "{name}'s memory stays on this computer",
+  "memTwo.onlyHere.body":
+    "It was separated here before. Since then, {name}'s memory and instructions don't go to your other computers, and theirs don't come here. Each one keeps its own.",
   "memTwo.elsewhere.instructions": "{name}'s instructions are kept separately on {computers}",
   "memTwo.elsewhere.instructions.body":
     "Other people talk to {name} there. What you change here is for this computer alone, and what changes there doesn't come here.",

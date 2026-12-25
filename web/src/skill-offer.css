@@ -312,7 +312,14 @@
   .kin-learn-diff li.is-remove {
     color: var(--danger-text);
   }
-  .kin-learn-diff :is(ins, del) {
+  .kin-learn-diff li.is-move {
+    color: var(--fg);
+  }
+  .kin-learn-diff small {
+    color: var(--fg-muted);
+    font-size: 12px;
+  }
+  .kin-learn-diff :is(ins, del, p) {
     min-width: 0;
     overflow-wrap: anywhere;
     text-decoration: none;

@@ -2,7 +2,6 @@
 // words, all of it to edit, what it can and can't do (it is only text: the gateway refuses anything else), and which bots learn it.
 // What is on the screen is what is saved: the page sends the very file it drew, and the gateway saves nothing else. For a skill the
 // bot already has, it shows what would change in it. A window on a computer, a whole page on a phone.
-import { clsx } from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   cleanSkillText,
@@ -28,6 +27,7 @@ import {
 import { fmt, t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { declineOffer, offerError, outsideList, previewOffer, teachOffer } from "../../lib/kinbot/skillOffers";
+import { lineChanges } from "../../lib/kinbot/lineChanges";
 import { useNarrow } from "../../lib/kinbot/useNarrow";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
@@ -58,15 +58,6 @@ function Words({
       onChange={(event) => onChange(event.target.value.replace(/\n/g, " "))}
     />
   );
-}
-
-/** The lines that go and the lines that come, for a skill of the bot's own it would improve. */
-function changesOf(before: string, after: string) {
-  const [old, next] = [before, after].map((text) => text.split("\n").filter((line) => line.trim()));
-  return [
-    ...old!.filter((line) => !next!.includes(line)).map((text) => ({ op: "remove", text })),
-    ...next!.filter((line) => !old!.includes(line)).map((text) => ({ op: "add", text })),
-  ];
 }
 
 export function SkillOfferSheet({
@@ -395,15 +386,24 @@ function Can({ icon, title, text }: { icon: ReactNode; title: string; text: stri
   );
 }
 
+const SIGN = { add: "+", remove: "−", move: "↕" } as const;
 function Changes({ before, after }: { before: string; after: string }) {
-  const lines = changesOf(before, after);
+  const lines = lineChanges(before, after);
   if (!lines.length) return <p className="kin-skill-quiet">{t("offer.sheet.noChanges")}</p>;
   return (
     <ol className="kin-learn-box kin-learn-diff">
       {lines.map((line, index) => (
-        <li key={index} className={clsx(line.op === "add" ? "is-add" : "is-remove")}>
-          <span aria-hidden="true">{line.op === "add" ? "+" : "−"}</span>
-          {line.op === "add" ? <ins>{line.text}</ins> : <del>{line.text}</del>}
+        <li key={index} className={`is-${line.op}`}>
+          <span aria-hidden="true">{SIGN[line.op]}</span>
+          {line.op === "add" ? (
+            <ins>{line.text}</ins>
+          ) : line.op === "remove" ? (
+            <del>{line.text}</del>
+          ) : (
+            <p>
+              {line.text} <small>{t("offer.sheet.moved")}</small>
+            </p>
+          )}
         </li>
       ))}
     </ol>

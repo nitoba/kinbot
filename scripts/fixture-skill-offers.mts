@@ -224,7 +224,7 @@ export async function seedSkillOffers(root: string, keysDir: string) {
   await put(
     "financas",
     "notas-fiscais",
-    '---\nname: notas-fiscais\ndescription: "Notas fiscais. Quando você pedir as notas do mês."\n---\n\n# Notas fiscais\n\nQuando você pedir as notas do mês.\n\n1. Emitir as notas.\n2. Guardar os PDFs.\n',
+    '---\nname: notas-fiscais\ndescription: "Notas fiscais. Quando você pedir as notas do mês."\n---\n\n# Notas fiscais\n\nQuando você pedir as notas do mês.\n\n1. Emitir as notas.\n2. Conferir o CNPJ de cada cliente.\n3. Guardar os PDFs.\n',
   );
   const learned = OFFERS[3]!;
   const file = skillFile("organizar-o-extrato", learned.text);

@@ -501,6 +501,11 @@ function MemoryViewFor({
                 {t("memTwo.elsewhere.body", { name: bot.name })}
               </StateCard>
             )}
+            {review.onlyHere && (
+              <StateCard icon={LaptopIcon} title={t("memTwo.onlyHere", { name: bot.name })}>
+                {t("memTwo.onlyHere.body", { name: bot.name })}
+              </StateCard>
+            )}
             <p className="text-[12.5px] leading-[18px] text-pretty text-muted">{t("memory.shown.one")}</p>
             {stale && (
               <div

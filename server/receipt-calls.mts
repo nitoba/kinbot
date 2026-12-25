@@ -81,28 +81,78 @@ export function inputOf(input: unknown): { account: string | null; path: Json; q
 
 // ---------- the answer ----------
 
-/** `paused`: it waits for a yes and hasn't run. `not-run`: refused before anything happened. */
+/**
+ * `paused`: it waits for an answer; `midway` when its own tool asked for something, so it had started. `not-run`: refused before
+ * anything happened.
+ */
 export type CallEnd =
   | { state: "done"; value: unknown }
   | { state: "error" }
   | { state: "not-run" }
-  | { state: "paused"; requestId: string }
+  | { state: "paused"; requestId: string; midway: boolean }
   | { state: "unanswered" };
 
-/** Error codes of JSON-RPC that mean the message itself was turned down. */
-const TURNED_DOWN = new Set([-32700, -32600, -32601, -32602]);
-/** Executor's own words for a call it never made. */
-export const NEVER_RAN = new Set(["UnknownTool", "InvalidToolInput", "ToolCallLimitExceeded"]);
+/** Error codes of JSON-RPC that mean the message itself was turned down. A server may say "invalid params" of its own, midway. */
+const TURNED_DOWN = new Set([-32700, -32600, -32601]);
+const BAD_PARAMS = -32602;
+const NEVER_RAN = new Set(["UnknownTool", "InvalidToolInput", "ToolCallLimitExceeded"]);
+/**
+ * Executor's own names for a call its tool never got, with the number each has (its `packages/sdk/src/contracts/tools.ts` and
+ * `packages/mcp/src/contracts/execute.ts`, b96e676f). A number by itself says nothing: an app's own errors come with one too.
+ */
+const REFUSED_FIRST = new Map([
+  ["InputInvalid", 422],
+  ["ToolBlocked", 403],
+  ["ToolApprovalRequired", 409],
+  ["ToolKindMismatch", 409],
+  ["AppAccountRequired", 409],
+  ["ToolNotRunYet", 503],
+]);
+/** What it says of one a person said no to, with no more than the name. */
+const SAID_NO = new Set(["ApprovalDenied", "ApprovalCancelled"]);
+
+const responseOf = (error: Json) => (object(error.response) ? error.response : {});
+/** Whether Executor surely never gave the call to its tool. */
+export function neverRan(error: Json): boolean {
+  if (NEVER_RAN.has(String(error.kind))) return true;
+  if (error.kind !== "ToolFailure") return false;
+  if (error.response === undefined) return SAID_NO.has(String(error.message));
+  const { code, status } = responseOf(error);
+  return REFUSED_FIRST.get(String(code)) === status;
+}
+
+/** Why a call was refused by Executor before its tool: what it was given (its schema), or a yes nobody gave. */
+export const refusedFor = (error: Json): "input" | "approval" | null =>
+  !neverRan(error)
+    ? null
+    : responseOf(error).code === "InputInvalid"
+      ? "input"
+      : SAID_NO.has(String(error.message))
+        ? "approval"
+        : null;
+/** Executor's own sentence for an app's API that answered: the request it made, and right after it the number. */
+const RESPONDED = /^The app's API call failed: (?:[A-Z]+ \S+|The API request) responded with HTTP (\d{3})(?!\d)/;
+/**
+ * The number an app's API answered with. Executor's own is always 502, and the app's is in its sentence, before the app's words, which
+ * are a stranger's and are never looked in. Null when it isn't there.
+ */
+export function appStatus(error: Json): number | null {
+  const { code, message } = responseOf(error);
+  const found = code === "ToolCallFailed" ? RESPONDED.exec(String(message)) : null;
+  return found ? Number(found[1]) : null;
+}
+/** It ran, and what it answered didn't fit. */
+export const tooLarge = (error: Json) => {
+  const { code, status } = responseOf(error);
+  return code === "ToolResultTooLarge" && status === 413;
+};
 
 function endOfOne(item: unknown): CallEnd {
   if (!object(item)) return { state: "unanswered" };
   if (item.ok === true) return { state: "done", value: item.value };
   const error = object(item.error) ? item.error : {};
-  const status = object(error.response) ? Number(error.response.status) : NaN;
-  // 408 is an app that gave up waiting: what it was doing may be done.
-  if (NEVER_RAN.has(String(error.kind)) || (status >= 400 && status < 500 && status !== 408))
-    return { state: "not-run" };
-  return { state: "error" };
+  if (neverRan(error)) return { state: "not-run" };
+  return tooLarge(error) ? { state: "done", value: null } : { state: "error" };
 }
 
 /** What Executor's result holds, wherever its client is told to look for it. */
@@ -123,14 +173,17 @@ export function resultBody(result: Json): Json | null {
 export function endsOfCalls(message: Json, count: number): CallEnd[] {
   const all = (end: CallEnd): CallEnd[] => Array.from({ length: count }, () => end);
   if (object(message.error))
-    return all({ state: TURNED_DOWN.has(Number(message.error.code)) ? "not-run" : "unanswered" });
+    return all({
+      state:
+        TURNED_DOWN.has(Number(message.error.code)) || message.error.code === BAD_PARAMS ? "not-run" : "unanswered",
+    });
   const result = object(message.result) ? message.result : {};
   if (result.isError === true) return all({ state: "error" });
   const body = resultBody(result);
   if (!body) return all({ state: "unanswered" });
   if (body.status === "capacity-exceeded") return all({ state: "not-run" });
   if ((body.status === "approval-required" || body.status === "input-required") && typeof body.requestId === "string")
-    return all({ state: "paused", requestId: body.requestId });
+    return all({ state: "paused", requestId: body.requestId, midway: body.status === "input-required" });
   const execution = object(body.execution) ? body.execution : null;
   if (body.status !== "completed" || !execution) return all({ state: "unanswered" });
   if (execution.ok !== true) {
@@ -143,7 +196,10 @@ export function endsOfCalls(message: Json, count: number): CallEnd[] {
 
 /** How a call to one of the owner's MCP servers ended. */
 export function endOfServerCall(message: Json): CallEnd {
-  if (object(message.error)) return { state: TURNED_DOWN.has(Number(message.error.code)) ? "not-run" : "unanswered" };
+  if (object(message.error)) {
+    const code = Number(message.error.code);
+    return { state: TURNED_DOWN.has(code) ? "not-run" : code === BAD_PARAMS ? "error" : "unanswered" };
+  }
   if (!object(message.result)) return { state: "unanswered" };
   return message.result.isError === true ? { state: "error" } : { state: "done", value: null };
 }

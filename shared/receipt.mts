@@ -46,7 +46,8 @@ export type ReceiptWay = "undo" | "ask" | "none";
 /**
  * Where an undo stands. `moved`: somebody changed the thing since, and nothing was undone. `gone`: the app says it was deleted since.
  * `missing`: it isn't in this account, which says nothing of what became of it. `wider`: it has guests now, or repeats, and undoing
- * would reach them. `failed`: nothing changed. `unknown`: Kinbot couldn't see whether it went back.
+ * would reach them. `failed`: nothing changed. `unknown`: Kinbot couldn't see whether it went back. `refused`: Executor doesn't take
+ * what Kinbot asks of this app, and `approve`: it wants more yeses than the press; nothing changed, and only asking the bot is left.
  */
 export type ReceiptUndo = {
   at: string;
@@ -54,7 +55,7 @@ export type ReceiptUndo = {
   by: string | null;
   mine: boolean;
 } & (
-  | { state: "doing" | "done" | "gone" | "missing" | "failed" | "unknown" }
+  | { state: "doing" | "done" | "gone" | "missing" | "failed" | "unknown" | "refused" | "approve" }
   | { state: "wider"; why: "guests" | "repeats" }
   | { state: "partial"; back: number; total: number; left: UndoLeft[]; again: boolean }
   | {
@@ -69,8 +70,12 @@ export type ReceiptUndo = {
     }
 );
 
-/** Why Undo can't be pressed now. `other-account`: the app is connected to another account than the change was made in. */
-export type UndoRefusal = "gone" | "late" | "signed-out" | "other-account" | "app-level" | "cant" | "unreachable";
+/**
+ * Why Undo can't be pressed now. `other-account`: the app is connected to another account than the change was made in.
+ * `account-level`: the bot's level doesn't let Kinbot see which account that is.
+ */
+export type UndoRefusal =
+  "gone" | "late" | "signed-out" | "other-account" | "account-level" | "app-level" | "cant" | "unreachable";
 
 export type ReceiptLine = {
   id: string;

@@ -7,18 +7,29 @@
 // - The reads before a change have a second in all; the call goes on with or without them.
 import type { UndoRefusal } from "../shared/receipt.mts";
 import { callHash } from "./call-approvals.mts";
-import { masked, NEVER_RAN, object, type Json, type SeenCall } from "./receipt-calls.mts";
+import {
+  appStatus,
+  masked,
+  neverRan,
+  object,
+  refusedFor,
+  tooLarge,
+  type Json,
+  type SeenCall,
+} from "./receipt-calls.mts";
 import type { ReceiptStore, StoredLine } from "./receipt-store.mts";
 import {
   needsBefore,
-  readBefore,
+  readsBefore,
   toolsBack,
   touches,
   undoIt,
   wayBack,
   whoseAccount,
+  type AppCall,
   type Before,
   type Called,
+  type Reads,
   type Run,
 } from "./receipt-ways.mts";
 import { executorSession, scrubber, type SendFileDeps } from "./executor-send-file.mts";
@@ -53,27 +64,35 @@ export type UndoDeps = {
 };
 type Session = ReturnType<typeof executorSession>;
 
-/** Google's own words for it, and its status: "Account not found" and the like say nothing of the thing. */
-const GONE = /\b(404|410)\b|\bNot Found\b|[Ee]ntity was not found|[Rr]esource has been deleted/;
-const SAID_NO = /\b(400|401|403|409|412|429)\b/;
-/** One call's answer. Only what the app itself says isn't there counts as gone. */
+/** The most calls Executor takes in one message. */
+const MAX_CALLS = 100;
+/** One call's answer. Only the number the app itself answered says a thing isn't there: "not found" is also said of other things. */
 function called(item: unknown): Called {
   if (object(item) && item.ok === true) return { ok: true, value: item.value };
   const error = object(item) && object(item.error) ? item.error : {};
-  const status = object(error.response) ? Number(error.response.status) : NaN;
-  const gone = Number.isFinite(status)
-    ? status === 404 || status === 410
-    : error.kind === "ToolFailure" && GONE.test(String(error.message));
-  // A no the app surely gave: it didn't do it. An app that gave up or broke may have.
-  const refused = Number.isFinite(status)
-    ? status >= 400 && status < 500 && status !== 408
-    : NEVER_RAN.has(String(error.kind)) || (error.kind === "ToolFailure" && SAID_NO.test(String(error.message)));
-  return { ok: false, gone, refused: gone || refused };
+  if (tooLarge(error)) return { ok: true, value: null };
+  const why = refusedFor(error);
+  if (neverRan(error)) return { ok: false, gone: false, refused: true, ...(why ? { why } : {}) };
+  const status = appStatus(error) ?? 0;
+  // A no the app surely gave: it didn't do it. An app that gave up (408) or broke may have.
+  return {
+    ok: false,
+    gone: status === 404 || status === 410,
+    refused: status >= 400 && status < 500 && status !== 408,
+  };
 }
+/** No place was free, at the gateway or at Executor: nothing was sent, and the session is as good as before. */
+const NO_PLACE: Called = { ok: false, gone: false, refused: true };
+type Sent = AppCall & { app: string; account: string | null };
+type How = { writes?: boolean; ahead?: AbortSignal | undefined };
 
 /** Whether a press does something: not once it is undone, nor while it is being. */
 const settled = ({ undo }: StoredLine) =>
   undo?.state === "done" || undo?.state === "gone" || (undo?.state === "partial" && !undo.again);
+
+/** Executor waits for an answer: a yes, or something the tool asks midway. */
+const isAsking = (answer: Json) =>
+  (answer.status === "approval-required" || answer.status === "input-required") && typeof answer.requestId === "string";
 
 export function createReceiptUndo({
   store,
@@ -113,42 +132,62 @@ export function createReceiptUndo({
     return open;
   }
 
-  /** The app's tools as this bot's Executor has them, for one account; `ahead`: reads before a call, given up when it says so. */
-  function runner(slug: string, app: string, account: string | null, ahead?: AbortSignal): Run {
-    const how = ahead ? { signal: ahead, lane: "ahead" as const } : {};
+  /** Makes the calls in one message, each to its app and account; `ahead`: reads before a call, given up when it says so. */
+  async function send(slug: string, calls: readonly Sent[], { writes = false, ahead }: How = {}): Promise<Called[]> {
+    const how = { write: writes };
     const scrub = scrubber("", "");
-    return async (calls, { writes = false } = {}) => {
-      const given = calls.map(({ tool, ...input }) => ({
-        path: `tools[${JSON.stringify(app)}].${tool}`,
-        input: { ...(account ? { accountId: account } : {}), input },
-      }));
-      let answer: Json;
-      try {
-        const used = await session(slug);
-        answer = await used.tool("call", { calls: given }, scrub, { write: writes, ...how });
-        // The app's own question before a change: the press answers it, once and for this call. A read isn't worth asking for.
-        if (answer.status === "approval-required" && typeof answer.requestId === "string")
-          answer = await used.tool(
-            "resume",
-            {
-              requestId: answer.requestId,
-              response: writes ? { action: "accept", content: {} } : { action: "decline" },
-            },
-            scrub,
-            { write: writes, ...how },
-          );
-      } catch (error) {
-        // It may be the session that is no good: the next one starts anew. Not when it was only given up.
-        if (!ahead?.aborted) drop(slug);
-        throw error;
+    const given = calls.map(({ app, account, tool, ...input }) => ({
+      path: `tools[${JSON.stringify(app)}].${tool}`,
+      input: { ...(account ? { accountId: account } : {}), input },
+    }));
+    // The app's own question before a change: the press answers it, once for each thing it changes. A read isn't worth asking for, and
+    // no other question is answered: it is turned down, never left open, for it would hold its place in Executor. That goes on also
+    // once nobody waits for what was read.
+    let yeses = writes ? calls.length : 0;
+    let turnedDown = false;
+    let answer: Json;
+    try {
+      const used = await session(slug);
+      answer = await used.tool("call", { calls: given }, scrub, {
+        ...how,
+        ...(ahead ? { signal: ahead, lane: "ahead" as const } : {}),
+      });
+      for (let left = calls.length * 2 + 4; isAsking(answer); left--) {
+        if (!left) throw new Error("Executor doesn't stop asking.");
+        const accept = answer.status === "approval-required" && yeses-- > 0;
+        turnedDown ||= !accept;
+        answer = await used.tool(
+          "resume",
+          { requestId: answer.requestId, response: accept ? { action: "accept", content: {} } : { action: "decline" } },
+          scrub,
+          how,
+        );
       }
-      const execution = object(answer.execution) ? answer.execution : {};
-      if (answer.status !== "completed" || execution.ok !== true || !Array.isArray(execution.value))
-        throw new Error("Executor didn't say how that went.");
-      const { value } = execution;
-      return calls.map((_, index) => called(value[index]));
-    };
+    } catch (error) {
+      if ((error as { status?: number }).status === 429) return calls.map(() => NO_PLACE);
+      // It may be the session that is no good: the next one starts anew. Not when it was only given up.
+      if (!ahead?.aborted) drop(slug);
+      throw error;
+    }
+    if (answer.status === "capacity-exceeded") return calls.map(() => NO_PLACE);
+    const execution = object(answer.execution) ? answer.execution : {};
+    if (answer.status !== "completed" || execution.ok !== true || !Array.isArray(execution.value))
+      throw new Error("Executor didn't say how that went.");
+    const { value } = execution;
+    return calls.map((_, index) => {
+      const one = called(value[index]);
+      return one.ok === false && turnedDown && writes && !one.gone ? { ...one, why: one.why ?? "approval" } : one;
+    });
   }
+  /** One app's tools as this bot's Executor has them, for one account. */
+  const runner =
+    (slug: string, app: string, account: string | null): Run =>
+    (calls, { writes = false } = {}) =>
+      send(
+        slug,
+        calls.map((one) => ({ ...one, app, account })),
+        { writes },
+      );
 
   const allReads = async (slug: string, app: string, tools: readonly string[]) =>
     (await Promise.all(tools.map((tool) => may(slug, app, tool)))).every((one) => one === "yes");
@@ -166,17 +205,23 @@ export function createReceiptUndo({
     return next;
   }
 
-  /** A hash of whose account the app is connected to; null when it has no way to say, undefined when it can't be had now. */
-  async function markOf(slug: string, app: string, account: string | null): Promise<string | null | undefined> {
+  /** A hash of whose account the app is connected to; null when it has no way to say, or why it can't be had now. */
+  async function markOf(
+    slug: string,
+    app: string,
+    account: string | null,
+  ): Promise<{ mark: string | null } | { why: UndoRefusal }> {
     const names = await toolsOf(slug, app).catch(() => null);
-    if (!names) return undefined;
+    if (!names) return { why: "unreachable" };
     const name = names.find((one) => whoseAccount(one));
-    if (!name) return null;
-    if ((await may(slug, app, name)) !== "yes") return undefined;
+    if (!name) return { mark: null };
+    const say = await may(slug, app, name);
+    if (say === "no" || say === "ask") return { why: "account-level" };
+    if (say !== "yes") return { why: say === "signed-out" ? "signed-out" : "unreachable" };
     const { call, of } = whoseAccount(name)!;
     const [found] = await runner(slug, app, account)([call]).catch(() => []);
     const who = found?.ok && object(found.value) ? of(found.value) : null;
-    return typeof who === "string" && who ? callHash(who.toLowerCase()) : undefined;
+    return typeof who === "string" && who ? { mark: callHash(who.toLowerCase()) } : { why: "unreachable" };
   }
 
   /** Whether each call of a message has what it needs read before it goes; within `beforeMs`, whatever happens. */
@@ -188,16 +233,47 @@ export function createReceiptUndo({
     const times = new Map<string, number>();
     for (const one of calls) for (const id of new Set(touches(one))) times.set(id, (times.get(id) ?? 0) + 1);
     const cut = new AbortController();
-    const reading = Promise.all(
-      wanted.map(async (call) => {
-        if (touches(call).some((id) => times.get(id)! > 1)) return;
-        if (!(await allReads(slug, call.app, toolsBack(call)!.reads))) return;
-        // One that can't be read is no reason to give up the others.
-        const read = await readBefore(call, runner(slug, call.app, accountOf(call), cut.signal)).catch(() => null);
-        // What comes once the call has gone may be from after it.
-        if (read && !cut.signal.aborted) found.set(call, read);
-      }),
-    );
+    const reading = (async () => {
+      const plans = await Promise.all(
+        wanted.map(async (call): Promise<(Reads & { call: SeenCall }) | null> => {
+          if (touches(call).some((id) => times.get(id)! > 1)) return null;
+          const reads = readsBefore(call);
+          return reads && (await allReads(slug, call.app, toolsBack(call)!.reads)) ? { ...reads, call } : null;
+        }),
+      );
+      // Read together: each message to Executor takes one of the few places there are, however many calls it has.
+      const groups: (Reads & { call: SeenCall })[][] = [];
+      let room = 0;
+      for (const plan of plans) {
+        if (!plan) continue;
+        if (plan.calls.length > room) {
+          groups.push([]);
+          room = MAX_CALLS;
+        }
+        groups.at(-1)!.push(plan);
+        room -= plan.calls.length;
+      }
+      await Promise.all(
+        groups.map(async (group) => {
+          const asked = group.flatMap(({ call, calls: its }) =>
+            its.map((one) => ({ ...one, app: call.app, account: accountOf(call) })),
+          );
+          const answers = await send(slug, asked, { ahead: cut.signal }).catch(() => null);
+          // What comes once the call has gone may be from after it.
+          if (!answers || cut.signal.aborted) return;
+          let from = 0;
+          for (const { call, calls: its, of } of group) {
+            const mine = answers.slice(from, (from += its.length));
+            try {
+              const read = of(mine);
+              if (read) found.set(call, read);
+            } catch {
+              // One that can't be read is no reason to give up the others.
+            }
+          }
+        }),
+      );
+    })();
     await withTimeout(reading, beforeMs, "what was there before wasn't read in time").catch((error: Error) =>
       log(`[receipts] ${slug}: ${error.message}`),
     );
@@ -221,8 +297,8 @@ export function createReceiptUndo({
     if (found.back.kind === "labels") found.back.mails = masked(found.back.mails, mask);
     else if (JSON.stringify(masked(found.back, mask)) !== JSON.stringify(found.back)) return;
     if (found.what) found.what = masked(found.what, mask);
-    const mark = await markOf(slug, call.app, accountOf(call));
-    if (mark) found.back.mark = mark;
+    const whose = await markOf(slug, call.app, accountOf(call));
+    if ("mark" in whose && whose.mark) found.back.mark = whose.mark;
     await store.change(slug, line.id, (one) => ({
       ...one,
       way: "undo",
@@ -256,8 +332,11 @@ export function createReceiptUndo({
   /** Whether the app is connected to another account now, or it can't be told; what was kept with no mark can't be compared. */
   async function otherAccount(slug: string, { app, back }: StoredLine): Promise<UndoRefusal | null> {
     if (!back?.mark) return null;
-    const mark = await markOf(slug, app.id, back.account);
-    return !mark ? "unreachable" : mark === back.mark ? null : "other-account";
+    const whose = await markOf(slug, app.id, back.account);
+    if ("why" in whose) return whose.why;
+    // It said whose it was once, and has no way to now.
+    if (!whose.mark) return "unreachable";
+    return whose.mark === back.mark ? null : "other-account";
   }
 
   async function press(
@@ -294,7 +373,13 @@ export function createReceiptUndo({
       });
       const ended = { ...(end.state === "moved" ? { ...end, now: masked(end.now, mask) } : end), ...stamp(by) };
       // It was done, whether or not the disk takes it: a restart then says it isn't known, and a press looks first.
-      return store.change(slug, id, (one) => ({ ...one, undo: ended })).catch(() => ({ ...line, undo: ended }));
+      const over = (one: StoredLine): StoredLine => {
+        if (end.state !== "refused" && end.state !== "approve") return { ...one, undo: ended };
+        // It would end the same way every time: what is left is to ask the bot.
+        const { back: _back, ...rest } = one;
+        return { ...rest, way: "ask", undo: ended };
+      };
+      return store.change(slug, id, over).catch(() => over(line));
     })();
     const ended = work.then((one) => (one && "refused" in one ? one.line : one));
     going.set(id, ended);

@@ -26,8 +26,12 @@ import {
 
 /** One call to a tool of the app, for the account the change was made with. */
 export type AppCall = { tool: string; path?: Json; query?: Json; body?: Json };
-/** `gone`: the app says there is no such thing in this account. `refused`: it surely didn't do it. */
-export type Called = { ok: true; value: unknown } | { ok: false; gone: boolean; refused: boolean };
+/**
+ * `gone`: the app says there is no such thing in this account. `refused`: it surely didn't do it. `why`: Executor doesn't take what it
+ * was given (`input`), or asked for more than the one yes there is (`approval`); neither goes better a second time.
+ */
+export type Called =
+  { ok: true; value: unknown } | { ok: false; gone: boolean; refused: boolean; why?: "input" | "approval" };
 /** Makes the calls together; throws when their answer can't be had. `writes`: they change something. */
 export type Run = (calls: readonly AppCall[], options?: { writes?: boolean }) => Promise<Called[]>;
 
@@ -78,6 +82,7 @@ export type UndoEnd =
   | { state: "missing" }
   | { state: "wider"; why: "guests" | "repeats" }
   | { state: "failed" }
+  | { state: "refused" | "approve" }
   | { state: "unknown" };
 
 /** Messages of one change that can be undone. */
@@ -142,20 +147,30 @@ const moment = (value: unknown) => {
   const at = Date.parse(said(value.dateTime));
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
 };
+/** What a field that isn't there says. Google leaves these out, and its tools take no `null`: it is how one is emptied again. */
+const EMPTY: Json = { summary: "", location: "", transparency: "opaque", visibility: "default" };
+const plain = (field: string, value: unknown) => value ?? EMPTY[field] ?? null;
 const sameField = (field: string, a: unknown, b: unknown) =>
-  field === "start" || field === "end" ? moment(a) === moment(b) : callHash(a ?? null) === callHash(b ?? null);
+  field === "start" || field === "end"
+    ? moment(a) === moment(b)
+    : callHash(plain(field, a)) === callHash(plain(field, b));
 const printOf = (event: Json) =>
   callHash(Object.fromEntries(Object.entries(event).filter(([key]) => !PASSING.has(key))));
 const hasGuests = (event: Json) =>
   event.attendeesOmitted === true ||
   (Array.isArray(event.attendees) && event.attendees.some((guest) => !object(guest) || guest.self !== true));
 const repeats = (event: Json) => event.recurrence !== undefined || event.recurringEventId !== undefined;
-/** A field as it is sent to be put back: one that wasn't there is taken away. */
-const sent = (field: string, value: unknown): unknown => {
-  if (field !== "start" && field !== "end") return value ?? null;
-  const { date = null, dateTime = null, timeZone = null } = object(value) ? value : {};
-  return { date, dateTime, timeZone };
-};
+/**
+ * A field as it is sent to be put back over what the bot left, with only what was there: nothing can be sent to take a key away. So a
+ * whole day doesn't become a time again, nor the other way round, nor does a colour that wasn't there: undefined for those.
+ */
+function sent(field: string, was: unknown, left: unknown): unknown {
+  if (field !== "start" && field !== "end") return plain(field, was) ?? undefined;
+  if (!object(was) || !object(left)) return undefined;
+  const keys = ["date", "dateTime", "timeZone"].filter((key) => typeof was[key] === "string");
+  const stays = Object.keys(left).some((key) => typeof left[key] === "string" && !keys.includes(key));
+  return stays || !keys.length ? undefined : Object.fromEntries(keys.map((key) => [key, was[key]]));
+}
 
 // ---------- mail ----------
 
@@ -181,15 +196,15 @@ const getMail = (tool: string, id: string): AppCall => ({
   query: METADATA,
 });
 /** The messages, null in the place of one that isn't in this account. Throws when one can't be told. */
-async function readMails(tool: string, ids: readonly string[], run: Run): Promise<(Mail | null)[]> {
-  if (!ids.length) return [];
-  return (await run(ids.map((id) => getMail(tool, id)))).map((one) => {
+const mailsOf = (answers: readonly Called[]) =>
+  answers.map((one): Mail | null => {
     if (one.ok === false && one.gone) return null;
     const mail = one.ok ? mailOf(one.value) : null;
     if (!mail) throw new Error("an e-mail couldn't be read");
     return mail;
   });
-}
+const readMails = async (tool: string, ids: readonly string[], run: Run) =>
+  ids.length ? mailsOf(await run(ids.map((id) => getMail(tool, id)))) : [];
 
 // ---------- before the change ----------
 
@@ -202,8 +217,9 @@ export function whoseAccount(tool: string): { call: AppCall; of: (answer: Json) 
   return null;
 }
 
-/** Reads what a call is about to change, or null when that can't be had whole. */
-export async function readBefore(call: SeenCall, run: Run): Promise<Before | null> {
+/** What is read of a thing before a call changes it, and what the answers make: null when it can't be had whole. */
+export type Reads = { calls: AppCall[]; of: (answers: readonly Called[]) => Before | null };
+export function readsBefore(call: SeenCall): Reads | null {
   const { path, body } = inputOf(call.input);
   if (READ_FIRST.has(calendarTool(call.tool) ?? "")) {
     if (typeof path.eventId !== "string") return null;
@@ -211,8 +227,7 @@ export async function readBefore(call: SeenCall, run: Run): Promise<Before | nul
       tool: sibling(call.tool, "calendarEvents", "Get"),
       path: { calendarId: path.calendarId ?? "primary", eventId: path.eventId },
     };
-    const [found] = await run([get]);
-    return found?.ok && object(found.value) ? { event: found.value } : null;
+    return { calls: [get], of: ([found]) => (found?.ok && object(found.value) ? { event: found.value } : null) };
   }
   const mail = gmailTool(call.tool);
   if (!mail || !LABELS.has(mail)) return null;
@@ -222,20 +237,30 @@ export async function readBefore(call: SeenCall, run: Run): Promise<Before | nul
       path: { userId: "me", id: path.id },
       query: METADATA,
     };
-    const [found] = await run([get]);
-    const messages =
-      found?.ok && object(found.value) && Array.isArray(found.value.messages) ? found.value.messages : [];
-    const mails = messages.flatMap((one) => mailOf(one) ?? []);
-    return mails.length && mails.length === messages.length && mails.length <= MAX_MAILS ? { mails } : null;
+    return {
+      calls: [get],
+      of([found]) {
+        const messages =
+          found?.ok && object(found.value) && Array.isArray(found.value.messages) ? found.value.messages : [];
+        const mails = messages.flatMap((one) => mailOf(one) ?? []);
+        return mails.length && mails.length === messages.length && mails.length <= MAX_MAILS ? { mails } : null;
+      },
+    };
   }
   const given = mail === "MessagesBatchModify" ? body.ids : [path.id];
   const ids = Array.isArray(given) ? [...new Set(given.filter((one) => typeof one === "string"))] : [];
   if (!ids.length || ids.length > MAX_MAILS) return null;
-  return { mails: (await readMails(call.tool, ids, run)).filter((one) => one !== null) };
+  // One that is gone for good is no reason to give up the others; one that can't be told is.
+  return {
+    calls: ids.map((id) => getMail(call.tool, id)),
+    of: (answers) => ({ mails: mailsOf(answers).filter((one) => one !== null) }),
+  };
 }
 
 // ---------- after it ----------
 
+/** Labels Gmail lets nobody put or take. */
+const FIXED = new Set(["SENT", "DRAFT", "CHAT"]);
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one) => typeof one === "string") : []);
 
 /** The way back of a change that was made, and what more is known of it; null when there is none. */
@@ -287,18 +312,20 @@ export async function wayBack(
       (key) => !PASSING.has(key) && its(key) && !sameField(key, old[key], value[key]),
     );
     if (!changed.length || !changed.every((key) => (FIELDS as readonly string[]).includes(key))) return null;
-    const pick = (from: Json) => Object.fromEntries(changed.map((key) => [key, sent(key, from[key])]));
+    const was = Object.fromEntries(changed.map((key) => [key, sent(key, old[key], value[key])]));
+    if (Object.values(was).includes(undefined)) return null;
+    const left = Object.fromEntries(changed.map((key) => [key, plain(key, value[key])]));
     return {
-      back: { kind: "event-changed", ...same, was: pick(old), left: pick(value) },
+      back: { kind: "event-changed", ...same, was, left },
       what: { kind: "event", did: "changed", ...eventOf(value), before: eventOf(old) },
     };
   }
   if (!before || !("mails" in before)) return null;
   const mail = gmailTool(call.tool)!;
-  // Only what this call may have changed: a label somebody else moved meanwhile isn't the bot's.
-  const its = mail.endsWith("rash")
-    ? ["TRASH", "INBOX", "SPAM"]
-    : [...list(body.addLabelIds), ...list(body.removeLabelIds)];
+  const asked = [...list(body.addLabelIds), ...list(body.removeLabelIds)];
+  // Gmail moves others by itself for what goes to the trash or to spam, or comes from there: all are compared. Elsewhere only what
+  // was asked: a label somebody else moved meanwhile isn't the bot's.
+  const all = mail.endsWith("rash") || asked.some((label) => label === "TRASH" || label === "SPAM");
   const now = await readMails(
     call.tool,
     before.mails.map(({ id }) => id),
@@ -307,6 +334,7 @@ export async function wayBack(
   const mails = before.mails.flatMap(({ labels, ...one }, index): LabelMail[] => {
     const after = now[index]?.labels;
     if (!after) return [];
+    const its = [...new Set(all ? [...labels, ...after] : asked)].filter((label) => !FIXED.has(label));
     const added = its.filter((label) => after.includes(label) && !labels.includes(label));
     const removed = its.filter((label) => labels.includes(label) && !after.includes(label));
     return added.length || removed.length ? [{ ...one, added, removed }] : [];
@@ -351,13 +379,23 @@ function isBack(back: EventBack, event: Json): boolean {
   return back.kind === "event-gone" || Object.entries(back.was).every(([key, was]) => sameField(key, event[key], was));
 }
 
-/** Makes the changes and says what the app told of them: all taken, some surely refused, or nothing sure. */
-async function change(run: Run, calls: readonly AppCall[]): Promise<"taken" | "refused" | "unsure"> {
+/** What the app told of the changes: all taken, some surely not made (and for good, when `why`), or nothing sure. */
+type Told = { all: "taken" | "refused" | "unsure"; why?: "input" | "approval" };
+async function change(run: Run, calls: readonly AppCall[]): Promise<Told> {
   const told = await run(calls, { writes: true }).catch(() => null);
-  if (!told) return "unsure";
-  if (told.every((one) => one.ok)) return "taken";
-  return told.every((one) => one.ok === true || one.refused) ? "refused" : "unsure";
+  if (!told) return { all: "unsure" };
+  const not = told.flatMap((one) => (one.ok === true ? [] : [one]));
+  if (!not.length) return { all: "taken" };
+  const why = not.find((one) => one.why)?.why;
+  return { all: not.every((one) => one.refused) ? "refused" : "unsure", ...(why ? { why } : {}) };
 }
+/** What is said when nothing went back: whether to try again is any use, or it isn't known. */
+const notBack = ({ all, why }: Told): UndoEnd =>
+  why === "input"
+    ? { state: "refused" }
+    : why === "approval"
+      ? { state: "approve" }
+      : { state: all === "refused" ? "failed" : "unknown" };
 
 async function undoEvent(back: EventBack, run: Run, seen: string | null): Promise<UndoEnd> {
   const event = await readEvent(back, run);
@@ -395,9 +433,9 @@ async function undoEvent(back: EventBack, run: Run, seen: string | null): Promis
   const after = await readEvent(back, run);
   if (after && isBack(back, after)) return { state: "done" };
   // It was there a moment ago, and the app took the deletion.
-  if (after === null && back.kind === "event-made" && told === "taken") return { state: "done" };
+  if (after === null && back.kind === "event-made" && told.all === "taken") return { state: "done" };
   // Not back yet isn't "nothing changed", unless the app surely said no.
-  return after && told === "refused" ? { state: "failed" } : { state: "unknown" };
+  return after ? notBack(told) : { state: "unknown" };
 }
 
 type Standing = "left" | "back" | "changed" | "deleted" | "missing";
@@ -437,7 +475,7 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
       ? [{ tool: sibling(tool, "gmailUsers", "MessagesBatchModify"), path: { userId: "me" }, body: { ids, ...body } }]
       : ids.map((id) => ({ tool: sibling(tool, "gmailUsers", "MessagesModify"), path: { userId: "me", id }, body })),
   );
-  const told = changes.length ? await change(run, changes) : "taken";
+  const told: Told = changes.length ? await change(run, changes) : { all: "taken" };
   const after = changes.length ? await read() : now;
   if (!after) return { state: "unknown" };
   const last = mails.map((mail, index) => (first[index] === "changed" ? "changed" : standing(mail, after[index]!)));
@@ -445,8 +483,8 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
   if (done === mails.length) return { state: "done" };
   if (last.every((one) => one === "missing")) return { state: "missing" };
   // Still as the bot left them: only a no of the app's says they won't go back in a moment.
-  if (last.includes("left") && told !== "refused") return { state: "unknown" };
-  if (last.every((one) => one === "left")) return { state: "failed" };
+  if (last.includes("left") && told.all !== "refused" && !told.why) return { state: "unknown" };
+  if (last.every((one) => one === "left")) return notBack(told);
   return {
     state: "partial",
     back: done,
@@ -462,7 +500,7 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
             },
           ],
     ),
-    again: last.includes("left") || last.includes("missing"),
+    again: !told.why && (last.includes("left") || last.includes("missing")),
   };
 }
 

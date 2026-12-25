@@ -17,8 +17,9 @@ export type StoredLine = {
   tool: string;
   toolTitle: string;
   what: ReceiptWhat;
-  /** `paused`: Executor waits for a yes to it, so it hasn't run. */
+  /** `paused`: Executor waits for a yes to it, so it hasn't run, unless it is `midway`: its tool had started, and asked something. */
   outcome: ReceiptOutcome | "paused";
+  midway?: true;
   /** What Executor calls the thing it paused. */
   requestId?: string;
   /** Which of the calls paused together this is, and how many they are: their answer comes for all. */

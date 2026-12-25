@@ -7,17 +7,19 @@ import { test } from "node:test";
 import type { CallPlace } from "./call-approvals.mts";
 import { createReceiptRoutes, lineView, type Onlooker } from "./receipt-routes.mts";
 import { createReceiptStore, RECEIPT_LIMITS, type ReceiptStore, type StoredLine } from "./receipt-store.mts";
+import { fails } from "./fake-google.mts";
 import { words } from "./receipt-calls.mts";
 import { PLACE, setup } from "./receipts-testkit.mts";
 
 const INSERT = "agenda.api.events.calendarEventsInsert";
-const EVENT = { summary: "Consulta com a dentista", start: { dateTime: "2026-01-08T14:00:00-03:00" } };
+const EVENT = {
+  summary: "Consulta com a dentista",
+  start: { dateTime: "2026-01-08T14:00:00-03:00" },
+  end: { dateTime: "2026-01-08T15:00:00-03:00" },
+};
 const insert = { path: { calendarId: "primary" }, body: EVENT };
 const paused = (requestId: string) => ({ structuredContent: { status: "approval-required", requestId } });
 
-const failing = (error: object) => () => ({
-  structuredContent: { status: "completed", execution: { ok: true, value: { ok: false, error } } },
-});
 const change = (id: string) => ({
   path: "tools.agenda.api.events.calendarEventsPatch",
   input: { path: { calendarId: "primary", eventId: id }, body: { summary: "X" } },
@@ -103,7 +105,7 @@ test("what a person approved isn't in it, and what went with it unasked is", asy
     { path: "tools.agenda.api.events.calendarEventsInsert", input: insert },
     {
       path: "tools.gmail.api.users.gmailUsersMessagesModify",
-      input: { path: { id: "m1" }, body: { addLabelIds: ["X"] } },
+      input: { path: { userId: "me", id: "m1" }, body: { addLabelIds: ["X"] } },
     },
   ];
   await Promise.all([tool("call", { calls }), yes()]);
@@ -147,17 +149,62 @@ test("a call whose answer never came says so, and one that never left isn't ther
   assert.equal((await settled()).length, 2);
 });
 
-test("an error is told apart: refused before it ran leaves nothing, anything else may have changed something", async (t) => {
-  const { call, executor, lines, settled } = await setup(t);
-  executor.state.on = failing({ kind: "UnknownTool", message: "no" });
+const answering = (item: object) => () => ({
+  structuredContent: { status: "completed", execution: { ok: true, value: item, toolCalls: [] } },
+});
+
+test("a line goes only when it is sure that nothing ran; a number alone, or the app's words, never say so", async (t) => {
+  const { call, executor, settled } = await setup(t);
+  const ends = async (...items: object[]) => {
+    const before = (await settled()).filter((one) => one.what.kind !== "sheet").length;
+    for (const item of items) {
+      executor.state.on = answering(item);
+      await call(INSERT, insert);
+    }
+    executor.state.on = null;
+    return (await settled())
+      .filter((one) => one.what.kind !== "sheet")
+      .slice(before)
+      .map((one) => one.outcome);
+  };
+  assert.deepEqual(
+    await ends(
+      { ok: false, error: { kind: "UnknownTool", message: "No tool" } },
+      fails.input(["input.body.start.date: Expected string"]),
+      fails.notYet(),
+      fails.denied(),
+    ),
+    [],
+  );
+  const insertion = "POST /calendars/{calendarId}/events";
+  assert.deepEqual(
+    await ends(
+      fails.app(insertion, 403, "Forbidden"),
+      fails.app(insertion, 500, "Backend Error"),
+      fails.silent(insertion),
+      fails.thrown("InputInvalid (HTTP 422): Input failed validation"),
+      // A number with a name nobody knows: it may have come from the app, midway.
+      { ok: false, error: { kind: "ToolFailure", message: "no", response: { code: "QuotaExceeded", status: 403 } } },
+      { ok: false, error: { kind: "ToolFailure", message: "no", response: { code: "InputInvalid", status: 500 } } },
+    ),
+    ["error", "error", "error", "error", "error", "error"],
+  );
+  assert.deepEqual(await ends(fails.tooLarge()), ["done"], "it ran: only its answer didn't fit");
+});
+
+test("a message nobody had a place for never ran; one Executor's door turned down by its size may have", async (t) => {
+  const { call, executor, settled } = await setup(t);
+  executor.state.room = 0;
   await call(INSERT, insert);
-  executor.state.on = failing({ kind: "ToolFailure", message: "no", response: { status: 403 } });
-  await call(INSERT, insert);
+  executor.state.room = 64;
+  assert.deepEqual(await settled(), []);
+  executor.state.on = () => 413;
+  await call(INSERT, insert).catch(() => {});
   executor.state.on = null;
-  assert.equal((await settled()).length, 0);
-  executor.state.on = failing({ kind: "ToolFailure", message: "the app broke", response: { status: 500 } });
-  await call(INSERT, insert);
-  await lines((all) => all.some((one) => one.what.kind === "event" && one.outcome === "error"));
+  assert.deepEqual(
+    (await settled()).filter((one) => one.what.kind !== "sheet").map((one) => one.outcome),
+    ["unanswered"],
+  );
 });
 
 test("a program is a program; only when Executor itself lists nothing but reads is it left out", async (t) => {
@@ -212,6 +259,29 @@ test("what Executor paused isn't done until it is answered; a no leaves nothing"
   await tool("call", { calls: [two, two] });
   const three = await lines((all) => all.length === 3 && all[2]!.outcome === "paused");
   assert.equal(shown(three[2]!)!.outcome, "waiting", "it waits for a yes: its answer isn't lost");
+});
+
+test("a tool that asks something midway stays in sight, whatever it is answered", async (t) => {
+  const { call, tool, executor, lines } = await setup(t);
+  executor.state.asks = () => ["input"];
+  await call(INSERT, insert);
+  const [waits] = await lines(([one]) => one?.outcome === "paused");
+  assert.equal(shown(waits!)!.outcome, "waiting", "it had started: part of it may be done");
+  const [first] = [...executor.waiting.keys()];
+  await tool("resume", { requestId: first, response: { action: "cancel" } });
+  const [after] = await lines(([one]) => one?.outcome !== "paused" && one?.outcome !== "sent");
+  assert.equal(shown(after!)!.outcome, "error");
+  // A yes first, and the question after it.
+  executor.state.asks = () => ["approval", "input"];
+  await call(INSERT, insert);
+  const [, second] = await lines((all) => all[1]?.outcome === "paused");
+  assert.equal(shown(second!), null);
+  await tool("resume", { requestId: second!.requestId, response: { action: "accept" } });
+  await lines((all) => all[1]?.outcome === "paused" && all[1].requestId !== second!.requestId);
+  const [, third] = (await lines(() => true)) as [StoredLine, StoredLine];
+  assert.equal(shown(third)!.outcome, "waiting");
+  await tool("resume", { requestId: third.requestId, response: { action: "accept" } });
+  await lines((all) => all[1]?.outcome === "done");
 });
 
 test("an id written on two messages answers for neither: both lines stay, with no answer", async (t) => {
@@ -301,7 +371,8 @@ test("Kinbot stopping mid-call leaves the line, saying its answer isn't known", 
   const { dir } = await setup(t);
   const folder = path.join(dir, "receipts");
   await createReceiptStore({ dir: folder }).add("atlas", [stored({ outcome: "sent" })]);
-  assert.equal((await fs.stat(path.join(folder, "atlas.json"))).mode & 0o077, 0);
+  // Windows keeps no such thing: there the folder is the person's own.
+  if (process.platform !== "win32") assert.equal((await fs.stat(path.join(folder, "atlas.json"))).mode & 0o077, 0);
   const { lines } = await createReceiptStore({ dir: folder }).read("atlas");
   assert.equal(lines[0]!.outcome, "unanswered");
 });
@@ -380,6 +451,25 @@ test("a person sees only what was surely done in a room they read, without its v
     chat.lines.map((one: any) => one.id),
     ["own"],
   );
+});
+
+test("when each thing was done in a private chat can't be found by asking again and again: they are counted by whole days", async (t) => {
+  const { dir } = await setup(t);
+  const store = createReceiptStore({ dir: path.join(dir, "receipts") });
+  const today = new Date();
+  const at = (days: number, hours: number) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() - days, hours, 30).toISOString();
+  const from = [{ threadId: "p", rooms: [], privateChat: true }];
+  await store.add("atlas", [
+    stored({ id: "before", at: at(2, 9), from }),
+    stored({ id: "morning", at: at(1, 9), from }),
+    stored({ id: "evening", at: at(1, 21), from }),
+  ]);
+  const count = async (since: string) =>
+    (await ask(store, OWNER, `bot=atlas&since=${encodeURIComponent(since)}`)).elsewhere[0]?.count ?? 0;
+  const same = await Promise.all([at(1, 0), at(1, 9), at(1, 12), at(1, 22)].map(count));
+  assert.deepEqual(same, [2, 2, 2, 2], "the same through the whole day");
+  assert.deepEqual(await Promise.all([at(2, 23), at(0, 0)].map(count)), [3, 0]);
 });
 
 const second = (index: number) => new Date(1_000 * index + START).toISOString();

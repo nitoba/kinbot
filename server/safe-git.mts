@@ -71,12 +71,14 @@ const ZERO = (length: number) => "0".repeat(length);
 
 export class UnsafeRepository extends Error {}
 
+/** This process's environment with no `GIT_*` variable: one of them can name another repository, or a program for git to run. */
+export const withoutGitVariables = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")));
+
 function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) if (!key.startsWith("GIT_")) env[key] = value;
   const gitDir = path.join(dir, ".git");
   return {
-    ...env,
+    ...withoutGitVariables(),
     GIT_DIR: gitDir,
     GIT_COMMON_DIR: gitDir,
     GIT_OBJECT_DIRECTORY: path.join(gitDir, "objects"),
@@ -159,11 +161,14 @@ export async function plainRepository(dir: string, maxEntries = MAX_GIT_ENTRIES)
   };
   await walk(gitDir);
   // Anywhere, not just at a line's start: git reads `[core][include]` as two headers. A false match only refuses.
-  const config = await readInside(gitDir, "config");
-  if (config && (config.kind !== "file" || config.bytes.length > MAX_CONFIG_BYTES))
-    throw new UnsafeRepository(`${gitDir}/config isn't a small plain file`);
-  if (config && /\[[ \t]*include(if)?\b/i.test(config.bytes.toString("utf8")))
-    throw new UnsafeRepository(`${gitDir}/config includes another file`);
+  // `config.worktree` is read beside it when the config says so (`extensions.worktreeConfig`).
+  for (const name of ["config", "config.worktree"]) {
+    const config = await readInside(gitDir, name);
+    if (config && (config.kind !== "file" || config.bytes.length > MAX_CONFIG_BYTES))
+      throw new UnsafeRepository(`${gitDir}/${name} isn't a small plain file`);
+    if (config && /\[[ \t]*include(if)?\b/i.test(config.bytes.toString("utf8")))
+      throw new UnsafeRepository(`${gitDir}/${name} includes another file`);
+  }
   return true;
 }
 

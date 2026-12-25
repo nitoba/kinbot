@@ -24,6 +24,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { commitBotState, commitFiles, ensureBotGitRepo, isGitRepo } from "./bot-git.mts";
 import { runGit } from "./adopted-bots.mts";
+import { repairWorktrees } from "./import-model.mts";
 import { MAX_FILE_BYTES, plainRepository, safeGit, UnsafeRepository } from "./safe-git.mts";
 
 function plainGit(cwd: string, ...args: string[]) {
@@ -319,6 +320,50 @@ test("a config that includes another file is refused before git reads it", async
     await assert.rejects(commitBotState(bot, "m"), /includes another file/, include);
     assert.ok(Date.now() - started < 5000, "refused at once, not after git's timeout");
   }
+});
+
+test("(#279) the config of the worktree is held to the same", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const file = path.join(bot, ".git", "config.worktree");
+  writeFileSync(file, "[core]\n\tsparseCheckout = true\n");
+  assert.equal(await plainRepository(bot), true);
+  writeFileSync(file, `[include]\n\tpath = ${root}/other\n`);
+  await assert.rejects(plainRepository(bot), /config\.worktree includes another file/);
+});
+
+test("(#279) the import looks at a bot's repository before it repairs its worktrees, and never says to run git there", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const tree = path.join(root, "tree");
+  plainGit(bot, "worktree", "add", "-q", tree);
+  const said: string[] = [];
+  const old = "gitdir: /old/bot/.git/worktrees/tree\n"; // as a move leaves it
+  const link = path.join(tree, ".git");
+  writeFileSync(link, old);
+  await repairWorktrees(root, (line) => said.push(line));
+  assert.equal(said.join("\n"), "");
+  assert.notEqual(readFileSync(link, "utf8"), old, "one that is plain is repaired");
+  writeFileSync(link, old);
+  writeFileSync(path.join(bot, ".git", "commondir"), `${root}/owner\n`);
+  await repairWorktrees(root, (line) => said.push(line));
+  assert.match(said.join("\n"), /^Left the git worktrees of bot as they were: .*commondir/);
+  assert.equal(readFileSync(link, "utf8"), old);
+});
+
+test("(#279) git in a project a bot was made from takes nothing from the GIT_ variables of this process", async (t) => {
+  const { bot, root } = hostileRepo(t);
+  const before = { ...process.env };
+  t.after(() => {
+    for (const name of ["GIT_DIR", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"])
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+  });
+  Object.assign(process.env, {
+    GIT_DIR: `${root}/nowhere`,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "user.name",
+    GIT_CONFIG_VALUE_0: "from-outside",
+  });
+  assert.doesNotMatch(await runGit(bot, ["config", "--list"]), /from-outside/);
 });
 
 /** (#279) A repository with one commit whose folder `d` is missing from its objects, and a remote whose program leaves a mark. */

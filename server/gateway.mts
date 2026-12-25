@@ -4376,7 +4376,7 @@ async function adoptProject(input: AdoptRequest) {
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
       // (#89) The same refusal a project on this machine gets, and (#280) one by the path alone: its disk can't be looked at from here.
-      refuse: async (dir) => (looksLikeHome(dir) ? tr("adoptUi.homeFolder") : adoptionRefusal(dir)),
+      refuse: async (dir) => (looksLikeHome(dir) ? tr("adoptUi.homeFolderAway") : adoptionRefusal(dir)),
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
@@ -4548,9 +4548,16 @@ function filesAbove() {
 }
 /** (#280) The bots here whose folder is the home folder or holds it, from before that was refused. Health says it; they keep working. */
 async function homeBots() {
-  const bots = await listBots().catch(() => []);
-  const held = await Promise.all(bots.map((bot) => holdsHome(bot.workspaceRoot)));
-  return bots.filter((_, index) => held[index]).map(({ name, workspaceRoot }) => ({ name, folder: workspaceRoot }));
+  const [bots, projects] = await Promise.all([listBots().catch(() => []), t3Projects(3_000).catch(() => [])]);
+  const found = await Promise.all(
+    bots.map(async ({ name, workspaceRoot, projectId }) => {
+      // T3 can give the project another folder later, and the bot's conversations start in that one.
+      const now = projects.find((project) => project.id === projectId)?.workspaceRoot;
+      for (const folder of [workspaceRoot, now]) if (folder && (await holdsHome(folder))) return { name, folder };
+      return null;
+    }),
+  );
+  return found.filter((bot) => bot !== null);
 }
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {

@@ -6,6 +6,8 @@ import type { T3HandoffOption, T3HandoffState } from "./t3-adapter.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
 import { commitBotState } from "./bot-git.mts";
 import { recordMovePlacement } from "./bot-placement.mts";
+import { holdsHome, looksLikeHome } from "./home-folder.mts";
+import { tr } from "./owner-language.mts";
 
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
@@ -58,6 +60,18 @@ export function createHandoffService({
     const localId = await localEnvironmentId().catch(() => null);
     const sourceEnv = input.sourceEnvironmentId || (bot?.activeEnvironmentId ?? bot?.environmentId) || "local";
     const isSourceLocal = sourceEnv === "local" || (Boolean(localId) && sourceEnv === localId);
+    // (#280) The bot goes with its main conversation, so its new folder is checked. T3 may not say which one that is (an older one, or
+    // a project it is yet to make): nothing is known to be wrong then, and the move goes on.
+    if (bot && input.threadId === bot.mainThreadId) {
+      const known = await options({ environmentId: sourceEnv, threadId: input.threadId }).catch(() => null);
+      const projects = known?.options.find((option) => option.environmentId === input.targetEnvironmentId)?.projects;
+      const folder = projects?.find((project) =>
+        input.projectId ? project.id === input.projectId : project.matching,
+      )?.workspaceRoot;
+      const here = input.targetEnvironmentId === "local" || input.targetEnvironmentId === localId;
+      if (folder && (here ? await holdsHome(folder) : looksLikeHome(folder)))
+        throw failure(tr(here ? "adoptUi.homeFolder" : "adoptUi.homeFolderAway"), 409);
+    }
     // Ensure non-adopted local Bot workspaces are clean Git repos with >=1 commit so T3's HandoffGit succeeds.
     if (bot && !bot.adopted && isSourceLocal && bot.workspaceRoot) {
       await commitLocalBot(

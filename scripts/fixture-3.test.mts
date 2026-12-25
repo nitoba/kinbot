@@ -1209,6 +1209,17 @@ test("a bot that already works in the home folder keeps working, and Health says
     ((await fixture.request("/api/health/report?fresh=1")).body.checks as Json[]).find(({ id }) => id === "home-bots");
   try {
     assert.equal(await homeRow(), undefined);
+    // T3 gave a bot's project the home folder: its conversations start there, whatever folder it is registered in.
+    const { projects } = (await fixture.request("/t3/api/projects")).body as { projects: Json[] };
+    const alpha = projects.find(({ workspaceRoot }) => workspaceRoot === path.join(fixture.root, "bots", "alpha"))!;
+    const moveTo = (workspaceRoot: string) =>
+      fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/project-folder`, {
+        method: "POST",
+        body: JSON.stringify({ id: alpha.id, workspaceRoot }),
+      });
+    assert.equal((await moveTo(home)).status, 200);
+    assert.match(String(((await homeRow())?.guide as string[])[0]), new RegExp(`: ${home}$`));
+    await moveTo(alpha.workspaceRoot as string);
     await mkdir(path.join(home, ".bot", "memory"), { recursive: true });
     await writeFile(path.join(home, ".bot", "bot.json"), JSON.stringify({ name: "Vega", createdAt: "2026-12-01" }));
     await writeFile(path.join(home, ".bot", "memory", "MEMORY.md"), "# Vega memory\n");

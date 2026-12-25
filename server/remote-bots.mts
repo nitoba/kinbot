@@ -327,7 +327,7 @@ export async function createRemoteBotOnEnvironment({
   if (machines) hostMachine(machines, targetEnvironmentId);
   if (!workspaceRoot || (!workspaceRoot.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(workspaceRoot)))
     throw failure("The Bot's folder must be an absolute path on that machine.", 400);
-  if (looksLikeHome(workspaceRoot)) throw failure(tr("adoptUi.homeFolder"), 409); // (#280)
+  if (looksLikeHome(workspaceRoot)) throw failure(tr("adoptUi.homeFolderAway"), 409); // (#280)
   const name = bot.name?.trim();
   if (!name) throw failure("Name the Bot.", 400);
   const model = modelSelection ?? DEFAULT_MODEL;

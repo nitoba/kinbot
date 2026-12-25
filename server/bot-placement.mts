@@ -309,7 +309,7 @@ export async function executeBotFailover({
   now?: () => string;
   localId?: string | null;
 }): Promise<{ bot: Bot; threadId: string; projectId: string }> {
-  if (looksLikeHome(targetWorkspaceRoot)) throw Object.assign(new Error(tr("adoptUi.homeFolder")), { status: 409 }); // (#280)
+  if (looksLikeHome(targetWorkspaceRoot)) throw Object.assign(new Error(tr("adoptUi.homeFolderAway")), { status: 409 }); // (#280)
   const previousEnv = activeEnvironmentOf(bot, localId);
   const snapshot = await readContextSnapshot(bot.workspaceRoot);
   const projectId = await findOrCreateProject(targetWorkspaceRoot, bot.name);

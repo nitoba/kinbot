@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { homedir } from "node:os";
 import { test } from "node:test";
 import { createHandoffService } from "./handoff.mts";
 import type { Bot } from "./main-bot.mts";
@@ -153,4 +154,72 @@ test("a move that isn't of a bot's main thread, or goes nowhere, doesn't apply a
   const other = movingService();
   await other.service.start({ threadId: "some-chat", targetEnvironmentId: "env-m5", botSlug: "plain" });
   assert.deepEqual(other.calls, ["commit", "start:env-m5"], "a side chat of the bot isn't its main thread");
+});
+
+test("(#280) a bot's main conversation never moves to that machine's home folder, and nothing is touched", async () => {
+  const projects = [
+    { id: "p-home", title: "Home", workspaceRoot: "/home/ana", matching: true },
+    { id: "p-app", title: "App", workspaceRoot: "/home/ana/app" },
+    { id: "p-silent", title: "No folder" },
+  ];
+  const calls: string[] = [];
+  const service = createHandoffService({
+    pool: {
+      adapter: () =>
+        ({
+          threadHandoffOptions: async () => ({ options: [{ environmentId: "env-m5", label: "M5", projects }] }),
+          threadHandoffStart: async ({ projectId }: { projectId?: string }) => {
+            calls.push(`start:${projectId}`);
+            return { state: "moved", targetProjectId: projectId, targetThreadId: "t2" };
+          },
+        }) as any,
+    },
+    getBot: async () => sampleBot,
+    saveBot: async (_slug, patch) => ({ ...sampleBot, ...patch }),
+    localEnvironmentId: async () => "env-nas",
+    commitLocalBot: async () => Boolean(calls.push("commit")),
+  });
+  const move = (projectId?: string, threadId = "thread-nas") =>
+    service.start({ threadId, targetEnvironmentId: "env-m5", botSlug: "scout", ...(projectId ? { projectId } : {}) });
+  for (const projectId of ["p-home", undefined])
+    await assert.rejects(
+      move(projectId),
+      (error: any) => error.status === 409 && /looks like your home/.test(error.message),
+    );
+  assert.deepEqual(calls, []);
+  // A folder inside it, one T3 doesn't tell, and a conversation that isn't the bot's main one, go on.
+  await move("p-app");
+  await move("p-silent");
+  await move("p-home", "thread-side");
+  assert.deepEqual(
+    calls.filter((call) => call !== "commit"),
+    ["start:p-app", "start:p-silent", "start:p-home"],
+  );
+});
+
+test("(#280) a bot that comes back to this machine is judged by the folder on its disk", async () => {
+  const service = createHandoffService({
+    pool: {
+      adapter: () =>
+        ({
+          threadHandoffOptions: async () => ({
+            options: [
+              {
+                environmentId: "env-nas",
+                label: "NAS",
+                projects: [{ id: "p", title: "H", workspaceRoot: homedir(), matching: true }],
+              },
+            ],
+          }),
+          threadHandoffStart: async () => assert.fail("never asked"),
+        }) as any,
+    },
+    getBot: async () => ({ ...sampleBot, activeEnvironmentId: "env-m5" }),
+    saveBot: async () => assert.fail("never saved"),
+    localEnvironmentId: async () => "env-nas",
+  });
+  await assert.rejects(
+    service.start({ threadId: "thread-nas", targetEnvironmentId: "env-nas", botSlug: "scout" }),
+    /is your home folder/,
+  );
 });

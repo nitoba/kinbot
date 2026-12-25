@@ -8,7 +8,8 @@ const real = (file: string) => fs.realpath(file).catch(() => path.resolve(file))
 
 /** The folder's identity on disk, the same through a link, another mount or another spelling; null when it can't be read. */
 async function identity(file: string): Promise<string | null> {
-  const stat = await fs.stat(file, { bigint: true }).catch(() => null);
+  // `lstat` of the resolved path: Node 22 under `--permission` ends the process when a promised `stat` is denied.
+  const stat = await fs.lstat(await real(file), { bigint: true }).catch(() => null);
   return stat && stat.ino !== 0n ? `${stat.dev}:${stat.ino}` : null;
 }
 
@@ -87,5 +88,8 @@ export function looksLikeHome(dir: string): boolean {
     .replace(/\/+$/, "")
     .replace(/^\/system\/volumes\/data(?=\/|$)/, "")
     .replace(/^\/private(?=\/|$)/, "");
-  return /^(?:\/(?:var\/)?(?:home|users)(?:\/[^/]+)?|\/(?:var\/)?root|\/var|\/system(?:\/volumes)?)?$/.test(plain);
+  // `/mnt/c` is a Windows disk seen from WSL; `/volume1/homes` and `/var/services/homes` are a Synology's.
+  return /^(?:\/(?:var\/|export\/|mnt\/[a-z]\/)?(?:home|users)(?:\/[^/]+)?|\/(?:volume\d+|var\/services)(?:\/homes(?:\/[^/]+)?)?|\/(?:var\/)?root|\/var|\/export|\/mnt(?:\/[a-z])?|\/system(?:\/volumes)?)?$/.test(
+    plain,
+  );
 }

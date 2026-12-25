@@ -364,6 +364,8 @@ export const EN_BOTS = {
   "adoptUi.unreadable": "Projects that can't become a bot",
   "adoptUi.homeFolder":
     "This project is your home folder, or a folder that holds it. A bot can change everything in its own folder, your other programs' settings included. Pick a project folder inside your home folder instead.",
+  "adoptUi.homeFolderAway":
+    "On that computer, this folder looks like your home folder, or one that holds it. A bot can change everything in its own folder, your other programs' settings included. Pick a project folder inside your home folder there instead.",
   "adoptUi.main": "Main conversation",
   "adoptUi.keepLatest": "Keep the latest thread and its history",
   "adoptUi.keepOther": "Keep a different thread",

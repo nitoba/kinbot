@@ -1,6 +1,6 @@
 # O recibo do que um bot mudou nos apps
 
-Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway vê de verdade, porque o recibo não promete mais do que isso. Lido no código do Kinbot, no do Executor (público, UsefulSoftwareCo/executor, branch `v2`, commit `b96e676f`, a linha 2.0 ainda em teste) e na definição pública das APIs do Google, em 2026-12-24. **Nada foi conferido com uma conta real do Google.**
+Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway vê de verdade, porque o recibo não promete mais do que isso. Lido no código do Kinbot, no do Executor (público, UsefulSoftwareCo/executor, branch `v2`, commit `b96e676f`, a linha 2.0 ainda em teste) e na definição pública das APIs do Google, em 2026-12-24. Em 2026-12-25 o caminho foi testado com uma conta real do Google (veja "Teste com uma conta de verdade").
 
 **Executor mais antigo.** O 1.6.12, o último da linha 1, não tem a ferramenta `call`: ali o bot só usa os apps por programa (`execute`). O recibo mostra uma linha por programa, com o aviso de que não é conferido e com "Pedir para desfazer". Não há "Desfazer" em nenhuma linha, porque o Kinbot não sabe o que cada programa mudou e não tem como chamar a volta. A resposta dele tem outra forma, lida na tag `v1.6.12`: `completed` com `result` e sem `execution` é feito, `error` é "deu erro", e `waiting_for_interaction` (ou `user_approval_required`, quando o sim é dado na página do Executor) é uma pausa. Nas pausas, o número é `executionId`, e a mesma linha segue até o fim.
 
@@ -50,7 +50,25 @@ Os apps do Google no Executor vêm da API do Google. A resposta é o JSON do Goo
 
 Criar não espera nada. Mudar ou apagar um evento e mexer em marcadores só têm volta se o estado de antes for lido antes da chamada, e isso não dá para fazer com espera zero: lendo ao mesmo tempo, não se sabe qual chegou primeiro ao Google.
 
-O limite escolhido é **1 segundo**, só nessas mudanças. Passou disso, falhou, ou o bot não pode ler por conta própria naquele app: a chamada segue como iria, e a linha fica com "Pedir para desfazer". A leitura que passa do limite é cancelada, e o que ela trouxer tarde não é usado. As leituras do Kinbot têm lugares próprios (3 por bot), então nunca ocupam os do bot; sem lugar livre, não há leitura. Quando um pedido traz muitas mudanças, tudo o que há antes delas é lido junto, em um pedido só (até 100 leituras cada). Nenhuma outra chamada espera. O recibo nunca impede uma chamada: o que falha nele vai para o log.
+O limite é de **2 segundos** para até 3 coisas lidas e de **3 segundos** para mais, só nessas mudanças. Passou disso, falhou, ou o bot não pode ler por conta própria naquele app: a chamada segue como iria, e a linha fica com "Pedir para desfazer".
+
+- **O que chegou a tempo vale.** As leituras de um pedido saem em até 3 mensagens. Uma lenta só tira o Desfazer das que foram com ela. A leitura que passa do limite é cancelada, e o que ela trouxer tarde não é usado.
+- **A sessão abre antes.** O Kinbot abre a dele no Executor quando o bot nomeia uma ferramenta da agenda ou do Gmail, mesmo que só para saber como ela é. Se a mudança for a primeira coisa que o bot faz, abrir tem mais 1 segundo, à parte.
+- **No máximo 20 coisas por vez**, por conta de um app, somando todos os bots. O resto fica com "Pedir para desfazer", sem espera nenhuma.
+- **O Google pediu calma?** Quando ele responde que há pedidos demais, ao bot ou ao Kinbot, nada daquela conta é lido antes de uma mudança por 10 segundos.
+- **Lugares próprios.** As leituras do Kinbot têm 3 lugares por bot e nunca ocupam os do bot. Mudanças pedidas ao mesmo tempo esperam a vez, dentro do limite.
+
+Nenhuma outra chamada espera. O recibo nunca impede uma chamada: o que falha nele vai para o log, só com as palavras do Kinbot. As do Executor e do app podem dizer de quem é a conta (o erro de pedidos demais traz o e-mail da pessoa), então não vão para o recibo nem para o log.
+
+Tempos medidos em 2026-12-25, com a sessão aberta:
+
+| O que | Quanto |
+| --- | --- |
+| Ler um evento ou um e-mail | 0,52 a 0,70 s |
+| Ler 3 e-mails | 0,58 s |
+| Ler 10, 30 e 60 eventos em uma mensagem | 1,23 s, 1,50 s e 2,66 s |
+| A chamada do próprio bot, com 1, 5 e 20 mudanças | 1 a 1,4 s, 2,4 s e 3,7 s |
+| Desfazer | 4,2 a 4,7 s |
 
 ## O que fica guardado
 
@@ -65,13 +83,13 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 | criou um evento | apaga o evento | tem convidados ou se repete |
 | apagou um evento | volta o evento como era, confirmado ou "talvez" | tem convidados, se repete, é de outra pessoa ou o Google não o devolve mais |
 | mudou um evento | põe de volta só os campos que o bot mandou e que mudaram (título, lugar, início e fim com o fuso, cor, ocupado, visível) | tem convidados, se repete, trocou dia inteiro por hora marcada (ou o contrário), ganhou uma cor que não tinha, ou mudou outro campo: a descrição, por exemplo, teria de ser guardada, e o cartão não a mostra |
-| mexeu em marcadores do Gmail | devolve a cada e-mail os marcadores que ele perdeu e tira os que ganhou | são mais de 100 e-mails |
+| mexeu em marcadores do Gmail | devolve a cada e-mail os marcadores que ele perdeu e tira os que ganhou | são mais de 20 e-mails, ou uma conversa com mais de 100 |
 
 - **Os valores são fixos.** Ficam na linha do recibo quando a mudança é feita. A página manda só o número da linha.
 - **Só vai o que existia.** As ferramentas do Executor recusam `null` e campo desconhecido, então não há como pedir "tire este campo". Título e lugar que não existiam voltam vazios (`""`); ocupado e visível voltam ao padrão do Google (`opaque`, `default`). Para o Kinbot, vazio e ausente são a mesma coisa. Cor nova, e a troca entre dia inteiro e hora marcada, não têm como voltar assim: fica "Pedir para desfazer".
 - **Marcadores da lixeira.** Quando algo vai para a lixeira ou para o spam, o Gmail mexe em outros marcadores sozinho (tira da entrada, por exemplo). Nesses casos o Kinbot compara todos os marcadores de antes e de depois; nos outros, só os que o bot pediu.
 - **Botão que não serve sai.** Se o Executor recusa o que o Kinbot manda, ou pede mais de uma aprovação para a mesma coisa, nada muda, a linha diz por quê e passa a "Pedir para desfazer".
-- **Olha antes e olha depois.** Se já voltou, não faz nada. Se alguém mudou o evento, diz quando e não mexe; "Desfazer assim mesmo" vale só para a versão que a pessoa viu. Depois de mandar, o que conta é o que está no app, não a resposta do pedido.
+- **Olha antes e olha depois.** Se já voltou, não faz nada. Se alguém mudou o evento, diz quando e não mexe; "Desfazer assim mesmo" vale só para a versão que a pessoa viu. Depois de mandar, o que conta é o que está no app, não a resposta do pedido. O Google às vezes demora a mostrar o que acabou de aceitar: antes de dizer "Não sei se voltou", o Kinbot espera 2 segundos e olha de novo.
 - **Convidados são procurados três vezes:** no pedido do bot, na resposta do app (também quando ela diz que os deixou de fora) e de novo na hora de desfazer. Se alguém convidou gente depois, o Kinbot não desfaz.
 - **A mesma conta.** Junto da linha fica um resumo (hash) de qual conta recebeu a mudança, quando o app diz. Se o app foi conectado a outra conta, o Kinbot não tenta. Se o bot perdeu a permissão de ver de quem é a conta, isso é dito, e não "não respondeu". Não achar o evento ou o e-mail nunca vira "desfeito" nem "apagado": é "não encontrei nesta conta", e dá para tentar de novo.
 - **"Nada mudou" só com um não do app.** O número que vale é o que o app respondeu ("responded with HTTP 404"), nunca o do Executor nem as palavras do app. Se a resposta não veio, ou o Executor respondeu `AppProviderFailed` (401, 403, 429 ou 5xx), que ele mesmo trata como "pode ter mudado algo", e a coisa ainda não voltou, a linha diz "Não sei se voltou".
@@ -87,13 +105,28 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 
 - **Entre olhar e mexer.** O Google aceita "só se ninguém mudou" (`If-Match`), mas as ferramentas do Executor só mandam os cabeçalhos que a API declara, e a do Google não declara esse. Se alguém muda o evento no instante entre a leitura e a escrita do Kinbot, a mudança dessa pessoa nos mesmos campos se perde. É uma ida e volta ao app, menos de um segundo no comum.
 - **Mudança antes do bot, no mesmo campo.** Se alguém muda o horário entre a leitura de antes e a mudança do bot, desfazer volta para o horário que foi lido.
-- **Uma leitura lenta tira o Desfazer do grupo.** O que há antes de várias mudanças de um pedido é lido junto, até 100 leituras por vez. Se uma delas passa de 1 segundo, a resposta do grupo inteiro não chega a tempo, e todas as mudanças dele ficam com "Pedir para desfazer".
+- **Muitas mudanças juntas.** Além de 20 de uma vez, as outras ficam só com "Pedir para desfazer". Com 59 leituras e 59 mudanças seguidas, o Google recusou 28 das mudanças do bot. Uma leitura lenta também tira o Desfazer das que foram na mesma mensagem.
 - **Marcador de cor da agenda.** O Google Agenda tem `eventLabelId` ao lado de `colorId`, e não se sabe se mudar um muda o outro. O Kinbot confere só a cor: se o bot mudou a cor e o Google trocou também o `eventLabelId`, o Desfazer devolve a cor e pode deixar o outro como ficou.
 - **Cheio.** Passou de 1.000 linhas, as mais velhas saem, mas nunca antes das que não têm volta. A página mostra 500 e diz quantas ficaram de fora.
 
 ## Teste com uma conta de verdade
 
-**Ainda não foi feito.** Os testes usam um Google de mentira, tão rígido quanto a definição pública permite, mas só uma conta real confirma. Quem faz é o dono, em uns 30 minutos.
+**Feito em 2026-12-25**, com a licença do dono, numa agenda e em e-mails criados só para isso e apagados depois. Passou pelo proxy, pelo recibo e pelo Desfazer do Kinbot no commit `e91477c3`, com o Executor hospedado (v2).
+
+| Funcionou | |
+| --- | --- |
+| Criar, mudar a hora, pôr lugar onde não havia, mudar o título com o fuso | voltou como era |
+| Apagar um evento confirmado e um "talvez" | voltaram, e o "talvez" continuou "talvez" |
+| Alguém mudar o evento no meio | o recibo avisou; "Desfazer assim mesmo" manteve o lugar que a pessoa pôs |
+| Virar dia inteiro | só "Pedir para desfazer", como deve ser |
+| Lixeira, dos dois jeitos | os marcadores voltaram exatamente, com `INBOX` e `UNREAD` |
+| Evento que não existe | "responded with HTTP 404", como o Kinbot espera |
+
+**Não funcionou, e foi corrigido depois:** com o limite de 1 segundo, 5 ou mais eventos mudados juntos nunca tinham Desfazer, e marcar 3 e-mails como lidos ficou sem ele em 2 de 4 vezes. Mudar 59 eventos juntos passou do limite do Google. **A correção foi testada só com o Google de mentira**, com os tempos e o limite medidos ali.
+
+**Ainda não testado com uma conta real:** o passo 9 (outra conta), as 24 horas, e as telas num celular com dados de verdade.
+
+O roteiro abaixo serve para repetir, em uns 30 minutos.
 
 **Antes de começar:** crie no Google Agenda uma agenda só para isto, chamada "Teste Kinbot", e conecte o Google Agenda e o Gmail no Executor. Na ficha do bot, ponha esses dois apps em "Personalizado", com as ferramentas em "Sim" (com "Pedir aprovação", o que você aprova não entra no recibo). Mande para você mesmo os e-mails que cada passo pede. Não convide ninguém e não use eventos que importam. Em cada passo, abra o recibo no fim da resposta, toque em **Desfazer** e confira no próprio Google.
 
@@ -103,7 +136,7 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 4. **Mudar no meio.** Peça para passar um evento para as 18h. Antes de desfazer, mude você mesmo o lugar dele. Toque em Desfazer. *Certo:* o recibo avisa que o evento mudou depois e não mexe em nada. "Desfazer assim mesmo" volta a hora e mantém o seu lugar.
 5. **E-mails lidos.** Mande três e-mails para você e deixe-os sem ler. Peça para marcar os três como lidos. Apague um **para sempre** (na lixeira, "Excluir definitivamente"). Desfaça. *Certo:* dois voltam a não lidos, e o recibo diz qual não foi encontrado.
 6. **Lixeira, dos dois jeitos.** Mande dois e-mails. Peça: "Mova o primeiro para a lixeira". Depois: "No segundo, ponha o marcador TRASH". Desfaça os dois. *Certo:* os dois voltam para a caixa de entrada, com os marcadores que tinham.
-7. **Muitos de uma vez.** Peça para criar 60 eventos de teste na agenda "Teste Kinbot" e depois mudar os 60 para uma hora mais tarde, tudo junto. *Certo:* a mudança não demora mais do que o normal, e o recibo tem Desfazer nas linhas dela. Anote quantas ficaram sem.
+7. **Muitos de uma vez.** Peça para criar 15 eventos de teste na agenda "Teste Kinbot" e depois mudar os 15 para uma hora mais tarde, tudo junto. *Certo:* a mudança demora no máximo 3 segundos a mais, e as 15 linhas têm Desfazer. Com mais de 20, só 20 têm.
 8. **O que não existe.** Peça ao bot para ler o evento de código `naoexiste123` e mostrar a resposta inteira, sem resumir. *Certo:* o texto traz "responded with HTTP 404". Se vier diferente, guarde a resposta: é por ela que o Kinbot sabe que algo não existe.
 9. **Outra conta.** Peça uma mudança num evento de teste. No Executor, troque a conta do Google Agenda por outra. Toque em Desfazer. *Certo:* o recibo diz que o app está em outra conta e não mexe em nada. Volte a conta e desfaça.
 

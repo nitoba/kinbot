@@ -8,7 +8,7 @@ import { createReceiptRoutes, lineView, type Onlooker } from "./receipt-routes.m
 import { fails } from "./fake-google.mts";
 import { createReceiptStore, type StoredLine } from "./receipt-store.mts";
 import { UNDO_MS } from "./receipt-undo.mts";
-import { setup } from "./receipts-testkit.mts";
+import { REAL_PACE, setup } from "./receipts-testkit.mts";
 
 const EVENT = {
   summary: "Academia",
@@ -17,7 +17,7 @@ const EVENT = {
 };
 const LATER = { start: { dateTime: "2026-01-07T18:30:00-03:00" }, end: { dateTime: "2026-01-07T19:30:00-03:00" } };
 const at = (eventId: string) => ({ calendarId: "primary", eventId });
-const calendar = (name: string) => `agenda.api.events.calendarEvents${name}`;
+const calendar = (name: string) => `agenda.api.calendars.calendarEvents${name}`;
 const gmail = (name: string) => `gmail.api.users.gmailUsers${name}`;
 const BRUNO = { id: null, name: "Bruno" };
 const ANA = { id: "ana", name: "Ana" };
@@ -531,8 +531,8 @@ test("an e-mail gone for good before the bot's change doesn't keep the others fr
 test("many changes in one message are read together, and one with no place free doesn't end the session the others use", async (t) => {
   const kit = await setup(t);
   const { google, state } = kit.executor;
-  const ids = Array.from({ length: 60 }, (_, index) => `e${index}`);
-  for (const id of ids) google.addEvent(id, EVENT);
+  const some = ids(20);
+  for (const id of some) google.addEvent(id, EVENT);
   let opened = 0;
   let asked = 0;
   state.on = (message: any) => {
@@ -540,12 +540,12 @@ test("many changes in one message are read together, and one with no place free 
     return null;
   };
   const initialize = () => kit.executor.sessions();
-  kit.undo.warm("atlas");
+  kit.undo.warm("atlas", calendar("Patch"));
   await pause(100);
   opened = initialize();
-  await kit.tool("call", { calls: ids.map(patch) });
-  assert.ok(asked <= 2, `${asked} messages: one with every read, and perhaps the first look after`);
-  const all = await kit.lines((lines) => lines.length === 60 && lines.every((one) => one.back));
+  await kit.tool("call", { calls: some.map(patch) });
+  assert.ok(asked <= 4, `${asked} messages: three with every read, and perhaps the first look after`);
+  const all = await kit.lines((lines) => lines.length === 20 && lines.every((one) => one.back));
   // Executor has no place, then the gateway has none.
   state.room = 0;
   assert.equal(stateOf(await kit.undo.press("atlas", all[0]!.id, BRUNO, null)), "unreachable");
@@ -606,7 +606,7 @@ test("only who may approve there presses, a line nobody may touch isn't there, a
   const owner: Onlooker = { owner: true, ...BRUNO, sees: () => true, may: () => true };
   const after = await ask(owner, "undo");
   assert.deepEqual([after.body.line.undo.by, after.body.line.undo.mine], ["Ana", false]);
-  assert.deepEqual(logged, ["atlas api.events.calendarEventsInsert"], "logged once, by who did it");
+  assert.deepEqual(logged, ["atlas api.calendars.calendarEventsInsert"], "logged once, by who did it");
 });
 
 test("an app connected to another account has nothing undone, and is never told it was", async (t) => {
@@ -657,14 +657,18 @@ const patch = (id: string) => ({ path: `tools.${calendar("Patch")}`, input: { pa
 test("what Kinbot reads takes none of the bot's places, is given up at its limit, and is skipped with none free", async (t) => {
   const kit = await setup(t, { beforeMs: 150, maxOpenPerBot: 2 });
   for (const id of ["a", "b", "c", "d", "e"]) kit.executor.google.addEvent(id, EVENT);
-  kit.undo.warm("atlas");
+  kit.undo.warm("atlas", calendar("Patch"));
   await pause(100);
   kit.executor.state.on = (message: any) =>
     kit.executor.state.client === "kinbot-undo" && message.method === "tools/call" ? "hang" : null;
   const going = kit.tool("call", { calls: ["a", "b", "c", "d", "e"].map(patch) });
   await pause(75);
-  assert.equal(kit.proxy.inFlight(), 2, "the call and one read of all five");
-  assert.equal((await kit.call("agenda.api.events.calendarEventsList")).status, 200, "the bot's second place is free");
+  assert.equal(kit.proxy.inFlight(), 4, "the call and three reads of all five");
+  assert.equal(
+    (await kit.call("agenda.api.calendars.calendarEventsList")).status,
+    200,
+    "the bot's second place is free",
+  );
   assert.equal((await going).status, 200);
   await kit.settled();
   const until = Date.now() + 1_000;
@@ -752,4 +756,141 @@ test("a change somebody made between the read and the bot's is left alone, and a
   const ev = google.events.get("ev")!;
   assert.deepEqual([ev.start, ev.location], [EVENT.start, "Rua B"]);
   assert.equal(google.events.get("maybe")!.status, "tentative");
+});
+
+const ids = (count: number) => Array.from({ length: count }, (_, index) => `e${index}`);
+const undoables = (lines: readonly StoredLine[]) => lines.filter((one) => one.way === "undo").length;
+
+test("at the pace of the real ones, ten events and three e-mails keep their Undo, also when the first call is the change", async (t) => {
+  const kit = await setup(t, { beforeMs: null });
+  const { google, state } = kit.executor;
+  state.pace = REAL_PACE;
+  state.openMs = 600;
+  for (const id of ids(10)) google.addEvent(id, EVENT);
+  for (const id of ["a", "b", "c"]) google.addMail(id, ["INBOX", "UNREAD"]);
+  await kit.tool("call", { calls: ids(10).map(patch) });
+  await kit.lines((all) => all.length === 10 && undoables(all) === 10);
+  await kit.call(gmail("MessagesBatchModify"), { path: { userId: "me" }, body: { ids: ["a", "b", "c"], ...READ } });
+  await kit.lines((all) => all.length === 11 && undoables(all) === 11);
+});
+
+test("the way back is opened while the bot only looks for what the app has", async (t) => {
+  const kit = await setup(t);
+  await kit.tool("describe", { path: "tools.notas.notes.get" });
+  await pause(50);
+  assert.equal(kit.executor.sessions(), 0, "not for an app it knows nothing of");
+  await kit.tool("describe", { path: `tools.${calendar("Patch")}` });
+  await pause(50);
+  assert.equal(kit.executor.sessions(), 1);
+});
+
+test("one thing slow to read keeps only those read with it from having an Undo, and the call goes on at the limit", async (t) => {
+  const kit = await setup(t, { beforeMs: 300 });
+  const { google, state } = kit.executor;
+  for (const id of ids(6)) google.addEvent(id, EVENT);
+  kit.undo.warm("atlas", calendar("Patch"));
+  await pause(50);
+  state.on = (message: any) =>
+    state.client === "kinbot-undo" && /EventsGet.*"e0"/.test(JSON.stringify(message.params ?? {})) ? "hang" : null;
+  const began = Date.now();
+  await kit.tool("call", { calls: ids(6).map(patch) });
+  assert.ok(Date.now() - began < 1_500);
+  const all = await kit.lines((lines) => undoables(lines) === 4);
+  assert.equal(all.find((one) => one.part?.index === 0)!.way, "ask");
+});
+
+test("calls that go at once wait for a place to read in, and all have their Undo", async (t) => {
+  const kit = await setup(t);
+  for (const id of ids(8)) kit.executor.google.addEvent(id, EVENT);
+  kit.executor.state.pace = (paths) => (paths[0]!.endsWith("Get") ? 60 : 0);
+  await Promise.all(ids(8).map((id) => kit.call(calendar("Patch"), { path: at(id), body: LATER })));
+  await kit.lines((all) => undoables(all) === 8);
+});
+
+test("no more than twenty things of an account are read ahead at once; the rest may be asked for", async (t) => {
+  const kit = await setup(t);
+  const { google, calls } = kit.executor;
+  for (const id of ids(59)) google.addEvent(id, EVENT);
+  // The real one took about ninety: 59 reads and 59 changes were too many.
+  google.state.quota = 90;
+  await kit.tool("call", { calls: ids(59).map(patch) });
+  assert.equal(calls.filter((one) => one.path.endsWith("EventsGet")).length, 20);
+  const all = await kit.lines((lines) => undoables(lines) === 20);
+  assert.deepEqual([...new Set(all.map((one) => one.outcome))], ["done"], "none refused for what Kinbot read");
+  // The same over several calls at once.
+  kit.executor.state.pace = (paths) => (paths[0]!.endsWith("Get") ? 100 : 0);
+  google.state.quota = Infinity;
+  calls.length = 0;
+  await Promise.all(
+    [0, 15, 30].map((from) =>
+      kit.tool("call", {
+        calls: ids(59)
+          .slice(from, from + 15)
+          .map(patch),
+      }),
+    ),
+  );
+  assert.equal(calls.filter((one) => one.path.endsWith("EventsGet")).length, 20);
+});
+
+test("an app that wants fewer requests isn't read ahead for some seconds, and whose account it is stays unsaid", async (t) => {
+  const kit = await setup(t, { quietMs: 400 });
+  const { google, state, calls } = kit.executor;
+  google.addEvent("ev", EVENT);
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  const reads = () => calls.filter((one) => one.path.endsWith("EventsGet")).length;
+  // Told to the bot, of its own call.
+  state.on = () => completed([fails.limited("me@x.test")]);
+  await kit.tool("call", { calls: [{ ...patch("other"), path: `tools.${calendar("Insert")}` }] });
+  state.on = null;
+  await kit.lines(([one]) => one?.outcome === "error");
+  await kit.call(calendar("Patch"), { path: at("ev"), body: LATER });
+  assert.equal(reads(), 0);
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  await kit.lines((all) => all[2]?.back !== undefined);
+  await pause(400);
+  await kit.call(calendar("Patch"), { path: at("ev"), body: { summary: "X" } });
+  const all = await kit.lines((lines) => lines[3]?.back !== undefined);
+  assert.equal(all[1]!.way, "ask");
+  // Told to Kinbot, of its read.
+  state.on = (message: any) =>
+    state.client === "kinbot-undo" && /EventsGet/.test(JSON.stringify(message.params ?? {}))
+      ? completed([fails.limited("me@x.test")])
+      : null;
+  await kit.call(calendar("Patch"), { path: at("ev"), body: { summary: "Y" } });
+  state.on = null;
+  const before = reads();
+  await kit.call(calendar("Patch"), { path: at("ev"), body: { summary: "Z" } });
+  assert.equal(reads(), before);
+  // Nor when the whole answer is an error with those words.
+  await pause(400);
+  state.on = () =>
+    state.client === "kinbot-undo"
+      ? { isError: true, content: [{ type: "text", text: "limiting requests for account “me@x.test”" }] }
+      : null;
+  assert.equal(stateOf(await kit.undo.press("atlas", all[3]!.id, BRUNO, null)), "unreachable");
+  await kit.call(calendar("Delete"), { path: at("ev") });
+  state.on = null;
+  await kit.settled();
+  const kept = await fs.readFile(path.join(kit.dir, "receipts", "atlas.json"), "utf8");
+  assert.ok(![kept, ...kit.logged].some((text) => text.includes("me@x.test")), kit.logged.join("\n"));
+});
+
+test("a change the app shows only a moment later is looked for twice, before saying it isn't known", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.addEvent("moved", EVENT);
+  google.addEvent("gone", EVENT);
+  google.state.slow = 1;
+  await kit.call(calendar("Patch"), { path: at("moved"), body: LATER });
+  await kit.lines(([one]) => one?.back !== undefined);
+  // The one read left is of before the bot's change.
+  await kit.executor.google.call("api.calendars.calendarEventsGet", { accountId: "acc", input: { path: at("moved") } });
+  await kit.call(calendar("Delete"), { path: at("gone") });
+  const both = await kit.lines((all) => all.length === 2 && all.every((one) => one.back));
+  for (const { id } of both) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "done");
+  google.state.slow = 9;
+  await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
+  const third = (await kit.lines((all) => all[2]?.back !== undefined))[2]!;
+  assert.equal(stateOf(await kit.undo.press("atlas", third.id, BRUNO, null)), "unknown");
 });

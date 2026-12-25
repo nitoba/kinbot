@@ -224,8 +224,15 @@ export function fakeGoogle() {
     ];
     return { id, threadId: mail.threadId, labelIds: [...mail.labelIds], payload: { headers } };
   };
-  /** Whose account the apps are connected to, and what the calendar leaves out of an answer. */
-  const state = { account: "me@x.test", omit: false };
+  /**
+   * Whose account the apps are connected to, and what the calendar leaves out of an answer; `slow`: how many reads of an event still
+   * say what it was before its last change; `quota`: how many calls it takes in five seconds.
+   */
+  const state = { account: "me@x.test", omit: false, slow: 0, quota: Infinity };
+  /** Changes that don't show yet: what an event was, for as many reads as `slow` says. */
+  const unseen = new Map<string, { was: Json; reads: number }>();
+  /** When it was asked lately: more than `quota` in five seconds is too many. */
+  let asked: number[] = [];
 
   function calendar(name: string, { path: at, body }: Json): Json {
     const id = String(at.eventId);
@@ -241,7 +248,12 @@ export function fakeGoogle() {
     const method = { Get: "GET", Patch: "PATCH", Update: "PUT", Delete: "DELETE" }[name.slice("calendarEvents".length)];
     const old = events.get(id);
     if (!old) return fails.app(`${method} ${one}`, 404);
-    if (name.endsWith("Get")) return done(structuredClone(old));
+    if (name.endsWith("Get")) {
+      const late = unseen.get(id);
+      if (late && late.reads-- > 0) return done(structuredClone(late.was));
+      return done(structuredClone(old));
+    }
+    if (state.slow) unseen.set(id, { was: structuredClone(old), reads: state.slow });
     if (name.endsWith("Delete")) {
       if (old.status === "cancelled") return fails.app(`${method} ${one}`, 410, "Resource has been deleted");
       change(id, { status: "cancelled" });
@@ -302,6 +314,8 @@ export function fakeGoogle() {
     call(tool: string, given: Json): Json {
       const name = tool.split(".").at(-1)!;
       if (/^(calendar|gmail|sheets)/.test(name) && !given?.accountId) return fails.noAccount();
+      asked = asked.filter((at) => at > Date.now() - 5_000);
+      if (asked.push(Date.now()) > state.quota) return fails.limited(state.account);
       const input = given?.input ?? {};
       const refused = refusedInput(name, input);
       if (refused.length) return fails.input(refused);

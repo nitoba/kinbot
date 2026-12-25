@@ -1,0 +1,34 @@
+{
+  "important": false,
+  "date": "2026-12-25",
+  "items": [
+    {
+      "icon": "shield-check",
+      "title": {
+        "en": "Safer when other people use your bots",
+        "pt-BR": "Mais seguro quando outras pessoas usam os seus bots"
+      },
+      "text": {
+        "en": "Kinbot now goes by a whole conversation to tell whose it is, however long. If other people have an account on your Kinbot, update now.",
+        "pt-BR": "O Kinbot agora olha a conversa inteira para saber de quem ela é, por mais longa que seja. Se outras pessoas têm conta no seu Kinbot, atualize agora."
+      }
+    },
+    {
+      "icon": "book-open",
+      "title": {
+        "en": "Memories no longer get lost while being saved",
+        "pt-BR": "Lembranças não se perdem mais ao salvar"
+      },
+      "text": {
+        "en": "A line written in a bot's memory at the very moment Kinbot was saving the file could disappear. Now it is joined to it.",
+        "pt-BR": "Uma linha escrita na memória de um bot no instante em que o Kinbot gravava o arquivo podia sumir. Agora ela é juntada."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "A very quick yes to an approval no longer leaves the bot waiting for up to 45 seconds.",
+      "pt-BR": "Um sim muito rápido a um pedido de aprovação não deixa mais o bot esperando por até 45 segundos."
+    }
+  ]
+}

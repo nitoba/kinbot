@@ -25,6 +25,7 @@ import {
 } from "../lib/t3";
 import { forgetRecords, readView, ROOM_VIEW_BYTES, writeView } from "../lib/threadCache";
 import { agentStatus, isProjectEnrichment } from "../lib/threadFamily";
+import { ReserveHold, readyForAnswer } from "../lib/kinbot/reserve";
 import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/kinbot/sendAccess";
 import { pageShowsLoadError } from "../lib/kinbot/loadError";
 import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // a bot's own chats notify too
@@ -1072,6 +1073,11 @@ async function dispatchMessage(
   queue = false,
 ) {
   await ensureAccessBeforeSend(threadId, { replay }); // a thread whose mode drifted from its bot's level is repaired first (a replay always asks); if it can't be, nothing is sent
+  if (!threadTarget(threadId).environmentId)
+    await readyForAnswer(threadId).catch((error: unknown) => {
+      // (#423) on its reserve model, or back; held as one whose access isn't right yet: it stays in the composer, or the outbox
+      throw error instanceof ReserveHold ? new AccessNotApplied(error.message) : error;
+    });
   const effort = get().threads[threadId]?.modelSelection?.options?.find((o) => o.id === "effort")?.value;
   const body = effort === "ultrathink" && text && !/^ultrathink:/i.test(text) ? `Ultrathink: ${text}` : text;
   await threadClient(threadId).dispatch(

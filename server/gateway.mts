@@ -430,7 +430,7 @@ import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
 import { createPeopleWire } from "./people-wire.mts";
-import { makerOfProvider } from "../shared/plan-usage.mts";
+import { makerOfProvider, toUsd } from "../shared/plan-usage.mts";
 import { organizationLabel } from "./organization-routes.mts";
 import { createOrgSpend, limitAudience, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
 import { privateChatAttributions, roomAttributions, routineAttributions } from "./room-author.mts";
@@ -629,6 +629,14 @@ import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
+import { createReserve } from "./reserve.mts"; // The reserve model (#423)
+import { createReserveMeter } from "./reserve-meter.mts";
+import { withOrigins } from "./reserve-origins.mts";
+import { threadToTell } from "./reserve-read.mts";
+import { createReserveRoutes } from "./reserve-routes.mts";
+import { paidUseOf, reserveLiveTurns } from "./reserve-spend.mts";
+import { reserveWhen } from "../shared/reserve-words.mts";
+import { createReserveStore } from "./reserve-store.mts";
 import { createSpendRoutes } from "./spend-routes.mts";
 import { createPlanUsage, createPlanUsageRoutes, createRateSource } from "./plan-usage.mts"; // Usage and limits (#290)
 import { spendPush } from "./spend-notice.mts";
@@ -1759,7 +1767,11 @@ const threadRoomsStore = {
 };
 const launchDefaults = async () => {
   const settings = await settingsOrDefaults();
-  return { runtimeMode: globalRuntimeMode(settings), model: settings.defaultModel ?? undefined };
+  return {
+    runtimeMode: globalRuntimeMode(settings),
+    model: settings.defaultModel ?? undefined,
+    leftBy: async (threadId: string) => (await reserve.standIn({ threadId }))?.from ?? null, // (#423)
+  };
 };
 const {
   botsByEnvironment,
@@ -1937,6 +1949,8 @@ const roomEngine = createRoomEngine({
     done: (...of) => startsOver.done(...of),
   },
   spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
+  goOn: (...stopped) => reserve.goOn(...stopped), // (#423)
+  carry: (threadId) => reserve.carry(threadId),
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
@@ -2021,6 +2035,107 @@ const modelGuard = createModelGuard({
   log: (line) => console.log(line),
   orgInstances: (slug, instances) => connectionsLink.instancesFor(slug, instances), // (#306) only its organization's accounts
   orgsLimited: () => connectionsLink.layout().ids.length >= 2,
+  standIn: (id) => reserve.standIn(id), // (#423) a conversation on its reserve model is where it should be
+});
+// (#423) The reserve model: a bot goes on in another model while its AI plan is running out, and comes back by itself.
+const reserveStore = createReserveStore({ dir: appDir, log: (line) => console.log(line) });
+const reserveMeter = createReserveMeter({
+  file: path.join(appDir, "reserve-meter.json"),
+  day: () => dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, Date.now()),
+  stream: async (threadId, onFrame) =>
+    (await t3rpc()).stream("orchestration.subscribeThread", { threadId }, (item) => onFrame(item)),
+  onUse: () => reserveSpent(),
+  log: (line) => console.log(line),
+});
+/** The limit is looked at as soon as something was used, one look at a time. */
+let reserveLook: Promise<void> | null = null;
+function reserveSpent() {
+  reserveLook ??= new Promise((resolve) => setTimeout(resolve, 250))
+    .then(() => {
+      reserveLook = null;
+      return reserve.watch();
+    })
+    .catch((error) => console.error("[reserve]", (error as Error).message));
+}
+const reserve = createReserve({
+  store: reserveStore,
+  providers: async () => (await t3Config())?.providers ?? [],
+  refreshLimits: async (instanceId) =>
+    (await t3rpc()).call("server.refreshProviders", { instanceId, limitsOnly: true }, { timeoutMs: 30_000 }),
+  ownerOf: async (projectId) => {
+    const bot = (await listBots()).find((candidate) => candidate.projectId === projectId);
+    return bot ? { slug: bot.slug, adopted: !!bot.adopted, mainThreadId: bot.mainThreadId ?? null } : null;
+  },
+  verdict: (slug, selection) => modelGuard.verdictFor(slug, selection),
+  covered: () => isolatedInstances(dataRoot),
+  withPeople: async (slug, threadId) => (await whoseConversation(slug, threadId)) !== "owner",
+  startsOver: (slug, threadId) => startsOver.needs(slug, threadId), // what a room or a chat may not hear never goes on in it
+  dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  whole: async (threadId) => threadToTell(await t3rpc(), threadId),
+  turnItem: async (threadId, itemId) => {
+    const seen = await (await t3rpc()).call("orchestration.getTurnItem", { threadId, itemId }, { timeoutMs: 10_000 });
+    return seen?.item ?? null;
+  },
+  modelNow: async (threadId) =>
+    parseModelSelection(
+      (
+        await (
+          await t3rpc()
+        ).call("orchestration.getThreadProjection", { threadId, fields: ["runs"] }, { timeoutMs: 10_000 })
+      )?.thread?.modelSelection,
+    ),
+  withAccess: (slug, threadId, send) => withThreadAccess(slug, threadId, send),
+  setTaskModel: (taskId, model) => modelGuard.setTaskModel(taskId, model),
+  pins: {
+    get: async (taskId) => (await routineModelPins.get())[taskId]?.modelSelection ?? null,
+    hold: (taskId, model) => routineModelPins.hold(taskId, model),
+    adopted: async (taskId) => (await routineModelPins.get())[taskId]?.by !== "app",
+    release: (taskId, model) => routineModelPins.release(taskId, model),
+  },
+  meter: reserveMeter,
+  paidUse: async (instanceId, model, price) => {
+    const { zone, day } = await spendToday();
+    const ids = await reserve.recentOn(instanceId);
+    const metered = await reserveMeter.on(instanceId);
+    const running = await Promise.all(
+      ids.map(async (id) => {
+        const projection = await spendProjection(id).catch((error) => {
+          if (metered.some((turn) => turn.key.startsWith(`${id}:`))) return null; // the meter has what it used
+          throw error;
+        });
+        return {
+          finished: turnsFromProjection(projection as Parameters<typeof turnsFromProjection>[0], {
+            bot: "-",
+            timeZone: zone,
+          }),
+          live: reserveLiveTurns(projection as LiveProjection),
+        };
+      }),
+    );
+    return paidUseOf({
+      entries: await usagePass.ledger.entries(),
+      running,
+      metered,
+      prices: await spendPrices(),
+      ...(price ? { price } : {}),
+      instanceId,
+      model,
+      today: day,
+    });
+  },
+  usd: async (choice) => (choice.limit ? toUsd(choice.limit, await planRate.get()) : 0),
+  inRoom: async (threadId) =>
+    (await threadRooms()).some((room) => room.members.some((member) => member.threadId === threadId)),
+  hidden: async (threadId) =>
+    ((await privateChatsRef.current?.list()) ?? []).some((chat) =>
+      chat.members.some((member) => member.threadId === threadId),
+    ),
+  personsRoutine: (taskId) => routineAuthors.authorOf(taskId) !== null,
+  quiet,
+  changed: () => events.emit("reserve", {}),
+  log: (line) => console.log(line),
 });
 // (#292) The results of routine runs nobody has opened, for Home's "To read". The chat keeps the history.
 const toRead = createToRead({
@@ -2089,6 +2204,7 @@ const dashboard = createDashboard({
       await actionLogWire.cardRoutine(bot, "deleted", null).catch(() => {});
     },
     runNow: async (id) => {
+      await reserve.beforeRoutine(id); // (#423)
       await (await t3rpc()).call("scheduledTasks.runNow", { id }, { timeoutMs: 15_000 });
     },
   },
@@ -2307,7 +2423,11 @@ const routineTriggers = createRoutineTriggers({
     // The bot's level on that conversation, and its instructions held, as before any message of Kinbot's.
     return task.threadId ? withThreadAccess(slug, task.threadId, send) : send();
   },
-  mayRun: async (id) => routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  mayRun: async (id) => {
+    if (!routineAuthors.mayRun(id) || !(await spendGuard.mayRun(id)).ok) return false;
+    await reserve.beforeRoutine(id); // (#423) it starts right after this
+    return true;
+  },
   owned: (id) => routineAuthors.ownerDid("upsert", id, true),
   author: (id) => routineAuthors.authorOf(id),
   mayRead: async (personId, roomId) => {
@@ -2388,6 +2508,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     void routineAuthors.enforce();
     keepAwake.noticeTasks(tasks);
     void dashboard.noticeTasks(tasks).catch(() => {});
+    reserve.noticeTasks(tasks);
     return modelGuard.noticeTasks(tasks);
   },
   onMissed: (row, task) => {
@@ -4635,7 +4756,7 @@ const t3Link = createSharedConnection<T3Client>({
     });
     await c.connect();
     c.timeoutMs = undefined;
-    return c;
+    return withOrigins(c); // (#423) an answer that went on keeps the run it began with in every read of its conversation
   },
   watchClose: (c, closed) => c.ws.addEventListener("close", closed),
   onConnected: () => onT3Connected(),
@@ -5950,6 +6071,8 @@ const accessReconciler = createAccessReconciler({
     return bot && isRemoteBot(bot, localId) ? activeEnvironmentOf(bot, localId) : undefined;
   },
   rules: (slug) => approvalRules.get(slug), // a Never rule keeps the bot's threads where T3 asks (#62)
+  beforeWork: (threadId) => reserve.beforeWork(threadId), // (#423) a model that took over is told what was done before
+  beforeSend: (threadId) => reserve.beforeAnswer(threadId), // (#423) on its reserve model, or back, before the message
   chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // (#71) a new chat starts on the bot's default model
 });
 // The gateway answers T3's approvals with the bot's rules (approval-enforcer.mts). A thread is the bot's when `ownsThread` says so: its
@@ -6632,6 +6755,23 @@ const planUsageRoutes = createPlanUsageRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
+const reserveRoutes = createReserveRoutes({
+  reserve,
+  store: reserveStore,
+  botInstance: async (slug) => {
+    const bot = await getBot(slug);
+    return bot ? (parseModelSelection(bot.model ?? (await settingsOrDefaults()).defaultModel)?.instanceId ?? "") : null;
+  },
+  priceOf: async (model) => (await spendPrices())[model] ?? null,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+if (!remoteOnly) {
+  setInterval(() => void reserve.tick().catch((error) => console.error("[reserve]", error.message)), 30_000).unref();
+  setInterval(() => void reserve.watch().catch((error) => console.error("[reserve]", error.message)), 5_000).unref();
+}
 // The anomaly watch runs every minute, and T3's scheduler is made to agree with the caps every minute and at start.
 setInterval(
   () => void spendGuard.watchAnomalies().catch((error) => console.error("[spend]", (error as Error).message ?? error)),
@@ -7202,6 +7342,12 @@ const channelHub = createChannelHub({
     },
     mask: (text) => masker.maskNotice(text),
     notifyPolicy, // (#316) the same quiet hours and muted bots as the push
+    goesOn: async (threadId, runId) => {
+      const kept = await reserve.goesOn(threadId, runId); // (#423)
+      if (!kept) return null;
+      const when = kept.until && reserveWhen(ownerLocale(), kept.until, Date.now(), (await spendToday()).zone);
+      return { waiting: kept.waiting, when: when || null };
+    },
     locale: () => ownerLocale(),
     t: tr,
   }),
@@ -7937,6 +8083,7 @@ const webhookRoutes = () =>
     authed,
     runRoutine: async (id) => {
       await routineAuthors.start(id, null); // (custom roles) the owner's webhook, not whoever ran it last
+      await reserve.beforeRoutine(id); // (#423)
       return t3Adapter.call("scheduledTasks.runNow", { id });
     },
     // A routine a spend cap holds, or (custom roles) one paused with its author's access, never runs from a webhook; any other reaches T3.
@@ -8115,7 +8262,12 @@ const roomFaces = async (): Promise<Map<string, Face>> =>
       },
     ]),
   );
-const roomReplies = createRoomReplies({ rpc: roomRpc, faces: roomFaces, mask: masker.maskValue });
+const roomReplies = createRoomReplies({
+  rpc: roomRpc,
+  faces: roomFaces,
+  mask: masker.maskValue,
+  waits: () => reserve.waits(), // (#423)
+});
 /** The machine a room's threads are on: where its files are (null: this one; the pool and the router know it as `local` too). */
 const roomEnvironment = async (room: { members: { threadId?: string | null }[] }) => {
   const env = await environmentForRoomPayload({
@@ -8202,6 +8354,7 @@ function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
           membersApprove: privateRules.membersApprove(room.parentId ?? room.id), // a discussion is under its channel's switch
           privateChatsOff: privateRules.roomOff(room.id) !== null,
         },
+        away: await reserve.away(),
       }),
     summary: personSummary,
     turn: (room, turn) => personTurn(room, turn),
@@ -8311,6 +8464,8 @@ const privateEngine = createRoomEngine({
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
   defaults: launchDefaults,
   guestBlockers: botGuestBlockers, // a bot that can't be shared with people never runs for a person, alone or in a room
+  goOn: (...stopped) => reserve.goOn(...stopped), // (#423)
+  carry: (threadId) => reserve.carry(threadId),
   mayRun: (room) => privateChats.mayRun(room),
   // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
@@ -8361,6 +8516,7 @@ const dmRoutes = createDmRoutes({
   engine: privateEngine,
   replies: roomReplies,
   faces: async () => (await roomFaces()) as Map<string, RosterFace>,
+  away: () => reserve.away(), // (#423)
   requests: privateRequests,
   memory: privateMemory,
   rules: privateRules,
@@ -8483,7 +8639,11 @@ const roleRoutines = createRoleRoutines({
   dots: (ids) => routineHistoryRoutes.dotsOf(ids),
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
-  mayRun: async (id) => (await spendGuard.mayRun(id)).ok,
+  mayRun: async (id) => {
+    if (!(await spendGuard.mayRun(id)).ok) return false;
+    await reserve.beforeRoutine(id); // (#423) it starts right after this
+    return true;
+  },
   restore: masker.restore,
   spend: teamSpend,
   nameOf: async (req) => (await viewerOf(req))?.name ?? null,
@@ -9468,6 +9628,7 @@ const server = http.createServer(async (req, res) => {
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
     if (await planUsageRoutes.handle(req, res, url)) return;
+    if (await reserveRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
     if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files
@@ -10059,6 +10220,7 @@ const expiryWarner = createExpiryWarner({
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
   bots: listBots,
+  handled: (threadId, runId) => reserve.takes(threadId, runId), // (#423) an answer that goes on isn't "back at 18h40"
   timeZone: async () => (await settingsOrDefaults()).timezone?.trim() || undefined, // (#291) "back at 18h40" in the owner's time
   send: (payload: PushPayload) => {
     void channelHub.needsYou(payload).catch(() => {}); // (#74) to the chat apps where the owner turned it on
@@ -10073,6 +10235,7 @@ const pushNotifier = createPushNotifier({
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
   answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // What was held for a request answered while the gateway was away is stale
   onShell: (event) => {
+    reserve.noticeShell(event as Parameters<typeof reserve.noticeShell>[0]);
     modelGuard.noticeShell(event as Parameters<typeof modelGuard.noticeShell>[0]);
     accessReconciler.noticeShell(event);
     approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]);

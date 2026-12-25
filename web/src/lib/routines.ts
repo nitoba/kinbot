@@ -1,3 +1,4 @@
+import { leftModel, readyForRoutine } from "./kinbot/reserve";
 import { fmt, getLocale, t } from "./i18n.ts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { environmentT3, uuid } from "./t3";
@@ -282,7 +283,7 @@ export function routineInput({
 }): RoutineInput {
   const existing = task ? parseRoutineTask(task) : null;
   const thread = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
-  const modelSelection = existing?.modelSelection ?? thread?.modelSelection ?? bot.model;
+  const modelSelection = existing?.modelSelection ?? leftModel(bot.mainThreadId) ?? thread?.modelSelection ?? bot.model; // (#423)
   if (!modelSelection || !bot.projectId) throw new Error(t("rd.needsProjectModel"));
   const parsedSchedule = parseSchedule(schedule, !!existing); // An existing routine keeps a stored interval under a minute
   if (
@@ -501,6 +502,7 @@ export async function changeRoutineEnabled(task: ScheduledTask, enabled: boolean
 }
 export async function testRoutine(task: ScheduledTask) {
   if (task.schedule.type === "webhook") throw new Error(t("rd.webhookNoTest"));
+  if (!task.environmentId) await readyForRoutine(task.id); // (#423) on its reserve model, or back, before it starts
   const result = record(
     await environmentT3(task.environmentId).call<unknown>("scheduledTasks.runNow", { id: task.id }),
   );

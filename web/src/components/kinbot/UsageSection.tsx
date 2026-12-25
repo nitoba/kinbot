@@ -14,6 +14,7 @@ import { Avatar } from "../Avatar";
 import { Bone, BoneCard, BoneRows, Card, Empty, ErrorNote, Loading, Rows, Section } from "./finish";
 import { renewalText } from "./HomeUsage";
 import { PlanCard } from "./PlanCard";
+import { ReserveSection } from "./ReserveSection";
 import { ApiRows, MonthRowView, PaidBand, PriceRow } from "./PlanMoney";
 import { useQuotaRows } from "./QuotaRings";
 import { SegmentedSetting, SettingsCard, Target } from "./SettingRows";
@@ -175,6 +176,7 @@ function Body({
           )}
         </Section>
       </Target>
+      <ReserveSection />
       {model.api.length > 0 && (
         <Section title={t("plan.section.use")} note={t("plan.api.note")}>
           <ApiRows items={model.api} view={view} />

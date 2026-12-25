@@ -107,6 +107,17 @@ export function replaceLine(file: string, key: string, next: string): string {
   return lines.join("\n");
 }
 
+/** Only the memory lines and blocks of `file` that `wanted` takes, as they are written there; "" for none. */
+export function memoryFrom(file: string, wanted: (segment: MemorySegment) => boolean): string {
+  const lines = split(file);
+  return memorySegments(file)
+    .filter(wanted)
+    .flatMap((segment) =>
+      segment.kind === "line" ? [lines[segment.at]!] : lines.slice(segment.start, segment.end + 1),
+    )
+    .join("\n");
+}
+
 /**
  * What a session may read of `file`: the memory lines and blocks `known` accepts, with blank lines and rules as they are. The rest
  * is text nobody judged (a heading or comment a bot slipped in, a line written straight into a file no ledger covers).

@@ -15,6 +15,7 @@ import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { raisesDefaultToFull } from "../shared/access-level.mts";
 import { safeOrigin } from "./machines.mts";
+import { replaceMemory } from "./memory-write.mts";
 import { writeInside } from "./safe-write.mts";
 import { readWhole } from "./written-over.mts";
 
@@ -461,6 +462,14 @@ export function createNodeSync({
       // The open sessions of its conversations with people have it mounted: written over then, not replaced.
       await writeInside(path.join(botsRoot, rel.split("/")[0]!), full, bytes, 0o600);
       await utimes(full, time, time);
+      return true;
+    }
+    if (local && (/^[^/]+\/memory\/MEMORY\.md$/u.test(rel) || rel === ".botapp/shared-memory.md")) {
+      const root = rel.startsWith(".botapp/") ? null : path.join(botsRoot, rel.split("/")[0]!);
+      const text = bytes.toString("utf8");
+      // What came in here since the two were compared is joined, and the file is then newer than the sender's.
+      if ((await replaceMemory({ file: full, root, mode: 0o600 }, local.bytes.toString("utf8"), text)) === text)
+        await utimes(full, time, time);
       return true;
     }
     const tmp = `${full}.${process.pid}.sync.tmp`;

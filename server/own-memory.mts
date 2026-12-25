@@ -18,8 +18,9 @@ import type { LedgerBot, MemoryLedger } from "./memory-ledger.mts";
 import { ftsTerms } from "./memory-search.mts";
 import { indexable } from "./memory-sync.mts";
 import type { SavedNote } from "./memory-evidence.mts";
+import { joinedSince } from "./memory-write.mts";
 import { readSnapshot } from "./memory.mts";
-import { safeRoutineId } from "./routine-progress.mts";
+import { safeRoutineId, saveRoutineProgress } from "./routine-progress.mts";
 import {
   copyBefore,
   filesIn,
@@ -61,6 +62,8 @@ export type OwnState = {
   stale: string[];
   /** The routines' notes in the bot's folder that Kinbot saved for a conversation people read. */
   notes?: RoutineNotes;
+  /** The routines' notes nobody could say whose they are when they were saved, by hash: kept as the owner's until T3 tells (`placeNote`). */
+  later?: Record<string, string>;
 };
 
 export type OwnBot = LedgerBot & { name: string; folder: string };
@@ -113,6 +116,8 @@ const isState = (found: unknown): found is OwnState =>
   ["separating", "separate", "joining"].includes((found as OwnState).phase);
 const saved = (entries: MemoryEntry[]) =>
   entries.filter((entry) => entry.status === "active" && entry.scope !== "shared");
+/** The conversation that wrote a note nobody had read. */
+const UNSAID = "";
 const noteFile = (routineId: string) => `${safeRoutineId(routineId)}.md`;
 const hashed = (key: string) => createHash("sha256").update(key).digest("hex");
 
@@ -269,12 +274,36 @@ export function createOwnMemory({
     return next;
   }
 
-  /** The notes of the owner's part the bot has read, or written, as they are now: one it writes again takes the place of the one there. */
-  const readNotes = new Map<string, string>();
+  /**
+   * Each note of the owner's part as each conversation knows it (the last text it read there, or wrote). A conversation writes it again from
+   * that one, which may be older than what another left there since.
+   */
+  const readNotes = new Map<string, Map<string, string>>();
+  const readersOf = (slug: string, name: string) => {
+    const key = `${slug}/${name}`;
+    if (!readNotes.has(key)) readNotes.set(key, new Map());
+    return readNotes.get(key)!;
+  };
   const knownNotes = (slug: string): KnownNotes => ({
-    has: (name, text) => readNotes.get(`${slug}/${pageName(name)}`) === hashed(text),
-    wrote: (name, text) => void readNotes.set(`${slug}/${pageName(name)}`, hashed(text)),
+    may: (name, had, next) => {
+      const texts = [...readersOf(slug, pageName(name)).values()];
+      // Any of them may be the one that wrote it: none may have missed something that isn't in it now.
+      return texts.includes(had) && texts.every((known) => !joinedSince(joinedSince(had, known), next));
+    },
+    wrote: (name, had, next) => {
+      const readers = readersOf(slug, pageName(name));
+      const knew = [...readers].filter(([, text]) => text === had).map(([reader]) => reader);
+      // Of two that knew the one before, it can't be told whose this is: both read it again before one may take its place.
+      if (had === null) readers.set(UNSAID, next);
+      else if (knew.length === 1) readers.set(knew[0]!, next);
+    },
   });
+
+  /** The notes that wait for T3's word, without this routine's. */
+  const placedNow = (slug: string, routineId: string) => {
+    const { [noteFile(routineId)]: _placed, ...later } = stateOf(slug)?.later ?? {};
+    return later;
+  };
 
   /** One thing at a time for each bot: a save waits for a split that is going on, and finds the parts made. */
   const queues = new Map<string, Promise<unknown>>();
@@ -629,8 +658,44 @@ export function createOwnMemory({
       steady(slug, async () => {
         const written = await write();
         const notes = { ...stateOf(slug)?.notes, [noteFile(note.routineId)]: [hashed(note.content.trim())] };
-        if (phase(slug) === "separate") await save(slug, { notes });
+        if (phase(slug) === "separate") await save(slug, { notes, later: placedNow(slug, note.routineId) });
         return written;
+      }),
+    /** Saves a routine's note while T3 can't say which conversation does: the owner's until it can. */
+    noteLater: <T,>(slug: string, note: SavedNote, write: () => Promise<T>): Promise<T> =>
+      inTurn(slug, async () => {
+        if (phase(slug) === "separate") {
+          const later = { ...placedNow(slug, note.routineId) };
+          if (note.content.trim()) later[noteFile(note.routineId)] = hashed(note.content.trim());
+          await save(slug, { later });
+        }
+        return write();
+      }),
+    /**
+     * Before a routine's note is read: one that waits for T3 to say where it was saved goes back to the bot's folder if it was in a
+     * conversation people read. Throws when that can't be told yet: read as none, the routine would start over.
+     */
+    placeNote: (slug: string, routineId: string): Promise<void> =>
+      inTurn(slug, async () => {
+        if (!Object.keys(stateOf(slug)?.later ?? {}).length) return;
+        const name = noteFile(routineId);
+        const wanted = stateOf(slug)?.later?.[name];
+        const bot = wanted && phase(slug) === "separate" ? await botOf(slug) : null;
+        if (!wanted || !bot) return;
+        const isIt = (text: string) => hashed(text.trim()) === wanted;
+        const [kept, there] = await Promise.all(
+          [ownDir(slug), bot.folder].map((root) => textOf(path.join(root, ".bot", "routines", name))),
+        );
+        if (isIt(kept!) || isIt(there!)) {
+          const task = (await routinesOf(slug)).find(({ id }) => id === routineId);
+          const said = task ? await heard(slug, task.threadId) : null;
+          if (said?.notes.some((note) => note.routineId === routineId && isIt(note.content))) {
+            await save(slug, { notes: { ...stateOf(slug)?.notes, [name]: [wanted] } });
+            if (!isIt(there!)) await saveRoutineProgress({ botDir: bot.folder, routineId, content: kept });
+            if (isIt(kept!)) await saveRoutineProgress({ botDir: ownDir(slug), routineId, content: "" });
+          }
+        }
+        await save(slug, { later: placedNow(slug, routineId) });
       }),
     patch: (slug: string, patch: Partial<Pick<OwnState, "card" | "keep" | "stale" | "renew" | "notNow">>) =>
       inTurn(slug, async () => {
@@ -794,16 +859,16 @@ export function createOwnMemory({
     },
     /**
      * One page: `own/main.md`, `own/log.md`, `own/notes/<name>.md`, or another file the bot had written. A long one is given in parts
-     * (`own/log.md#2`); with none asked for, the first, or of the work log the last, which has the newest.
+     * (`own/log.md#2`); with none asked for, the first, or of the work log the last, which has the newest. `reader`: the conversation that asks.
      */
-    async page(slug: string, name: string) {
+    async page(slug: string, name: string, reader: string) {
       const [, file, asked] = /^(.*?)(?:#(\d+))?$/u.exec(name)!;
       let raw = "";
       const text = await this.whole(slug, file!, (found) => (raw = found));
       if (text === null) return null;
       const parts = partsOf(text);
-      // Read whole, the bot may write it again whole.
-      if (parts.length === 1) knownNotes(slug).wrote(file!.slice(OWN_PAGE.length), raw);
+      // Read whole, the conversation may write it again whole.
+      if (parts.length === 1) readersOf(slug, file!.slice(OWN_PAGE.length)).set(reader, raw);
       const part = asked ? Number(asked) : file === `${OWN_PAGE}log.md` ? parts.length : 1;
       if (!parts[part - 1] && asked) return null;
       return {

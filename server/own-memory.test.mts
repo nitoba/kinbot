@@ -179,10 +179,10 @@ test("only what people already heard stays common; the rest, and all with no kno
   ]);
   assert.deepEqual(texts(mine.entries, "pending"), ["Nobody knows where this came from"]);
   assert.match(await own.snapshot("atlas"), /The company closes on 24 December <!-- yours -->/);
-  assert.match((await own.page("atlas", "own/log.md"))!.body, /Horizonte/);
-  assert.match((await own.page("atlas", "own/notes/house.md"))!.body, /rent is due/);
-  assert.match((await own.page("atlas", "own/people/ana.txt"))!.body, /salary/);
-  assert.equal(await own.page("atlas", "own/../state.json"), null);
+  assert.match((await own.page("atlas", "own/log.md", "t-owner"))!.body, /Horizonte/);
+  assert.match((await own.page("atlas", "own/notes/house.md", "t-owner"))!.body, /rent is due/);
+  assert.match((await own.page("atlas", "own/people/ana.txt", "t-owner"))!.body, /salary/);
+  assert.equal(await own.page("atlas", "own/../state.json", "t-owner"), null);
   assert.equal(await own.forgot("atlas", "something the owner FORGOT"), true);
   assert.equal(await own.forgot("atlas", "An old thing taken out"), true, "also from before there was a ledger");
 
@@ -244,7 +244,7 @@ test("stopped at any write, a split shows nothing and loses nothing, and goes on
     const mine = await next.mine.snapshot(next.ownBot("atlas"));
     assert.equal(texts(mine.entries).length, 3, `after ${writes}: each line once`);
     assert.deepEqual(texts((await s.common.snapshot(s.bot)).entries), ["Invoices go to Ana by the 5th"]);
-    const log = (await next.page("atlas", "own/log.md"))!.body;
+    const log = (await next.page("atlas", "own/log.md", "t-owner"))!.body;
     assert.equal(log.match(/signed the Horizonte/gu)?.length, 1, `after ${writes}`);
     assert.equal(log.match(/called Horizonte/gu)?.length, 1, `after ${writes}`);
     if (!stopped) break;
@@ -339,13 +339,16 @@ test("what the bot writes in its folder in the owner's conversations leaves it; 
   assert.match(s.everything(), /Invoices go to Ana by the 5th/);
   assert.equal(readFileSync(path.join(s.memory, "notes", "mixed.md"), "utf8"), "- Invoices go to Ana by the 5th\n");
   assert.match(await own.snapshot("atlas"), /The trip is a surprise[\s\S]*The divorce lawyer/);
-  assert.match((await own.page("atlas", "own/main.md"))!.body, /## The divorce\n+```\nthe divorce is in March/);
   assert.match(
-    (await own.page("atlas", "own/log.md"))!.body,
+    (await own.page("atlas", "own/main.md", "t-owner"))!.body,
+    /## The divorce\n+```\nthe divorce is in March/,
+  );
+  assert.match(
+    (await own.page("atlas", "own/log.md", "t-owner"))!.body,
     /Horizonte[\s\S]*booked the surprise/,
     "after what was there",
   );
-  assert.match((await own.page("atlas", "own/notes/mixed.md"))!.body, /surprise is Floripa/);
+  assert.match((await own.page("atlas", "own/notes/mixed.md", "t-owner"))!.body, /surprise is Floripa/);
   const before = s.everything();
   await own.sweep("atlas");
   assert.equal(s.everything(), before);
@@ -358,7 +361,7 @@ test("a link the bot put in its memory takes nothing in or out", async () => {
   const own = s.open();
   await own.separate("atlas", []);
   assert.equal(readFileSync(path.join(s.root, "outside.md"), "utf8"), "- outside\n");
-  assert.equal(await own.page("atlas", "own/notes/link.md"), null);
+  assert.equal(await own.page("atlas", "own/notes/link.md", "t-owner"), null);
 });
 
 test("the owner's part is given for the key of a conversation that is the owner's now, and for nothing else", async () => {
@@ -481,7 +484,7 @@ test("a note written again takes the place of the one before, which is kept out 
     mkdirSync(path.join(s.memory, "notes"), { recursive: true });
     writeFileSync(path.join(s.memory, "notes", "house.md"), text);
     await own.sweep("atlas");
-    return (await own.page("atlas", "own/notes/house.md"))!.body;
+    return (await own.page("atlas", "own/notes/house.md", "t-owner"))!.body;
   };
   // Not read first, the one there may say what the bot has no idea of: what it wrote is added.
   assert.match(await write("# House\n\n- The plumber is Beto\n"), /due on the 5th[\s\S]*plumber is Beto/);
@@ -495,6 +498,69 @@ test("a note written again takes the place of the one before, which is kept out 
   );
   const older = path.join(own.ownDir("atlas"), "older", "notes", "house.md");
   assert.match(readFileSync(path.join(older, readdirSync(older)[0]!), "utf8"), /due on the 5th/);
+});
+
+test("of two of the owner's conversations, one that knows an older note takes nothing of the newer one out", async () => {
+  const s = await filled();
+  const own = s.open();
+  await own.separate("atlas", []);
+  const read = async (reader: string) => (await own.page("atlas", "own/notes/house.md", reader))!.body;
+  const write = async (text: string) => {
+    mkdirSync(path.join(s.memory, "notes"), { recursive: true });
+    writeFileSync(path.join(s.memory, "notes", "house.md"), text);
+    await own.sweep("atlas");
+  };
+  await read("t-one");
+  await read("t-two");
+  // The first writes it again, and the second, which didn't read that, does too: both are there.
+  await write("# House\n\n- The rent is due on the 7th\n");
+  await write("# House\n\n- The rent is due on the 5th\n- The key is with Bia\n");
+  assert.match(await read("t-one"), /due on the 7th[\s\S]*key is with Bia/);
+  // The first knows it all now, the second doesn't: what leaves nothing new out takes its place, and what does is added.
+  await write("# House\n\n- The rent is due on the 7th\n- The key is with Bia\n- The plumber is Beto\n");
+  assert.equal((await read("t-one")).match(/7th/gu)?.length, 1);
+  await write("# House\n\n- The rent is due on the 9th\n");
+  assert.match(await read("t-one"), /due on the 7th[\s\S]*due on the 9th/);
+  // Once both have read it, either may write it again whole.
+  await read("t-two");
+  await write("# House\n\n- The rent is due on the 9th\n");
+  assert.equal(await read("t-one"), "# House\n\n- The rent is due on the 9th\n");
+});
+
+test("a room routine's note saved while T3 doesn't answer is read by its next run, and one of the owner's stays theirs", async () => {
+  const s = await filled();
+  const own = s.open();
+  await own.separate("atlas", []);
+  const routineId = "scheduled-task:room";
+  const tool = createRoutineProgressTools({
+    saving: (_auth, { slug, content }, save) => own.noteLater(slug, { routineId, content }, save),
+    place: (slug, id) => own.placeNote(slug, id),
+  });
+  const call = (name: string, more: object = {}) =>
+    tool(
+      name,
+      { routineId, threadId: "t-room", ...more },
+      { botFor: async () => ({ slug: "atlas", workspaceRoot: s.botDir }) as never },
+    );
+  const progress = async () => JSON.parse((await call("routine_progress_read")).content[0]!.text).progress;
+  s.record.away = true;
+  await call("routine_progress_save", { content: "Posted up to #75" });
+  await own.sweep("atlas");
+  assert.doesNotMatch(s.everything(), /#75/, "nobody can say yet that people read it");
+  const refused = await call("routine_progress_read");
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0]!.text, /Don't start the work over/);
+  s.record.away = false;
+  s.record.notes.push({ routineId, content: "Posted up to #75" });
+  assert.equal(await progress(), "Posted up to #75");
+  await own.sweep("atlas");
+  assert.equal(await progress(), "Posted up to #75", "and there it stays");
+
+  // One T3 has no record of in the room isn't said there.
+  await call("routine_progress_save", { content: "Waiting for the divorce papers" });
+  await own.sweep("atlas");
+  assert.equal(await progress(), null);
+  assert.match(readFileSync(routineProgressFile(own.ownDir("atlas"), routineId), "utf8"), /divorce/);
 });
 
 test("of a routine's two notes the last one saved is read, whole", async () => {
@@ -716,15 +782,15 @@ test("a long page is given in parts, the work log's newest first", async () => {
   writeFileSync(path.join(s.memory, "log.md"), `# Work log\n\n${lines.join("\n")}\n- the ZEBRA came last\n`);
   const own = s.open();
   await own.separate("atlas", []);
-  const last = (await own.page("atlas", "own/log.md"))!;
+  const last = (await own.page("atlas", "own/log.md", "t-owner"))!;
   assert.match(last.body, /ZEBRA/);
   assert.ok(last.body.length <= 20_000);
   const { of } = last.parts as { of: number };
   assert.equal(last.path, `own/log.md#${of}`);
   let all = "";
-  for (let part = 1; part <= of; part += 1) all += (await own.page("atlas", `own/log.md#${part}`))!.body;
+  for (let part = 1; part <= of; part += 1) all += (await own.page("atlas", `own/log.md#${part}`, "t-owner"))!.body;
   assert.equal(all.match(/- entry /gu)!.length, 6_000);
-  assert.equal(await own.page("atlas", `own/log.md#${of + 1}`), null);
+  assert.equal(await own.page("atlas", `own/log.md#${of + 1}`, "t-owner"), null);
   assert.equal((await own.search("atlas", "zebra", 5))[0]!.path, last.path);
 });
 

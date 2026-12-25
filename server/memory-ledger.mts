@@ -31,7 +31,7 @@ import {
   type MemorySettings,
   type MemorySource,
 } from "../shared/memory-review.mts";
-import { replaceFile, writeInside } from "./safe-write.mts";
+import { replaceFile } from "./safe-write.mts";
 import { dedupe, sourceFromEvidence, UNREADABLE, type Evidence, type OutsideSource } from "./memory-evidence.mts";
 import {
   appendLine,
@@ -47,12 +47,11 @@ import {
   memoryFilePath,
   memoryTextError,
   newSecretLine,
-  oneWriter,
   readIfExists,
   readMemoryNote,
   readTombstones,
-  writeTextAtomic,
 } from "./memory.mts";
+import { lookAtAll, oneWriter, readMemory, replaceMemory, type MemoryTarget } from "./memory-write.mts";
 
 export { appendLine, dropLines, memoryLines, replaceLine } from "./memory-doc.mts";
 
@@ -332,17 +331,20 @@ export function createMemoryLedger({
     await replaceFile(fileOf(slug), `${JSON.stringify(ledger, null, 2)}\n`, 0o600);
   }
 
-  type State = { ledger: LedgerFile; file: string; fileText: string; existed: boolean };
+  type State = { ledger: LedgerFile; file: MemoryTarget; fileText: string; existed: boolean };
 
-  /** The ledger and the bot's file, read together under the file's own turn (the Memory tab's editor takes the same one). */
-  async function load(bot: LedgerBot): Promise<State> {
-    const file = memoryFilePath(bot.botDir, "", "bot");
+  /**
+   * The ledger and the bot's file, read together under the file's own turn (the Memory tab's editor takes the same one). `written`: what
+   * the holder of the turn has just written there, for one who mustn't take what the bot added since for a part of it.
+   */
+  async function load(bot: LedgerBot, written?: string): Promise<State> {
+    const file = { file: memoryFilePath(bot.botDir, "", "bot"), root: bot.botDir };
     const existing = await readLedger(bot.slug);
-    const fileText = await readIfExists(file);
+    const fileText = written ?? (await readMemory(file));
     const ledger: LedgerFile = {
       version: 1,
       revision: existing?.revision ?? 0,
-      entries: existing?.entries ?? importFile(fileText, stamp(), await modified(file)),
+      entries: existing?.entries ?? importFile(fileText, stamp(), await modified(file.file)),
       blocks: existing?.blocks ?? memoryBlocks(fileText),
       notes: existing?.notes ?? (await notesAsTheyAre(bot.botDir)),
       threads: existing?.threads ?? {},
@@ -362,6 +364,7 @@ export function createMemoryLedger({
    * back, so a kept memory is never in the ledger without its line, nor a line in the file that the next tick would take for new.
    * `ledgerFirst`: for a tick that takes lines out of the file to wait in the ledger. Stopped between the two, a line would be in neither;
    * this way it is in both, and the next tick takes it out.
+   * `soon`: lines go to the owner's part, and the bot's folder keeps nothing of them (`replaceMemory`).
    */
   async function persist(
     bot: LedgerBot,
@@ -370,11 +373,12 @@ export function createMemoryLedger({
       file,
       shared,
       ledgerFirst = false,
-    }: { file?: string; shared?: (text: string) => string; ledgerFirst?: boolean } = {},
+      soon = false,
+    }: { file?: string; shared?: (text: string) => string; ledgerFirst?: boolean; soon?: boolean } = {},
   ) {
     const target = shared ? await sharedOf(bot.slug) : null;
     const run = async (sharedBefore: string | null) => {
-      const undo: (() => Promise<void>)[] = [];
+      const undo: (() => Promise<unknown>)[] = [];
       try {
         if (ledgerFirst) {
           const before = await readIfExists(fileOf(bot.slug));
@@ -384,14 +388,16 @@ export function createMemoryLedger({
           );
         }
         if (file !== undefined && file !== state.fileText) {
-          await writeInside(bot.botDir, state.file, withNewline(file));
-          undo.push(() => writeInside(bot.botDir, state.file, state.fileText));
-        }
+          const written = withNewline(file);
+          await replaceMemory(state.file, state.fileText, written, { soon });
+          undo.push(() => replaceMemory(state.file, written, state.fileText));
+        } else if (soon) await lookAtAll(state.file);
         if (shared && target && sharedBefore !== null) {
           const after = shared(sharedBefore);
           if (after !== sharedBefore) {
-            await writeTextAtomic(target, withNewline(after));
-            undo.push(() => writeTextAtomic(target, sharedBefore));
+            const written = withNewline(after);
+            await replaceMemory({ file: target }, sharedBefore, written);
+            undo.push(() => replaceMemory({ file: target }, written, sharedBefore));
           }
         }
         if (!ledgerFirst) await writeLedger(bot.slug, state.ledger);
@@ -400,7 +406,7 @@ export function createMemoryLedger({
         throw error;
       }
     };
-    return shared && target ? oneWriter(target, async () => run(await readIfExists(target))) : run(null);
+    return shared && target ? oneWriter(target, async () => run(await readMemory({ file: target }))) : run(null);
   }
 
   /** The first time: every line already in the file is an entry the bot (or the person, before reviews) wrote. Nothing is locked. */
@@ -658,10 +664,11 @@ export function createMemoryLedger({
 
     /**
      * A save from the Memory tab's own editor, run by the caller inside the file's turn, right after the file was written (the
-     * caller holds the turn: a tick waiting for it would otherwise judge the person's new line as the bot's). Its new lines are theirs.
+     * caller holds the turn: a tick waiting for it would otherwise judge the person's new line as the bot's). The new lines of `written`,
+     * what they saved, are theirs; one that is only in the file came from the bot meanwhile, and waits for the next tick.
      */
-    adoptLocked: async (bot: LedgerBot, settings: MemorySettings) => {
-      const state = await load(bot);
+    adoptLocked: async (bot: LedgerBot, settings: MemorySettings, written?: string) => {
+      const state = await load(bot, written);
       const result = await reconcileOpen(bot, state, {
         settings,
         evidence: async () => UNREADABLE,
@@ -990,7 +997,10 @@ export function createMemoryLedger({
         state.ledger.entries = state.ledger.entries.filter((entry) => !ids.has(entry.id));
         const kept = new Set(state.ledger.entries.filter(ownScope).map((entry) => lineKey(entry.text)));
         const lines = gone.filter(ownScope).map((entry) => lineKey(entry.text));
-        await persist(bot, state, { file: dropLines(state.fileText, new Set(lines.filter((key) => !kept.has(key)))) });
+        await persist(bot, state, {
+          file: dropLines(state.fileText, new Set(lines.filter((key) => !kept.has(key)))),
+          soon: true,
+        });
       }),
 
     /** The memory is one again: nothing of it is said to be for everybody, so the next split looks at each line anew. */
@@ -1021,7 +1031,7 @@ export function createMemoryLedger({
         const strange = memoryBlocks(state.fileText).filter((key) => !known.has(key));
         if (!strange.length) return;
         await keep(judgedText(state.fileText, ({ kind, key }) => kind === "block" && !known.has(key)).trim());
-        await persist(bot, state, { file: dropLines(state.fileText, new Set(strange)) });
+        await persist(bot, state, { file: dropLines(state.fileText, new Set(strange)), soon: true });
       }),
     /** Puts the blocks of `text` in the file, each once. */
     addBlocks: (bot: LedgerBot, text: string) =>
@@ -1055,7 +1065,7 @@ export function createMemoryLedger({
         for (const key of blocks) if (key !== heading) drop.add(key);
         ledger.blocks = ledger.blocks.filter((key) => key === heading);
         ledger.notes = [];
-        await persist(bot, state, { file: dropLines(state.fileText, drop) });
+        await persist(bot, state, { file: dropLines(state.fileText, drop), soon: true });
       }),
 
     /** Writes a whole memory, over what was there. */

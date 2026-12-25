@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { judgedText, memorySegments } from "./memory-doc.mts";
+import { replaceMemory } from "./memory-write.mts";
 import { createFileOnce, folderInside, openNoLink, replaceFile, writeInside } from "./safe-write.mts";
 
 export const WORK_LOG = "# Work log\n\n";
@@ -101,11 +102,17 @@ export async function filesIn(root: string, at = ""): Promise<string[]> {
   return found.toSorted();
 }
 
-/** What the bot knows of the owner's notes: whether it has seen one as it is now, and that it has just written one. */
-export type KnownNotes = { has: (name: string, text: string) => boolean; wrote: (name: string, text: string) => void };
+/**
+ * What the owner's conversations know of the owner's notes. `may`: whether `next` can take the place of `had`. `wrote`: it did, or nothing was
+ * there (`had` null). Which conversation wrote it, nobody says.
+ */
+export type KnownNotes = {
+  may: (name: string, had: string, next: string) => boolean;
+  wrote: (name: string, had: string | null, next: string) => void;
+};
 /**
  * What came in before (a move that was cut short too) takes its place among the owner's files. A note written again whole takes the place of
- * the one there only if the bot knew that one; if not, what it wrote is added, or what it had no idea of would go.
+ * the one there only if whoever wrote it knew that one; if not, what it wrote is added, or what it had no idea of would go.
  */
 export async function settleIncoming(ownDir: string, known?: KnownNotes) {
   const incoming = path.join(ownDir, INCOMING);
@@ -115,14 +122,17 @@ export async function settleIncoming(ownDir: string, known?: KnownNotes) {
       const target = path.join(ownDir, "memory", name);
       const [had, next] = await Promise.all([readText(target), readText(path.join(from, name))]);
       if (had === null && !(await fs.lstat(target).catch(missing))) {
-        if (next !== null) known?.wrote(name, next);
+        if (next !== null) known?.wrote(name, null, next);
         await move(path.join(from, name), target);
       } else if (had !== null && next !== null) {
-        const again = known?.has(name, had) === true && rewrites(name, had, next);
+        const again = rewrites(name, had, next) && known?.may(name, had, next) === true;
         if (again && had !== next) await keepOlder(ownDir, name, had, batch);
-        if (again) known!.wrote(name, next);
+        if (again) known!.wrote(name, had, next);
         const both = again ? next : together(name, had, next);
         if (both !== had) await writeInside(ownDir, target, both, 0o600);
+        // One who had it open when it was moved may still have been writing.
+        const late = await readText(path.join(from, name));
+        if (late !== null && late !== next) await writeInside(ownDir, target, together(name, both, late), 0o600);
         await fs.unlink(path.join(from, name));
       } else {
         const { dir, name: base, ext } = path.parse(target);
@@ -164,7 +174,8 @@ export async function takeFiles(
       const stays = (segment: (typeof segments)[number]) => segment.kind === "line" && common(segment.key);
       if (segments.length && segments.every(stays)) continue;
       await move(file, into(name));
-      if (segments.some(stays)) await writeInside(botDir, file, `${judgedText(text, stays).trim()}\n`);
+      // The bot may have made it again meanwhile: nothing was there when it was moved.
+      if (segments.some(stays)) await replaceMemory({ file, root: botDir }, "", `${judgedText(text, stays).trim()}\n`);
       continue;
     }
     await move(file, into(name));

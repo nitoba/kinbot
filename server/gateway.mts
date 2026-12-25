@@ -4761,9 +4761,11 @@ const routineProgressTools = {
     saving: async (_auth, { slug, routineId, content }, save) => {
       if (!ownMemory.apart(slug)) return save();
       const from = (await memoryEvidence(slug, { note: { routineId, content } }).catch(() => null))?.origin?.threadId;
-      const common = from ? (await memorySideOf(slug, from).catch(() => null)) === "common" : false;
-      return common ? ownMemory.commonNote(slug, { routineId, content }, save) : save();
+      const side = from ? await memorySideOf(slug, from).catch(() => null) : null;
+      if (side === "mine") return save();
+      return (side ? ownMemory.commonNote : ownMemory.noteLater)(slug, { routineId, content }, save);
     },
+    place: (slug, routineId) => ownMemory.placeNote(slug, routineId),
   }),
   instructions:
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",

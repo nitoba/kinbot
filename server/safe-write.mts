@@ -10,10 +10,13 @@ import {
   closeSync,
   constants,
   promises as fs,
+  linkSync,
   lstatSync,
   openSync,
+  readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import path from "node:path";
@@ -39,8 +42,9 @@ const inside = (root: string, file: string) => {
  * What a write may make. `makeRoot`: `root` itself too, when it is missing. Without it a missing `root` is an ENOENT: a bot's
  * folder is made only by what makes the bot, so a writer that read the roster before the bot was deleted (the provisioner, a
  * managed file, a memory save) can never make it again, as a folder with no bot and no organization (#306).
+ * `aside`: the name the file that is replaced keeps (`keepReplaced`).
  */
-export type WriteOptions = { makeRoot?: boolean };
+export type WriteOptions = { makeRoot?: boolean; aside?: string };
 
 const gone = (root: string, doing: string) =>
   Object.assign(new Error(`Refusing to ${doing} in ${root}: it is gone`), { status: 404, code: "ENOENT" });
@@ -133,7 +137,7 @@ export async function writeInside(
   try {
     // "wx" creates the file or fails: it never opens something already there, a link included.
     await fs.writeFile(temp, content, { flag: "wx", mode: mode ?? (existing ? existing.mode & 0o777 : 0o644) });
-    await renameReplacing(temp, target);
+    await renameReplacing(temp, target, options?.aside);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
     throw error;
@@ -201,8 +205,8 @@ export async function replaceFile(
   file: string,
   content: string | Uint8Array,
   mode = 0o644,
-  /** On the disk before it takes the name. */
-  { sync = false }: { sync?: boolean } = {},
+  /** `sync`: on the disk before it takes the name. `aside`: the name the file that is replaced keeps (`keepReplaced`). */
+  { sync = false, aside }: { sync?: boolean; aside?: string } = {},
 ) {
   assertFoldersAbove(file);
   const temp = tempBeside(file);
@@ -214,7 +218,7 @@ export async function replaceFile(
     } finally {
       await handle.close();
     }
-    await renameReplacing(temp, file);
+    await renameReplacing(temp, file, aside);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
     throw error;
@@ -456,11 +460,33 @@ export async function createFileOnce(file: string, content: string, mode = 0o644
   }
 }
 
+/**
+ * Gives the file at `file` a second name, right before another takes the first: what somebody wrote in it until then, or goes on writing in
+ * it, is there. Nothing at `file`: nothing at `aside`.
+ */
+function keepReplaced(file: string, aside: string) {
+  rmSync(aside, { force: true });
+  try {
+    linkSync(file, aside);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    // A disk without second names (exFAT), or a process that may not give one: a copy as it is now.
+    const fd = openNoLinkSync(file);
+    try {
+      writeFileSync(aside, readFileSync(fd), { flag: "wx", mode: 0o600 });
+    } finally {
+      closeSync(fd);
+    }
+  }
+}
+
 /** Windows briefly refuses to replace a file another reader has open. */
-async function renameReplacing(from: string, to: string) {
+async function renameReplacing(from: string, to: string, aside?: string) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await fs.rename(from, to);
+      if (!aside) return await fs.rename(from, to);
+      keepReplaced(to, aside);
+      return renameSync(from, to); // with nothing in between
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
       if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code)) throw error;

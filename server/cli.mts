@@ -1727,5 +1727,6 @@ try {
     await channelsCommand(args, { keysDir: keys, ask, say, explain, fail, json: Boolean(flags.json) });
   } else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
-  fail(error instanceof Error ? error.message : String(error));
+  const at = (error as { file?: unknown } | null)?.file; // what is in a store's way (first-read.mts)
+  fail(`${error instanceof Error ? error.message : String(error)}${typeof at === "string" ? ` (${at})` : ""}`);
 }

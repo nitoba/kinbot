@@ -1,3 +1,4 @@
+import { STOPPED_BY_PERSON } from "../../../shared/cut-answer.mts";
 import { t } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
@@ -176,7 +177,7 @@ export function ForceStop({ threadId, items, readOnly }: { threadId: string; ite
 
 /** Both the Stop button and double-Esc dispatch this exact command and share its errors. */
 export function stopThreadCommand(threadId: string): WorkCommand {
-  return { type: "thread.stop", threadId, stopDelegatedTasks: true };
+  return { type: "thread.stop", threadId, stopDelegatedTasks: true, reason: STOPPED_BY_PERSON };
 }
 
 function useThreadWork(threadId: string, working: boolean) {

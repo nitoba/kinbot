@@ -495,6 +495,11 @@ export function createRoomRequests(deps: RequestsDeps) {
       return needs;
     },
 
+    /** `beforeLastNews` of a room the person may open. */
+    async unreadFrom(viewer: Viewer, roomId: string): Promise<string | null> {
+      const room = (await roomsNow()).find((one) => one.id === roomId);
+      return room && mayOpen(viewer, room) ? beforeLastNews(room, viewer.personId) : null;
+    },
     /** The viewer's Needs you and the news of their rooms. */
     async home(viewer: Viewer): Promise<HomeView> {
       const rooms = (await roomsNow()).filter((room) => mayOpen(viewer, room));
@@ -547,6 +552,12 @@ export function createRoomRequests(deps: RequestsDeps) {
       };
     },
   };
+}
+
+/** Just before the last news a room had for a person: having looked then, they have it to read again. Null: it never had any. */
+export function beforeLastNews(room: Room, personId: string): string | null {
+  const last = Date.parse(news(room, personId, null).lastNewsAt ?? "");
+  return Number.isFinite(last) ? new Date(last - 1).toISOString() : null;
 }
 
 /** Who asked what a member of the room is doing: the author of the newest turn that started it. */

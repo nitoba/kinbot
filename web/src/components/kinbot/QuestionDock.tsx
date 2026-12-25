@@ -3,6 +3,7 @@
 // card comes up from behind the composer, which keeps its size and place. What it says and does is useQuestionDock.ts;
 // this file draws it and keeps the card in view while it comes and goes. A bot's question is the bot's text: plain, never
 // under the Kinbot seal. `data-kin-trusted` is not the seal: it keeps a theme's CSS off the card, so it can't hide an answer.
+import { stopThreadCommand } from "../RunControls";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowDownIcon,
@@ -49,7 +50,7 @@ function StopButton({ threadId, requestId }: { threadId: string; requestId: stri
       type="button"
       className="kin-qd-stop"
       disabled={stop.disabled}
-      onClick={() => void stop.send({ type: "thread.stop", threadId, stopDelegatedTasks: true })}
+      onClick={() => void stop.send(stopThreadCommand(threadId))}
       aria-label={t("chat.stop")}
     >
       <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" />

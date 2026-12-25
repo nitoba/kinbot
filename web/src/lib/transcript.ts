@@ -177,6 +177,8 @@ type Ctx = {
   voiceCalls?: { at: string; seconds: number }[];
   /** (#423) What the reserve model did here, as the gateway keeps it. */
   reserve?: readonly ReserveEvent[];
+  /** (section 54) The run whose end the card under it tells. */
+  cut?: string;
   /** First message on a new model or effort → the divider above it. */
   modelSwitches?: Map<string, string>;
   /** A routine's last report, shown as a line in the Bot's chat without waking it. */
@@ -590,10 +592,11 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         out.push({ kind: "plan", id: i.id, item: i });
         break;
       case "error":
-        if (i.runId && reserved.has(i.runId)) break; // (#423) the reserve card says what happened
+        if (i.runId && (reserved.has(i.runId) || i.runId === ctx.cut)) break; // (#423) its card says what happened
         if (i.failure?.message) out.push({ kind: "error", id: i.id, message: i.failure.message });
         break;
       case "run_interrupt_result":
+        if (i.runId && i.runId === ctx.cut) break;
         out.push({ kind: "event", id: i.id, icon: "stop", text: t("tr.stopped") });
         break;
       case "file_change": {

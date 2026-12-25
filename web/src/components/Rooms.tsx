@@ -1,3 +1,7 @@
+import { inPersonMode } from "../lib/kinbot/people/mode";
+import { homeUnread, useHome } from "../lib/kinbot/people/roomRequests";
+import { setUnread } from "../lib/kinbot/unread";
+import { CheckCheckIcon, MessageSquareDotIcon } from "../icons";
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
@@ -39,6 +43,19 @@ function readCollapsed(): Record<string, boolean> {
 }
 
 /** The room row menu, shared by the normal sidebar and the compact one. */
+/** "Mark as unread", or as read when it has news: the same in the owner's menu of a room and in a person's. */
+export function roomReadItem(room: RoomSummary): MenuItem {
+  const { roomSeen } = useApp.getState();
+  const news = inPersonMode() ? homeUnread(useHome.getState().home, room.id) : undefined;
+  const unread = news ?? roomUnread(room, roomSeen[room.id], false);
+  return {
+    label: unread ? t("words.markRead") : t("words.markUnread"),
+    icon: unread ? <CheckCheckIcon size={14} /> : <MessageSquareDotIcon size={14} />,
+    ...(unread ? {} : { detail: t("unread.key") }),
+    onSelect: () => void setUnread({ room: room.id }, !unread),
+  };
+}
+
 export function useRoomMenu() {
   // The sidebar draws the rooms and keeps this menu
   const settings = useApp((s) => s.settings);
@@ -71,6 +88,7 @@ export function useRoomMenu() {
             void saveRoom(room.id, { pinned: !room.pinned }).catch(fail);
           },
         },
+        roomReadItem(room),
         {
           label: t("words.moveTo"),
           icon: <FolderIcon size={14} />,

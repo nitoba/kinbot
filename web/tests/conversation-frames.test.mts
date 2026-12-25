@@ -1220,6 +1220,26 @@ test("a message in line is one bubble after the step timeline, saying when the b
   assert.equal(text(".kin-composer-status .kin-swap"), "Atlas is working · 1 message waiting in line");
 });
 
+test("after a stop the message in line is held: nothing works, and it says what sends it", async () => {
+  stubWork({
+    vps: projection("vps", {
+      runs: [
+        { id: "v1", ordinal: 1, status: "interrupted" },
+        { id: "v2", ordinal: 2, status: "queued", queuePosition: 1, queueHeld: true, userMessageId: "m2" },
+      ],
+      messages: [{ id: "m2", role: "user", text: "And the backup?", attachments: [], createdBy: "user" }],
+    }),
+  });
+  seed({ ...base(), vps: thread("vps", "Compare VPS providers", { status: "interrupted", latestRunId: "v1" }) }, "vps");
+  mod.useApp.setState({ threadData: { vps: { ...empty, runs: { v1: ranRun("v1", "interrupted") } } } });
+  await env.mount(chat("vps"));
+  await settle();
+  const bubble = document.querySelector('[data-waiting="queued"]')!;
+  assert.match(bubble.textContent!, /Kept in line: it only goes with “Send now” or after your next message/u);
+  const bar = document.querySelector(".kin-composer-status:not([data-leaving])");
+  assert.equal(bar?.textContent ?? null, null, "no bar says it works, nor offers to stop it");
+});
+
 const stops = () => dispatched.filter((command) => command.type === "thread.stop").length;
 
 test("Esc closes an open menu first and never stops the run while it does, nor while composing", async () => {

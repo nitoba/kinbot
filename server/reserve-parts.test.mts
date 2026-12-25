@@ -289,6 +289,33 @@ test("when it comes back, as people say it", () => {
   assert.equal(reserveWhen("en", NOW + 72 * 3_600_000, NOW, zone), "on Sunday");
 });
 
+const use = (userMessageId: string, messages: object[]) =>
+  turnsFromProjection(
+    {
+      thread: { id: "t1" },
+      runs: [{ id: "r1", userMessageId, requestedAt: "2026-12-24T12:00:00Z", modelSelection: { model: "gpt" } }],
+      attempts: [{ id: "a1", runId: "r1" }],
+      messages,
+      providerTurns: [
+        {
+          id: "p1",
+          runAttemptId: "a1",
+          completedAt: "2026-12-24T12:01:00Z",
+          turnTokenUsage: { usageStatus: "complete", inputTokens: 1, outputTokens: 1 },
+        },
+      ],
+    } as Parameters<typeof turnsFromProjection>[0],
+    { bot: "atlas", timeZone: "UTC" },
+  )[0]!;
+test("whose an answer is when T3's window lacks its message, and when a note of Kinbot's came first", () => {
+  const routine = use("scheduled-task-message:task:1", []);
+  assert.deepEqual([routine.source, routine.task], ["routine", "task"]);
+  const note = { id: "kinbot-reserve-note:r0", runId: "r1", createdBy: "agent", creationSource: "server" };
+  assert.equal(use(note.id, [note, { id: "m1", runId: "r1", createdBy: "user" }]).source, "you");
+  assert.equal(use(note.id, [note]).source, "you");
+  assert.equal(use("m2", [{ id: "m2", createdBy: "agent" }]).source, "bot");
+});
+
 test("a rollback says which conversations stay on their reserve, and nothing when there are none", (t) => {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-reserve-rollback-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -296,6 +323,8 @@ test("a rollback says which conversations stay on their reserve, and nothing whe
   assert.equal(reserveLeft(old, dir), null);
   writeFileSync(path.join(dir, "reserve-state.json"), JSON.stringify({ moves: { t1: {} } }));
   assert.match(reserveLeft(old, dir)!, /^1 conversation is on a reserve model/u);
+  writeFileSync(path.join(dir, "reserve-state.json"), JSON.stringify({ moves: {}, kept: { t1: {}, t2: {} } }));
+  assert.match(reserveLeft(old, dir)!, /^2 messages are kept .* won't be sent by 0\.13\.0/u);
   mkdirSync(path.join(old, "server"), { recursive: true });
   writeFileSync(path.join(old, "server", "reserve.mts"), "");
   assert.equal(reserveLeft(old, dir), null);

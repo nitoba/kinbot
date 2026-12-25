@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createReserveMeter, type ThreadFrame } from "./reserve-meter.mts";
-import { atLimit, paidUseOf } from "./reserve-spend.mts";
+import { atLimit, paidUseOf, roomFor } from "./reserve-spend.mts";
 
 const GEMINI = { instanceId: "google", model: "gemini" };
 const PRICES = { gemini: { input: 2, output: 12, cacheRead: 0.2 } };
@@ -137,6 +137,89 @@ test("a turn that works on and reports nothing is seen as one", async (t) => {
   assert.equal(w.meter.blind("t1"), true);
   w.say(turn(reading(1000, 1)));
   assert.equal(w.meter.blind("t1"), false);
+});
+
+test("an answer of before isn't the one going now: what it did makes nothing blind and costs nothing", async (t) => {
+  const w = (await world(t)).make();
+  await w.follow();
+  const old = (id: string) => ({ ...item(id), providerTurnId: "p0" });
+  const open = (more: object[] = []): ThreadFrame => ({
+    kind: "snapshot",
+    projection: {
+      turnItems: [...Array.from({ length: 30 }, (_, at) => old(`o${at}`)), item("a")],
+      providerTurns: [{ id: "p0", status: "completed", completedAt: "2026-12-24T12:00:00Z" }, ...more],
+    },
+  });
+  w.say(open());
+  assert.equal(w.meter.blind("t1"), false);
+  w.say(open([{ id: "p1", status: "running" }]));
+  assert.equal(w.meter.blind("t1"), false, "one thing done is no silence yet");
+  for (const id of ["b", "c"]) w.say({ kind: "event", event: { type: "turn-item.updated", payload: item(id) } });
+  assert.equal(w.meter.blind("t1"), true);
+  w.say(turn(undefined, { status: "completed", completedAt: "2026-12-24T13:00:00Z" }));
+  w.say({ kind: "event", event: { type: "turn-item.updated", payload: item("late") } });
+  assert.equal(w.meter.blind("t1"), false, "it ended");
+});
+
+test("a gateway that comes back doesn't take an answer that ended meanwhile for one going", async (t) => {
+  const { make } = await world(t);
+  const before = make();
+  await before.follow();
+  before.say(turn(reading(100_000, 834)));
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  const after = make();
+  const [entry] = await after.meter.on("google");
+  assert.equal(entry?.running, false);
+  assert.equal((await after.cost()).next, undefined);
+});
+
+test("one more step is that of every answer going, and the last one still counts after a stop", async (t) => {
+  const w = (await world(t)).make();
+  await w.follow();
+  w.say(turn(reading(100_000, 0)));
+  w.say(turn(reading(100_000, 0), { id: "p2" }));
+  const both = await w.cost();
+  assert.ok(Math.abs(both.next! - 0.4) < 0.001, `${both.next}`);
+  w.say(turn(reading(100_000, 0), { status: "interrupted", completedAt: "2026-12-24T13:00:00Z" }));
+  w.say(turn(reading(100_000, 0), { id: "p2", status: "interrupted", completedAt: "2026-12-24T13:00:00Z" }));
+  const stopped = await w.cost();
+  assert.equal(stopped.next, undefined);
+  assert.ok(Math.abs(stopped.step! - 0.2) < 0.001);
+  // US$ 0.40 of 0.55: under the limit, and one more step isn't.
+  assert.equal(atLimit(stopped, 0.55), false);
+  assert.equal(roomFor(stopped, 0.55), false, "or it would go on, stop and go on");
+});
+
+test("what was read anew counts as a cache write until T3 says; Claude's helpers when it does, and a wider margin before", async (t) => {
+  const w = (await world(t)).make();
+  await w.follow();
+  const cost = async () =>
+    paidUseOf({
+      entries: [],
+      running: [],
+      metered: await w.meter.on("google"),
+      prices: { gemini: { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 } },
+      instanceId: "google",
+      model: "gemini",
+      today: "2026-12-24",
+    });
+  w.say(turn(reading(1_000_000, 0)));
+  assert.equal((await cost()).usd, 5);
+  w.say(
+    turn(reading(1_000_000, 0), {
+      status: "completed",
+      completedAt: "2026-12-24T13:00:00Z",
+      turnTokenUsage: {
+        usageStatus: "complete",
+        inputTokens: 1_000_000,
+        outputTokens: 0,
+        otherUsage: { inputTokens: 500_000, outputTokens: 100_000 },
+      },
+    }),
+  );
+  assert.equal((await cost()).usd, 8);
+  assert.equal(atLimit({ usd: 8.6, unpriced: false }, 10, "claudeAgent"), true);
+  assert.equal(atLimit({ usd: 8.6, unpriced: false }, 10, "opencode"), false);
 });
 
 test("a price T3 forgot is the one the limit was accepted with", () => {

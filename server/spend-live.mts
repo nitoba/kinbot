@@ -12,7 +12,7 @@
 //
 // Verified against T3 Code's contract (OrchestrationV2ThreadProjection). A provider whose running turn carries no
 // `tokenUsage` is `reported: false`: its runs can only be judged when a turn finishes, and the app says so.
-import { originRun } from "../shared/reserve.mts";
+import { originRun, scheduledIn } from "../shared/reserve.mts";
 import type { Tokens } from "../shared/spend.mts";
 
 export type LiveTurn = { key: string; model: string; tokens: Tokens };
@@ -76,7 +76,7 @@ export function liveRunFromProjection(
   // (#423) A routine that goes on in another run after its AI plan stopped is still the routine.
   const origin = originRun(projection.runs ?? [], run);
   const message = (projection.messages ?? []).find((entry) => entry?.id === origin.userMessageId);
-  const task = text(message?.scheduledTaskId);
+  const task = text(message?.scheduledTaskId ?? scheduledIn(origin.userMessageId));
   const attempts = new Set((projection.attempts ?? []).filter((attempt) => attempt?.runId === runId).map((a) => a.id));
   const runModel = model(run.modelSelection?.model) ?? "unknown";
   const turns: LiveTurn[] = [];

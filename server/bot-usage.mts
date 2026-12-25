@@ -5,7 +5,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { firstRead } from "./first-read.mts";
-import { originRun } from "../shared/reserve.mts";
+import { NOTE_PREFIX, originRun, scheduledIn } from "../shared/reserve.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type UsageSource = "you" | "routine" | "bot";
@@ -48,7 +48,9 @@ export type UsageProjection = {
   thread?: { id?: unknown } | null;
   threadId?: unknown;
   providerTurns?: { id?: unknown; runAttemptId?: unknown; completedAt?: unknown; turnTokenUsage?: unknown }[] | null;
-  messages?: { id?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[] | null;
+  messages?:
+    | { id?: unknown; runId?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[]
+    | null;
   attempts?: { id?: unknown; runId?: unknown }[] | null;
   runs?:
     | {
@@ -146,9 +148,14 @@ export function turnsFromProjection(
     const run = runOfId.get(attemptId ? (runOfAttempt.get(attemptId) ?? "") : "");
     // (#423) An answer that went on in another run after its AI plan stopped is still whose it was: a routine's stays the routine's.
     const origin = run && originRun(projection.runs ?? [], run);
-    const message = origin ? messageOfId.get(text(origin.userMessageId, 200) ?? "") : undefined;
+    const messageId = origin && text(origin.userMessageId, 200);
+    // A note of what was done before is there for the message it came with: that one says whose the answer is.
+    const message = messageId?.startsWith(NOTE_PREFIX)
+      ? (projection.messages ?? []).find((one) => one.runId === origin!.id && one.id !== messageId)
+      : messageOfId.get(messageId ?? "");
+    const scheduled = text(message?.scheduledTaskId ?? scheduledIn(messageId), 200);
     const source: UsageSource =
-      message?.scheduledTaskId != null && typeof message.scheduledTaskId === "string"
+      scheduled !== null
         ? "routine"
         : message?.createdBy === "agent" || message?.creationSource === "server"
           ? "bot"
@@ -161,7 +168,7 @@ export function turnsFromProjection(
           ? "multiple"
           : (cleanModel(run?.modelSelection?.model) ?? "unknown");
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
-    const taskId = source === "routine" ? text(message?.scheduledTaskId, 200) : null;
+    const taskId = source === "routine" ? scheduled : null;
     const runId = run ? text(run.id, 200) : null;
     const instance = text(run?.modelSelection?.instanceId, 200);
     const at = taskId ? Date.parse(String(run?.requestedAt ?? "")) : NaN;

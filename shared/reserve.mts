@@ -271,14 +271,26 @@ export type ReserveWhy = { kind: "percent"; percent: number } | { kind: "stopped
 /** Why it came back: the plan renewed, somebody asked, the reserve ran out or can't be used any more, or the owner turned this off. */
 export type BackWhy = "renewed" | "asked" | "reserve-out" | "off" | ReserveProblem;
 
+/** Why a kept message waits for a person and not for a plan: it was sent twice and stopped again, or T3 doesn't take it. */
+export type ReserveAsk = "again" | "stuck";
+
 /** What happened in a conversation, newest last: the cards of its history. Times are epoch ms. */
 export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: ModelSelection } & (
   | { kind: "switched"; why: ReserveWhy; renewsAt: number | null; runId?: string }
   | { kind: "back"; answers: number; why: BackWhy }
   | { kind: "failed"; problem: ReserveProblem | "busy" | "refused" }
   /** The message is kept: nothing can answer it now (`unsure`: an app call was cut, and nobody knows if it happened). `stopped`: on which model. */
-  | { kind: "waiting"; until: number | null; runId: string; unsure?: string[]; stopped?: ModelSelection }
+  | {
+      kind: "waiting";
+      until: number | null;
+      runId: string;
+      unsure?: string[];
+      ask?: ReserveAsk;
+      stopped?: ModelSelection;
+    }
   | { kind: "cancelled"; runId: string }
+  /** It waited too long, and won't go by itself any more. */
+  | { kind: "expired"; runId: string }
 );
 
 /** A conversation now. */
@@ -286,7 +298,7 @@ export type ReserveThread = {
   bot: string;
   /** On the reserve, with the model it goes back to. */
   on?: { from: ModelSelection; to: ModelSelection; since: number; renewsAt: number | null; answers: number };
-  waiting?: { until: number | null; runId: string; unsure?: string[] };
+  waiting?: { until: number | null; runId: string; unsure?: string[]; ask?: ReserveAsk };
   /** The last answer a plan stopped that went on or waits: what else says "the plan ran out" stays quiet about it. */
   took?: string;
   /** It changed provider, and its next message waits for the note of what was done before. */
@@ -315,6 +327,8 @@ export const sameChoice = (left: ReserveChoice, right: ReserveChoice) => sameMod
 /** What `unsure` says for a helper's work nobody can read and for a call with no name; the app says them in words. */
 export const A_HELPER = "a helper";
 export const A_TOOL = "a tool";
+/** The same for what came before the part of an answer T3 still gives. */
+export const A_GAP = "earlier calls";
 
 /** The id of the message that goes on from a run a plan stopped: the same each time, so it is sent once. */
 export const CONTINUE_PREFIX = "kinbot-reserve:";
@@ -322,6 +336,13 @@ export const continueId = (runId: string) => `${CONTINUE_PREFIX}${runId}`;
 
 /** The id of the note that tells a model what another did in apps, when a conversation changes provider after an answer that was cut. */
 export const NOTE_PREFIX = "kinbot-reserve-note:";
+
+const SCHEDULED = "scheduled-task-message:";
+/** The routine T3 names in the id of the message it sent for it: T3 leaves older messages out of what it gives of a conversation. */
+export const scheduledIn = (messageId: unknown): string | null =>
+  typeof messageId === "string" && messageId.startsWith(SCHEDULED)
+    ? messageId.slice(SCHEDULED.length).split(":")[0] || null
+    : null;
 
 type RunRef = { id?: unknown; userMessageId?: unknown };
 /** The run a message of Kinbot's goes on from, or null when it is no such message. */

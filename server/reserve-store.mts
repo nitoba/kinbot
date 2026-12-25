@@ -7,6 +7,7 @@ import type { Money } from "../shared/plan-usage.mts";
 import type { Rate } from "../shared/spend.mts";
 import {
   readReserve,
+  type ReserveAsk,
   type ReserveEvent,
   type ReserveRun,
   type ReserveSettings,
@@ -55,6 +56,12 @@ export type Kept = {
   unsure?: string[];
   /** It is on its way: nobody is waiting, and only a send T3 didn't take is tried again. */
   going?: boolean;
+  /** How many times T3 didn't take it. */
+  fails?: number;
+  /** It waits for a person to try again. */
+  ask?: ReserveAsk;
+  /** Since when its own plan could answer again. */
+  back?: number;
 };
 
 export type ReserveState = {
@@ -77,6 +84,8 @@ export type ReserveState = {
   owed: Record<string, true>;
   /** The last run of a conversation whose calls were told to the model that took over. */
   told: Record<string, string>;
+  /** How many ids of a message T3 refused: it keeps a refusal with its id for ever, so the next try has a new one. */
+  refused: Record<string, number>;
   events: Record<string, ReserveEvent[]>;
   runs: ReserveRun[];
 };
@@ -115,6 +124,9 @@ function readState(raw: unknown): ReserveState {
     took: ids(saved.took),
     owed: Object.fromEntries(Object.keys((saved.owed as object) ?? {}).map((id) => [id, true as const])),
     told: ids(saved.told),
+    refused: Object.fromEntries(
+      Object.entries((saved.refused as object) ?? {}).filter(([, count]) => typeof count === "number"),
+    ),
     events: record<ReserveEvent[]>(saved.events, Array.isArray),
     runs: list<ReserveRun>(saved.runs).filter((run) => !!run && moved(run)),
   };
@@ -157,6 +169,7 @@ export function createReserveStore({ dir, log }: { dir: string; log?: (line: str
         const result = edit(now);
         now.stopped = now.stopped.slice(-STOPS_KEPT);
         now.runs = now.runs.slice(-RUNS_KEPT);
+        now.refused = Object.fromEntries(Object.entries(now.refused).slice(-RUNS_KEPT));
         try {
           await write(stateFile, now);
         } catch (error) {

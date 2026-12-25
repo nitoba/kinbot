@@ -19,6 +19,8 @@ import {
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { WithThreadAccess } from "./access-levels.mts";
 import type { RoomRouter, Routed } from "./room-router.mts";
+import type { Reserve } from "./reserve.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import { discussionHint } from "./room-discussions.mts";
 import {
   attachedLine,
@@ -162,6 +164,10 @@ export type EngineDeps = {
     /** `check` with what the person's running turn has used so far (T3's live figures): past a limit the run is stopped. */
     live?: (attribution: TurnAttribution, running: readonly LiveTurn[]) => Promise<SpendDecision>;
   };
+  /** (#423) Goes on with an answer its AI plan stopped (`goOn` in reserve.mts). Without it such an answer failed. */
+  goOn?: Reserve["goOn"];
+  /** (#423) What a model that took over has to be told of the apps another used, on top of the next message. */
+  carry?: Reserve["carry"];
   /**
    * The conversations of a member that hold what the room may not hear (a bot's memory from before it was split, own-memory.mts): the next
    * message opens a new context in the same thread, with the room's history told again. `can`: whether T3 does that.
@@ -453,6 +459,8 @@ export function createRoomEngine({
   log = () => {},
   pollMs = 1_000,
   nowMs = () => Date.now(),
+  goOn,
+  carry,
   withAccess,
   userName,
   router,
@@ -574,6 +582,8 @@ export function createRoomEngine({
       onChain?: (runIds: string[], childThreadIds: string[]) => void;
       /** (stage 3) Whether a limit is crossed with what the chain's runs have used so far: a reason stops the run. */
       overLimit?: (projection: NonNullable<Projection>, runIds: string[]) => Promise<SpendRefusalReason | null>;
+      /** (#423) The run ended without an answer: "go" when another run takes over, "wait" when one will, later. */
+      onStopped?: (runId: string) => Promise<"go" | "wait" | "none">;
     } = {},
   ): Promise<{
     status: string;
@@ -586,6 +596,7 @@ export function createRoomEngine({
     let waiting = false;
     let sentSeen = false;
     let delegated = 0;
+    const askedAbout = new Set<string>();
     for (;;) {
       if (aborted()) return { status: "stopped", runId, reply: null, delegated };
       const projection = (await rpc
@@ -595,10 +606,26 @@ export function createRoomEngine({
       const now = nowMs();
       const runs = projection?.runs ?? [];
       const items = projection?.turnItems ?? [];
-      const run = runs.find((candidate) => candidate.userMessageId === messageId) ?? null;
+      const first = runs.find((candidate) => candidate.userMessageId === messageId) ?? null;
+      const last = first && continuedRun(runs, first.id);
+      const run = first && (runs.find((candidate) => candidate.id === last) ?? first);
       if (run && run.id !== runId) {
         runId = run.id;
         hooks.onRun?.(run.id);
+      }
+      if (
+        run &&
+        (run.status === "failed" || run.status === "interrupted") &&
+        hooks.onStopped &&
+        !askedAbout.has(run.id)
+      ) {
+        askedAbout.add(run.id);
+        const next = await hooks.onStopped(run.id).catch(() => "none" as const);
+        if (next === "wait") return { status: "timeout", runId, reply: null, delegated };
+        if (next === "go" && now < deadline && pollMs > 0) {
+          await sleep(pollMs);
+          continue;
+        }
       }
       const resolved =
         run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null;
@@ -742,6 +769,7 @@ export function createRoomEngine({
       parts.push(part);
       const cut = () => state.abort || state.left.has(candidate.slug);
       let lastLiveCheck = 0;
+      const stoppedRuns: string[] = [];
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
@@ -765,20 +793,27 @@ export function createRoomEngine({
         const before = history.filter((line) => line.author.kind === "bot" || line.at < turn.at);
         if (cut()) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
-        const dispatchMessage = () =>
-          rpc.dispatch({
+        const dispatchMessage = async () => {
+          const note = await carry?.(member.threadId!);
+          await rpc.dispatch({
             type: "message.dispatch",
             threadId: member.threadId,
             messageId,
-            text: promptFor({
-              room,
-              member,
-              message,
-              lines: [...linesFor(room, member, before), ...floor],
-              nameOf,
-              ownerOnly: alone,
-              writers: writersOf(room),
-            }),
+            ...(note?.modelSelection ? { modelSelection: note.modelSelection } : {}), // (#423) it changes model with this message
+            text: [
+              member.fresh === true ? "" : note?.text,
+              promptFor({
+                room,
+                member: note?.model ? { ...member, model: note.model } : member,
+                message,
+                lines: [...linesFor(room, member, before), ...floor],
+                nameOf,
+                ownerOnly: alone,
+                writers: writersOf(room),
+              }),
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
             attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
             // Start over: the member's next message opens a new provider session. T3 refuses this
             // while the last session still runs background work; the failed part says so below.
@@ -787,6 +822,8 @@ export function createRoomEngine({
             creationSource: "server",
             dispatchMode: { type: "queue_after_active" },
           });
+          await note?.done().catch(() => {}); // or it is told once more
+        };
         await rooms.setTurnRun(roomId, turn.id, part); // The member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {
           // The bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
@@ -847,7 +884,8 @@ export function createRoomEngine({
             },
             onChain: (runIds, childThreadIds) => {
               // Recorded as T3 names them, so the spend of a wake-up or a delegated thread is the person's from its first read.
-              const chained = runIds.filter((id) => id !== part.runId);
+              // (#423) A half its AI plan stopped is still the person's: it isn't in the chain of the run that went on.
+              const chained = [...new Set([...stoppedRuns, ...runIds])].filter((id) => id !== part.runId);
               if (
                 chained.join() === (part.chainRunIds ?? []).join() &&
                 childThreadIds.join() === (part.childThreadIds ?? []).join()
@@ -888,6 +926,21 @@ export function createRoomEngine({
                     const decision = await spend.live!(spendAttribution, running);
                     return decision.ok ? null : decision.reason;
                   },
+                }
+              : {}),
+            ...(goOn
+              ? {
+                  onStopped: (runId: string) =>
+                    goOn(member.threadId!, runId, {
+                      // Kept for later only when it is the owner's: whose turn a person's late answer is ends with the turn.
+                      mayKeep: !guest,
+                      record: async (nextId) => {
+                        part.messageId = nextId;
+                        stoppedRuns.push(runId);
+                        part.chainRunIds = [...new Set([...(part.chainRunIds ?? []), runId])];
+                        await rooms.setTurnRun(roomId, turn.id, { ...part });
+                      },
+                    }),
                 }
               : {}),
             onSent: (attachments) => {

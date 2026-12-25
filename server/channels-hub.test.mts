@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { continueId } from "../shared/reserve.mts";
 import { translate, type MessageKey, type Params } from "../shared/i18n/index.mts";
 import { createChannelStore } from "./channel-store.mts";
 import {
@@ -129,7 +130,8 @@ async function setup(t: TestContext) {
       dispatched.push({ slug: bot.slug, text: message.text });
       const run = { id: `run-${++n}`, status: "completed", userMessageId: message.messageId };
       runs[thread]!.push(run);
-      if (message.text === "check") {
+      if (message.text === "limit") run.status = "failed";
+      else if (message.text === "check") {
         run.status = "waiting";
         items[thread]!.push({ ...command("git status"), id: `item-${++n}`, runId: run.id, status: "waiting" });
       } else
@@ -168,7 +170,7 @@ async function setup(t: TestContext) {
     }
   };
   const texts = () => channel.sent.map((message) => message.text);
-  return { hub, bots, channel, dispatched, responded, until, texts };
+  return { hub, bots, channel, dispatched, responded, until, texts, ports, runs, items };
 }
 
 test("a chat app reaches every bot it can be switched to, not only the one it talks to now", async (t) => {
@@ -201,4 +203,26 @@ test("on a channel without buttons a bare number picks from the /bots list", asy
   await env.until(() => env.texts().some((text) => /talking to \*\*Nova\*\* now/.test(text)), "the switch");
   await env.channel.say("hello");
   await env.until(() => env.texts().some((text) => text.includes("Nova heard: hello")), "Nova's reply");
+});
+
+test("an answer its AI plan stopped: the wait is said once, and the answer comes when it goes on (#423)", async (t) => {
+  const env = await setup(t);
+  let waits = true;
+  env.ports.goesOn = async () => (waits ? { waiting: true, when: "at 15:00" } : null);
+  await env.channel.say("limit");
+  await env.until(() => env.texts().some((text) => text.includes("goes by itself at 15:00")), "the wait");
+  for (let i = 0; i < 5; i++) await env.hub.tick();
+  assert.equal(env.texts().filter((text) => text.includes("goes by itself")).length, 1);
+  waits = false;
+  const [stopped] = env.runs["thread-atlas"]!;
+  env.runs["thread-atlas"]!.push({ id: "next", status: "completed", userMessageId: continueId(stopped!.id as string) });
+  env.items["thread-atlas"]!.push({
+    id: "answer",
+    runId: "next",
+    type: "assistant_message",
+    status: "completed",
+    text: "Two of them take dogs.",
+  });
+  await env.until(() => env.texts().some((text) => text.includes("Two of them take dogs.")), "the answer");
+  assert.ok(!env.texts().some((text) => /couldn't finish|failed/iu.test(text)));
 });

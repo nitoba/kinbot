@@ -1,5 +1,6 @@
 // The rows of a bot's chat list (grouped chats, the empty hint, the archived part), drawn once for the desktop
 // column and the phone's bottom sheet. The column adds the long-press menu and renaming; the sheet only opens a chat.
+import { ReserveBadge } from "./ReserveCard"; // (#423)
 import { clsx } from "clsx";
 import { ArchiveIcon, ChevronRightIcon } from "../../icons";
 import { useMemo, type ReactNode } from "react";
@@ -150,7 +151,7 @@ export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLiv
       : chat.preview;
   if (!text) return null;
   const tone =
-    kind === "approval" || kind === "question" || kind === "offer"
+    kind === "approval" || kind === "question" || kind === "offer" || kind === "plan"
       ? "text-warn-text"
       : kind === "failed"
         ? "text-danger-text"
@@ -167,6 +168,7 @@ export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLiv
           {BADGE[kind]}
         </span>
       )}
+      {!chat.archived && <ReserveBadge threadId={chat.threadId} />}
       {!kind && live?.unread && !chat.archived && !selected && (
         <span role="img" aria-label={t("words.unread")} className="kin-count size-2 shrink-0 rounded-full bg-bot" />
       )}

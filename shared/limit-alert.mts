@@ -14,6 +14,12 @@ export function limitOf(thread: { limitRecovery?: unknown } | null | undefined):
   return { resetAt: Number.isFinite(at) ? at : null };
 }
 
+/** The run a plan's limit stopped, as T3 says it. */
+export function limitedRun(thread: { limitRecovery?: unknown; latestRunId?: string | null }): string | null {
+  const { runId } = (thread.limitRecovery ?? {}) as { runId?: unknown };
+  return typeof runId === "string" && runId ? runId : (thread.latestRunId ?? null);
+}
+
 const NAMES: Readonly<Record<string, string>> = {
   claudeAgent: "Claude",
   codex: "Codex",

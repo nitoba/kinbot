@@ -7,6 +7,7 @@ import type { KinbotDb } from "./db.mts";
 import type { SeenRun } from "./routine-end.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import { scheduledIn } from "../shared/scheduled-message.mts";
 import {
   classifyRuns,
@@ -418,42 +419,51 @@ export function createRoutineHistory({
         }
         const rows: RoutineHistoryRow[] = [];
         const results: RoutineResult[] = [];
-        for (const run of projection.runs ?? []) {
-          // T3 leaves older messages out of what it gives; the id of a routine's says whose it is.
+        const runs = projection.runs ?? [];
+        for (const run of runs) {
+          // T3 leaves older messages out of what it gives; the id of a routine's says whose it is, and an answer that waited hours for its
+          // plan (#423) may end long after.
           const there = (projection.messages ?? []).some((one) => one.id === run.userMessageId);
           const named = there ? null : scheduledIn(run.userMessageId);
           const message: ProjectionMessage | undefined =
             messages.get(run.userMessageId) ??
             (named && taskIds.has(named) ? { id: run.userMessageId, scheduledTaskId: named } : undefined);
+          // (#423) An answer its AI plan stopped went on in another run: the routine's run is as that one ended.
           if (!message || !id(run.id) || !id(run.threadId) || !stamp(run.requestedAt) || typeof run.status !== "string")
             continue;
+          const lastId = continuedRun(runs, run.id);
+          const found = runs.find((one) => one.id === lastId);
+          const last =
+            found && typeof found.status === "string"
+              ? { ...found, status: found.status }
+              : { ...run, status: run.status };
           // Kept above only when it is one of taskIds.
           const taskId = message.scheduledTaskId as string;
           // No assistant text, title, errors or user-supplied data goes in this file. A reply is read
           // only to tell a quiet (pass) apart; the row keeps the classification, not the words.
           const observed =
-            TERMINAL.has(run.status) || ["queued", "preparing", "starting", "running", "waiting"].includes(run.status)
-              ? run.status
+            TERMINAL.has(last.status) || ["queued", "preparing", "starting", "running", "waiting"].includes(last.status)
+              ? last.status
               : "unknown";
           const status =
-            run.status === "completed" && isSilentRoutinePass(replies.get(run.id) ?? "") ? "passed" : observed;
-          if (TERMINAL.has(run.status))
+            last.status === "completed" && isSilentRoutinePass(replies.get(last.id) ?? "") ? "passed" : observed;
+          if (TERMINAL.has(last.status))
             onEnded?.({
               taskId,
               runId: run.id,
               at: stamp(run.startedAt) ?? run.requestedAt,
-              endedAt: stamp(run.completedAt),
+              endedAt: stamp(last.completedAt),
             });
-          const dispatchedAt = dispatchedAtOf(message.id, taskId);
+          const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
           onRun?.({
             taskId,
             runId: run.id,
             at: dispatchedAt ?? stamp(run.startedAt) ?? run.requestedAt,
             trigger: triggerFromMessage(message.id, taskId),
             status,
-            over: TERMINAL.has(run.status),
-          }); // a queued run starts late; when T3 dispatched it is in its message id
-          const reply = replies.get(run.id) ?? "";
+            over: TERMINAL.has(last.status),
+          });
+          const reply = replies.get(last.id) ?? "";
           if (status === "completed" && reply.trim())
             results.push({
               taskId,

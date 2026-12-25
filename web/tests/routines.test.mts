@@ -45,7 +45,7 @@ const bundle = await buildOnce({
       resolveId: (id) => (id.endsWith("virtual:routines") ? "\0routines" : undefined),
       load: (id) =>
         id === "\0routines"
-          ? `export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src + "lib/routines.ts")}; export * from ${JSON.stringify(src + "lib/routineReports.ts")}; export * from ${JSON.stringify(src + "lib/routineAlerts.ts")}; export {chatDraft} from ${JSON.stringify(src + "lib/chatDrafts.ts")}; export {Details, RoutineDetail, RoutineRow} from ${JSON.stringify(src + "components/Details.tsx")}; export {useApp, refreshRoutineRuns} from ${JSON.stringify(src + "store.ts")}; export {t3, T3RpcError} from ${JSON.stringify(src + "lib/t3.ts")};`
+          ? `export {createElement,act} from 'react'; export {createRoot} from 'react-dom/client'; export * from ${JSON.stringify(src + "lib/routines.ts")}; export * from ${JSON.stringify(src + "lib/routineReports.ts")}; export * from ${JSON.stringify(src + "lib/routineAlerts.ts")}; export {chatDraft} from ${JSON.stringify(src + "lib/chatDrafts.ts")}; export {Details, RoutineDetail, RoutineRow} from ${JSON.stringify(src + "components/Details.tsx")}; export {useApp, refreshRoutineRuns} from ${JSON.stringify(src + "store.ts")}; export {t3, T3RpcError} from ${JSON.stringify(src + "lib/t3.ts")}; export {useReserve} from ${JSON.stringify(src + "lib/kinbot/reserve.ts")};`
           : undefined,
       transform: (code, id) =>
         isModule(id, src + "components/Details.tsx")
@@ -162,6 +162,19 @@ test("edit keeps identity, paused state, runtime, model and workspace; history i
   assert.equal(result.interactionMode, "plan");
   assert.ok(!("runCount" in result));
   assert.ok(!("lastRunAt" in result));
+});
+test("(#423) a routine made while the bot is on its reserve model starts on the bot's own", () => {
+  const { threads } = useApp.getState();
+  const away = { instanceId: "reserve", model: "stand-in" };
+  const made = () =>
+    r.routineInput({ bot, title: "New", prompt: "Do it", schedule: original.schedule, commandId: "new" })
+      .modelSelection;
+  useApp.setState({ threads: { ...threads, thread: { id: "thread", modelSelection: away } } });
+  assert.deepEqual(made(), away);
+  r.useReserve.setState({ view: { threads: { thread: { on: { from: model, to: away } } } } });
+  assert.deepEqual(made(), model);
+  r.useReserve.setState({ view: null });
+  useApp.setState({ threads });
 });
 test("new routine starts paused and refuses missing model or malformed schedule", () => {
   const input = r.routineInput({

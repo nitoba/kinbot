@@ -44,9 +44,11 @@ test("what lists, searches, counts or tells people of rooms never reads the priv
   // The sixteenth: which conversations an offer to learn a skill came from (skill-offer-evidence.mts), so one that touches a private
   // chat is refused and nothing of it is told. The seventeenth: the bot's own chats told to a bot that can't list them, so a private
   // chat is left out of them.
-  // The eighteenth: whose a conversation is, for a bot that is paused (bot-pause-owner.mts): nothing of it starts in a private chat
+  // The eighteenth: whether a conversation is a room's or a chat's, so an answer its AI plan stopped goes on inside that turn, as its
+  // person's, and never by itself (reserve.mts). It gives a yes or a no.
+  // The nineteenth: whose a conversation is, for a bot that is paused (bot-pause-owner.mts): nothing of it starts in a private chat
   // either. Of a message that waits there it keeps the chat's id alone, never a word, nor whose it is.
-  assert.equal(uses, 18, "a new place that reads the chats' threads is a decision: say why in this test");
+  assert.equal(uses, 19, "a new place that reads the chats' threads is a decision: say why in this test");
 });
 
 test("the private chats' requests reach the admins only as needs, and a chat is the gate's alone to open", () => {

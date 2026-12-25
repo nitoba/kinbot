@@ -973,6 +973,10 @@
 .chat-view :is(.kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
   transition: translate 420ms var(--ease-kin);
 }
+/* A menu or a list opened over the composer lies over "Go to the latest" too: it took the touch of the line under it. */
+.chat-view:has(.chat-composer :is([role="menu"], [role="listbox"], .pop-in.scroll-thin)) .kin-jump {
+  visibility: hidden;
+}
 .chat-view[data-composer-up] :is(.kin-jump, .kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
   translate: 0 calc(-1 * var(--cmp-rise));
 }

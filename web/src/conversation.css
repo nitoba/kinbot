@@ -162,7 +162,8 @@
   }
 }
 @container phone-crumb (max-width: 130px) {
-  .kin-phone-head .kin-crumb span:has(+ .kin-conv-status) {
+  .kin-phone-head .kin-crumb span:has(+ .kin-conv-status),
+  .kin-phone-dot {
     display: none;
   }
   .kin-phone-head .kin-conv-status {

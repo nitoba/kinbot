@@ -467,7 +467,7 @@
       flex-basis: calc-size(max-content, min(size, 250px));
     }
     .kf-row:has(> .kf-row-end :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(
-        :has(> .kf-row-end :is(.kf-btn:not(.max-md\:hidden), .kf-chip))
+        :has(> .kf-row-end .kf-btn:not(.max-md\:hidden))
       )
       > .kf-row-main {
       flex-basis: 160px;
@@ -1417,7 +1417,7 @@
   }
   /* A title in two lines shares them: no word is alone on the second. */
   :is(h1, h2, h3, .rich-title, .rich-row-title) {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; /* not "anywhere": beside something else, a title keeps the width of its longest word */
     text-wrap: balance;
   }
   /* "Whose · what" on one line: the second goes when the first leaves it no room, instead of both losing their end. */
@@ -1488,7 +1488,6 @@
     .kin-head-btn,
     .kin-cmp-to,
     .dash-grip,
-    .acc-link,
     .kin-ch-paste,
     .release-github,
     .chat-message-action-trigger,
@@ -1535,7 +1534,6 @@
     .kin-head-btn,
     .kin-cmp-to,
     .dash-grip,
-    .acc-link,
     .kin-ch-paste,
     .release-github,
     .kin-long-more,

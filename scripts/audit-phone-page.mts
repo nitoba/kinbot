@@ -417,6 +417,33 @@ export function measurePhone(foot: boolean): Finding[] {
       add("touch", el, `${wide}x${tall}`);
     }
   }
+  // The room around a small target takes nothing from what is drawn beside it.
+  const LAYER = "[role=dialog], [role=menu], [role=listbox], [data-bot-modal], aside, .chat-composer";
+  const CONTROL = "button, a[href], input, textarea, select, [role=button], [role=switch], [role=tab], [role=option]";
+  for (const el of live) {
+    const box = el.getBoundingClientRect();
+    const takers = new Map<Element, number>();
+    let points = 0;
+    for (const x of [0.06, 0.25, 0.5, 0.75, 0.94])
+      for (const y of [0.08, 0.3, 0.5, 0.7, 0.92]) {
+        const spot = [box.left + box.width * x, box.top + box.height * y] as const;
+        const hit = at(...spot);
+        if (!hit) continue;
+        points++;
+        const taker = hit.closest(CONTROL);
+        if (!taker || taker.contains(el) || el.contains(taker)) continue;
+        // A sheet, a bar or a menu that lies over a pane isn't beside what is in it.
+        if (scroller(taker, "y") !== scroller(el, "y") || taker.closest(LAYER) !== el.closest(LAYER)) continue;
+        const own = taker.getBoundingClientRect();
+        const drawnThere = spot[0] >= own.left && spot[0] <= own.right && spot[1] >= own.top && spot[1] <= own.bottom;
+        if (!drawnThere) takers.set(taker, (takers.get(taker) ?? 0) + 1);
+      }
+    for (const [taker, count] of takers)
+      if (count / points > 0.12) {
+        add("taken", el, `${Math.round((count / points) * 100)}% of it answers for "${words(taker).slice(0, 40)}"`);
+        break;
+      }
+  }
   // A switch is wider than tall; one a rule for buttons stretched isn't.
   for (const el of live) {
     const box = el.getBoundingClientRect();

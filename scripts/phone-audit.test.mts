@@ -26,6 +26,11 @@ const CARD = "border:1px solid #888;border-radius:16px;background:#eee;";
 /** One fault each, drawn as small as it can be, and the same thing done right. */
 const FAULTS: { kind: string; wrong: string; right: string }[] = [
   {
+    kind: "taken",
+    wrong: `<style>.halo{position:relative}.halo::after{content:"";position:absolute;inset:-14px}</style><button style="display:block;height:44px;width:120px">Ouvir</button><button class="halo" style="display:block;height:16px;width:120px;padding:0;border:0">9:00</button>`,
+    right: `<button style="display:block;height:44px;width:120px">Ouvir</button><button style="display:block;height:16px;width:120px;padding:0;border:0">9:00</button>`,
+  },
+  {
     kind: "stretched",
     wrong: `<button role="switch" style="width:36px;height:44px;margin:20px">Rotina</button>`,
     right: `<button role="switch" style="width:46px;height:26px;margin:20px">Rotina</button>`,
@@ -123,21 +128,69 @@ test("each rule finds its fault, and lets the same thing done right be", { skip 
   }
 });
 
-for (const [what, pages] of [
-  ["the main screens fit", () => MAIN],
-  ["every page fits", () => EVERY],
+for (const [what, scenario, pages] of [
+  ["the main screens fit", "people", () => MAIN],
+  ["every page fits", "people", () => EVERY],
+  ["what a bot remembers fits", "memory", () => ["memory"]],
+  ["a question with more after it fits", "interactions", () => ["thread:thread-gamma", "thread:thread-alpha"]],
 ] as const)
-  test(`${what} a 360 px phone`, { skip, timeout: 110_000 }, () => fit(pages()));
+  test(`${what} a 360 px phone`, { skip, timeout: 110_000 }, () => fit(scenario, pages()));
 
-async function fit(pages: string[]) {
+// A rule for the keyboard's focus that reaches further than its outline: "See all" was 90 px wide and 14 with the focus.
+test("the keyboard's focus changes the size of nothing, on a computer", { skip, timeout: 110_000 }, async () => {
+  const { fixture } = await openScenario(here, "home");
+  try {
+    await chrome.page("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await chrome.page("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await chrome.page("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    for (const page of ["home", "needs", "chats", "routines", "work", "settings&section=bots"]) {
+      await chrome.page("Page.navigate", { url: `${fixture.url}/?page=${page}` });
+      const ready = `document.querySelectorAll("main button").length > 1 && !document.querySelector(".app-loading, .kin-boot")`;
+      for (const until = Date.now() + 20_000; Date.now() < until;) {
+        await new Promise((done) => setTimeout(done, 200));
+        if (await chrome.run(ready).catch(() => false)) break;
+      }
+      await new Promise((done) => setTimeout(done, 900));
+      for (const type of ["keyDown", "keyUp"])
+        // the focus that follows shows, as a keyboard's
+        await chrome.page("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      const { seen, moved } = await chrome.run(`(() => {
+        const all = [...document.querySelectorAll("main button, main a[href]")].filter((el) => el.checkVisibility());
+        const moved = [];
+        for (const el of all) {
+          document.activeElement?.blur();
+          const before = el.getBoundingClientRect();
+          el.focus({ preventScroll: true });
+          const after = el.getBoundingClientRect();
+          if (Math.abs(before.width - after.width) > 1 || Math.abs(before.height - after.height) > 1)
+            moved.push(el.textContent.slice(0, 40) + " " + Math.round(before.width) + " > " + Math.round(after.width));
+        }
+        return { seen: all.length, moved };
+      })()`);
+      assert.ok(seen > 0, `${page}: nothing to focus`);
+      assert.deepEqual(moved, [], page);
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
+async function fit(scenario: string, pages: string[]) {
   const told: string[] = [];
-  const { fixture, ...door } = await openScenario(here, "people");
+  const { fixture, ...door } = await openScenario(here, scenario);
   try {
     const { found, states } = await auditPhone({
       chrome,
       fixture,
       ...door,
-      scenario: "people",
+      scenario,
       version,
       modes: [{ width: 360, text: "normal" }],
       pages,

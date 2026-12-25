@@ -2,6 +2,11 @@
 export const ALLOWED: { kind: string; what: RegExp; text?: RegExp; why: string }[] = [
   {
     kind: "touch",
+    what: /div\.kin-composer-status > button\.kin-stop/,
+    why: "Stop is in the bar over the composer, 41 px of it in sight: the writing starts right under.",
+  },
+  {
+    kind: "touch",
     what: /div\.kin-cmp-(tools|tray)|span\.kin-vrec-mic|div\.relative\.shrink-0 > button\.kf-hit\.grid\.size-8/,
     why: "Up to five tools share the composer's line: 38 px wide and 44 tall, each beside the next with nothing between them.",
   },
@@ -12,7 +17,7 @@ export const ALLOWED: { kind: string; what: RegExp; text?: RegExp; why: string }
   },
   {
     kind: "touch",
-    what: /button\.kf-hit\.max-w-full\.cursor-pointer/,
+    what: /button\.max-w-full\.cursor-pointer/,
     why: "A message's hour, which a tap turns into the whole date: the words it stands between have their own taps.",
   },
   {

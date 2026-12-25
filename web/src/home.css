@@ -192,6 +192,12 @@
 .home-row-main:focus-visible,
 .home-work:focus-visible,
 .home-chat:focus-visible,
+.home-bot:focus-visible,
+.home-more:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* With the largest text a third of a phone is narrower than a name: two across, and a last one alone has the row. */
 .home-bots {
   container: home-bots / inline-size;
@@ -203,11 +209,6 @@
   .home-bots > .kin-three > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
-}
-.home-bot:focus-visible,
-.home-more:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 
 /* ---- Rows (a request, a bot at work, a chat) ---- */

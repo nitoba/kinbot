@@ -451,6 +451,14 @@
 .acc-link:focus-visible {
   color: var(--fg);
 }
+/* A finger's 44 px: its ::after is the line under it. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .acc-link::before {
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    content: "";
+  }
+}
 .acc-link:hover:not(:disabled)::after,
 .acc-link:focus-visible::after {
   transform: none;

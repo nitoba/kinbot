@@ -911,6 +911,8 @@ button {
     background: var(--bg-chat);
   }
   .search-results {
+    position: relative;
+    z-index: 1; /* over the room around the labels beside it */
     order: 1;
     flex: 1;
     max-height: none;

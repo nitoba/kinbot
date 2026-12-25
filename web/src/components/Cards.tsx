@@ -62,7 +62,7 @@ export function MessageTime({
       title={long}
       onClick={() => setFull((value) => !value)}
       className={clsx(
-        "kf-hit max-w-full cursor-pointer whitespace-nowrap max-sm:text-start max-sm:whitespace-normal select-none rounded-sm text-[11px] leading-4 text-muted pointer-coarse:min-h-6 tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+        "max-w-full cursor-pointer whitespace-nowrap max-sm:text-start max-sm:whitespace-normal select-none rounded-sm text-[11px] leading-4 text-muted pointer-coarse:min-h-6 tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
         align === "end" ? "text-end" : "text-start",
         className,
       )}

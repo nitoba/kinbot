@@ -64,7 +64,7 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 | --- | --- | --- |
 | criou um evento | apaga o evento | tem convidados ou se repete |
 | apagou um evento | volta o evento como era, confirmado ou "talvez" | tem convidados, se repete, é de outra pessoa ou o Google não o devolve mais |
-| mudou um evento | põe de volta só os campos que o bot mandou e que mudaram (título, lugar, início, fim, cor, ocupado, visível) | tem convidados, se repete, trocou dia inteiro por hora marcada (ou o contrário), ganhou uma cor que não tinha, ou mudou outro campo: a descrição, por exemplo, teria de ser guardada, e o cartão não a mostra |
+| mudou um evento | põe de volta só os campos que o bot mandou e que mudaram (título, lugar, início e fim com o fuso, cor, ocupado, visível) | tem convidados, se repete, trocou dia inteiro por hora marcada (ou o contrário), ganhou uma cor que não tinha, ou mudou outro campo: a descrição, por exemplo, teria de ser guardada, e o cartão não a mostra |
 | mexeu em marcadores do Gmail | devolve a cada e-mail os marcadores que ele perdeu e tira os que ganhou | são mais de 100 e-mails |
 
 - **Os valores são fixos.** Ficam na linha do recibo quando a mudança é feita. A página manda só o número da linha.
@@ -74,7 +74,7 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 - **Olha antes e olha depois.** Se já voltou, não faz nada. Se alguém mudou o evento, diz quando e não mexe; "Desfazer assim mesmo" vale só para a versão que a pessoa viu. Depois de mandar, o que conta é o que está no app, não a resposta do pedido.
 - **Convidados são procurados três vezes:** no pedido do bot, na resposta do app (também quando ela diz que os deixou de fora) e de novo na hora de desfazer. Se alguém convidou gente depois, o Kinbot não desfaz.
 - **A mesma conta.** Junto da linha fica um resumo (hash) de qual conta recebeu a mudança, quando o app diz. Se o app foi conectado a outra conta, o Kinbot não tenta. Se o bot perdeu a permissão de ver de quem é a conta, isso é dito, e não "não respondeu". Não achar o evento ou o e-mail nunca vira "desfeito" nem "apagado": é "não encontrei nesta conta", e dá para tentar de novo.
-- **"Nada mudou" só com um não do app.** O número que vale é o que o app respondeu ("responded with HTTP 404"), nunca o do Executor nem as palavras do app. Se a resposta não veio, ou o app quebrou, e a coisa ainda não voltou, a linha diz "Não sei se voltou".
+- **"Nada mudou" só com um não do app.** O número que vale é o que o app respondeu ("responded with HTTP 404"), nunca o do Executor nem as palavras do app. Se a resposta não veio, ou o Executor respondeu `AppProviderFailed` (401, 403, 429 ou 5xx), que ele mesmo trata como "pode ter mudado algo", e a coisa ainda não voltou, a linha diz "Não sei se voltou".
 - **Uma vez só.** Um toque de cada vez por linha: duas pessoas ou duas páginas recebem o mesmo resultado, com o nome de quem desfez.
 - **Escrito antes de feito.** Se o Kinbot parar no meio, a linha fica "Não sei se voltou" e nada é repetido sozinho.
 - **24 horas** no relógio do servidor. Depois o recibo fica, com "Pedir para desfazer".
@@ -87,6 +87,8 @@ O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela n�
 
 - **Entre olhar e mexer.** O Google aceita "só se ninguém mudou" (`If-Match`), mas as ferramentas do Executor só mandam os cabeçalhos que a API declara, e a do Google não declara esse. Se alguém muda o evento no instante entre a leitura e a escrita do Kinbot, a mudança dessa pessoa nos mesmos campos se perde. É uma ida e volta ao app, menos de um segundo no comum.
 - **Mudança antes do bot, no mesmo campo.** Se alguém muda o horário entre a leitura de antes e a mudança do bot, desfazer volta para o horário que foi lido.
+- **Uma leitura lenta tira o Desfazer do grupo.** O que há antes de várias mudanças de um pedido é lido junto, até 100 leituras por vez. Se uma delas passa de 1 segundo, a resposta do grupo inteiro não chega a tempo, e todas as mudanças dele ficam com "Pedir para desfazer".
+- **Marcador de cor da agenda.** O Google Agenda tem `eventLabelId` ao lado de `colorId`, e não se sabe se mudar um muda o outro. O Kinbot confere só a cor: se o bot mudou a cor e o Google trocou também o `eventLabelId`, o Desfazer devolve a cor e pode deixar o outro como ficou.
 - **Cheio.** Passou de 1.000 linhas, as mais velhas saem, mas nunca antes das que não têm volta. A página mostra 500 e diz quantas ficaram de fora.
 
 ## Teste com uma conta de verdade

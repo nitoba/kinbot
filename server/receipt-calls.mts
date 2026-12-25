@@ -136,7 +136,8 @@ export const refusedFor = (error: Json): "input" | "approval" | null =>
 const RESPONDED = /^The app's API call failed: (?:[A-Z]+ \S+|The API request) responded with HTTP (\d{3})(?!\d)/;
 /**
  * The number an app's API answered with. Executor's own is always 502, and the app's is in its sentence, before the app's words, which
- * are a stranger's and are never looked in. Null when it isn't there.
+ * are a stranger's and are never looked in. Null when it isn't there, and for `AppProviderFailed`, the name Executor gives to 401, 403,
+ * 429 and 5xx: it says of those that something may have been done.
  */
 export function appStatus(error: Json): number | null {
   const { code, message } = responseOf(error);

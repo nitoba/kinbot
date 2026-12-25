@@ -147,12 +147,14 @@ const moment = (value: unknown) => {
   const at = Date.parse(said(value.dateTime));
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
 };
+/** The zone it is kept in, which counts by itself: the same moment in another one shows, and repeats, at another hour. */
+const zone = (value: unknown) => (object(value) ? said(value.timeZone) : "");
 /** What a field that isn't there says. Google leaves these out, and its tools take no `null`: it is how one is emptied again. */
 const EMPTY: Json = { summary: "", location: "", transparency: "opaque", visibility: "default" };
 const plain = (field: string, value: unknown) => value ?? EMPTY[field] ?? null;
 const sameField = (field: string, a: unknown, b: unknown) =>
   field === "start" || field === "end"
-    ? moment(a) === moment(b)
+    ? moment(a) === moment(b) && zone(a) === zone(b)
     : callHash(plain(field, a)) === callHash(plain(field, b));
 const printOf = (event: Json) =>
   callHash(Object.fromEntries(Object.entries(event).filter(([key]) => !PASSING.has(key))));

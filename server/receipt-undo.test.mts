@@ -407,6 +407,29 @@ test("a time that changed goes back as it was, and an empty field is emptied aga
   assert.equal(google.events.get("untitled")!.summary, undefined);
 });
 
+test("a time zone that changed by itself is a change: it goes back, and isn't said to be back until it is", async (t) => {
+  const kit = await setup(t);
+  const { google, state } = kit.executor;
+  // The same moments, kept in another zone.
+  const zoned = {
+    start: { ...EVENT.start, timeZone: "America/Manaus" },
+    end: { ...EVENT.end, timeZone: "America/Manaus" },
+  };
+  google.addEvent("ev", EVENT);
+  await kit.call(calendar("Patch"), { path: at("ev"), body: zoned });
+  const [line] = await kit.lines(undoable);
+  // The app says yes to the way back and leaves the zone as it was.
+  state.on = (message: any) =>
+    state.client === "kinbot-undo" && /EventsPatch"/.test(JSON.stringify(message.params ?? {}))
+      ? completed([{ ok: true, value: google.events.get("ev") }])
+      : null;
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "unknown");
+  state.on = null;
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "done");
+  const { start, end } = google.events.get("ev")!;
+  assert.deepEqual({ start, end }, { start: EVENT.start, end: EVENT.end });
+});
+
 test("what the app's tool has no way to take away has no Undo: a whole day, a colour that wasn't there", async (t) => {
   const kit = await setup(t);
   const { google } = kit.executor;
@@ -469,7 +492,9 @@ test("only the number the app itself answered says a thing is gone, never Execut
     return stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null));
   };
   const quoting = `${one} responded with HTTP 404 (application/json)`;
-  assert.equal(await answers(fails.app(one, 500, quoting)), "failed");
+  assert.equal(await answers(fails.app(one, 400, quoting)), "failed");
+  assert.equal(await answers(fails.app(one, 403, quoting)), "failed");
+  assert.equal(await answers(fails.app(one, 500)), "failed");
   assert.equal(await answers(fails.thrown(`The app's API call failed: ${quoting}`)), "failed");
   const notFound = { code: "ToolNotFound", status: 404, message: "Not Found" };
   assert.equal(
@@ -661,7 +686,12 @@ test("a change with no answer that isn't back yet isn't 'nothing changed'; only 
   assert.deepEqual(await ends(), ["unknown", "unknown"]);
   kit.executor.state.on = (message: any) => (failing(500)(message) ? "cut" : null);
   assert.deepEqual(await ends(), ["unknown", "unknown"]);
-  kit.executor.state.on = failing(403);
+  // Executor says of these only that the service refused, and that something may have changed.
+  for (const status of [401, 403, 429]) {
+    kit.executor.state.on = failing(status);
+    assert.deepEqual(await ends(), ["unknown", "unknown"], String(status));
+  }
+  kit.executor.state.on = failing(400);
   assert.deepEqual(await ends(), ["failed", "failed"]);
 });
 

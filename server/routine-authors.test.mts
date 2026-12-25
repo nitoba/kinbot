@@ -12,6 +12,8 @@ import type { MessageAuthor } from "./room-author.mts";
 import { createRooms } from "./rooms.mts";
 import { changesRoutine, createRoutineAuthors, savedRoutineId, type AuthoredTask } from "./routine-authors.mts";
 import { testDir } from "./testdirs.mts";
+import { createWholeThreads } from "./whole-thread.mts";
+import { windowOf } from "../scripts/t3-rules.mts";
 
 const custom = (org: Record<string, boolean>): Held => {
   const none = effectivePermissions({ role: "visitor", rooms: [] });
@@ -78,6 +80,15 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
       log: () => {},
     });
   let authors = make();
+  const readAll = async (id: string) => {
+    if (world.down === "projection") throw new Error("T3 timed out");
+    return world.projections[id] ?? null;
+  };
+  const projection = async (id: string) => {
+    const all = await readAll(id);
+    return all && windowOf(all);
+  };
+  const { writtenIn } = createWholeThreads({ window: projection, whole: readAll, restMs: 0 });
   const late = () =>
     createLateWork({
       rooms: async () => world.rooms,
@@ -89,10 +100,9 @@ function kit(t: TestContext, { file = path.join(testDir("routine-authors-"), "ro
         return world.threads;
       },
       projectOf: async (slug) => `p-${slug}`,
-      projection: async (id) => {
-        if (world.down === "projection") throw new Error("T3 timed out");
-        return world.projections[id] ?? null;
-      },
+      projection,
+      whole: readAll,
+      writtenIn,
       readers: async () => world.readers,
       roleOf: (id) => world.held[id]?.role ?? null,
       onlyOwner: () => world.alone,
@@ -687,6 +697,8 @@ test("one run that can't be read doesn't keep the others going", async (t) => {
       if (id === "bad") throw new Error("T3 is away");
       return k.world.projections[id] ?? null;
     },
+    whole: async () => null,
+    writtenIn: async () => null,
   });
   assert.deepEqual(await late.runsOf(new Set(["r1"]), new Set(["p-ops"])), [{ threadId: "good", runId: "run" }]);
 });
@@ -1118,6 +1130,27 @@ test("the gateway hands every door the same answer", () => {
     ["a call that only turns a routine off", /name, undefined, undefined, async \(\) => turns, args\)/],
     ["the first question about organizations", /opening: organizationsLink\.opening,/],
     ["a room's name", /homeOf: \(room\) => organizationsLink\.roomHome\(room\)/],
+    [
+      "whose a conversation is, by all of it",
+      /projection: threadWindow,\s*whole: wholeConversation,\s*writtenIn,\s*readers: roomReaders/,
+    ],
+    [
+      "which part of the memory it hears, by all of it",
+      /createMemorySide\(\{(?:(?!\n\}\);)[\s\S])*\n  writtenIn,\n\}\);/,
+    ],
+    ["whose a helper is, by all of it", /createGuestReads\(\{(?:(?!\n\}\);)[\s\S])*projection: wholeConversation,/],
+    [
+      "what an offered skill read, by all of it",
+      /createOfferEvidence\(\{\s*threadsNow: botThreadsNow,\s*projection: async \(threadId\) => \(await wholeConversation\(threadId\)\)/,
+    ],
+    [
+      "what a memory read, by all of it",
+      /createEvidenceProvider\(\{\s*threadsOf: botThreadsNow,\s*projection: async \(threadId\) => \(await wholeConversation\(threadId\)\)/,
+    ],
+    [
+      "whose a left conversation is, by all of it",
+      /createLeftCleanup\(\{(?:(?!\n\}\);)[\s\S])*readWhole<LateProjection>\(/,
+    ],
     ["the audit", /db\.recordAudit\(toolAudit\(line, botSlug\)\)/],
   ] as const)
     assert.match(gateway, wiring, what);

@@ -62,6 +62,7 @@ import {
 import type { StandIn } from "./model-guard.mts";
 import type { Followed, ReserveMeter } from "./reserve-meter.mts";
 import { causeHas } from "./t3rpc.mts";
+import { fromTheStart } from "./whole-thread.mts";
 import { atLimit, roomFor } from "./reserve-spend.mts";
 import { addEvent, type Kept, type Move, type Pending, type ReserveStore } from "./reserve-store.mts";
 
@@ -185,6 +186,7 @@ function ruleFor(settings: ReserveSettings, bot: string, from: ModelSelection): 
 }
 
 type Usable = { ok: true } | { ok: false; problem: ReserveProblem | "out" };
+const firstRun = (seen: StoppedProjection | null) => seen?.runs?.find((run) => run.ordinal === 1);
 /** The message isn't sent now: it would be answered past the accepted money, or by a model that wasn't told what was already done. */
 const hold = (why: string) => Object.assign(new Error(why), { status: 409, code: "reserve-hold" });
 /** A cost that can't be read this many looks in a row stops the answer, as one past the limit. */
@@ -537,10 +539,11 @@ export function createReserve(deps: ReserveDeps) {
   /** What was done in apps in answers that were cut, which the model that takes over isn't told of by T3. */
   async function untold(threadId: string) {
     const { told } = await store.state();
-    // T3's window has every run: with none that was cut, the whole conversation isn't asked for.
-    const runIds = untoldRuns(await deps.projection(threadId), told[threadId]);
-    const last = runIds.at(-1);
-    return { work: await workOf(threadId, last ? await deps.whole(threadId) : null, "", runIds), last };
+    // A window has only the runs of its items: one that was cut before them is gone from it, and nothing says so.
+    const near = await deps.projection(threadId);
+    const seen = fromTheStart(near) ? near : await deps.whole(threadId);
+    const runIds = untoldRuns(seen, told[threadId]);
+    return { work: await workOf(threadId, seen, "", runIds), last: runIds.at(-1) };
   }
   /**
    * Whether a change of provider leaves the next answer owed a note of those calls. It fails when that can't be told, and then nothing
@@ -1101,9 +1104,10 @@ export function createReserve(deps: ReserveDeps) {
         task.projectId === thread.projectId && state.tasks[task.id] && sameModel(state.tasks[task.id]!.to, current),
     );
     if (!candidates.length) return;
-    const runs = (await deps.projection(thread.id))?.runs ?? [];
-    if (runs.length) lookedAt.set(thread.id, looked);
-    const [born] = runs;
+    const near = await deps.projection(thread.id);
+    // T3's window may have dropped it: the gateway was away for a long while.
+    const born = firstRun(near) ?? (near?.runs?.length ? firstRun(await deps.whole(thread.id)) : undefined);
+    if (near?.runs?.length) lookedAt.set(thread.id, looked);
     const task = candidates.find(
       (entry) =>
         born?.userMessageId?.startsWith(`scheduled-task-message:${entry.id}:`) &&
@@ -1618,7 +1622,9 @@ export function createReserve(deps: ReserveDeps) {
         const move = (await store.state()).moves[threadId];
         if (!move) return;
         if (busy(thread)) throw Object.assign(new Error("busy"), { status: 409, code: "busy" });
-        await comeBack(thread, move, "asked", { how: "now" });
+        // What was queued there is read after the note, which goes with the change. A room has its note on its own message (`carry`).
+        await comeBack(thread, move, "asked", (await deps.inRoom(threadId)) ? { how: "now" } : {});
+        await tellCalls(thread);
         await store.change((state) => void (state.held[threadId] = true));
         changed();
       }),

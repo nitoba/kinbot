@@ -36,7 +36,8 @@ import {
   type RoleRunAnswers,
   type RoleSchedule,
 } from "../shared/role-routines.mts";
-import { continuedRun, scheduledIn } from "../shared/reserve.mts";
+import { continuedRun } from "../shared/reserve.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const MAX_ANSWER = 6_000;

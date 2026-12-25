@@ -21,6 +21,7 @@ import type {
 import { seedDashboardChats } from "./fixture-dashboard-chats.mts";
 import { FLIGHTS, FORM, INCIDENT, MIGRATION, PIECES, PLANS, SCHEDULE, SPENDING } from "../shared/ui-examples.mts";
 import { checkUiSpec } from "../shared/ui-spec.mts";
+import { seedSkillOfferChats } from "./fixture-skill-offers.mts";
 import { seedChangeConnect } from "./fixture-change-connect.mts";
 
 /** The bots whose colours the board's cards wear. */
@@ -45,7 +46,10 @@ export function seedUi({
   runs,
   model,
   dashboard = false,
+  offers = false,
 }: {
+  /** Only the chats of what bots offer to learn (fixture-skill-offers.mts). */
+  offers?: boolean;
   dashboard?: boolean;
   threads: FixtureThread[];
   items: Map<string, FixtureItem[]>;
@@ -177,6 +181,24 @@ export function seedUi({
     t.finish();
     return thread;
   };
+
+  const interactions = {
+    requests: new Map(),
+    messages,
+    /** The fake T3 refuses a card's answer in a chat of this list, as a connection that dropped would. */
+    failsAnswer: (threadId: string, messageId: unknown) =>
+      offline.has(threadId) && String(messageId).startsWith("ui-answer:"),
+    inspect: () => ({ fixtureOnly: true, scenario: "generative-ui" }),
+    armFailure: () => false,
+    respond: () => null,
+  } satisfies FixtureInteractions & {
+    messages: typeof messages;
+    failsAnswer: (threadId: string, messageId: unknown) => boolean;
+  };
+  if (offers) {
+    seedSkillOfferChats({ chat, turn });
+    return interactions;
+  }
 
   simple(
     "thread-ui-plans",
@@ -361,17 +383,5 @@ export function seedUi({
   r.card(PLANS);
   r.finish();
 
-  return {
-    requests: new Map(),
-    messages,
-    /** The fake T3 refuses a card's answer in a chat of this list, as a connection that dropped would. */
-    failsAnswer: (threadId: string, messageId: unknown) =>
-      offline.has(threadId) && String(messageId).startsWith("ui-answer:"),
-    inspect: () => ({ fixtureOnly: true, scenario: "generative-ui" }),
-    armFailure: () => false,
-    respond: () => null,
-  } satisfies FixtureInteractions & {
-    messages: typeof messages;
-    failsAnswer: (threadId: string, messageId: unknown) => boolean;
-  };
+  return interactions;
 }

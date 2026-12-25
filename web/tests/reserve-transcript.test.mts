@@ -128,6 +128,37 @@ test("the note a model that took over is told never shows, nor its 'ok'; what it
   assert.deepEqual(kinds(said("Dois aceitam."), []), ["bot"]);
 });
 
+test("a card that waits for an answer stays open when the answer goes on: only a person's words close it", () => {
+  const card = item(1, {
+    type: "dynamic_tool",
+    toolName: "mcp__bot__location_ask",
+    input: {},
+    output: '{"shown":true}',
+  });
+  const offer = item(2, {
+    type: "dynamic_tool",
+    toolName: "mcp__bot__skill_offer",
+    input: { title: "Conferir a fatura" },
+    output: JSON.stringify({ offered: true, offerId: "01234567-89ab-cdef-0123-456789abcdef" }),
+  });
+  const moved = (createdBy: string, messageId: string) => {
+    const last = {
+      type: "user_message",
+      messageId,
+      text: "Continue",
+      createdBy,
+      creationSource: "server",
+      runId: "r2",
+    };
+    const entries = buildEntries([card, offer, item(3, last)] as never, ctx([])) as { kind: string; moved?: boolean }[];
+    assert.ok(entries.some((one) => one.kind === "skill-offer"));
+    return !!entries.find((one) => one.kind === "location-ask")!.moved;
+  };
+  assert.equal(moved("agent", continueId("r1")), false);
+  assert.equal(moved("agent", `${NOTE_PREFIX}r1`), false);
+  assert.equal(moved("user", "m2"), true);
+});
+
 const window = (percent: number) => ({ windows: [{ id: "x", usedPercent: percent }] });
 const plans: PlanProvider[] = [
   {

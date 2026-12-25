@@ -132,6 +132,9 @@ const BADGE: Record<string, string> = {
   get question() {
     return t("chatList.badgeQuestion");
   },
+  get offer() {
+    return t("offer.kind");
+  },
 };
 
 /** The second line of a row: what the chat is doing right now, else its last words. A change cross-fades. */
@@ -148,7 +151,7 @@ export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLiv
       : chat.preview;
   if (!text) return null;
   const tone =
-    kind === "approval" || kind === "question" || kind === "plan"
+    kind === "approval" || kind === "question" || kind === "offer" || kind === "plan"
       ? "text-warn-text"
       : kind === "failed"
         ? "text-danger-text"

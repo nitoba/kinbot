@@ -11,6 +11,8 @@ import type { ProviderSkill } from "../../lib/skillsApi";
 import { copyText } from "../../lib/t3";
 import { toast } from "../../store";
 import { Pill } from "../ui";
+import { SkillOfferSettings } from "./SkillOfferSettings";
+import { OriginalChanges } from "./SkillsOriginal";
 import { SkillIcon } from "./SkillIcon";
 import { SearchField } from "./SkillsParts";
 import { SkillRow } from "./Skills";
@@ -65,6 +67,7 @@ export function SkillsInstalled({
   const own = (installed ?? []).filter((skill) => match(skill.name, skill.description));
   const store = own.filter((skill) => skill.origin === "store");
   const hand = own.filter((skill) => skill.origin === "hand");
+  const copied = own.filter((skill) => skill.origin === "computer");
   const names = new Set((installed ?? []).map((skill) => skill.name));
   const fromProvider = (provider ?? []).filter(
     (skill) => !names.has(skill.name) && match(skill.title, `${skill.description} ${skill.provider}`),
@@ -148,7 +151,9 @@ export function SkillsInstalled({
             <span className="kin-skill-sub is-new">{t("skills.installed.updateAvailable")}</span>
           ) : (
             <span className="kin-skill-mono kin-skill-sub">
-              {skill.origin === "store" ? (
+              {skill.origin === "computer" ? (
+                <span className="kin-skill-sub-word">{t("comp.copied")}</span>
+              ) : skill.origin === "store" ? (
                 `${skill.repo ?? ""}${skill.commit ? ` · ${skill.commit.slice(0, 7)}` : ""}`
               ) : (
                 <>
@@ -189,7 +194,7 @@ export function SkillsInstalled({
                 {t("skills.update")}
               </Pill>
             )}
-            {skill.modified && !update && (
+            {skill.modified && !update && skill.origin === "store" && (
               <Pill variant="soft" onClick={() => onChanges(skill)}>
                 {t("skills.installed.seeChanges")}
               </Pill>
@@ -239,6 +244,14 @@ export function SkillsInstalled({
             </Pill>
           </p>
         )}
+        {!remote && !text && (
+          <OriginalChanges
+            bot={{ slug, name: botName }}
+            copies={copied.map((skill) => skill.name).join("\n")}
+            onChanged={onRemoved}
+          />
+        )}
+        {!remote && !text && <SkillOfferSettings slug={slug} botName={botName} />}
         {(installed === null || provider === null) && !error && (
           <div className="shimmer-container flex flex-col gap-2" aria-hidden="true">
             {[0, 1, 2, 3].map((n) => (
@@ -247,6 +260,7 @@ export function SkillsInstalled({
           </div>
         )}
         {store.length > 0 && <Group title={t("skills.installed.fromStore")}>{store.map(row)}</Group>}
+        {copied.length > 0 && <Group title={t("comp.group")}>{copied.map(row)}</Group>}
         {hand.length > 0 && <Group title={t("skills.installed.byHandGroup")}>{hand.map(row)}</Group>}
         {fromProvider.length > 0 && (
           <Group title={t("skills.installed.fromProvider")}>
@@ -257,7 +271,7 @@ export function SkillsInstalled({
         )}
         {installed !== null &&
           provider !== null &&
-          store.length + hand.length + fromProvider.length === 0 &&
+          store.length + copied.length + hand.length + fromProvider.length === 0 &&
           !error && (
             <p className="kin-skill-empty">{query ? t("skills.installed.noMatch") : t("skills.installed.empty")}</p>
           )}

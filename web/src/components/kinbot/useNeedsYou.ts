@@ -17,6 +17,7 @@ import { useAutomaticBots } from "../../lib/kinbot/approvalNotice";
 import { useLostBots } from "../../lib/kinbot/botHomes";
 import { useHelperRequestCount } from "../../lib/kinbot/helperBots";
 import { usePendingCallCount } from "../../lib/kinbot/callApprovals";
+import { useOpenOfferCount } from "../../lib/kinbot/skillOffers";
 import { t } from "../../lib/i18n.ts";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
@@ -39,7 +40,8 @@ export function useNeedsCount() {
     (useAutomaticBots().length > 0 ? 1 : 0) +
     (useLostBots().length > 0 ? 1 : 0) +
     useHelperRequestCount() +
-    usePendingCallCount()
+    usePendingCallCount() +
+    useOpenOfferCount()
   ); // (#72) Every sign-in is one item
 }
 

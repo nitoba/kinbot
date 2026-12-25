@@ -112,6 +112,8 @@ const KEEP_THREADS = 200;
 
 const withNewline = (text: string) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
 const ownScope = (entry: MemoryEntry) => entry.scope !== "shared";
+/** In the memory now, or moved out of its file by the bot (into a note, say). */
+const wasSaved = (entry: MemoryEntry) => entry.status === "active" || entry.status === "removed";
 const unique = (items: Iterable<string>) => [...new Set(items)];
 
 const newest = (a: MemoryEntry, b: MemoryEntry) =>
@@ -1143,6 +1145,31 @@ export function createMemoryLedger({
         found.set(key, [...(found.get(key) ?? []), entry.source.threadId ?? null]);
       }
       return found;
+    },
+
+    /**
+     * Where each line a bot can read came from (skill-offer-memory.mts): its own ledger's, those moved to a note included, and what any
+     * bot saved for every bot. A line that isn't here has no origin anybody kept.
+     */
+    async sources(bot: LedgerBot) {
+      const own = await readLedger(bot.slug);
+      const names = (await fs.readdir(dir).catch(() => [] as string[]))
+        .filter((name) => name.endsWith(".json") && !name.startsWith(SHARED_NAME))
+        .map((name) => name.slice(0, -".json".length))
+        .filter((slug) => slug !== bot.slug);
+      const shared = await sharedOf(bot.slug).catch(() => null);
+      const others = await Promise.all(
+        names.map(async (slug) =>
+          shared && (await sharedOf(slug).catch(() => null)) === shared ? readLedger(slug).catch(() => null) : null,
+        ),
+      );
+      return {
+        lines: [
+          ...(own?.entries ?? []).filter(wasSaved),
+          ...others.flatMap((ledger) => (ledger?.entries ?? []).filter((entry) => wasSaved(entry) && !ownScope(entry))),
+        ].map(({ text, author, source, status }) => ({ text, author, source, active: status === "active" })),
+        blocks: new Set(own?.blocks ?? []),
+      };
     },
 
     /** Everything the ledger holds for a bot, for tests and the doctor. */

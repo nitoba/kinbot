@@ -105,7 +105,28 @@ const SCRIPT_EXTENSIONS = new Set([
   "r",
   "go",
   "rs",
+  "tsx",
+  "jsx",
+  "awk",
+  "command",
+  "tcl",
+  "swift",
+  "vbs",
+  "mk",
+  "exe",
+  "com",
+  "msi",
+  "dll",
+  "so",
+  "dylib",
+  "jar",
+  "class",
+  "pyz",
+  "pyc",
+  "wasm",
 ]);
+/** Files a program runs by their name alone. */
+const RUN_BY_NAME = /^(?:gnu)?makefile$|^(?:justfile|rakefile|dockerfile)$/iu;
 const LANGUAGES: Record<string, string> = {
   py: "Python",
   sh: "Shell",
@@ -129,12 +150,14 @@ const LANGUAGES: Record<string, string> = {
   rs: "Rust",
 };
 
-/** The files of a skill that a bot could run: anything under `scripts/`, or with an extension of a language it can start. */
+/** The files of a skill that a bot could run: anything under `scripts/`, or with an extension of a language it can start, or of a program already built. */
 export function scriptFiles(files: readonly string[]): string[] {
   return files.filter((file) => {
     const name = file.split("/").pop() ?? file;
     const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
-    return file.startsWith("scripts/") ? ext !== "md" && ext !== "txt" && ext !== "json" : SCRIPT_EXTENSIONS.has(ext);
+    return file.startsWith("scripts/")
+      ? ext !== "md" && ext !== "txt" && ext !== "json"
+      : SCRIPT_EXTENSIONS.has(ext) || RUN_BY_NAME.test(name);
   });
 }
 

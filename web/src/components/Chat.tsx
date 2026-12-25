@@ -123,6 +123,7 @@ import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, thread
 import { ChangeCard } from "./kinbot/ChangeCard";
 import { ReserveCard } from "./kinbot/ReserveCard";
 import { useReserveEvents } from "../lib/kinbot/reserve";
+import { SkillOfferSlot } from "./kinbot/SkillOfferCard";
 import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
 import { BotPinned, PinBar, PinOffer } from "./kinbot/DashboardPin"; // (#307)
@@ -1301,6 +1302,8 @@ function EntryViewRow({
           readOnly={!onReply || putAway}
         />
       );
+    case "skill-offer":
+      return putAway ? null : <SkillOfferSlot offerId={entry.offerId} threadId={threadId} />;
     case "app-connect":
       return <AppConnectCard entry={entry} bot={bot} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-failed":

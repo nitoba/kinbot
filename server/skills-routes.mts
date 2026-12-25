@@ -16,7 +16,9 @@ import type { Bot } from "./main-bot.mts";
 import { stepAt, type createSkillsJobs, type Job } from "./skills-bots.mts";
 import type { SkillsCatalog } from "./skills-catalog.mts";
 import { isCommitSha, isSkillName, parseGithubSource } from "./skills-source.mts";
+import type { ComputerSkillsStore } from "./skills-computer.mts";
 import type { SkillsStore } from "./skills-store.mts";
+import type { Unread } from "./skills-tree.mts";
 
 const SKILLS_ROUTE = /^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/;
 const BOT_ROUTE = /^\/api\/bots\/([^/]+)\/skills(?:\/(updates)|\/([^/]+)(?:\/(diff))?)?$/;
@@ -46,7 +48,10 @@ export function createSkillsRoutes({
   requireJson,
   checkOrigin,
   changed = () => {},
+  computer,
 }: {
+  /** (section 51) What was copied from the owner's own skills, to say so in the list, and to forget when it is taken out. */
+  computer?: Pick<ComputerSkillsStore, "records" | "modified">;
   store: SkillsStore;
   catalog: SkillsCatalog;
   jobs: ReturnType<typeof createSkillsJobs>;
@@ -106,7 +111,7 @@ export function createSkillsRoutes({
       throw fail(409, "That version isn't one Kinbot has shown you. Open the skill's page again.", {
         code: "stale-commit",
       });
-    // What the skill can do beyond reading: hooks, and tools its header pre-approves. Pre-approved tools go around a Never rule (#62/#110).
+    // What the skill can do beyond reading: commands it runs as it is opened, hooks, and tools its header pre-approves. Pre-approved tools go around a Never rule (#62/#110).
     const power = await store.permissionsOf(repo, body.skill, body.sha);
     if (power.allowedTools) {
       for (const bot of chosen)
@@ -119,18 +124,22 @@ export function createSkillsRoutes({
     }
     // The same confirmations the app asks for, enforced here too so another client can't skip them.
     const reasons: {
-      kind: "codex" | "risk" | "permissions";
+      kind: "codex" | "risk" | "permissions" | "unread";
       slug?: string;
       verdict?: string;
+      inline?: boolean;
       hooks?: boolean;
       allowedTools?: string | null;
+      unread?: Unread;
     }[] = [];
     for (const bot of chosen) if (driverOf(bot) === "codex") reasons.push({ kind: "codex", slug: bot.slug });
     const audit = await catalog.audit(repo, body.skill);
     if (audit && (audit.verdict === "medium" || audit.verdict === "high"))
       reasons.push({ kind: "risk", verdict: audit.verdict });
-    if (power.hooks || power.allowedTools)
-      reasons.push({ kind: "permissions", hooks: power.hooks, allowedTools: power.allowedTools });
+    if (power.inline || power.hooks || power.allowedTools)
+      reasons.push({ kind: "permissions", inline: power.inline, hooks: power.hooks, allowedTools: power.allowedTools });
+    // Whatever it does may be in what wasn't read: a command after the 400th file, or past the first megabyte of a text.
+    if (power.unread) reasons.push({ kind: "unread", unread: power.unread });
     if (reasons.length && body?.confirm !== true)
       throw fail(409, "This one needs a yes first.", { code: "confirm", reasons });
     const job = jobs.start({
@@ -223,10 +232,19 @@ export function createSkillsRoutes({
       if (method === "GET" && !rawName && !updates) {
         // A "Never" rule made after a skill that pre-approves tools was added doesn't take it out: the list says which go around it.
         const never = await hasNeverRule(slug);
-        const list = (await store.installed(slug, target.workspaceRoot)).map((skill) => ({
-          ...skill,
-          bypassesNever: never && skill.allowedTools !== null,
-        }));
+        const copies = (await computer?.records.get(slug)) ?? {};
+        const list = await Promise.all(
+          (await store.installed(slug, target.workspaceRoot)).map(async (skill) => {
+            const copy = skill.origin === "hand" ? copies[skill.name] : undefined;
+            return {
+              ...skill,
+              ...(copy
+                ? { origin: "computer" as const, modified: await computer!.modified(target.workspaceRoot, copy) }
+                : {}),
+              bypassesNever: never && skill.allowedTools !== null,
+            };
+          }),
+        );
         return (send(res, 200, { skills: list }, noStore), true);
       }
       if (method === "GET" && updates) return (send(res, 200, { updates: await store.updates(slug) }, noStore), true);
@@ -241,6 +259,7 @@ export function createSkillsRoutes({
       }
       if (method === "DELETE" && !diff) {
         const result = await store.remove(slug, target.workspaceRoot, name);
+        await computer?.records.remove(slug, name);
         changed(slug);
         return (send(res, 200, result, noStore), true);
       }

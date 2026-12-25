@@ -20,7 +20,7 @@ const bundle = await buildOnce({
           ? [
               from("deriveActivity", "avatarActivity.ts"),
               from("setLocale", "i18n.ts"),
-              from("botFace, botLine, chatLive, phoneLine", "kinbot/chatStatus.ts"),
+              from("botFace, botLine, chatLive, phoneLine, withOffer", "kinbot/chatStatus.ts"),
               from("limitTaken, withWaits", "kinbot/reserveWaits.ts"),
               from("rosterFace, rosterLine, rosterOf, rosterState", "kinbot/sidebar.ts"),
               from("subagentStatus", "threadFamily.ts"),
@@ -49,6 +49,7 @@ const {
   rosterState,
   setLocale,
   subagentStatus,
+  withOffer,
   withWaits,
 } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
@@ -85,6 +86,7 @@ test("the sidebar, the lists, the phone's header, the face and its badge say it 
   assert.equal(rosterFace(rosterState(roster)), "waiting");
   assert.equal(deriveActivity({ shell: thread as never, status: undefined }, Date.now()).state, "waiting");
   assert.equal(subagentStatus(thread.status), "Esperando o plano");
+  assert.equal(withOffer(live).kind, "offer", "what needs a yes is said first");
 });
 
 test("one that needs a person asks, and T3's own words come back when it is over or it says something new", () => {

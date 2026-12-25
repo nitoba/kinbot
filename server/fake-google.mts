@@ -41,14 +41,29 @@ const failure = (code: string, status: number, message: string) => ({
     response: { code, status, message, recovery: { action: "Read it.", instructions: "Read it." }, retryable: false },
   },
 });
+/** What Executor says of an app that turned the account away, by the app's number. */
+const PROVIDER: Record<number, string> = {
+  401: "rejected the credentials",
+  403: "refused the request",
+  429: "is limiting requests",
+};
 export const fails = {
-  /** The app's API said no, or broke: always 502 to Executor's client, with the app's number and then its words in the text. */
+  /**
+   * The app's API said no, or broke: always 502 to Executor's client, with the app's number in the text. 401, 403, 429 and 5xx have a
+   * name of their own, and of those only 403 brings the app's words; the others end with them.
+   */
   app: (request: string, status: number, stated = "Not Found") =>
-    failure(
-      "ToolCallFailed",
-      502,
-      `The app's API call failed: ${request} responded with HTTP ${status} (application/json; charset=UTF-8, 210 bytes), which matches no error with a message in the API's OpenAPI document. It stated: ${JSON.stringify(stated)} (code: ${status}).`,
-    ),
+    PROVIDER[status] || status >= 500
+      ? failure(
+          "AppProviderFailed",
+          502,
+          `The connected service ${PROVIDER[status] ?? "returned a server error"} (HTTP ${status}) while calling a tool.${status === 403 ? ` The service reported ${status}: ${JSON.stringify(stated)}.` : ""}`,
+        )
+      : failure(
+          "ToolCallFailed",
+          502,
+          `The app's API call failed: ${request} responded with HTTP ${status} (application/json; charset=UTF-8, 210 bytes), which matches no error with a message in the API's OpenAPI document. It stated: ${JSON.stringify(stated)} (code: ${status}).`,
+        ),
   /** No answer came from the app's API. */
   silent: (request: string) =>
     failure("ToolCallFailed", 502, `The app's API call failed: ${request} failed before a response arrived.`),

@@ -18,9 +18,10 @@ export const OWNER_CONVERSATIONS_NAME = "kinbot-owner-conversations";
 export const EVERY = "*";
 /**
  * The list's first line, which is no conversation's. A list without it is started over: 0.14 and 0.15 put conversations of people in it.
- * The owner's come back as they are used.
+ * The owner's come back as they are used. Those versions write the lines sorted, and this one comes after any conversation: a list one of
+ * them wrote in since doesn't begin with it.
  */
-const LIST = "# 2";
+const LIST = "~ 2";
 /**
  * The bots whose memory is in two parts (`own-memory.mts`), by folder, one a line: what is in their `AGENTS.md` is what everybody may
  * know. Any other bot's is taken out of it for a conversation with people.

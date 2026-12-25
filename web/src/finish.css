@@ -404,7 +404,8 @@
       flex: 999 1 200px;
       flex-basis: calc-size(max-content, min(size, 250px));
     }
-    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn):only-child) > .kf-row-main {
+    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(:has(> .kf-row-end .kf-btn))
+      > .kf-row-main {
       flex-basis: 160px;
     }
     .kf-row > .kf-row-end {
@@ -463,7 +464,8 @@
       flex: 999 1 200px;
       flex-basis: calc-size(max-content, min(size, 250px));
     }
-    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn):only-child) > .kf-row-main {
+    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(:has(> .kf-row-end .kf-btn))
+      > .kf-row-main {
       flex-basis: 160px;
     }
     .kf-row > .kf-row-end {

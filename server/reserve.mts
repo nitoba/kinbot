@@ -828,7 +828,6 @@ export function createReserve(deps: ReserveDeps) {
     if (now() - kept.since < EXPIRES_MS && (back === undefined || now() - back < EXPIRES_BACK_MS)) return false;
     await store.change((state) => {
       delete state.kept[threadId];
-      delete state.took[threadId]; // the reserve is done with it: it stopped at its plan's limit, and the app says so again
       const card = state.events[threadId]?.find((entry) => entry.id === `wait:${kept.runId}`);
       const to = card?.to ?? from;
       addEvent(state, threadId, {

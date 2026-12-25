@@ -72,3 +72,13 @@ export function browser(base: string, defaults: Record<string, string> = {}) {
 }
 
 export const ANA = { name: "Ana", email: "ana@example.com", password: "correct horse", color: "teal" };
+
+/** The organizations a page has, once there is one: they open a moment after the account is made. */
+export async function organizationsOf(page: ReturnType<typeof browser>): Promise<{ id: string; name: string }[]> {
+  for (let tries = 0; ; tries += 1) {
+    const { status, body } = await page.get("/api/organizations");
+    if (body?.organizations?.length) return body.organizations;
+    if (tries === 300) throw new Error(`no organization after 30 s: ${status} ${JSON.stringify(body)}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}

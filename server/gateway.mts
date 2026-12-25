@@ -31,6 +31,7 @@ import {
   memoryIs,
   mergeManaged,
   onlyOwnMemory,
+  withoutOwnMemory,
   type BotIsolation,
   type TemplateSettings,
 } from "./bot-template.mts";
@@ -1385,6 +1386,10 @@ const nodeSync = createNodeSync({
     const bot = ownMemory.phase(slug) === "separate" ? await getBot(slug) : null;
     const common = bot && !(await ownPartInFile(bot)) ? renderMemoryBlock(await judgedSnapshot(bot)) : null;
     return forOthers(text, common);
+  },
+  memoryBlock: async (slug) => {
+    const bot = await getBot(slug);
+    return bot && !bot.adopted ? renderMemoryBlock(await judgedSnapshot(bot)) : null;
   },
   onApart: (peer, slugs) => memoryElsewhere.heard(peer, slugs),
   botsRoot: cfg.botsRoot,
@@ -3971,7 +3976,10 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   // The owner's own words may have been beside what came out: the file as it was is kept with their part.
   if (content !== merged) await ownMemory.keepAside(bot.slug, "AGENTS.md", existing);
   if (!commonOnly) await ownMemory.fileIsCommon(dir, false);
+  // Where only what the bot remembers changed, the file is as old as it was: the other computers have their own of that (node-sync.mts).
+  const since = withoutOwnMemory(content) === withoutOwnMemory(existing) ? await fs.stat(file).catch(() => null) : null;
   await writeInside(dir, file, content);
+  if (since) await fs.utimes(file, since.atime, since.mtime);
   if (commonOnly) await ownMemory.fileIsCommon(dir, true);
   if (Buffer.byteLength(content, "utf8") > 24_000)
     console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);

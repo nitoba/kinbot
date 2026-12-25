@@ -436,19 +436,20 @@ export function createClusterPeerRoutes({
     return send(res, 200, { ...redeemed, peerId: me.id, peerLabel: me.label }, { "cache-control": "no-store" });
   });
 
-  router.get("/api/cluster/manifest", async ({ req, res }) => {
+  router.get("/api/cluster/manifest", async ({ req, res, url }) => {
     if (!(await nodeSync.verifyBearer(req.headers.authorization)))
       return send(res, 401, { error: "invalid cluster token" });
-    const [files, apart] = [await nodeSync.manifest(), await nodeSync.apartHere()];
+    const bare = url.searchParams.get("bare") === "1";
+    const [files, apart] = [await nodeSync.manifest({ bare }), await nodeSync.apartHere()];
     const more = apart.length ? { apart, offers: await nodeSync.offers() } : {};
-    return send(res, 200, { files, ...more }, { "cache-control": "no-store" });
+    return send(res, 200, { files, ...(bare ? { bare } : {}), ...more }, { "cache-control": "no-store" });
   });
 
   router.get("/api/cluster/file", async ({ req, res, url }) => {
     if (!(await nodeSync.verifyBearer(req.headers.authorization)))
       return send(res, 401, { error: "invalid cluster token" });
     const rel = url.searchParams.get("path") ?? "";
-    const file = await nodeSync.readSyncFile(rel);
+    const file = await nodeSync.readSyncFile(rel, { bare: url.searchParams.get("bare") === "1" });
     if (!file) return send(res, 404, { error: "not found" });
     res.writeHead(200, {
       "content-type": "application/octet-stream",

@@ -5,6 +5,8 @@
 // A bot whose memory was put in two parts (own-memory.mts) keeps its instructions and its memory to that computer, for good: they are
 // neither given nor taken (`apart`), and the others are told so. Each of them goes on with what it had. One that has no instructions of the
 // bot's yet (linked later) is given them once, with only what everybody may know of the memory (`offer`), or it would be a bot with none.
+// `AGENTS.md` says what the bot remembers too, and two computers may remember different things: it is compared and sent without that
+// (`withoutOwnMemory`), and whoever receives it puts its own there. A Kinbot from before this has it whole, as it always did.
 // Conflict rule:
 // - For `.bot/bot.json`: higher `placementEpoch` always wins, then `updatedAt`, then `mtimeMs`.
 // - For all other files: different SHA-256 -> newer `mtimeMs` wins.
@@ -15,6 +17,7 @@ import { lstat, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from
 import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { raisesDefaultToFull } from "../shared/access-level.mts";
+import { withOwnMemory, withoutOwnMemory } from "./bot-template.mts";
 import { safeOrigin } from "./machines.mts";
 import { replaceMemory } from "./memory-write.mts";
 import { writeInside } from "./safe-write.mts";
@@ -98,6 +101,7 @@ export function isAllowedSyncPath(rel: string): boolean {
 }
 
 const BOT_FILE = /^([^/]+)\/\.bot\/bot\.json$/u;
+const INSTRUCTIONS_OF = /^([^/]+)\/AGENTS\.md$/u;
 const MEMORY_OF = /^([^/]+)\/memory\/MEMORY\.md$/u;
 /** The files in the order they go, with the new bots' own (`bot.json`, which makes them bots) after everything they come with. */
 const botsLast = (files: readonly SyncFileEntry[], isNew: (rel: string) => boolean) => {
@@ -128,6 +132,11 @@ async function hashFile(
     bytes,
   };
 }
+
+const shaOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const bareOf = (bytes: Buffer) => (isUtf8(bytes) ? Buffer.from(withoutOwnMemory(bytes.toString("utf8"))) : bytes);
+/** The memory block `AGENTS.md` has now. */
+const blockIn = (text: string) => /^<memory>\n[\s\S]*?^<\/memory>$/mu.exec(text)?.[0] ?? "";
 
 async function walkDir(dir: string, prefix: string, out: string[]) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -171,6 +180,7 @@ export function createNodeSync({
   apart = () => false,
   offer = async () => null,
   onApart = () => {},
+  memoryBlock = async () => null,
   fetcher = fetch,
   now = Date.now,
 }: {
@@ -190,6 +200,8 @@ export function createNodeSync({
   offer?: (slug: string, text: string) => Promise<string | null>;
   /** Told, at each sync, which bots a peer keeps so. */
   onApart?: (peer: ClusterPeer, slugs: readonly string[]) => void;
+  /** What `AGENTS.md` says here of a bot's memory; null for a bot that isn't here yet. */
+  memoryBlock?: (slug: string) => Promise<string | null>;
   fetcher?: FetchFn;
   now?: () => number;
 }) {
@@ -323,8 +335,16 @@ export function createNodeSync({
     return { clusterId: cfg.clusterId, peer, synced };
   }
 
-  /** Build a manifest of all portable replicated files on this node. */
-  async function manifest(): Promise<SyncFileEntry[]> {
+  /** A file as it goes to another computer; `bare`: the instructions without what the bot remembers. */
+  async function sentFile(rel: string, bare: boolean): ReturnType<typeof hashFile> {
+    const file = await hashFile(resolveSyncTarget(botsRoot, vaultFile, rel));
+    if (!file || !bare || !INSTRUCTIONS_OF.test(rel)) return file;
+    const bytes = bareOf(file.bytes);
+    return { bytes, sha256: shaOf(bytes), size: bytes.length, mtimeMs: file.mtimeMs };
+  }
+
+  /** Build a manifest of all portable replicated files on this node. `bare`: for a Kinbot that asked for it so. */
+  async function manifest({ bare = false } = {}): Promise<SyncFileEntry[]> {
     await beforeManifest?.();
     const relPaths: string[] = [];
     // First: a peer pulls in this order, so it knows about the organizations before it gets their Vault items.
@@ -349,8 +369,7 @@ export function createNodeSync({
 
     const entries: SyncFileEntry[] = [];
     for (const rel of relPaths) {
-      const full = resolveSyncTarget(botsRoot, vaultFile, rel);
-      const hashed = await hashFile(full);
+      const hashed = await sentFile(rel, bare);
       if (!hashed) continue;
       if (!hashed.size && rel.endsWith("/last-context.md")) continue; // nothing said yet (people-lock.mts makes it)
       let epoch: number | undefined;
@@ -401,11 +420,10 @@ export function createNodeSync({
     return found;
   }
 
-  async function readSyncFile(rel: string): Promise<SyncFile | null> {
+  async function readSyncFile(rel: string, { bare = false } = {}): Promise<SyncFile | null> {
     if (!isAllowedSyncPath(rel)) throw failure("Forbidden sync path", 403);
     if (keptHere(rel) && rel.endsWith("/AGENTS.md")) return offered(rel.split("/")[0]!);
-    const full = resolveSyncTarget(botsRoot, vaultFile, rel);
-    const hashed = await hashFile(full);
+    const hashed = await sentFile(rel, bare);
     if (keptHere(rel)) return null; // asked after the read: a split that began meanwhile counts
     return hashed ? { bytes: hashed.bytes, mtimeMs: hashed.mtimeMs, sha256: hashed.sha256 } : null;
   }
@@ -442,8 +460,31 @@ export function createNodeSync({
     if (bytes.length > MAX_SYNC_FILE_BYTES) throw failure("File exceeds sync size limit", 413);
     const full = resolveSyncTarget(botsRoot, vaultFile, rel);
     const write = async () =>
-      !(first && existsSync(full)) && (await writeIncomingFile(full, rel, bytes, mtimeMs, epoch));
+      !(first && existsSync(full)) &&
+      (INSTRUCTIONS_OF.test(rel) && !first
+        ? await writeInstructions(full, rel, bytes, mtimeMs)
+        : await writeIncomingFile(full, rel, bytes, mtimeMs, epoch));
     return withFileLock(full, () => (applyFile ? applyFile(rel, write) : write()));
+  }
+
+  /** Another computer's instructions of a bot, with what it remembers here. */
+  async function writeInstructions(full: string, rel: string, bytes: Buffer, mtimeMs: number): Promise<boolean> {
+    if (keptHere(rel)) return false; // an older Kinbot still sends its own
+    const local = await hashFile(full);
+    const time = new Date(mtimeMs);
+    if (local && local.mtimeMs >= mtimeMs) return false;
+    if (local && bareOf(local.bytes).equals(bareOf(bytes))) {
+      await utimes(full, time, time); // or an older Kinbot, whose memory is in it, would send it again each time
+      return false;
+    }
+    const had = local && isUtf8(local.bytes) ? blockIn(local.bytes.toString("utf8")) : "";
+    const block = await memoryBlock(rel.split("/")[0]!).catch(() => had); // it can't be told now: as it was
+    const text = isUtf8(bytes) ? Buffer.from(withOwnMemory(bytes.toString("utf8"), block ?? had)) : bytes;
+    await mkdir(path.dirname(full), { recursive: true });
+    // The open sessions of its conversations with people have it mounted: written over then, not replaced.
+    await writeInside(path.join(botsRoot, rel.split("/")[0]!), full, text, 0o600);
+    await utimes(full, time, time);
+    return true;
   }
 
   async function writeIncomingFile(full: string, rel: string, bytes: Buffer, mtimeMs: number, epoch?: number) {
@@ -496,7 +537,7 @@ export function createNodeSync({
   async function syncWithPeer(peer: ClusterPeer): Promise<{ pulled: number; pushed: number }> {
     const cfg = await loadConfig();
     const headers = { authorization: `Bearer ${cfg.clusterToken}` };
-    const manifestRes = await fetcher(`${peer.url}/api/cluster/manifest`, {
+    const manifestRes = await fetcher(`${peer.url}/api/cluster/manifest?bare=1`, {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
       headers,
@@ -506,13 +547,16 @@ export function createNodeSync({
       files?: SyncFileEntry[];
       apart?: unknown;
       offers?: SyncFileEntry[];
+      bare?: unknown;
     } | null;
+    /** Both compare the instructions without what the bot remembers; an older Kinbot has them whole. */
+    const bare = said?.bare === true;
     const theirs = new Set(Array.isArray(said?.apart) ? said.apart.filter((one) => typeof one === "string") : []);
     onApart(peer, [...theirs]);
     /** Kept by either of the two: not a word of it goes over. */
     const stays = (rel: string) => keptHere(rel) || theirs.has(memoryPathOf(rel) ?? "");
     const remoteList = (said?.files ?? []).filter((entry) => !stays(entry.path));
-    const localList = (await manifest()).filter((entry) => !stays(entry.path));
+    const localList = (await manifest({ bare })).filter((entry) => !stays(entry.path));
     const localMap = new Map(localList.map((e) => [e.path, e]));
     const remoteMap = new Map(remoteList.map((e) => [e.path, e]));
 
@@ -552,11 +596,14 @@ export function createNodeSync({
       const first = firstHere.includes(remote);
       if (!isAllowedSyncPath(remote.path) || waits(remote.path, isNewHere)) continue;
       if (!first && !incomingWins(localMap.get(remote.path), remote)) continue;
-      const res = await fetcher(`${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}`, {
-        redirect: "error",
-        signal: AbortSignal.timeout(20_000),
-        headers,
-      });
+      const res = await fetcher(
+        `${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}${bare ? "&bare=1" : ""}`,
+        {
+          redirect: "error",
+          signal: AbortSignal.timeout(20_000),
+          headers,
+        },
+      );
       const bytes = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
       if (!bytes || createHash("sha256").update(bytes).digest("hex") !== remote.sha256) {
         missed(remote.path);
@@ -576,7 +623,7 @@ export function createNodeSync({
       if (waits(local.path, isNewThere)) continue;
       const remote = remoteMap.get(local.path);
       if (remote && !incomingWins(remote, local)) continue;
-      const data = await readSyncFile(local.path);
+      const data = await readSyncFile(local.path, { bare });
       if (!data || data.sha256 !== local.sha256) {
         missed(local.path);
         continue;

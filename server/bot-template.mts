@@ -73,6 +73,7 @@ export function renderAgentsMd({
   isolation = "off",
   heldWithPeople = false,
   sharedMemory = null,
+  reposDir = null,
   writers = { name: null, label: null },
 }: {
   bot: TemplateBot;
@@ -87,6 +88,8 @@ export function renderAgentsMd({
   heldWithPeople?: boolean;
   /** (#306) The shared memory file of the Bot's organization; without it, the first organization's, `.botapp/shared-memory.md`. */
   sharedMemory?: string | null;
+  /** (#279) The folder in the Bot's own where its clones go, when they have one (`bot-repos.mts`). */
+  reposDir?: string | null;
   /** Who of the organization wrote its name and its job line, when it wasn't the server's owner. */
   writers?: BotWriters;
 }): string {
@@ -117,7 +120,7 @@ ${
     ? `- Your folder is ${userName}'s project at ${folder}: you were made from it, and its code, threads and history are theirs. Your own files live in \`.bot/\` (your profile is \`.bot/bot.json\`), and your instructions in \`CLAUDE.local.md\` and \`AGENTS.override.md\`. Git ignores all of these through \`.git/info/exclude\`: never commit them, never add them to \`.gitignore\`, and don't edit the project's own CLAUDE.md or AGENTS.md for yourself.
 `
     : `- Your folder is this project (${folder}). Your profile is \`.bot/bot.json\`.
-`
+${reposDir ? `- Every clone and every repository you make goes in \`${reposDir}/<name>\` in your folder. The settings and hooks of your own folder's repository are locked; status, add, commit and branches work as usual there.\n` : ""}`
 }${
     bot.adopted
       ? `- Your standing instructions from ${userName} are \`.bot/INSTRUCTIONS.md\`, copied under "Standing instructions" at the end of this block. ${userName} edits them in the Instructions tab. Follow them; change the file only when ${userName} asks you to.

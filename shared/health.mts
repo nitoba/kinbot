@@ -30,6 +30,8 @@ export type HealthActionId =
   | "restart-service"
   /** Stops and deletes the conversations a deleted room left working. */
   | "clear-left"
+  /** (#279) Accepts what a repository in a bot's folder would run, as the row showed it. */
+  | "accept-repo"
   | "guide"
   /** Asks the gateway about this row again. */
   | "recheck";
@@ -37,7 +39,7 @@ export type HealthActionId =
 export type HealthAction = {
   id: HealthActionId;
   label: string;
-  /** A provider's id (sign-in, install) or the folder `fix-path` adds, or what `clear-left` was shown for. */
+  /** A provider's id (sign-in, install) or the folder `fix-path` adds, or what `clear-left` and `accept-repo` were shown for. */
   param?: string;
   /** Asked before the action runs: what it will do, in a sentence. Only an action that changes something has one. */
   confirm?: string;
@@ -62,9 +64,15 @@ export type HealthCheck = {
   message: string;
   /** The technical part (a path, a version, a number), under "Details". */
   detail?: string;
+  /** A folder the row is about, on a line of its own: its name may be anybody's words. */
+  place?: string;
+  /** Files and what each one says, apart from the row's own sentences for the same reason. */
+  files?: { file: string; says: string[] }[];
   /** The steps of a `guide` action, or the way out when no button can do it. */
   guide?: string[];
   action?: HealthAction;
+  /** A second button, under the row's steps: what the person may do once they have read them. */
+  also?: HealthAction;
   meter?: HealthMeter;
   /** Above its limit: it also waits on the person in Needs you (issue #70). */
   needsYou?: boolean;

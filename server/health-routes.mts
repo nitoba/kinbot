@@ -2,7 +2,7 @@
 //   GET  /api/health/report[?fresh=1]   -> HealthReport: every check, each answered within its own deadline
 //   GET  /api/health/checks/:id         -> HealthCheck, asked now (a provider's row, a size); 404 for an id nobody owns
 //   POST /api/health/actions/:id        { param? } -> { ok, message, check? }: what a row's button does when the gateway has to do it
-// Actions: checkpoint-kinbot, backup-kinbot, trim-kinbot, fix-path, restart-service, clear-left. Nothing touches T3's database (T3 owns it).
+// Actions: checkpoint-kinbot, backup-kinbot, trim-kinbot, fix-path, restart-service, clear-left, accept-repo. Nothing touches T3's database (T3 owns it).
 // Everything that changes the service or the data (all but restart-service and clear-left, which finishes a deletion asked from anywhere) is refused from another device: it is for the
 // person at this computer. A change to the service is checked, restarted after the answer, and put back if any step fails.
 import { mkdirSync, promises as fs } from "node:fs";
@@ -28,6 +28,7 @@ export const ACTIONS = [
   "fix-path",
   "restart-service",
   "clear-left",
+  "accept-repo",
 ] as const;
 export type ActionName = (typeof ACTIONS)[number];
 /** Everything that changes the service or the data is for the person at this computer; a restart may come from the phone. */
@@ -111,6 +112,7 @@ export function createHealthRoutes({
   data,
   service,
   clearLeft = async () => "changed",
+  acceptRepo = async () => false,
   send,
   readBody,
   requireJson,
@@ -119,6 +121,8 @@ export function createHealthRoutes({
 }: {
   /** Stops and deletes what the button named (left-cleanup.mts). */
   clearLeft?: (shown: unknown) => Promise<"deleted" | "kept" | "failed" | "changed">;
+  /** (#279) Accepts what a row about a repository showed; false when it changed since (repo-notices.mts). */
+  acceptRepo?: (shown: unknown) => Promise<boolean>;
   health: Health;
   data: DataWatch;
   service: ServiceControl;
@@ -160,6 +164,10 @@ export function createHealthRoutes({
       if (outcome === "failed") throw fail(409, tr("hd.leftStill"));
       if (outcome === "changed") throw fail(409, tr("hd.leftChanged"));
       return { message: tr(outcome === "kept" ? "hd.leftKept" : "hd.leftCleared") };
+    }
+    if (name === "accept-repo") {
+      if (!(await acceptRepo(param))) throw fail(409, tr("repos.changed"));
+      return { message: tr("repos.accepted") };
     }
     if (name === "fix-path") {
       const edit = await addFolderToService(param, service);

@@ -3,7 +3,7 @@
 // do something after a confirmation. Used by the page and by the Needs you cards, so a row means the same in both.
 import { clsx } from "clsx";
 import { CheckIcon, ChevronDownIcon, CircleDashedIcon, TriangleAlertIcon, XIcon } from "../../icons";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { formatBytes, type HealthAction, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
 import { dismissNote, recheck, runHealthAction, useHealth } from "../../lib/kinbot/health";
 import { openRoutines, openSettings } from "../../store";
@@ -113,7 +113,8 @@ function Confirm({
     <Modal onClose={onClose} title={`${action.label}?`} className="w-[440px] max-w-full">
       <div className="flex flex-col gap-2 px-5 pb-5">
         <p className="text-[14px] leading-[21px]">{action.confirm}</p>
-        <p className="text-[12.5px] text-muted">{check.title}</p>
+        <p className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{check.title}</p>
+        <Place check={check} />
       </div>
       <ModalFooter>
         <Pill variant="ghost" onClick={onClose}>
@@ -234,16 +235,73 @@ export function RowNote({ id }: { id: string }) {
   );
 }
 
+/** The folder a row is about: somebody else's words, so apart from its sentence, and never read right to left. */
+export function Place({ check }: { check: HealthCheck }) {
+  if (!check.place) return null;
+  return (
+    <p
+      dir="ltr"
+      data-place=""
+      className="mt-1.5 font-mono text-[12px] leading-[18px] text-muted [overflow-wrap:anywhere] [unicode-bidi:isolate]"
+    >
+      {check.place}
+    </p>
+  );
+}
+
+/** Files and what was found in each. A list with more than fits says so: an edge that fades between two lines shows nothing. */
+function Files({ files }: { files: NonNullable<HealthCheck["files"]> }) {
+  const list = useRef<HTMLUListElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    const measure = () => setScrolls(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }); // after every drawing: a list that is full doesn't change its size with what is in it
+  return (
+    <div>
+      <ul
+        ref={list}
+        dir="ltr"
+        tabIndex={scrolls ? 0 : undefined}
+        className="scroll-thin kf-fade flex max-h-[420px] flex-col gap-2 overflow-y-auto font-mono text-[12px] leading-[18px] [unicode-bidi:isolate]"
+      >
+        {files.map(({ file, says }, index) => (
+          <li key={index} className="[overflow-wrap:anywhere]">
+            <span className="font-medium">{file}</span>
+            {says.map((said, line) => (
+              <span key={line} className="block pl-3 text-muted">
+                {said}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {scrolls && (
+        <p data-scrolls="" className="mt-1.5 border-t border-line pt-1.5 text-[12px] leading-[18px] text-muted">
+          {t("repos.scroll")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The technical part and the steps of a guide, under the row. */
 export function Details({ check, open }: { check: HealthCheck; open: boolean }) {
-  if (!check.detail && !check.guide?.length) return null;
+  if (!check.detail && !check.guide?.length && !check.files?.length) return null;
   return (
     <Slot open={open} className="kin-health-more">
       <div className="kf-inset mt-2 flex flex-col gap-2 text-[12.5px] leading-[19px]">
+        {check.files && <Files files={check.files} />}
         {check.guide && (
           <ol className="list-decimal pl-4 text-muted">
-            {check.guide.map((step) => (
-              <li key={step} className="py-0.5">
+            {check.guide.map((step, index) => (
+              <li key={index} className="py-0.5 [overflow-wrap:anywhere]">
                 {step}
               </li>
             ))}
@@ -253,6 +311,11 @@ export function Details({ check, open }: { check: HealthCheck; open: boolean }) 
           <pre className="font-mono text-[12px] leading-[18px] break-words whitespace-pre-wrap text-muted">
             {check.detail}
           </pre>
+        )}
+        {check.also && (
+          <div className="flex justify-end">
+            <HealthButton check={check} action={check.also} variant="soft" />
+          </div>
         )}
       </div>
     </Slot>
@@ -264,7 +327,7 @@ export function HealthRow({ check, main }: { check: HealthCheck; main?: boolean 
   const asking = useHealth((s) => !!s.checkingRows[check.id]);
   const [open, setOpen] = useState(false);
   const shown = asking ? "checking" : check.state;
-  const hasMore = !!check.detail || !!check.guide?.length;
+  const hasMore = !!check.detail || !!check.guide?.length || !!check.files?.length;
   const guideAction = check.action?.id === "guide";
   return (
     <div data-check={check.id} data-state={shown} className="kf-row kin-health-row">
@@ -273,6 +336,7 @@ export function HealthRow({ check, main }: { check: HealthCheck; main?: boolean 
         <div className="kf-row-copy">
           <div className="kf-row-title">{check.title}</div>
           <p className="kf-row-detail">{check.message}</p>
+          <Place check={check} />
           <Meter check={check} />
           <RowNote id={check.id} />
           {hasMore && (

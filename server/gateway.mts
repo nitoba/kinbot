@@ -103,6 +103,8 @@ import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLi
 import { createHandoffService } from "./handoff.mts";
 import { commitFiles, ensureBotGitRepo, untrackToolFiles } from "./bot-git.mts";
 import { useBotGitSandbox } from "./git-sandbox.mts";
+import { REPOS_DIR } from "./bot-repos.mts";
+import { createRepoNotices } from "./repo-notices.mts";
 import {
   activeEnvironmentOf,
   buildContextSnapshot,
@@ -3390,6 +3392,20 @@ const containerAccess = createContainerAccess({
   publish: (folders) => writeContainerBots(isolationPlan(isolationPaths), folders),
   log: (line) => console.warn(line),
 });
+// (#279) What the owner accepted of the repositories in the bots' folders: in the keys' folder too.
+const repoNotices = createRepoNotices({
+  file: path.join(keysDir, "accepted-repo-runs.json"),
+  beforeWrite: checkKeys,
+  folders: async () =>
+    process.platform === "linux" && isolationEnabled(dataRoot)
+      ? (await listBots()).map(({ slug, name, workspaceRoot, adopted }) => ({
+          slug,
+          name,
+          dir: workspaceRoot,
+          own: !adopted,
+        }))
+      : [],
+});
 // (#306) The Vault items each bot may use: in the keys' folder too.
 // Every bot there is, by its folder (an unreadable bot.json, an adopted project on a disk that isn't mounted, and the ones in the
 // list of homes included), keeps every item at the first start; a bot first seen later whose folder is older than that does too.
@@ -4094,6 +4110,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   const memory = (ownMemory.apart(bot.slug) ? null : snapshot) ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
   const commonOnly = ownMemory.apart(bot.slug) && !(await ownPartInFile(bot));
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
+  const isolation = await botIsolation(bot);
   const block = renderAgentsMd({
     bot,
     settings,
@@ -4101,7 +4118,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     executor,
     memory,
     instructions,
-    isolation: await botIsolation(bot),
+    isolation,
+    reposDir: isolation === "own" && process.platform === "linux" ? REPOS_DIR : null, // (#279)
     heldWithPeople: withInstructionsHeld(),
     writers: writersOfBot(bot),
     sharedMemory:
@@ -6556,6 +6574,7 @@ const gatewayHealth = createGatewayHealth({
       (await settingsOrDefaults()).timezone?.trim() || undefined,
     ),
   leftChats: leftCleanup,
+  repos: repoNotices,
   folders: async () => ({
     homeBots: await homeBots(),
     keysDir,

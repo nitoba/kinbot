@@ -471,6 +471,9 @@
   .kin-health-row {
     align-items: start;
   }
+  .kin-health-row .kf-row-title {
+    overflow-wrap: anywhere;
+  }
   .kin-health-row > .kf-row-end {
     align-self: center;
   }

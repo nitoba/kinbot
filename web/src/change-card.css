@@ -225,8 +225,9 @@
     }
     .chg-card .rich-row-aside {
       width: 100%;
+      flex-wrap: wrap;
       justify-content: flex-end;
-      padding-left: 50px;
+      padding-left: min(50px, 12%);
     }
     .chg-diff {
       margin: 0 12px 12px;

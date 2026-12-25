@@ -252,7 +252,7 @@ export function BotCards({
   onNew: () => void;
 }) {
   return (
-    <section aria-label={t("home.bots.title")} className="flex flex-col gap-3">
+    <section aria-label={t("home.bots.title")} className="home-bots flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <h2 className="home-panel-title flex-1">{t("home.bots.title")}</h2>
         <SeeAll label={narrow ? t("home.mapShort") : t("home.botMap")} onClick={onMap} />

@@ -302,7 +302,8 @@ test("nothing is sent when the press can't be written down first", async (t) => 
   const [line] = await kit.lines(undoable);
   await kit.settled();
   const before = writesOf(kit).length;
-  await fs.rm(path.join(kit.dir, "receipts"), { recursive: true });
+  // A write still ending may put a file there while it is taken away.
+  await fs.rm(path.join(kit.dir, "receipts"), { recursive: true, maxRetries: 10, retryDelay: 20 });
   await fs.writeFile(path.join(kit.dir, "receipts"), "in the way");
   await assert.rejects(kit.undo.press("atlas", line!.id, BRUNO, null));
   assert.equal(writesOf(kit).length, before);
@@ -655,14 +656,16 @@ test("an app connected to another account has nothing undone, and is never told 
 const patch = (id: string) => ({ path: `tools.${calendar("Patch")}`, input: { path: at(id), body: LATER } });
 
 test("what Kinbot reads takes none of the bot's places, is given up at its limit, and is skipped with none free", async (t) => {
-  const kit = await setup(t, { beforeMs: 150, maxOpenPerBot: 2 });
+  const kit = await setup(t, { beforeMs: 1_500, maxOpenPerBot: 2 });
   for (const id of ["a", "b", "c", "d", "e"]) kit.executor.google.addEvent(id, EVENT);
   kit.undo.warm("atlas", calendar("Patch"));
   await pause(100);
   kit.executor.state.on = (message: any) =>
     kit.executor.state.client === "kinbot-undo" && message.method === "tools/call" ? "hang" : null;
   const going = kit.tool("call", { calls: ["a", "b", "c", "d", "e"].map(patch) });
-  await pause(75);
+  const open = Date.now() + 1_200;
+  while (kit.proxy.inFlight() < 4 && Date.now() < open) await pause(10);
+  await pause(50);
   assert.equal(kit.proxy.inFlight(), 4, "the call and three reads of all five");
   assert.equal(
     (await kit.call("agenda.api.calendars.calendarEventsList")).status,

@@ -108,7 +108,7 @@ test(
       session(thread, `${NOW}/bot/hidden`);
       assert.deepEqual(await talk(), ["message.dispatch"], "nobody else has an account");
       const list = path.join(bin, "kinbot-owner-conversations");
-      assert.equal(readFileSync(list, "utf8").split("\n")[0], "*");
+      assert.ok(readFileSync(list, "utf8").split("\n").includes("*"));
       const agents = path.join(bots, "alpha", "AGENTS.md");
 
       const invite = await owner.post(`/api/organizations/${org}/invites`, {

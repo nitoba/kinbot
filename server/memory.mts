@@ -10,6 +10,7 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { writeInside } from "./safe-write.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
+import { joinedSince, oneWriter, readMemory, replaceMemory } from "./memory-write.mts";
 import { secretShapePattern, privateKeyBlockPattern } from "./secret-shapes.mts";
 import { hasHiddenCharacters } from "../shared/plain-text.mts";
 import { quietNote } from "../shared/prompt-words.mts";
@@ -242,24 +243,6 @@ export async function writeTextAtomic(file: string, content: string, mode?: numb
   await replaceFile(file, content, mode ?? (existing ? existing.mode & 0o777 : 0o644)); // Never through a link
 }
 
-const writers = new Map<string, Promise<void>>();
-
-// Saves to one file run one at a time, so two saves holding the same revision can't both pass.
-export async function oneWriter<T>(file: string, work: () => Promise<T>): Promise<T> {
-  // (#66) The review ledger takes the same turn
-  const run = (writers.get(file) ?? Promise.resolve()).then(work);
-  const settled = run.then(
-    () => {},
-    () => {},
-  );
-  writers.set(file, settled);
-  try {
-    return await run;
-  } finally {
-    if (writers.get(file) === settled) writers.delete(file);
-  }
-}
-
 const MAX_TOMBSTONES = 200;
 
 /** Lines the user removed in the Memory tab. A missing or damaged file counts as none, so it never blocks a save. */
@@ -304,8 +287,9 @@ export function saveMemoryFile({
       message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.`,
     });
   const file = memoryFilePath(botDir, sharedFile, scope);
+  const target = { file, root: scope === "bot" ? botDir : null }; // The Bot's folder may hold links
   return oneWriter(file, async () => {
-    const current = await readIfExists(file);
+    const current = await readMemory(target);
     const revision = revisionOf(current);
     const error = memoryTextError(normalizeText(text), normalizeText(current));
     if (error) {
@@ -358,9 +342,11 @@ export function saveMemoryFile({
       }
     } else return { ok: false, code: "invalid", message: "Invalid memory write source." };
     const body = next.endsWith("\n") || next === "" ? next : `${next}\n`;
-    await (scope === "bot" ? writeInside(botDir, file, body) : writeTextAtomic(file, body)); // The Bot's folder may hold links
+    await replaceMemory(target, current, body);
     if (source === "user" && adopt) await adopt(body, current);
-    return { ok: true, revision: revisionOf(await readIfExists(file)) };
+    const now = await readIfExists(file);
+    // With a line in it that came in meanwhile, which the page doesn't show, its next save is a conflict: it would take that line out.
+    return { ok: true, revision: revisionOf(joinedSince(now, body) ? body : now) };
   });
 }
 

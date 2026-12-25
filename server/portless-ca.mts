@@ -66,6 +66,7 @@ export function createElevate({ sudo = "/usr/bin/sudo" }: { sudo?: string } = {}
       child.stderr?.on("data", (data) => (stderr += data));
       child.on("error", (error) => resolve({ status: null, error: error.message }));
       child.on("close", (status) => resolve({ status, error: stderr.trim().slice(-400) }));
+      child.stdin?.on("error", () => {}); // sudo refused before it read it: its exit status says so
       if (input !== undefined) child.stdin?.end(input);
     });
   return {

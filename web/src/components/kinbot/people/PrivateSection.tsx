@@ -5,7 +5,7 @@
 import { clsx } from "clsx";
 import { useState } from "react";
 import { LockIcon, SearchIcon } from "../../../icons";
-import { Avatar } from "../../Avatar";
+import { PersonBotFace } from "../PauseCard";
 import { t } from "../../../lib/i18n";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
 import { permissionsOf } from "../../../lib/kinbot/people/model";
@@ -79,7 +79,7 @@ export function PrivateSection({ large = false }: { large?: boolean }) {
             <LockIcon size={large ? 18 : 16} aria-hidden="true" />
           </span>
           <span className="bot-row-name min-w-0 flex-1 truncate text-[13.5px] leading-5 text-fg">{bot.name}</span>
-          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={20} />
+          <PersonBotFace slug={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={20} />
         </button>
       ))}
       {all && shown.length === 0 && <p className="private-quiet px-2.5 py-2 text-[13px]">{t("private.search.none")}</p>}

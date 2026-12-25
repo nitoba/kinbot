@@ -244,7 +244,9 @@ export function ReserveCard({
           const [title, text] = event.ask
             ? event.ask === "again"
               ? [t("reserve.card.again", { plan: stopped }), t("reserve.card.againText", { bot: name })]
-              : [t("reserve.card.stuck"), t("reserve.card.stuckText", { bot: name })]
+              : event.ask === "paused"
+                ? [t("reserve.card.wasPaused"), t("reserve.card.wasPausedText", { bot: name })]
+                : [t("reserve.card.stuck"), t("reserve.card.stuckText", { bot: name })]
             : tools.length
               ? [
                   t("reserve.card.unsure", { plan: stopped }),
@@ -261,7 +263,7 @@ export function ReserveCard({
               <>
                 <Action threadId={threadId} variant="primary" action={() => reserveAction(threadId, "resume")}>
                   {t(
-                    event.ask === "stuck"
+                    event.ask === "stuck" || event.ask === "paused"
                       ? "reserve.card.retry"
                       : event.ask
                         ? "reserve.card.goOnAgain"

@@ -24,6 +24,12 @@ import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
 import { EN_QUESTIONS } from "./en/questions.mts";
 import { PT_QUESTIONS } from "./pt-BR/questions.mts";
+import { EN_ROUTINE_END } from "./en/routine-end.mts";
+import { PT_ROUTINE_END } from "./pt-BR/routine-end.mts";
+import { EN_ROUTINE_MONTH } from "./en/routine-month.mts";
+import { PT_ROUTINE_MONTH } from "./pt-BR/routine-month.mts";
+import { EN_PAUSE } from "./en/pause.mts";
+import { PT_PAUSE } from "./pt-BR/pause.mts";
 import { EN_SPEND } from "./en/spend.mts";
 import { PT_SPEND } from "./pt-BR/spend.mts";
 import { EN_PLAN } from "./en/plan.mts";
@@ -191,6 +197,9 @@ export const EN = {
   ...EN_REQUESTS,
   ...EN_QUESTIONS,
   ...EN_ROUTINES,
+  ...EN_PAUSE,
+  ...EN_ROUTINE_MONTH,
+  ...EN_ROUTINE_END,
   ...EN_SPEND,
   ...EN_PLAN,
   ...EN_RESERVE,
@@ -279,6 +288,9 @@ const PT: Record<MessageKey, string> = {
   ...PT_REQUESTS,
   ...PT_QUESTIONS,
   ...PT_ROUTINES,
+  ...PT_PAUSE,
+  ...PT_ROUTINE_MONTH,
+  ...PT_ROUTINE_END,
   ...PT_SPEND,
   ...PT_PLAN,
   ...PT_RESERVE,

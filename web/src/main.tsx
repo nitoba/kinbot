@@ -8,10 +8,12 @@ import "./icons.css"; // The icon tones (src/icons)
 import "./details.css"; // The Details panel beside a conversation
 import "./dialogs.css"; // The dialogs around a conversation
 import "./rooms.css";
+import "./month.css"; // The routines' month
 import "./composer.css"; // The composer: the place to write, its tools and Send
 import "./dictation.css"; // Local dictation: the models, the offer over the composer, the microphone's notes
 import "./questions.css"; // The bot's question that rises from behind the composer (#227)
 import "./scroll-strip.css";
+import "./pause.css"; // A paused bot: its card, "Pause Atlas" and what was left
 import "./fine-access.css"; // "Acesso fino": a bot's apps and tools, and the approval of one call
 import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";

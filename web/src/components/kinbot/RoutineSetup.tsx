@@ -150,6 +150,8 @@ export type SetupProps = {
   onMore: (open: boolean) => void;
   /** (#296) "Only call the AI when there's something new", between where it answers and "More options". */
   check?: ReactNode;
+  /** (section 54) When it ends. */
+  end?: ReactNode;
   /** (custom roles) Somebody whose role manages routines: the clock starts it, and its model and notices are the owner's. */
   role?: boolean;
 };
@@ -185,6 +187,7 @@ export function RoutineSetup({
   spend,
   more,
   onMore,
+  end,
   check,
   role = false,
 }: SetupProps) {
@@ -521,6 +524,7 @@ export function RoutineSetup({
         )}
       </Block>
 
+      {end}
       {check}
 
       {!role && (

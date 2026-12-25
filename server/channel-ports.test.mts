@@ -97,7 +97,7 @@ test("the bots a chat app reaches: not hidden, with a conversation", async () =>
 test("a message goes in the bot's access queue, to its machine, as the owner's own, under the same id each time", async () => {
   const { ports: made, calls, access } = ports("http://unused");
   const [atlas] = await made.bots();
-  await made.dispatch(atlas!, { messageId: "m-1", text: "hello", attachments: [] });
+  await made.dispatch(atlas!, { messageId: "m-1", text: "hello", attachments: [], channel: "telegram" });
   assert.deepEqual(access, ["atlas:thread-atlas"]);
   const sent = calls.find((call) => call.kind === "dispatch")!;
   assert.equal(sent.env, "env-mac");

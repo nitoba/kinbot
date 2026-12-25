@@ -295,8 +295,8 @@ export type ReserveWhy = { kind: "percent"; percent: number } | { kind: "stopped
 /** Why it came back: the plan renewed, somebody asked, the reserve ran out or can't be used any more, or the owner turned this off. */
 export type BackWhy = "renewed" | "asked" | "reserve-out" | "off" | ReserveProblem;
 
-/** Why a kept message waits for a person and not for a plan: it was sent twice and stopped again, or T3 doesn't take it. */
-export type ReserveAsk = "again" | "stuck";
+/** Why a kept message waits for a person and not for a plan: it was sent twice and stopped again, T3 doesn't take it, or its bot was paused. */
+export type ReserveAsk = "again" | "stuck" | "paused";
 
 /** What happened in a conversation, newest last: the cards of its history. Times are epoch ms. */
 export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: ModelSelection } & (

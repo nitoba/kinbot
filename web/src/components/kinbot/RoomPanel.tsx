@@ -3,6 +3,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { clsx } from "clsx";
 import { BellOffIcon, EllipsisIcon, HashIcon, MessageSquareIcon, PlusIcon } from "../../icons";
+import { usePauses } from "../../lib/kinbot/pauseStore";
 import { StatusFace } from "./StatusFace";
 import { openDialog, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
@@ -40,6 +41,7 @@ function roomLight(members: readonly { color: string }[]) {
 export function RoomPanel({ room }: { room: RoomView }) {
   const summary = useApp((s) => s.rooms[room.id]);
   const threads = useApp((s) => s.threads);
+  const paused = usePauses((s) => s.notices);
   const open = useOpenDiscussion(room.id);
   const now = useNow();
   const [creating, setCreating] = useState(false);
@@ -89,7 +91,10 @@ export function RoomPanel({ room }: { room: RoomView }) {
         </div>
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("roomPanel.members")}>
           {room.members.map((member) => {
-            const status = memberStatus(member, rows, room.name);
+            const status =
+              member.slug in paused
+                ? { text: t("pause.lineOpen"), live: false }
+                : memberStatus(member, rows, room.name);
             return (
               <li key={member.slug} className="flex min-w-0 items-center gap-2.5" style={botTokens(member.color)}>
                 <StatusFace

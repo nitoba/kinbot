@@ -272,25 +272,27 @@ export function offsetOf(zone: string, at: number): number {
 }
 
 /**
- * How many slots of a fixed-time schedule fall from `from` to `to` (both included), read in `zone`, the zone T3 runs the
- * schedule in. One when the zone or the schedule can't be read: the event itself.
+ * The instants of a fixed-time schedule from `from` to `to` (both included), oldest first and at most `most`, read in `zone`, the
+ * zone T3 runs the schedule in: a wall time stays the same wall time over a change of daylight saving. Null when the zone or the
+ * schedule can't be read.
  */
-export function slotsBetween(
+export function slotTimes(
   schedule: MissedTask["schedule"],
   zone: string | null | undefined,
   from: number,
   to: number,
-): number {
+  most = Infinity,
+): number[] | null {
   const match = typeof schedule?.timeOfDay === "string" ? /^(\d{1,2}):(\d{2})$/.exec(schedule.timeOfDay) : null;
-  if (!match || !zone || !Number.isFinite(from) || !Number.isFinite(to) || to < from) return 1;
+  if (!match || !zone || !Number.isFinite(from) || Number.isNaN(to) || to < from) return null;
   const weekdays =
     Array.isArray(schedule?.weekdays) && schedule.weekdays.length
       ? new Set<number>(schedule.weekdays as number[])
       : null;
   try {
     const first = new Date(from + offsetOf(zone, from));
-    let count = 0;
-    for (let day = 0; day < 400; day += 1) {
+    const found: number[] = [];
+    for (let day = 0; found.length < most && (day < 400 || (Number.isFinite(most) && day < 7 * most + 400)); day += 1) {
       const date = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate() + day));
       if (weekdays && !weekdays.has(date.getUTCDay())) continue;
       const wall = Date.UTC(
@@ -305,13 +307,21 @@ export function slotsBetween(
       instant = wall - offsetOf(zone, instant);
       if (instant < from) continue;
       if (instant > to) break;
-      count += 1;
+      found.push(instant);
     }
-    return Math.max(1, count);
+    return found;
   } catch {
-    return 1;
+    return null;
   }
 }
+
+/** How many slots `slotTimes` finds. One when the zone or the schedule can't be read: the event itself. */
+export const slotsBetween = (
+  schedule: MissedTask["schedule"],
+  zone: string | null | undefined,
+  from: number,
+  to: number,
+): number => Math.max(1, slotTimes(schedule, zone, from, to)?.length ?? 1);
 
 /**
  * What a task snapshot proves about a slot, or null. Only T3's own evidence counts:

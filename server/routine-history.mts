@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { KinbotDb } from "./db.mts";
+import type { SeenRun } from "./routine-end.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { continuedRun } from "../shared/reserve.mts";
@@ -162,8 +163,11 @@ export function createRoutineHistory({
   onChange,
   onResult,
   onEnded,
+  onRun,
   extraRows,
 }: {
+  /** (section 54) Every look at a run of a routine, under way or over: what counts toward its end. */
+  onRun?: (run: SeenRun) => void;
   file: string;
   now?: () => string;
   limit?: number;
@@ -451,6 +455,14 @@ export function createRoutineHistory({
               endedAt: stamp(last.completedAt),
             });
           const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
+          onRun?.({
+            taskId,
+            runId: run.id,
+            at: dispatchedAt ?? stamp(run.startedAt) ?? run.requestedAt,
+            trigger: triggerFromMessage(message.id, taskId),
+            status,
+            over: TERMINAL.has(last.status),
+          });
           const reply = replies.get(last.id) ?? "";
           if (status === "completed" && reply.trim())
             results.push({
@@ -505,7 +517,14 @@ export function createRoutineHistory({
             inside,
           );
         const oldest = state.rows.reduce((least, row) => (row.at < least ? row.at : least), state.observingSince);
-        return { tasks, oldest };
+        // A routine that filled its share has lost its older runs: before its oldest one, a day without runs says nothing either.
+        const trimmed: Record<string, string> = {};
+        for (const taskId of new Set(state.rows.map((row) => row.taskId))) {
+          const own = state.rows.filter((row) => row.taskId === taskId);
+          if (own.length >= limit)
+            trimmed[taskId] = own.reduce((least, row) => (row.at < least ? row.at : least), own[0]!.at);
+        }
+        return { tasks, oldest, trimmed };
       });
     },
     /** (#299) Every missed slot since a time, of every routine: what the Health page's sleep notice counts. */
@@ -566,6 +585,7 @@ export function createRoutineHistoryRoutes({
   onChange,
   onTasks,
   onResult,
+  onRun,
   onEnded,
   watchMs = 15_000,
   mask = (value) => value,
@@ -586,6 +606,7 @@ export function createRoutineHistoryRoutes({
   onResult?: (result: RoutineResult, task: RoutineTask) => void;
   /** A run is over (`createRoutineHistory`). */
   onEnded?: (run: { taskId: string; runId: string; at: string; endedAt: string | null }) => void;
+  onRun?: (run: SeenRun) => void;
   /** (#71) Every task snapshot, for the model guard (it shares this connection's task stream) */
   onTasks?: (tasks: RoutineTask[], timeZone?: string | null) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */
@@ -616,6 +637,7 @@ export function createRoutineHistoryRoutes({
     ...(onMissed ? { onMissed } : {}),
     ...(onChange ? { onChange } : {}),
     ...(onEnded ? { onEnded } : {}),
+    ...(onRun ? { onRun } : {}),
     onResult: (result) => {
       const task = tasks.find((entry) => entry.id === result.taskId);
       if (task) onResult?.(result, task);
@@ -821,7 +843,8 @@ export function createRoutineHistoryRoutes({
         url.pathname !== "/api/routine-history" &&
         url.pathname !== "/api/routine-history/latest" &&
         url.pathname !== "/api/routine-history/health" &&
-        url.pathname !== "/api/routine-history/week"
+        url.pathname !== "/api/routine-history/week" &&
+        url.pathname !== "/api/routine-history/month"
       )
         return false;
       res.setHeader("content-type", "application/json");
@@ -853,14 +876,16 @@ export function createRoutineHistoryRoutes({
         }
         return true;
       }
-      // One week of every routine's runs, each with its state and what the gateway knows of it, as the routine's own history says them.
-      if (url.pathname === "/api/routine-history/week") {
+      // One week, or one month, of every routine's runs, each with its state and what the gateway knows of it, as the routine's own
+      // history says them. Bounded by the time asked for and by what is kept of each routine (`limit`).
+      const month = url.pathname === "/api/routine-history/month";
+      if (month || url.pathname === "/api/routine-history/week") {
         const from = Date.parse(url.searchParams.get("from") ?? "");
         const to = Date.parse(url.searchParams.get("to") ?? "");
         // A week with a clock change in it is an hour longer.
-        if (!(to > from) || to - from > 8 * 86_400_000) {
+        if (!(to > from) || to - from > (month ? 32 : 8) * 86_400_000) {
           res.writeHead(400);
-          res.end(JSON.stringify({ error: "Invalid week" }));
+          res.end(JSON.stringify({ error: month ? "Invalid month" : "Invalid week" }));
           return true;
         }
         try {
@@ -879,7 +904,14 @@ export function createRoutineHistoryRoutes({
               ];
             });
           res.writeHead(200);
-          res.end(JSON.stringify({ tasks: mask(Object.fromEntries(rows)), oldest: found.oldest, observing: healthy }));
+          res.end(
+            JSON.stringify({
+              tasks: mask(Object.fromEntries(rows)),
+              oldest: found.oldest,
+              ...(month ? { trimmed: found.trimmed, kept: 200 } : {}),
+              observing: healthy,
+            }),
+          );
         } catch {
           res.writeHead(503);
           res.end(JSON.stringify({ error: "Routine history is temporarily unavailable" }));

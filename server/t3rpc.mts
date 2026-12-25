@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { cleanFrom } from "../shared/prompt-words.mts";
+import { startOf } from "./bot-pause-gate.mts";
 
 // RPC results and stream items are T3 Code's own JSON payloads; T3Adapter models the consumed shapes.
 type RpcValue = any;
@@ -36,6 +37,8 @@ export class T3Client {
   declare beforeRequest?: () => Promise<unknown>;
   /** When set, connect, `http` and `call` give up after this many milliseconds instead of waiting forever. */
   declare timeoutMs?: number;
+  /** Asked before a call that would start a bot's work; one that throws keeps it from being sent (bot-pause-gate.mts). */
+  gate?: (tag: string, payload: Record<string, any>) => Promise<void>;
   declare nextId: number;
   declare pending: Map<string, Pending>;
   declare ws: WebSocket;
@@ -157,6 +160,11 @@ export class T3Client {
 
   /** Unary RPC. `timeoutMs` bounds this call alone; without it the client's own `timeoutMs` applies, if any. */
   call(tag: string, payload: object = {}, options: { timeoutMs?: number } = {}): Promise<RpcValue> {
+    return this.gate && startOf(tag, payload)
+      ? this.gate(tag, payload).then(() => this.#ask(tag, payload, options))
+      : this.#ask(tag, payload, options);
+  }
+  #ask(tag: string, payload: object, options: { timeoutMs?: number }): Promise<RpcValue> {
     // per-call deadline
     const limit = options.timeoutMs ?? this.timeoutMs;
     // A closed socket drops what is sent without an error, so the answer would never come.

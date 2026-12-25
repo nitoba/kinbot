@@ -6,6 +6,8 @@
 //
 // A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
+import { PAUSE_ROUTE, PAUSES_ROUTE } from "./bot-pause-gate.mts";
+import { END_ROUTE, ENDS_ROUTE } from "./routine-end.mts";
 import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
 import { PRIVATE_CHAT_ROUTES } from "./private-chat-route-classes.mts";
 import { ROLE_ROUTES } from "./role-route-classes.mts";
@@ -263,6 +265,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/bots/changes", unscoped("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, ofBot("vault.manage")], // which vault items a bot may use (#306 stage 0.3)
   ["/api/bots/changes/undo", unscoped("bot.manage")],
+  [PAUSES_ROUTE, reads(mine)], // a person hears only that a bot they talk to is paused
+  [PAUSE_ROUTE, ofBot("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access$/u, ofBot("bot.manage")], // ("Acesso fino") what a bot may do in each app
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access\/always\/([0-9a-f-]{36})$/u, ofBot("bot.manage")],
   // A call waiting for a person: the handler shows and takes only what the one asking may approve.
@@ -327,11 +331,14 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/routine-authors/", unscoped("routines.manage")],
   ["/api/routine-checks", unscoped("routines.manage")],
   ["/api/routine-checks/", unscoped("routines.manage")],
+  [ENDS_ROUTE, unscoped("routines.manage")],
+  [END_ROUTE, unscoped("routines.manage")],
   ["/api/routine-triggers", unscoped("routines.manage")],
   ["/api/routine-triggers/", unscoped("routines.manage")],
   ["/api/routine-history", unscoped("routines.manage")],
   ["/api/routine-history/health", unscoped("routines.manage")],
   ["/api/routine-history/week", unscoped("routines.manage")],
+  ["/api/routine-history/month", unscoped("routines.manage")],
   ["/api/routine-history/latest", unscoped("routines.manage")],
   ["/api/secrets/reveal", unscoped("app.manage")],
   ["/api/site-icon", unscoped("personal.use")],

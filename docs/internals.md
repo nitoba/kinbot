@@ -717,6 +717,15 @@ Rules worth keeping:
 - **Going back to an older Kinbot:** the routines are ordinary webhook routines there, which nobody calls: they don't run and their history stays. Back again, a silence is watched from then on, and an app from where the last look was: what came meanwhile, up to 7 days, is one run (or more, by the hundred).
 - Fixture: `node scripts/fixture.mts --scenario routine-triggers`.
 
+### When a routine ends (section 54)
+
+T3 runs a routine for ever, so `server/routine-end.mts` keeps the end beside it (`routine-ends.json`, by T3's id, with a copy of the last save that takes its place when it is damaged; a routine with no end is never held by it): a last day, on the clock of the zone T3 runs routines in, or a number of times. `shared/routine-end.mts` has the rule and the last date (`lastRun`), which the app and the gateway read the same way, over changes of daylight saving.
+
+- **What counts:** a run the clock or an event started, let go after the end was set, that worked (`completed`, or a quiet `passed`). Each once: the runs' ids are kept, and `routine-history.mts` hands every look at a run to `noticeRun`, after a restart too. A run by hand, a failure, a skipped or missed slot don't count.
+- **It goes off as its last run begins** (written down first, then `scheduledTasks.setEnabled`), or a one-minute routine would begin another. If that run fails, the routine waits: "Run it again" (which counts) or "End as it is".
+- **Off means off:** an ended routine that something switches on goes off at the next look. "More times" and "Don't end" switch it on only when its bot isn't paused and no limit or author holds it; the pause and the spend guard ask `holds` before they switch one on.
+- **With Kinbot off** T3 goes on, so a routine may run past its end until Kinbot is back. A version from before ends runs it for ever: `kinbot rollback` says so.
+
 ### The week, full screen (board `49 · Semana`)
 
 "See week" in the strip (`?page=routines&week=1`, `routinesWeek` in the store, a page of its own for Back) opens `components/kinbot/WeekView.tsx`. `lib/kinbot/weekView.ts` decides what goes where: the days are columns and the parts of the day rows.
@@ -725,6 +734,8 @@ Rules worth keeping:
 - A routine that runs through the day is one card a day ("5 of 8"); opened, it lists the day's runs. More than three in a cell are two and "N more".
 - **A run opened** reads its conversation from T3 then (`runDetails.ts`): its answer, how long it took and its steps, in the chat's own words for a call. "Run again" is the routine's Run now. A missed one says what the computer was doing, and "How to avoid it" lights the keep-awake switch.
 - On a phone it is one day at a time, and a run opens over the day.
+
+**The month beside it (section 54, `MonthView.tsx`).** The same cards (`weekCards` over `monthSpan`), from `GET /api/routine-history/month`, which takes at most 32 days (the week's takes 8) and also says which routines had more runs than are kept (`trimmed`). What is to come is worked out in the page by `planOf`, for the week too: nothing after a routine's end, nothing until its bot's pause is over. A past day before the oldest record, or before one routine's own (`trimmed`), says "no record", in the grid and to a screen reader: it isn't a day with no runs. Both are the server owner's: a role's page of routines has neither.
 
 ## List screens, round 6a (web)
 
@@ -866,6 +877,36 @@ Users see what bots spend and cap it in money. The gateway counts, judges and en
 - **Fixture**: `node scripts/fixture.mts --scenario spend` (the routines scenario plus usage, T3-stated prices, plan limits for two providers and none for Claude; `run.interrupt` works). `scripts/fixture-spend.test.mts` runs the gateway against it.
 - **Usage and limits (#290)**: Settings › Usage and limits (`UsageSection.tsx`, `PlanCard.tsx`, `PlanMoney.tsx`; the words are `planWords.ts`, what to say is `planModel.ts`). `GET /api/plan-usage[?fresh=1]` and `PUT /api/plan-usage` (`server/plan-usage.mts`, choices in `<appDir>/plan-usage.json`: `unit` percent | brl | usd, `warnAt`, `pauseAt`, `plans` and `apiLimits` by provider id) answer the choices, the quote of the dollar and `facts` out of the usage ledger (this month priced per maker, this week by day and by bot; counts only). The gateway never sees a provider's limits, so "will my plan last" is decided in the app (`shared/plan-forecast.mts`) from what T3 reports for the plan's windows: the pace is the window's own (used over time so far), the longest window decides, and under two days of it (a third of a short window) the card says it is too early. "Your plan already paid for itself" needs a price for the plan, a week of ledger and a plan that is truly ahead; otherwise it is not drawn. The unit travels with `GET /api/spend` (`display`), so every money amount follows it (`formatUsd`, `limitInput`); limits stay dollars in the gateway and reais are always a day's quote (`server/plan-usage.mts` `createRateSource`: one public GET, only when reais are on screen, see PRIVACY.md). `warnAt` and `pauseAt` are lent to the cap state machine as `thresholds` (`stepCap` events, default 80% and 100% so a cap that never chose behaves as before): a cap pauses at `pauseAt` of its limit, not at the limit. A limit on a provider paid by use (`apiLimits`) only shows on the page; nothing stops work at it. Fixture: `KINBOT_FIXTURE_USAGE=design|near|limit|little|api node scripts/fixture.mts --scenario spend` puts the plans of each state in front of the page; `scripts/fixture-usage.test.mts` covers the API against the real gateway.
 - Files edited: `server/bot-usage.mts` (entry fields, `entries()`), `server/gateway.mts` (wiring), `server/routes/webhooks.mts` (`mayRun`), `web/src/lib/usageApi.ts`, `web/src/App.tsx`, `web/src/components/Chat.tsx`, `Details.tsx`, `Sidebar.tsx`, `ActivityAvatar.tsx`, `Avatar.tsx` (`badgeLabel`).
+
+## Pausing a bot (section 54)
+
+`server/bot-pause.mts` keeps who is paused and what waits (`bot-pauses.json` in the data folder, with a copy of the last save), and makes T3 agree. While a bot is paused nothing of it starts, and nothing sent to it is lost.
+
+**One gate.** Kinbot reaches T3 by two doors, and each asks `guard` before a call that would start work (`startOf` in `bot-pause-gate.mts`): `T3Client.gate`, on the local client and on every other machine's, and the page's socket (`t3-proxy.mts`). A new way of starting work through either is held without knowing about pauses. When it can't be told whose work it is, or the file can't be read, it doesn't start. With no bot paused nothing is asked.
+
+| What starts work | Held by | What becomes of it |
+| --- | --- | --- |
+| The owner's message (any page, also what waited offline) | the page's socket | kept, answered as sent; goes by itself on the return |
+| Queue buttons, "Try again", `/compact`, a routine's switch or "Run now" from the page | the page's socket | refused, with the reason |
+| A room, a discussion, a private chat, another bot a room brings in | the engine asks before each bot (`EngineDeps.paused`), and the client | the bot is skipped (`paused`), the message kept |
+| Telegram, WhatsApp | the client | kept, and the owner is told in the chat |
+| Routines, memory tidying, dashboard cards | switched off in T3 and read back; "Run now" by the client | counted as missed |
+| Triggers and Kinbot's webhook | `mayRun` | not fired; a trigger starts from the return |
+| Kinbot's alerts to a bot | the client | kept |
+| Another bot, a helper, T3 Code itself, another machine's gateway | seen in the shell, or every 30 s, and stopped | the message is kept, a routine counts as missed |
+| The watchdog, approvals, answers to a card | not held | they go on with work under way |
+
+**Work under way** is what was asked before the pause began: it finishes, with its helpers, or is stopped. A conversation goes on while it is read, so it is read again before its run is stopped, and only the run that was judged is; a message that began as it was being taken out is stopped, kept and answered later. A run that is `preparing` or `starting` with no `startedAt` has just left the queue, so "Stop now" keeps its message too. A pause that is over, or isn't on the disk yet, does nothing more. What waited in a conversation's queue is written down, taken out of T3's queue (`queued-run.cancel`) and kept.
+
+**Kept once, sent once.** A message is on the disk before the page hears "sent", and its command id is there before T3 does. No answer: the same command again, which T3 answers without a second message. Refused: T3 refuses that id for ever, so the next try has a new one, and after three a person is told. While a conversation has messages on their way out, a new one goes behind them, a chat app's too. A message may come back from T3 more than once (paused again with it in the queue, or with the answer to its sending lost): each time it leaves T3 it gets a new command id, and one T3 was asked to let go of isn't sent before T3 said where it is. One that was stopped as it began goes again only once its run is seen to have ended without an answer. `server/bot-pause-random.test.mts` plays these in random orders, with lost answers, refusals, restarts, a chat app, another device, routines, bots that can't be read, conversations put away or deleted, "Stop now", Remove and Leave it: nothing is lost, nothing is answered twice, nothing waits unseen or with no reason, and no routine stays off. The queue T3 holds after a stop and a run that is only `starting` are in it. Rooms, private chats, several bots at once, another machine and a slow T3 are not: they have tests of their own, or none. `PAUSE_SEEDS=20000` plays that many.
+
+**Back again** (`DELETE …/pause`, or its time, also when that passed with the computer off: `late`): the owner's own messages go one at a time; everything else waits for "Answer" or "Run". A routine is looked for in the machine's whole list, whoever's it seems to be now, and comes back only if this pause switched it off and neither a spend limit nor its author's access holds it; a one-time routine whose time passed is only offered. An answer the reserve model was carrying on, held by the pause, waits for a person too (`ask: "paused"`).
+
+**In doubt.** A bot is forgotten only when its folder is gone (`botGone`), never because its file can't be read now, and the routines the pause switched off are given back even then. When it can't be told whose words a message has (the rooms can't be read), only where T3 has it is kept: nothing of it is written, shown or sent until it can.
+
+**Who.** The routes are under `/api/bots/:slug/pause` (`bot-pause-routes.mts`), so the gate asks for managing that bot. A person who manages it can pause it and bring it back, and reads nothing of what waits. Everybody else gets `/api/bot-pauses` with the bots they can reach and until when. A private chat's words are never written in the pause's file.
+
+An older version doesn't know the pauses: `kinbot rollback` says which bots' routines would stay off.
 
 ## Updates that undo themselves (server + web)
 

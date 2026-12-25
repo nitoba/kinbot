@@ -674,7 +674,7 @@ test("pinned mobile menu starts with read state and retains lifecycle actions in
     target.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 100 })),
   );
   const labels = () => [...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent.trim());
-  assert.deepEqual(labels(), ["Mark Read", "Replace Primary Bot…", "Hide", "More"]);
+  assert.deepEqual(labels(), ["Mark Read", "Pause Sample", "Replace Primary Bot…", "Hide", "More"]);
   await click("Mark Read");
   assert.equal(commands.at(-1).type, "thread.visit");
   assert.equal(useApp.getState().selected, null, "Mark as Read does not open the conversation");

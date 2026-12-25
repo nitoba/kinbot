@@ -22,6 +22,7 @@ import { createChat } from "../../lib/kinbot/chatActions";
 import { t } from "../../lib/i18n";
 import { chatLive, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
 import { chatTitle } from "../../lib/kinbot/chats";
+import { usePauseOf } from "../../lib/kinbot/usePause";
 import { usePresence } from "../../lib/kinbot/presence";
 import { threadTarget } from "../../lib/t3";
 import type { Bot } from "../../lib/types";
@@ -236,8 +237,11 @@ export function PhoneHeader({
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
+  // There is room for a word: until when is in the card at the end of the chat.
+  const pause = usePauseOf(bot.slug);
+  const held = pause?.phase === "paused" ? t(pause.finishing.length ? "pause.headFinishing" : "pause.headPaused") : "";
   const reserve = useReserveModel(threadId);
-  const line = statusText || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine"));
+  const line = statusText || held || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine"));
   const startChat = async () => {
     if (creating) return;
     setCreating(true);

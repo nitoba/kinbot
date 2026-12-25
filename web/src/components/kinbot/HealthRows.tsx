@@ -114,6 +114,7 @@ function Confirm({
       <div className="flex flex-col gap-2 px-5 pb-5">
         <p className="text-[14px] leading-[21px]">{action.confirm}</p>
         <p className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{check.title}</p>
+        <Place check={check} />
       </div>
       <ModalFooter>
         <Pill variant="ghost" onClick={onClose}>
@@ -255,7 +256,11 @@ export function Details({ check, open }: { check: HealthCheck; open: boolean }) 
     <Slot open={open} className="kin-health-more">
       <div className="kf-inset mt-2 flex flex-col gap-2 text-[12.5px] leading-[19px]">
         {check.files && (
-          <ul dir="ltr" className="flex flex-col gap-2 font-mono text-[12px] leading-[18px] [unicode-bidi:isolate]">
+          <ul
+            dir="ltr"
+            tabIndex={check.files.length > 12 ? 0 : undefined}
+            className="scroll-thin flex max-h-[420px] flex-col gap-2 overflow-y-auto font-mono text-[12px] leading-[18px] [unicode-bidi:isolate]"
+          >
             {check.files.map(({ file, says }, index) => (
               <li key={index} className="[overflow-wrap:anywhere]">
                 <span className="font-medium">{file}</span>

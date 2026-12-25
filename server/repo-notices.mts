@@ -14,22 +14,26 @@ import { PRODUCT_NAME } from "../shared/brand.mts";
 import { binary } from "./binaries.mts";
 import { REPOS_DIR } from "./bot-repos.mts";
 import { tr } from "./owner-language.mts";
-import { harmless, plainAddress } from "./repo-settings.mts";
+import { harmless, localFolder } from "./repo-settings.mts";
+import { NO_REMOTES, withoutGitVariables } from "./safe-git.mts";
 import { replaceFile } from "./safe-write.mts";
 
 export const REPO_RUNS_CHECK = "repo-runs:";
 const ELSEWHERE_CHECK = "repos-elsewhere";
 const PARTIAL_CHECK = "repos-partial";
 export const isRepoCheck = (id: string) =>
-  id.startsWith(REPO_RUNS_CHECK) || id === ELSEWHERE_CHECK || id === PARTIAL_CHECK;
+  [REPO_RUNS_CHECK, ELSEWHERE_CHECK, PARTIAL_CHECK].some((start) => id.startsWith(start));
 
 /** A bot's folder. `own`: Kinbot's (under the bots' folder), and not a project of the owner's. */
 export type RepoFolder = { slug: string; name: string; dir: string; own: boolean };
 
-/** What git would run, reach or obey because of one file. `mark` is of all it says; null when the row can't show it whole. */
-export type Finding = { file: string; says: string[]; mark: string | null };
-/** A repository in a bot's folder: the folder it is of (`at`) and its git folder (`git`), from the bot's. `link`: `at` leads out. */
-export type FoundRepo = { at: string; git: string; link?: true };
+/**
+ * What git would run, reach or obey because of one file (or one folder of hooks). `mark` is of all it stands for; null when the row can't
+ * show it whole. `blind`: nothing of it could be looked at.
+ */
+export type Finding = { file: string; says: string[]; mark: string | null; blind?: true };
+/** A repository in a bot's folder: the folder it is of (`at`) and its git folder (`git`), from the bot's. */
+export type FoundRepo = { at: string; git: string };
 
 const mark = (...parts: (string | Buffer)[]) => {
   const hash = createHash("sha256");
@@ -43,6 +47,9 @@ const mark = (...parts: (string | Buffer)[]) => {
 
 /** Folders and files looked at in one bot's folder. */
 export const MAX_ENTRIES = 500_000;
+/** Characters of the paths one search keeps: those it found, and those it has still to look into. */
+const MAX_FOUND = 4 << 20;
+const MAX_WAITING = 64 << 20;
 /** How long a list of a folder's repositories counts: what each one says is read every time. */
 const WALK_TTL_MS = 5 * 60_000;
 /** The biggest config and hook read, and all that one bot's folder has read in one look. */
@@ -53,6 +60,8 @@ export const MAX_FOLDER_BYTES = 32 << 20;
 const MAX_FOLDER_SAYS = 2 << 20;
 /** Bytes of what was understood of configs that are kept for the next look. */
 const MAX_KEPT_BYTES = 8 << 20;
+/** Names read in one folder of git's own (hooks, worktrees). */
+const MAX_NAMES = 2_000;
 /** Files one config leads to. */
 const MAX_CONFIGS = 200;
 /** What a row shows: lines of a file, characters of a line, files; and the rows of one bot's folder. */
@@ -60,15 +69,19 @@ const MAX_SAYS = 12;
 const MAX_LINE = 400;
 const MAX_FILES = 8;
 const MAX_ROWS = 5;
-/** Places named in a row of what wasn't looked at, or is out of its place. */
-const MAX_PLACES = 12;
+/** Characters of the places one row lists (it scrolls), and how many. */
+const MAX_PLACES = 1_000;
+const MAX_PLACES_TEXT = 60_000;
 
 const gone = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
-/** Text a bot wrote, on one line and with nothing hidden in it: what turns the reading around, breaks the line or has no shape is spelled out. */
+/**
+ * Text a bot wrote, on one line and with nothing hidden in it: what turns the reading around, breaks the line, or has no shape to see
+ * is spelled out.
+ */
 export const visible = (text: string) =>
   text.replace(
-    /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/gu,
+    /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/gu,
     (one) => `‹U+${one.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}›`,
   );
 const cut = (text: string, most = MAX_LINE) => (text.length > most ? `${text.slice(0, most)}…` : text);
@@ -95,7 +108,7 @@ export async function resolveFrom(base: string, to: string): Promise<string> {
   }
   return at;
 }
-/** A path as git expands it in a setting; null for somebody else's home or git's own folder, which nobody can follow here. */
+/** A path as git expands it in an include; null for somebody else's home or git's own folder, which nobody can follow here. */
 function expand(value: string): string | null {
   if (value.startsWith("%(")) return null;
   const home = /^~([^/]*)(.*)$/s.exec(value);
@@ -104,116 +117,179 @@ function expand(value: string): string | null {
   return homedir() + home[2];
 }
 
-/** What a search found: the repositories, the places it couldn't look at, and whether there was more than it looks at. */
-export type Search = { repos: FoundRepo[]; unread: string[]; partial: boolean };
-
-/** The folder from `dir` up in which git finds a repository, or null. */
-async function repositoryAbove(dir: string): Promise<string | null> {
-  for (let at = dir; ; at = path.dirname(at)) {
-    const has = (name: string) =>
-      fs.lstat(path.join(at, name)).then(
-        () => true,
-        () => false,
-      );
-    if ((await has(".git")) || ((await has("HEAD")) && ((await has("objects")) || (await has("commondir"))))) return at;
-    if (at === path.dirname(at)) return null;
-  }
-}
+/** What a search found: the repositories, the links that lead out, the places it couldn't look at, and whether there was more. */
+export type Search = { repos: FoundRepo[]; links: { at: string; to: string }[]; unread: string[]; partial: boolean };
 
 /**
- * Every repository in `root`, a level at a time: a `.git` (folder, file or link), a bare one, the ones git keeps inside another's git
- * folder, and those a link in the bot's folder leads out to. Nothing is skipped because of what is beside it. What is in a
- * `node_modules` is looked at last.
+ * Every repository in `root`, a level at a time: a `.git` (folder, file or link), a bare one, and the ones git keeps inside another's git
+ * folder. Nothing is skipped because of what is beside it. A link that leads out is said, never followed. What is in a `node_modules` is
+ * looked at last. Entries are read as they come, and what is kept of them has a limit.
  */
 export async function findRepos(root: string, max = MAX_ENTRIES): Promise<Search> {
-  const repos: FoundRepo[] = [];
-  const unread: string[] = [];
+  const found: Search = { repos: [], links: [], unread: [], partial: false };
   const gitFolders = new Set<string>();
+  let kept = 0;
+  let waiting = 0;
+  let seen = 0;
+  const keep = <T,>(list: T[], one: T, size: number) => {
+    kept += size + 100;
+    if (kept > MAX_FOUND) found.partial = true;
+    else list.push(one);
+  };
   let level = [""];
   let last: string[] = [];
-  let seen = 0;
   while (level.length || last.length) {
     if (!level.length) [level, last] = [last, []];
     const next: string[] = [];
     for (const rel of level) {
-      const entries = await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch((error) => {
-        if (!gone(error)) unread.push(rel || ".");
-        return [];
-      });
-      // Git's own store of objects has a file for each: they count for little.
-      for (const entry of entries) seen += entry.isFile() && /^[0-9a-f]{38,62}$/.test(entry.name) ? 0.05 : 1;
-      const names = new Set(entries.map(({ name }) => name));
-      const isOwnGit = path.basename(rel) === ".git";
+      waiting -= rel.length;
+      const has = new Set<string>();
+      try {
+        for await (const entry of await fs.opendir(path.join(root, rel))) {
+          if (++seen > max || waiting > MAX_WAITING || found.partial) return { ...found, partial: true };
+          const at = path.join(rel, entry.name);
+          if (["HEAD", "objects", "refs", "commondir"].includes(entry.name)) has.add(entry.name);
+          if (entry.name.includes("\uFFFD")) {
+            keep(found.unread, at, at.length); // its name isn't text, so its path can't be followed
+            continue;
+          }
+          if (entry.name === ".git") {
+            keep(found.repos, { at: rel || ".", git: at }, 2 * at.length);
+            gitFolders.add(at);
+          }
+          if (entry.isDirectory()) {
+            waiting += at.length;
+            (entry.name === "node_modules" ? last : next).push(at);
+          } else if (entry.isSymbolicLink() && entry.name !== ".git") {
+            const to = await fs.realpath(path.join(root, at)).catch((error) => {
+              if (!gone(error) && error.code !== "ELOOP") keep(found.unread, at, at.length);
+              return null;
+            });
+            if (!to || inside(root, to)) continue;
+            const isFolder = await fs.lstat(to).then(
+              (stat) => stat.isDirectory(),
+              () => true,
+            );
+            if (isFolder) keep(found.links, { at, to }, at.length + to.length);
+          }
+        }
+      } catch (error) {
+        if (!gone(error)) keep(found.unread, rel || ".", rel.length);
+        continue;
+      }
       // A worktree's folder in its repository's, which looks at it.
       const isWorktree =
-        path.basename(path.dirname(rel)) === "worktrees" && gitFolders.has(path.dirname(path.dirname(rel)));
-      if (
-        names.has("HEAD") &&
-        ((names.has("objects") && names.has("refs")) || names.has("commondir")) &&
-        !isOwnGit &&
-        !isWorktree
-      ) {
-        repos.push({ at: rel || ".", git: rel || "." });
+        path.basename(path.dirname(rel)) === "worktrees" &&
+        gitFolders.has(path.dirname(path.dirname(rel))) &&
+        !(has.has("objects") && has.has("refs"));
+      const isRepo = has.has("HEAD") && ((has.has("objects") && has.has("refs")) || has.has("commondir"));
+      if (isRepo && path.basename(rel) !== ".git" && !isWorktree) {
+        keep(found.repos, { at: rel || ".", git: rel || "." }, 2 * rel.length);
         gitFolders.add(rel || ".");
       }
-      for (const entry of entries) {
-        const at = path.join(rel, entry.name);
-        if (entry.name.includes("\uFFFD"))
-          unread.push(at); // its name isn't text, so its path can't be followed
-        else if (entry.name === ".git") {
-          repos.push({ at: rel || ".", git: at });
-          gitFolders.add(at);
-          if (entry.isDirectory()) next.push(at);
-        } else if (entry.isDirectory()) (entry.name === "node_modules" ? last : next).push(at);
-        else if (entry.isSymbolicLink()) {
-          const target = await fs.realpath(path.join(root, at)).catch((error) => {
-            if (!gone(error) && error.code !== "ELOOP") unread.push(at);
-            return null;
-          });
-          if (!target || inside(root, target)) continue;
-          const isFolder = await fs.lstat(target).then(
-            (stat) => stat.isDirectory(),
-            () => false,
-          );
-          if (isFolder && (await repositoryAbove(target))) repos.push({ at, git: at, link: true });
-        }
-      }
-      if (seen > max) return { repos, unread, partial: true };
     }
     level = next;
   }
-  return { repos, unread, partial: false };
+  return found;
+}
+
+/** Git, asked to read and nothing else: no config but the repository's own, no remote, no pager, nothing of this process's own. */
+function ask(cwd: string, args: string[], input?: Buffer): Promise<{ out: string; error: string | null }> {
+  return new Promise((resolve) => {
+    const child = execFile(
+      binary("git"),
+      ["--no-pager", ...args],
+      {
+        cwd,
+        timeout: 5_000,
+        maxBuffer: 2 << 20,
+        env: {
+          ...withoutGitVariables(),
+          ...NO_REMOTES,
+          LC_ALL: "C",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_OPTIONAL_LOCKS: "0",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+      },
+      (error, stdout, stderr) => resolve({ out: stdout, error: error ? String(stderr) || error.message : null }),
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
+  });
+}
+
+/** What git itself makes of a repository, to compare with what was worked out here. */
+type GitView =
+  | { kind: "none" } // no repository of its own there: git goes on to a folder above, or finds none
+  | { kind: "failed" }
+  | {
+      kind: "ok";
+      gitDir: string;
+      common: string;
+      /** Its work tree; null for a bare one. */
+      top: string | null;
+      /** `core.hooksPath` as git expands it. */
+      hooks: string | null;
+      /** The files it reads settings from, as it names them. */
+      origins: string[];
+    };
+const views = new Map<string, { at: number; view: Promise<GitView> }>();
+const MAX_VIEWS = 2_000;
+
+async function askAll(cwd: string): Promise<GitView> {
+  const which = ["--absolute-git-dir", "--git-common-dir", "--show-toplevel"];
+  const where = await ask(cwd, ["rev-parse", ...which]);
+  // The last one fails, after the others are said, where there is no work tree.
+  let lines = where.out.split("\n").slice(0, -1);
+  if (lines.length > which.length)
+    // A line break in a name: one at a time.
+    lines = (await Promise.all(which.map((one) => ask(cwd, ["rev-parse", one])))).flatMap(({ out, error }) =>
+      error === null ? [out.replace(/\n$/, "")] : [],
+    );
+  const [gitDir, common, top = null] = lines;
+  if (!gitDir || !common) return { kind: /not a git repository/i.test(where.error ?? "") ? "none" : "failed" };
+  const list = await ask(cwd, ["config", "--list", "--show-origin", "-z"]);
+  if (list.error !== null) return { kind: "failed" };
+  // `file:<path>` and then `<name>\n<value>`, each ended by a NUL.
+  const origins = [...new Set(list.out.split("\0").filter((_, index) => index % 2 === 0))].filter(Boolean);
+  const hooks = await ask(cwd, ["config", "--type=path", "--get", "core.hooksPath"]);
+  return {
+    kind: "ok",
+    gitDir,
+    common,
+    top,
+    hooks: hooks.error === null ? hooks.out.replace(/\n$/, "") : null,
+    origins: origins.map((origin) => origin.replace(/^file:/, "")),
+  };
+}
+/** `key`: all that was read for this repository, so git is asked again when any of it is new, and every few minutes. */
+function viewOf(cwd: string, key: string): Promise<GitView> {
+  const known = views.get(key);
+  if (known && Date.now() - known.at < WALK_TTL_MS) return known.view;
+  if (views.size >= MAX_VIEWS) views.delete(views.keys().next().value!);
+  const view = askAll(cwd);
+  views.set(key, { at: Date.now(), view });
+  view.then(
+    (said) => said.kind !== "failed" || views.delete(key),
+    () => views.delete(key),
+  );
+  return view;
 }
 
 type Settings = [name: string, value: string][];
 /** What a config says, by git's own reading of its text: no repository is opened, and no other file it names is read. */
-function settings(text: Buffer): Promise<Settings | null> {
-  return new Promise((resolve) => {
-    const child = execFile(
-      binary("git"),
-      ["config", "--file", "-", "--no-includes", "--list", "-z"],
-      {
-        cwd: "/",
-        timeout: 10_000,
-        maxBuffer: 2 << 20,
-        env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-      },
-      (error, stdout) =>
-        resolve(
-          error
-            ? null
-            : stdout
-                .split("\0")
-                .filter(Boolean)
-                .map((entry) => {
-                  const at = entry.indexOf("\n");
-                  return at < 0 ? [entry, ""] : [entry.slice(0, at), entry.slice(at + 1)];
-                }),
-        ),
-    );
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(text);
-  });
+async function settings(text: Buffer): Promise<Settings | null> {
+  const { out, error } = await ask("/", ["config", "--file", "-", "--no-includes", "--list", "-z"], text);
+  if (error !== null) return null;
+  return out
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const at = entry.indexOf("\n");
+      return at < 0 ? [entry, ""] : [entry.slice(0, at), entry.slice(at + 1)];
+    });
 }
 
 /** What matters of one config, whatever repository it is in: the lines to say, whether they are all of it, and where it leads. */
@@ -224,6 +300,8 @@ type Digest = {
   hooks: string[];
   includes: string[];
   worktrees: string[];
+  /** Folders of this computer it fetches from or pushes to. */
+  folders: string[];
 };
 /** By the hash of the text, the last used last: git is asked again only about a text that is new. */
 const digests = new Map<string, { digest: Promise<Digest | null>; bytes: number }>();
@@ -284,6 +362,7 @@ async function understand(text: Buffer): Promise<Digest | null> {
     hooks: values(/^core\.hookspath$/),
     includes: values(/^include(?:if\.[^]+)?\.path$/),
     worktrees: values(/^core\.worktree$/),
+    folders: [...new Set(list.map(([name, value]) => localFolder(name, value)).filter((folder) => folder !== null))],
   };
 }
 
@@ -320,32 +399,35 @@ const pointer = (bytes: Buffer) => bytes.toString().replace(/[\r\n]+$/, "");
 
 /** What git would run, reach or obey in one repository, by file. `root` is the bot's folder as it really is. */
 export async function repoFindings(root: string, repo: FoundRepo, budget: Budget = wholeBudget()): Promise<Finding[]> {
-  const found = new Map<string, { says: string[]; marks: string[]; whole: boolean }>();
-  const at = (rel: string) => path.join(root, rel);
+  const found = new Map<string, { says: string[]; marks: string[]; whole: boolean; blind: boolean }>();
+  const at = (rel: string) => (path.isAbsolute(rel) ? rel : path.join(root, rel));
+  const relative = (file: string) => inside(root, file) ?? file;
+  const real = (rel: string) => resolveFrom("/", at(rel));
   let over = false;
   /** `what` is all that the lines stand for; without it (or with `whole` false) the row can't be accepted. */
   const say = (file: string, says: string[], what: (string | Buffer)[] | null, whole = true) => {
     if (budget.says <= 0) return void (over = true);
     budget.says -= file.length + says.join("").length + 100;
-    const one = found.get(file) ?? { says: [], marks: [], whole: true };
+    const one = found.get(file) ?? { says: [], marks: [], whole: true, blind: true };
     one.says.push(...says);
     one.marks.push(what ? mark(...what) : "");
     one.whole &&= whole && what !== null;
+    one.blind &&= what === null;
     found.set(file, one);
   };
   const all = (): Finding[] => [
-    ...[...found].map(([file, one]) => ({ file, says: one.says, mark: one.whole ? mark(...one.marks) : null })),
-    ...(over ? [{ file: repo.git, says: [tr("repos.tooMuch")], mark: null }] : []),
-  ];
-  const leads = (file: string, to: string) =>
-    say(
+    ...[...found].map(([file, one]) => ({
       file,
-      [cut(tr(inside(root, to) ? "repos.leadsWithin" : "repos.leads", { to: visible(to) }))],
-      ["leads", to],
-      to.length < MAX_LINE / 2,
-    );
-  const relative = (file: string) => inside(root, file) ?? file;
-  const real = (rel: string) => resolveFrom("/", path.isAbsolute(rel) ? rel : at(rel));
+      says: one.says,
+      mark: one.whole ? mark(...one.marks) : null,
+      ...(one.blind ? { blind: true as const } : {}),
+    })),
+    ...(over ? [{ file: repo.git, says: [tr("repos.tooMuch")], mark: null, blind: true as const }] : []),
+  ];
+  /** A line that shows somebody's text; cut, it can't be accepted. */
+  const line = (file: string, text: string, ...what: string[]) => say(file, [cut(text)], what, text.length <= MAX_LINE);
+  const leads = (file: string, to: string) =>
+    line(file, tr(inside(root, to) ? "repos.leadsWithin" : "repos.leads", { to: visible(to) }), "leads", to);
 
   /** The file as git reads it, through its links; one that is there and can't be read is said. */
   const read = async (rel: string, most = MAX_CONFIG_BYTES) => {
@@ -356,19 +438,28 @@ export async function repoFindings(root: string, repo: FoundRepo, budget: Budget
     say(rel, [tr(text === "too big" ? "repos.tooBig" : "repos.unread")], null);
     return null;
   };
-  const list = async (rel: string) =>
-    (
-      await fs.readdir(path.isAbsolute(rel) ? rel : at(rel)).catch((error) => {
-        // One that can be entered and not listed still has what is in it run.
-        if (!gone(error)) say(rel, [tr("repos.unread")], null);
-        return [];
-      })
-    ).toSorted();
+  const list = async (rel: string): Promise<string[]> => {
+    const names: string[] = [];
+    try {
+      for await (const { name } of await fs.opendir(at(rel))) {
+        if (names.length >= MAX_NAMES) {
+          say(rel, [tr("repos.tooMany", { count: MAX_NAMES })], null);
+          break;
+        }
+        names.push(name);
+      }
+    } catch (error) {
+      // One that can be entered and not listed still has what is in it run.
+      if (!gone(error)) say(rel, [tr("repos.unread")], null);
+    }
+    return names.toSorted();
+  };
 
   let git = repo.git;
   const stat = await fs.lstat(at(git)).catch(() => null);
   if (!stat) return [];
-  if (repo.link) return (leads(git, await real(git)), all());
+  /** Everything read that decides what git does here: git is asked again when any of it is new. */
+  const basis: (string | Buffer)[] = [];
   if (!stat.isDirectory()) {
     // A link, or a file that names another git folder: one in the bot's folder is looked at there.
     let target = await real(git);
@@ -387,6 +478,7 @@ export async function repoFindings(root: string, repo: FoundRepo, budget: Budget
   const common = async (dir: string, own: string | null) => {
     const said = await read(path.join(dir, "commondir"));
     if (!said) return null;
+    basis.push(dir, said.bytes);
     const target = await resolveFrom(await real(dir), pointer(said.bytes));
     const there = inside(root, target);
     if (!there || (own === null ? path.dirname(dir) !== path.join(there, "worktrees") : there !== own))
@@ -396,66 +488,110 @@ export async function repoFindings(root: string, repo: FoundRepo, budget: Budget
   const ownGit = git;
   git = (await common(git, null)) ?? git;
 
-  const configs = [path.join(git, "config"), path.join(git, "config.worktree"), path.join(ownGit, "config.worktree")];
+  /** A config: its path, the folder an include in it starts from, and the git folder it is of. */
+  type Config = { file: string; from: string; of: string };
+  const configs: Config[] = [];
+  const config = async (dir: string, name: string) =>
+    void configs.push({ file: path.join(dir, name), from: await real(dir), of: dir });
+  await config(git, "config");
+  for (const dir of new Set([git, ownGit])) await config(dir, "config.worktree");
   const hookDirs = new Set([path.join(git, "hooks")]);
-  for (const name of await list(path.join(git, "worktrees"))) {
-    const dir = path.join(git, "worktrees", name);
-    await common(dir, git);
-    // Git makes neither of the last two there: they count only when its `commondir` is gone.
-    configs.push(path.join(dir, "config.worktree"), path.join(dir, "config"));
-    hookDirs.add(path.join(dir, "hooks"));
-  }
+  for (const dir of new Set([git, ownGit]))
+    for (const name of await list(path.join(dir, "worktrees"))) {
+      const worktree = path.join(dir, "worktrees", name);
+      await common(worktree, dir);
+      // Git makes neither of the last two there: they count only when its `commondir` is gone.
+      await config(worktree, "config.worktree");
+      await config(worktree, "config");
+      hookDirs.add(path.join(worktree, "hooks"));
+    }
   // What one includes is looked at as itself, and what that one includes.
   const seen = new Set<string>();
+  const targets = new Set<string>();
+  const folders: { file: string; value: string }[] = [];
+  let isBroken = false;
   for (let next = configs.shift(); next !== undefined; next = configs.shift()) {
-    if (seen.has(next)) continue;
+    const { file, from, of } = next;
+    const key = [file, from, of].join("\0");
+    if (seen.has(key)) continue;
     if (seen.size >= MAX_CONFIGS) {
       say(path.join(git, "config"), [tr("repos.tooMany", { count: MAX_CONFIGS })], null);
       break;
     }
-    seen.add(next);
-    const text = await read(next);
+    seen.add(key);
+    const text = await read(file);
+    basis.push(key, text ? text.target : "", text ? text.bytes : "");
     if (!text) continue;
+    targets.add(text.target);
     const digest = await digestOf(text.bytes);
     if (!digest) {
-      say(next, [tr("repos.unread")], ["unread", text.bytes]);
+      say(file, [tr("repos.unread")], ["unread", text.bytes]);
+      isBroken = true;
       continue;
     }
-    if (digest.says.length) say(next, digest.says, [digest.mark], digest.whole);
+    if (digest.says.length) say(file, digest.says, [digest.mark], digest.whole);
+    // Git goes there from its own folder, and takes a `~` for a name like any other.
     for (const value of digest.worktrees) {
-      const file = expand(value);
-      const to = file === null ? null : await resolveFrom(await real(git), file);
-      if (to !== null && inside(root, to)) continue;
-      const line = `core.worktree = ${visible(value)}`;
-      say(next, [cut(line)], to === null ? null : ["worktree", to], line.length <= MAX_LINE);
+      const to = await resolveFrom(await real(of), value);
+      if (!inside(root, to)) line(file, `core.worktree = ${visible(value)}`, "worktree", to);
     }
     for (const value of digest.includes) {
-      const file = expand(value);
-      if (file === null) say(next, [tr("repos.unfollowed", { to: cut(visible(value)) })], null);
-      else configs.push(relative(await resolveFrom(path.dirname(text.target), file)));
+      const to = expand(value);
+      if (to === null) say(file, [tr("repos.unfollowed", { to: cut(visible(value)) })], null);
+      else
+        configs.push({
+          file: relative(await resolveFrom(from, to)),
+          from: await resolveFrom(from, to.slice(0, to.lastIndexOf("/") + 1)),
+          of,
+        });
     }
-    for (const value of digest.hooks) {
-      const dir = expand(value);
-      if (dir === null) say(next, [tr("repos.unfollowed", { to: cut(visible(value)) })], null);
-      else if (dir !== "/dev/null") hookDirs.add(relative(await resolveFrom(await real(repo.at), dir)));
+    for (const value of digest.folders) folders.push({ file, value });
+  }
+
+  // And what git itself makes of it. Where it goes somewhere this didn't, that is said, whatever is there.
+  const cwd = await real(repo.at);
+  const head = await readPlain(await real(path.join(ownGit, "HEAD")), MAX_CONFIG_BYTES, budget);
+  basis.push(cwd, typeof head === "string" ? head : head.bytes); // an include may be for one branch
+  const view: GitView = isBroken ? { kind: "failed" } : await viewOf(cwd, mark(...basis)); // git reads no config it can't
+  let top = cwd;
+  if (view.kind === "none") return [];
+  if (view.kind === "failed") {
+    if (!found.size) say(repo.git, [tr("repos.unread")], null);
+  } else {
+    const gitDir = await resolveFrom(cwd, view.gitDir);
+    if (gitDir !== (await real(ownGit))) {
+      // Not one after all: git goes on to a folder above, looked at there or not the bot's.
+      if (cwd !== path.dirname(gitDir) && inside(path.dirname(gitDir), cwd)) return [];
+      leads(repo.git, gitDir);
     }
+    const shared = await resolveFrom(cwd, view.common);
+    if (shared !== (await real(git)) && !found.has(path.join(ownGit, "commondir")))
+      leads(path.join(ownGit, "commondir"), shared);
+    top = view.top === null ? gitDir : await resolveFrom(cwd, view.top);
+    const main = path.join(git, "config");
+    if (!inside(root, top) && ![...found.values()].some(({ says }) => says.some((said) => /core\.worktree/.test(said))))
+      leads(main, top);
+    for (const origin of view.origins) {
+      const target = await resolveFrom(cwd, origin);
+      if (!targets.has(target)) say(relative(target), [tr("repos.unfollowed", { to: cut(visible(origin)) })], null);
+    }
+    if (view.hooks) hookDirs.add(relative(await resolveFrom(top, view.hooks)));
+  }
+  for (const { file, value } of folders) {
+    const to = await resolveFrom(top, value);
+    if (value.startsWith("~") || !inside(root, to))
+      line(file, tr("repos.remote", { to: visible(value) }), "remote", value, to);
   }
   // Remotes as git kept them long ago, which it still reads.
   for (const kind of ["remotes", "branches"])
     for (const name of await list(path.join(git, kind))) {
       const rel = path.join(git, kind, name);
       const text = await read(rel);
-      const lines = (text?.bytes.toString() ?? "").split("\n").filter(Boolean);
-      const news = lines.filter((line) => !plainAddress(line.replace(/^URL:\s*/, "")));
-      if (text && news.length)
-        say(
-          rel,
-          news.slice(0, MAX_SAYS).map((line) => cut(visible(line))),
-          [text.bytes],
-          news.length <= MAX_SAYS && news.every((line) => visible(line).length <= MAX_LINE),
-        );
+      if (text?.bytes.length) line(rel, visible(text.bytes.toString().trim()), text.bytes.toString("latin1"));
     }
-  for (const dir of hookDirs)
+  for (const dir of hookDirs) {
+    const names: string[] = [];
+    const what: (string | Buffer)[] = ["hooks"];
     for (const name of await list(dir)) {
       if (!/^[a-z0-9-]+$/.test(name)) continue; // git runs a hook by its name: never `x.sample`
       const rel = path.join(dir, name);
@@ -463,8 +599,14 @@ export async function repoFindings(root: string, repo: FoundRepo, budget: Budget
       const hook = await fs.lstat(await real(rel)).catch(() => null);
       if (!hook || !hook.isFile() || !(hook.mode & 0o111)) continue;
       const text = await read(rel, MAX_HOOK_BYTES);
-      if (text) say(rel, [tr("repos.hook")], ["hook", text.target, text.bytes]);
+      if (!text) continue;
+      names.push(name);
+      what.push(name, text.target, createHash("sha256").update(text.bytes).digest());
     }
+    if (!names.length) continue;
+    const text = tr("repos.hooks", { count: names.length, names: names.join(", ") });
+    say(dir, [cut(text)], what, text.length <= MAX_LINE);
+  }
   return all();
 }
 
@@ -472,10 +614,30 @@ const idOf = (root: string, repo: FoundRepo) => `${REPO_RUNS_CHECK}${mark(root, 
 const whereOf = (root: string, finding: Finding) => path.resolve(root, finding.file);
 type Shown = NonNullable<HealthCheck["files"]>[number];
 /** Places, one to a line, up to what a row holds. */
-const places = (list: string[], says: string[] = []): Shown[] => [
-  ...list.slice(0, MAX_PLACES).map((where) => ({ file: cut(visible(where)), says })),
-  ...(list.length > MAX_PLACES ? [{ file: tr("repos.more", { count: list.length - MAX_PLACES }), says }] : []),
-];
+function places(list: string[], says: string[] = []): Shown[] {
+  const shown: Shown[] = [];
+  let text = 0;
+  for (const where of list) {
+    const file = cut(visible(where));
+    text += file.length + says.join("").length;
+    if (shown.length >= MAX_PLACES || text > MAX_PLACES_TEXT) break;
+    shown.push({ file, says });
+  }
+  const rest = list.length - shown.length;
+  return rest ? [...shown, { file: tr("repos.more", { count: rest }), says: [] }] : shown;
+}
+
+const linkFindings = (root: string, links: string[]): Promise<Finding[]> =>
+  Promise.all(
+    links.map(async (at) => {
+      const to = await fs.realpath(path.join(root, at)).catch(() => "");
+      const said = tr("repos.leads", { to: visible(to) });
+      return { file: at, says: [cut(said)], mark: said.length <= MAX_LINE ? mark("link", to) : null };
+    }),
+  );
+
+/** What can be accepted goes first, then what is shown in part, then what couldn't be looked at: none of it holds back the others. */
+const rank = (finding: Finding) => (finding.mark ? 0 : finding.blind ? 2 : 1);
 
 type Accepted = Record<string, string>;
 
@@ -498,16 +660,11 @@ export function createRepoNotices({
   /** Replaced by a test that needs a slow one. */
   findings?: typeof repoFindings;
 }) {
-  type Seen = { folder: RepoFolder; root: string; repo: FoundRepo; findings: Finding[] };
-  type Pass = {
-    seen: Map<string, Seen>;
-    /** What isn't looked at yet: a folder, then each repository in it. */
-    left: Map<string, string>;
-    elsewhere: string[];
-    unread: string[];
-    partial: string[];
-    done: Promise<void>;
-  };
+  /** `links`: the row of the links in the folder that lead out of it. */
+  type Seen = { folder: RepoFolder; root: string; repo: FoundRepo; findings: Finding[]; links?: true };
+  /** What of one bot's folder is out of its place, or wasn't looked at. */
+  type Rest = { folder: RepoFolder; elsewhere: string[]; unread: string[]; big: boolean; left: Map<string, string> };
+  type Pass = { seen: Map<string, Seen>; rest: Map<string, Rest>; done: Promise<void> };
   const walks = new Map<string, { at: number; found: Promise<Search> }>();
   let last = new Map<string, Seen>();
   /** The rows of the last answer, by what their button sends. */
@@ -533,67 +690,174 @@ export function createRepoNotices({
   /** Looks at every bot's folder side by side, so one with a thousand repositories holds back only its own. */
   function pass(): Pass {
     if (running) return running;
-    const next: Omit<Pass, "done"> = { seen: new Map(), left: new Map(), elsewhere: [], unread: [], partial: [] };
+    const seen: Pass["seen"] = new Map();
+    const rest: Pass["rest"] = new Map();
     const look = async (folder: RepoFolder) => {
+      const mine: Rest = { folder, elsewhere: [], unread: [], big: false, left: new Map([[folder.dir, folder.dir]]) };
+      rest.set(folder.dir, mine);
       const root = await fs.realpath(folder.dir).catch(() => null);
-      if (!root) return void next.left.delete(folder.dir);
-      const { repos, unread, partial } = await reposOf(root);
-      if (partial) next.partial.push(root);
-      next.unread.push(...unread.map((rel) => path.join(root, rel)));
+      if (!root) return void mine.left.clear();
+      const { repos, links, unread, partial } = await reposOf(root);
+      mine.big = partial;
+      mine.unread = unread.map((rel) => path.join(root, rel));
+      if (links.length) {
+        const id = `${REPO_RUNS_CHECK}links-${mark(root).slice(0, 16)}`;
+        const findings = await linkFindings(
+          root,
+          links.map(({ at }) => at),
+        );
+        seen.set(id, { folder, root, repo: { at: ".", git: "." }, findings, links: true });
+      }
       const budget = wholeBudget();
       const todo = repos.map((repo) => ({ id: idOf(root, repo), repo }));
-      for (const { id, repo } of todo) next.left.set(id, path.join(root, repo.at));
-      next.left.delete(folder.dir);
+      for (const { id, repo } of todo) mine.left.set(id, path.join(root, repo.at));
+      mine.left.delete(folder.dir);
       const work = async () => {
         for (let one = todo.shift(); one; one = todo.shift()) {
           const { id, repo } = one;
           if (budget.bytes <= 0 || budget.says <= 0) {
-            next.left.delete(id);
-            if (!next.partial.includes(root)) next.partial.push(root);
+            mine.left.delete(id);
+            mine.big = true;
             continue;
           }
           const inPlace =
             repo.at === "." || repo.at.split(path.sep)[0] === REPOS_DIR || repo.git.includes(`.git${path.sep}`);
           if (folder.own && !inPlace && (await fs.lstat(path.join(root, repo.git)).catch(() => null)))
-            next.elsewhere.push(path.join(root, repo.at));
-          next.seen.set(id, { folder, root, repo, findings: await findingsOf(root, repo, budget) });
-          next.left.delete(id);
+            mine.elsewhere.push(path.join(root, repo.at));
+          seen.set(id, { folder, root, repo, findings: await findingsOf(root, repo, budget) });
+          mine.left.delete(id);
         }
       };
       await Promise.all([work(), work()]);
     };
     const all = async () => {
-      const list = await folders();
-      for (const folder of list) next.left.set(folder.dir, folder.dir);
-      await Promise.all(list.map(look));
+      await Promise.all((await folders()).map(look));
     };
     const current: Pass = {
-      ...next,
+      seen,
+      rest,
       done: all()
-        .then(() => void (last = next.seen))
+        .then(() => void (last = seen))
         .finally(() => (running = null)),
     };
     current.done.catch(() => {}); // told to who waits for it
     return (running = current);
   }
 
-  type Row = Seen & { id: string; shown: string; more: number };
-  /** The rows of what was seen, without what the owner accepted. */
+  /** One repository with something the owner didn't accept. `hidden`: the files of it nobody could look at, when others are shown. */
+  type Row = Seen & { id: string; shown: string; more: number; hidden: Finding[] };
   function rowsOf(seen: Iterable<[string, Seen]>, known: Accepted): Row[] {
     const told = new Set<string>(); // a worktree and its repository share their files: said once
-    return [...seen].flatMap(([id, one]) => {
-      const news = one.findings.filter((finding) => {
-        const where = whereOf(one.root, finding);
-        if ((finding.mark && known[where] === finding.mark) || told.has(where)) return false;
-        told.add(where);
-        return true;
+    return [...seen]
+      .flatMap(([id, one]): Row[] => {
+        const news = one.findings
+          .filter((finding) => {
+            const where = whereOf(one.root, finding);
+            if ((finding.mark && known[where] === finding.mark) || told.has(where)) return false;
+            told.add(where);
+            return true;
+          })
+          .toSorted((a, b) => rank(a) - rank(b));
+        if (!news.length) return [];
+        const clear = news.filter((finding) => !finding.blind);
+        const from = clear.length ? clear : news;
+        const hidden = clear.length ? news.slice(clear.length) : [];
+        // Only what the row shows is accepted with it: the rest comes in its place.
+        const findings = from.slice(0, MAX_FILES);
+        const shown = mark(...findings.flatMap((finding) => [finding.file, finding.mark ?? ""])).slice(0, 32);
+        return [{ ...one, id, findings, shown, more: from.length - findings.length, hidden }];
+      })
+      .toSorted((a, b) => rank(a.findings[0]!) - rank(b.findings[0]!));
+  }
+
+  /** The rows of one bot's folder. */
+  function folderRows(root: string, rows: Row[]): HealthCheck[] {
+    const { folder } = rows[0]!;
+    const name = cut(visible(folder.name), 80);
+    const list: HealthCheck[] = [];
+    const base = {
+      group: "data" as const,
+      title: tr("repos.title", { name }),
+      state: "warn" as const,
+      action: { id: "guide" as const, label: tr("repos.show") },
+      needsYou: true,
+    };
+    const blind = rows.filter((row) => row.findings[0]!.blind);
+    const clear = rows.slice(0, rows.length - blind.length);
+    for (const row of clear.slice(0, MAX_ROWS)) {
+      const { id, repo, findings, shown, more, hidden, links } = row;
+      const where = path.join(root, repo.at);
+      const nameOf = (finding: Finding) =>
+        cut(visible(inside(where, whereOf(root, finding)) ?? whereOf(root, finding)));
+      const whole = findings.filter((finding) => finding.mark).length;
+      showed.set(`${id}/${shown}`, row);
+      list.push({
+        ...base,
+        id,
+        ...(links ? { title: tr("repos.linksTitle", { name }) } : {}),
+        message: links
+          ? tr("repos.links", { count: findings.length + more })
+          : tr(folder.own ? "repos.message" : "repos.messageProject"),
+        place: cut(visible(where)),
+        files: [
+          ...findings.map((finding) => ({ file: nameOf(finding), says: finding.says })),
+          ...(hidden.length
+            ? [
+                {
+                  file: tr("repos.hiddenFiles", { count: hidden.length }),
+                  says: places(
+                    hidden.slice(0, MAX_FILES).map((finding) => inside(where, whereOf(root, finding)) ?? finding.file),
+                  ).map((one) => one.file),
+                },
+              ]
+            : []),
+        ],
+        guide: [
+          ...(more ? [tr(whole ? "repos.moreFiles" : "repos.moreCut", { count: more })] : []),
+          tr("repos.how", { name }),
+          ...(whole ? [tr("repos.acceptWhen")] : []),
+          ...(whole < findings.length || hidden.length ? [tr("repos.cantAccept")] : []),
+        ],
+        ...(whole
+          ? {
+              also: {
+                id: "accept-repo" as const,
+                label: tr("repos.accept"),
+                param: `${id}/${shown}`,
+                confirm: tr("repos.confirm", { product: PRODUCT_NAME }),
+              },
+            }
+          : {}),
       });
-      if (!news.length) return [];
-      // Only what the row shows is accepted with it: the rest comes in its place.
-      const findings = news.slice(0, MAX_FILES);
-      const shown = mark(...findings.flatMap((finding) => [finding.file, finding.mark ?? ""])).slice(0, 32);
-      return [{ ...one, id, findings, shown, more: news.length - findings.length }];
-    });
+    }
+    const placeOf = ({ repo }: Row) => repo.at; // from the folder the row names
+    const rest = clear.slice(MAX_ROWS);
+    if (rest.length)
+      list.push({
+        ...base,
+        id: `${REPO_RUNS_CHECK}more-${mark(root).slice(0, 16)}`,
+        message: tr("repos.moreRows", { count: rest.length }),
+        place: cut(visible(root)),
+        files: places(rest.map(placeOf)),
+        guide: [tr("repos.moreRowsHow"), tr("repos.how", { name })],
+      });
+    if (blind.length)
+      list.push({
+        ...base,
+        id: `${REPO_RUNS_CHECK}blind-${mark(root).slice(0, 16)}`,
+        title: tr("repos.blindTitle", { name }),
+        message: tr("repos.blind", { count: blind.length }),
+        place: cut(visible(root)),
+        files:
+          blind.length <= MAX_FILES
+            ? blind.map((row) => ({
+                file: cut(visible(placeOf(row))),
+                says: row.findings.map((one) => cut(`${visible(one.file)}: ${one.says.join("; ")}`)),
+              }))
+            : places(blind.map(placeOf)),
+        guide: [tr("repos.how", { name }), tr("repos.cantAccept")],
+      });
+    return list;
   }
 
   async function checks(): Promise<HealthCheck[]> {
@@ -603,95 +867,49 @@ export function createRepoNotices({
       () => clearTimeout(timer),
     );
     // What there wasn't time for keeps what was said of it before.
-    const seen = new Map([...last].filter(([id]) => current.left.has(id)));
+    const rests = [...current.rest.values()];
+    const dirs = new Set(rests.filter(({ left, folder }) => left.has(folder.dir)).map(({ folder }) => folder.dir));
+    const isLeft = ([id, one]: [string, Seen]) => dirs.has(one.folder.dir) || rests.some(({ left }) => left.has(id));
+    const seen = new Map([...last].filter(isLeft));
     for (const [id, one] of current.seen) seen.set(id, one);
-    const { elsewhere, unread, partial, left } = current;
-    const rows = rowsOf(seen, await accepted());
     const byFolder = new Map<string, Row[]>();
-    for (const row of rows) byFolder.set(row.root, [...(byFolder.get(row.root) ?? []), row]);
-    const list: HealthCheck[] = [];
+    for (const row of rowsOf(seen, await accepted())) byFolder.set(row.root, [...(byFolder.get(row.root) ?? []), row]);
     showed = new Map();
-    for (const [root, all] of byFolder) {
-      const name = cut(visible(all[0]!.folder.name), 80);
-      const base = {
-        group: "data" as const,
-        title: tr("repos.title", { name }),
-        state: "warn" as const,
-        action: { id: "guide" as const, label: tr("repos.show") },
-        needsYou: true,
-      };
-      for (const row of all.slice(0, MAX_ROWS)) {
-        const { id, folder, repo, findings, shown, more } = row;
-        const where = path.join(root, repo.at);
-        const whole = findings.filter((finding) => finding.mark).length;
-        showed.set(`${id}/${shown}`, row);
+    const list = [...byFolder].flatMap(([root, rows]) => folderRows(root, rows));
+    for (const { folder, elsewhere, unread, big, left } of rests) {
+      const name = cut(visible(folder.name), 80);
+      const id = mark(folder.dir).slice(0, 16);
+      const action = { id: "guide" as const, label: tr("repos.show") };
+      if (elsewhere.length)
         list.push({
-          ...base,
-          id,
-          message: tr(folder.own ? "repos.message" : "repos.messageProject", { count: findings.length + more }),
-          place: cut(visible(where)),
-          files: findings.map((finding) => ({
-            file: cut(visible(inside(where, whereOf(root, finding)) ?? whereOf(root, finding))),
-            says: finding.says,
-          })),
-          guide: [
-            ...(more ? [tr("repos.moreFiles", { count: more })] : []),
-            tr("repos.how", { name }),
-            ...(whole ? [tr("repos.acceptWhen")] : []),
-            ...(whole < findings.length ? [tr("repos.cantAccept")] : []),
-          ],
-          ...(whole
-            ? {
-                also: {
-                  id: "accept-repo" as const,
-                  label: tr("repos.accept"),
-                  param: `${id}/${shown}`,
-                  confirm: tr("repos.confirm", { product: PRODUCT_NAME }),
-                },
-              }
-            : {}),
+          id: `${ELSEWHERE_CHECK}-${id}`,
+          group: "data",
+          title: tr("repos.elsewhere", { name }),
+          state: "optional",
+          message: tr("repos.elsewhereText", { count: elsewhere.length, dir: REPOS_DIR }),
+          action,
+          files: places(elsewhere),
+          guide: [tr("repos.move", { dir: REPOS_DIR })],
         });
-      }
-      const rest = all.slice(MAX_ROWS);
-      if (rest.length)
+      const missed = [
+        ...(big ? [{ file: cut(visible(folder.dir)), says: [tr("repos.missedBig")] }] : []),
+        ...places(unread, [tr("repos.missedUnread")]),
+        ...places([...new Set(left.values())], [tr("repos.missedTime")]),
+      ];
+      if (missed.length)
         list.push({
-          ...base,
-          id: `${REPO_RUNS_CHECK}more-${mark(root).slice(0, 16)}`,
-          message: tr("repos.moreRows", { count: rest.length }),
-          place: cut(visible(root)),
-          files: places(rest.map(({ repo }) => repo.at)),
-          guide: [tr("repos.moreRowsHow"), tr("repos.how", { name })],
+          id: `${PARTIAL_CHECK}-${id}`,
+          group: "data",
+          title: tr("repos.partial", { name }),
+          state: "warn",
+          message: tr("repos.partialText"),
+          action,
+          files: missed,
+          guide: [tr("repos.partialHow")],
+          // What there wasn't time for goes on by itself; the rest waits on somebody.
+          ...(unread.length || big ? { needsYou: true } : {}),
         });
     }
-    if (elsewhere.length)
-      list.push({
-        id: ELSEWHERE_CHECK,
-        group: "data",
-        title: tr("repos.elsewhere"),
-        state: "optional",
-        message: tr("repos.elsewhereText", { count: elsewhere.length, dir: REPOS_DIR }),
-        action: { id: "guide", label: tr("repos.show") },
-        files: places(elsewhere),
-        guide: [tr("repos.move", { dir: REPOS_DIR })],
-      });
-    const missed = [
-      ...places(unread, [tr("repos.missedUnread")]),
-      ...places(partial, [tr("repos.missedBig")]),
-      ...places([...new Set(left.values())], [tr("repos.missedTime")]),
-    ];
-    if (missed.length)
-      list.push({
-        id: PARTIAL_CHECK,
-        group: "data",
-        title: tr("repos.partial"),
-        state: "warn",
-        message: tr("repos.partialText"),
-        action: { id: "guide", label: tr("repos.show") },
-        files: missed,
-        guide: [tr("repos.partialHow")],
-        // What there wasn't time for goes on by itself; the rest waits on somebody.
-        ...(unread.length || partial.length ? { needsYou: true } : {}),
-      });
     return list;
   }
 
@@ -700,7 +918,13 @@ export function createRepoNotices({
     const work = pending.then(async () => {
       const row = typeof param === "string" ? showed.get(param) : undefined;
       if (!row) return false;
-      const found = new Map((await findingsOf(row.root, row.repo)).map((finding) => [finding.file, finding.mark]));
+      const again = row.links
+        ? await linkFindings(
+            row.root,
+            row.findings.map((finding) => finding.file),
+          )
+        : await findingsOf(row.root, row.repo);
+      const found = new Map(again.map((finding) => [finding.file, finding.mark]));
       if (row.findings.some((finding) => found.get(finding.file) !== finding.mark)) return false;
       const marked = row.findings.filter((finding) => finding.mark);
       if (!marked.length) return false;

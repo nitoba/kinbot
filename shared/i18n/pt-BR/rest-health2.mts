@@ -113,11 +113,11 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
     "{name} e {count, plural, one {# conversa auxiliar que ela abriu} other {# conversas auxiliares que ela abriu}}",
   "hd.leftPrivate": "uma conversa privada",
   "repos.source": "Os repositórios nas pastas dos bots",
-  "repos.title": "Programas em um repositório de {name}",
+  "repos.title": "{name}: programas em um repositório",
   "repos.message":
-    "{count, plural, one {Um arquivo aqui poderia} other {# arquivos aqui poderiam}} iniciar um programa como você se você ou outro programa seu usar o git nesta pasta. O bot pode escrever nela.",
+    "Algo aqui poderia iniciar um programa como você, ou levar o git a outro lugar, se você ou outro programa seu usar o git nesta pasta. O bot pode escrever nela.",
   "repos.messageProject":
-    "{count, plural, one {Um arquivo aqui poderia} other {# arquivos aqui poderiam}} iniciar um programa como você quando o git é usado nesta pasta. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve neste projeto.",
+    "Algo aqui poderia iniciar um programa como você, ou levar o git a outro lugar, quando o git é usado nesta pasta. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve neste projeto.",
   "repos.show": "Ver",
   "repos.leads": "leva a {to}, fora da pasta do bot",
   "repos.leadsWithin": "leva a {to}",
@@ -130,10 +130,21 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.moreFiles":
     "{count, plural, one {Mais um arquivo aparece} other {Mais # arquivos aparecem}} depois que você aceitar estes.",
   "repos.moreRows":
-    "{count, plural, one {Mais um repositório desta pasta também poderia} other {Mais # repositórios desta pasta também poderiam}} iniciar um programa.",
-  "repos.moreRowsHow": "Eles aparecem um a um conforme você aceita os outros.",
+    "{count, plural, one {Mais um repositório deste bot poderia} other {Mais # repositórios deste bot poderiam}} fazer o mesmo. Esta é a lista.",
+  "repos.moreRowsHow": "O que você aceita dá lugar aos próximos.",
+  "repos.linksTitle": "{name}: links que levam para fora da pasta",
+  "repos.links":
+    "{count, plural, one {Um link nesta pasta leva} other {# links nesta pasta levam}} a outro lugar, que não é olhado. Usar o git por {count, plural, one {ele} other {eles}} é usá-lo lá.",
+  "repos.remote": "um remoto em {to}, fora da pasta do bot: um push para lá executa os hooks daquele lugar",
+  "repos.hooks":
+    "{count, plural, one {Um hook que o git inicia} other {# hooks que o git inicia}} sozinho: {names}. O que {count, plural, one {ele faz não aparece aqui: leia-o} other {eles fazem não aparece aqui: leia-os}} nesta pasta.",
+  "repos.hiddenFiles":
+    "{count, plural, one {Um arquivo daqui não pôde ser olhado} other {# arquivos daqui não puderam ser olhados}}",
+  "repos.moreCut": "{count, plural, one {Mais um arquivo não aparece} other {Mais # arquivos não aparecem}} aqui.",
+  "repos.blindTitle": "{name}: repositórios que não dá para olhar",
+  "repos.blind":
+    "{count, plural, one {Um repositório deste bot tem} other {# repositórios deste bot têm}} arquivos que não podem ser lidos ou são grandes demais, então ninguém sabe dizer o que o git faria ali.",
   "repos.unread": "não pode ser lido, então ninguém sabe dizer o que ele executa",
-  "repos.hook": "um hook: o git o inicia sozinho",
   "repos.how":
     "Se você não reconhece, não use o git nessa pasta. Pergunte a {name} o que é, ou apague o arquivo ou essa linha.",
   "repos.acceptWhen": "Se é seu, ou se você já esperava, aceite. Se mudar, o aviso volta.",
@@ -143,11 +154,11 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
     "O {product} para de avisar sobre estes arquivos como estão agora. Nada muda neles, e o aviso volta se algum mudar.",
   "repos.accepted": "Aceito. Se mudar, o aviso volta.",
   "repos.changed": "Algo mudou neste repositório desde que você olhou. Verifique de novo e leia mais uma vez.",
-  "repos.elsewhere": "Repositórios fora do lugar deles",
+  "repos.elsewhere": "{name}: repositórios fora do lugar deles",
   "repos.elsewhereText":
     "{count, plural, one {Há um repositório} other {Há # repositórios}} na pasta principal de um bot. Os novos vão em {dir}/, dentro da pasta do bot. {count, plural, one {Este continua} other {Estes continuam}} funcionando onde {count, plural, one {está} other {estão}}.",
   "repos.move": "Para arrumar, peça ao bot para mover cada um para {dir}/. Nada é movido sozinho.",
-  "repos.partial": "Nem tudo nas pastas dos bots foi olhado",
+  "repos.partial": "{name}: nem tudo na pasta foi olhado",
   "repos.partialText":
     "A busca por repositórios que executam programas não conseguiu olhar alguns lugares, então pode haver mais do que aparece aqui.",
   "repos.missedUnread": "não pode ser lida",

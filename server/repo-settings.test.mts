@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { harmless } from "./repo-settings.mts";
+import { harmless, localFolder } from "./repo-settings.mts";
 
 test("what a clone, a fork, a worktree, a submodule, LFS and an editor leave in a config is harmless", () => {
   for (const [name, value] of [
@@ -37,6 +37,8 @@ test("what a clone, a fork, a worktree, a submodule, LFS and an editor leave in 
     ["protocol.file.allow", "always"],
     ["protocol.ext.allow", "never"],
     ["gc.auto", "0"],
+    ["http.sslverify", "true"],
+    ["http.postbuffer", "524288000"],
   ])
     assert.equal(harmless(name!, value!), true, `${name}=${value}`);
 });
@@ -44,12 +46,20 @@ test("what a clone, a fork, a worktree, a submodule, LFS and an editor leave in 
 test("everything else isn't: what runs a program, whoever knows it, and a known name with another value", () => {
   for (const [name, value] of [
     ["core.fsmonitor", "/tmp/x"],
+    ...["always", "keep", "warn", "auto", "input", "9g", "99999999999", "2"].map((word) => ["core.fsmonitor", word]),
+    ["pager.log", "9g"],
+    ["http.proxy", "http://127.0.0.1:1"],
+    ["http.https://a.example.proxy", "x"],
+    ["http.sslverify", "false"],
+    ["http.https://a.example.sslverify", "0"],
+    ["imap.sslverify", "false"],
+    ["imap.host", "x"],
     ["core.hookspath", ".husky/_"],
     ["core.sshcommand", "on"],
     ["core.pager", "1"],
     ["pager.log", "less"],
     ["filter.lfs.clean", "git-lfs clean -- %f"],
-    ["filter.a b.process", "x"],
+    ["filter.a\u2028b.process", "x"],
     ["diff.external", "x"],
     ["diff.tool", "../x"],
     ["merge.tool", "../x"],
@@ -87,4 +97,23 @@ test("everything else isn't: what runs a program, whoever knows it, and a known 
     ["constructor.name", "x"],
   ])
     assert.equal(harmless(name!, value!), false, `${name}=${value}`);
+});
+
+test("a folder of this computer is told from another machine and from a remote's name", () => {
+  for (const [name, value, folder] of [
+    ["remote.o.url", "../x", "../x"],
+    ["remote.o.pushurl", "/srv/x", "/srv/x"],
+    ["remote.o.url", "file:///srv/x", "/srv/x"],
+    ["remote.o.url", "file://host/srv/x", "/srv/x"],
+    ["remote.o.url", "./a:b", "./a:b"],
+    ["remote.o.url", "x", "x"],
+    ["submodule.s.url", "~/x", "~/x"],
+    ["branch.main.remote", "../x", "../x"],
+    ["branch.main.remote", "origin", null],
+    ["remote.pushdefault", "origin", null],
+    ["remote.o.url", "git@host:a/b", null],
+    ["remote.o.url", "https://host/a", null],
+    ["user.name", "/x", null],
+  ] as const)
+    assert.equal(localFolder(name, value), folder, `${name}=${value}`);
 });

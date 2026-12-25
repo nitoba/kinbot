@@ -106,11 +106,11 @@ export const EN_REST_HEALTH2 = {
   "hd.leftWith": "{name} and {count, plural, one {# helper conversation} other {# helper conversations}} it started",
   "hd.leftPrivate": "a private chat",
   "repos.source": "The repositories in your bots' folders",
-  "repos.title": "Programs in a repository of {name}'s",
+  "repos.title": "{name}: programs in a repository",
   "repos.message":
-    "{count, plural, one {A file here} other {# files here}} could start a program as you if you or another program of yours uses git in this folder. The bot can write in it.",
+    "Something here could start a program as you, or lead git elsewhere, if you or another program of yours uses git in this folder. The bot can write in it.",
   "repos.messageProject":
-    "{count, plural, one {A file here} other {# files here}} could start a program as you when git is used in this folder. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
+    "Something here could start a program as you, or lead git elsewhere, when git is used in this folder. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
   "repos.show": "See",
   "repos.leads": "leads to {to}, outside the bot's folder",
   "repos.leadsWithin": "leads to {to}",
@@ -122,10 +122,20 @@ export const EN_REST_HEALTH2 = {
   "repos.hidden": "(hidden, it may be a password)",
   "repos.moreFiles": "{count, plural, one {One more file is} other {# more files are}} shown after you accept these.",
   "repos.moreRows":
-    "{count, plural, one {One more repository} other {# more repositories}} in this folder could start a program too.",
-  "repos.moreRowsHow": "They are shown one by one as you accept the others.",
+    "{count, plural, one {One more repository} other {# more repositories}} of this bot's could do the same. This is the list.",
+  "repos.moreRowsHow": "What you accept makes room for the next ones.",
+  "repos.linksTitle": "{name}: links that lead out of the folder",
+  "repos.links":
+    "{count, plural, one {A link in this folder leads} other {# links in this folder lead}} to another place, which isn't looked at. Using git through {count, plural, one {it} other {them}} is using it there.",
+  "repos.remote": "a remote at {to}, outside the bot's folder: a push there runs that place's own hooks",
+  "repos.hooks":
+    "{count, plural, one {A hook} other {# hooks}} git starts by itself: {names}. What {count, plural, one {it does isn't} other {they do isn't}} shown here: read {count, plural, one {it} other {them}} in this folder.",
+  "repos.hiddenFiles": "{count, plural, one {A file here} other {# files here}} couldn't be looked at",
+  "repos.moreCut": "{count, plural, one {One more file isn't} other {# more files aren't}} shown.",
+  "repos.blindTitle": "{name}: repositories that can't be looked at",
+  "repos.blind":
+    "{count, plural, one {A repository of this bot's has} other {# repositories of this bot's have}} files that can't be read or are too big, so nobody can say what git would do there.",
   "repos.unread": "can't be read, so nobody can say what it runs",
-  "repos.hook": "a hook: git starts it by itself",
   "repos.how":
     "If you don't recognize it, don't use git in that folder. Ask {name} what it is, or delete the file or that line.",
   "repos.acceptWhen": "If it is yours, or one you expected, accept it. You are asked again if it changes.",
@@ -135,11 +145,11 @@ export const EN_REST_HEALTH2 = {
     "{product} stops warning about these files as they are now. It changes nothing in them, and warns again if one changes.",
   "repos.accepted": "Accepted. You are warned again if it changes.",
   "repos.changed": "Something changed in this repository since you looked. Check again and read it once more.",
-  "repos.elsewhere": "Repositories outside the place for them",
+  "repos.elsewhere": "{name}: repositories outside the place for them",
   "repos.elsewhereText":
     "{count, plural, one {A repository is} other {# repositories are}} in a bot's main folder. New ones go in {dir}/, inside the bot's folder. {count, plural, one {This one keeps} other {These keep}} working where {count, plural, one {it is} other {they are}}.",
   "repos.move": "To tidy up, ask the bot to move each one to {dir}/. Nothing is moved by itself.",
-  "repos.partial": "Not everything in your bots' folders was looked at",
+  "repos.partial": "{name}: not all of the folder was looked at",
   "repos.partialText":
     "The search for repositories that run programs couldn't look at some places, so there may be more than is shown here.",
   "repos.missedUnread": "can't be read",

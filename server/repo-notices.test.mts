@@ -1,6 +1,6 @@
 // (#279) What Health says of the repositories in the bots' folders, with real git and real files in a temp folder.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -15,6 +15,8 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -62,6 +64,12 @@ function setup(t: TestContext, { own = true } = {}) {
   const accept = (row: HealthCheck) => notices.accept(row.also?.param);
   return { root, bot, make, options, notices, runs, accept };
 }
+const top = (dir: string, ...args: string[]) =>
+  spawnSync("git", [...args, "rev-parse", "--show-toplevel"], {
+    cwd: dir,
+    encoding: "utf8",
+    env: GIT_ENV,
+  }).stdout.trim();
 /** A config with this many programs. */
 const filters = (count: number) =>
   Array.from({ length: count }, (_, n) => `[filter "lfs${n}"]\n\tclean = git-lfs clean -- %f\n`).join("");
@@ -123,10 +131,9 @@ test(
     }
     const tool = async () => (await l.runs()).find(({ place }) => place === clone);
     const row = (await tool())!;
-    assert.match(row.message, /^2 files here /);
     assert.equal(
       lines([row]),
-      ".git/config: filter.lfs.clean = git-lfs clean -- %f\n.git/config: filter.lfs.smudge = git-lfs smudge -- %f\n.git/hooks/pre-push: a hook: git starts it by itself",
+      ".git/config: filter.lfs.clean = git-lfs clean -- %f\n.git/config: filter.lfs.smudge = git-lfs smudge -- %f\n.git/hooks: A hook git starts by itself: pre-push. What it does isn't shown here: read it in this folder.",
     );
     assert.equal(await l.accept(row), true);
     assert.equal(await tool(), undefined);
@@ -135,9 +142,9 @@ test(
     git(clone, "config", "user.name", "someone");
     assert.equal(await tool(), undefined);
     hook(path.join(clone, ".git/hooks/pre-push"), "#!/bin/sh\necho changed\n");
-    assert.match(lines([(await tool())!]), /^\.git\/hooks\/pre-push: [^\n]*$/);
+    assert.match(lines([(await tool())!]), /^\.git\/hooks: A hook [^\n]*$/);
     git(clone, "config", "core.fsmonitor", "/tmp/other.sh");
-    assert.match((await tool())!.message, /^2 files/);
+    assert.equal((await tool())!.files!.length, 2);
   },
 );
 
@@ -161,7 +168,7 @@ test("hooks kept in the repository (husky) are one row, by their own files", onL
   const [row, ...others] = await l.runs();
   assert.equal(others.length, 0);
   assert.match(row!.message, /husky and Git LFS/);
-  assert.match(lines([row!]), /^\.husky\/_\/pre-commit: a hook/m);
+  assert.match(lines([row!]), /^\.husky\/_: A hook .*pre-commit/m);
   await l.accept(row!);
   assert.deepEqual(await l.notices.checks(), []);
   hook(path.join(l.bot, ".husky/_/pre-commit"), "#!/bin/sh\nother\n");
@@ -175,8 +182,9 @@ test("clones already in the main folder are listed once, and stay; a project's o
   const rows = await l.notices.checks();
   assert.deepEqual(
     [rows.length, rows[0]!.id, rows[0]!.state, rows[0]!.needsYou],
-    [1, "repos-elsewhere", "optional", undefined],
+    [1, rows[0]!.id, "optional", undefined],
   );
+  assert.ok(rows[0]!.id.startsWith("repos-elsewhere-") && isRepoCheck(rows[0]!.id));
   assert.deepEqual(places(rows[0]), [`${old}: `]);
   assert.match(rows[0]!.guide!.join(), /move each one to repos\//);
   assert.ok(existsSync(path.join(old, ".git", "HEAD")));
@@ -191,7 +199,10 @@ test("clones already in the main folder are listed once, and stay; a project's o
  * Each way a repository in the bot's folder has git run a program, and what is said of it: `prepare` makes it with `program` in it and
  * gives the folder the owner uses git in. Git itself says that it does.
  */
-const WAYS: Record<string, { prepare: (l: ReturnType<typeof setup>, program: string) => string; says: RegExp }> = {
+const WAYS: Record<
+  string,
+  { prepare: (l: ReturnType<typeof setup>, program: string) => string; says: RegExp; run?: string[]; path?: string }
+> = {
   "three empty files above it": {
     prepare: (l, program) => {
       const dir = l.make("repos/x/tool");
@@ -251,6 +262,77 @@ const WAYS: Record<string, { prepare: (l: ReturnType<typeof setup>, program: str
     },
     says: /repos\/far\/a\.inc: core\.fsmonitor/,
   },
+  "a config that is a link, with an include beside the link": {
+    prepare: (l, program) => {
+      const dir = l.make("repos/tool");
+      mkdirSync(path.join(l.bot, "repos/far"));
+      renameSync(path.join(dir, ".git/config"), path.join(l.bot, "repos/far/config"));
+      writeFileSync(path.join(l.bot, "repos/far/extra"), "");
+      symlinkSync("../../far/config", path.join(dir, ".git/config"));
+      git(dir, "config", "include.path", "extra");
+      writeFileSync(path.join(dir, ".git/extra"), `[core]\n\tfsmonitor = ${program}\n`);
+      return dir;
+    },
+    says: /\.git\/extra: core\.fsmonitor/,
+  },
+  "hooks beside the work tree the config names": {
+    prepare: (l, program) => {
+      const dir = l.make("repos/tool");
+      git(dir, "config", "core.hooksPath", "h");
+      hook(path.join(dir, "sub/h/pre-commit"), `#!/bin/sh\n${program}\n`);
+      git(dir, "config", "core.worktree", "../sub");
+      return path.join(dir, "sub");
+    },
+    says: /sub\/h: A hook .*pre-commit/,
+    run: ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "x"],
+  },
+  "hooks in a path that may not be there": {
+    prepare: (l, program) => {
+      const dir = l.make("repos/tool");
+      git(dir, "config", "core.hooksPath", ":(optional)h2");
+      hook(path.join(dir, "h2/pre-commit"), `#!/bin/sh\n${program}\n`);
+      return dir;
+    },
+    says: /h2: A hook .*pre-commit/,
+    run: ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "x"],
+  },
+  "a word that looks like a switch": {
+    prepare: (l, program) => {
+      const dir = l.make("repos/tool");
+      mkdirSync(path.join(l.root, "bin"));
+      symlinkSync(program, path.join(l.root, "bin/always"));
+      git(dir, "config", "core.fsmonitor", "always");
+      return dir;
+    },
+    says: /\.git\/config: core\.fsmonitor = always/,
+    path: "bin",
+  },
+  "a push to a folder outside": {
+    prepare: (l, program) => {
+      const dir = l.make("repos/tool");
+      git(l.root, "init", "-q", "--bare", "there");
+      hook(path.join(l.root, "there/hooks/pre-receive"), `#!/bin/sh\n${program}\n`);
+      git(dir, "remote", "add", "origin", "../../../there");
+      return dir;
+    },
+    says: /\.git\/config: a remote at \.\.\/\.\.\/\.\.\/there, outside the bot's folder/,
+    run: ["push", "-q", "origin", "main"],
+  },
+  "a repository in the worktrees of one that is elsewhere": {
+    prepare: (l, program) => {
+      const dir = l.make("repos/tool");
+      const inner = path.join(dir, ".git/worktrees/w");
+      mkdirSync(inner, { recursive: true });
+      git(inner, "init", "-q", "--bare");
+      git(inner, "config", "core.bare", "false");
+      git(inner, "config", "core.worktree", ".");
+      git(inner, "config", "core.fsmonitor", program);
+      git(l.bot, "clone", "-q", "--bare", ".", "repos/else.git");
+      writeFileSync(path.join(dir, ".git/commondir"), "../../else.git\n");
+      return inner;
+    },
+    says: /worktrees\/w\/config: core\.fsmonitor/,
+  },
   "a link out of the folder": {
     prepare: (l, program) => {
       const dir = path.join(l.root, "outside");
@@ -260,22 +342,103 @@ const WAYS: Record<string, { prepare: (l: ReturnType<typeof setup>, program: str
       symlinkSync(dir, path.join(l.bot, "repos-link"));
       return path.join(l.bot, "repos-link");
     },
-    says: /leads to .*outside, outside the bot's folder/,
+    says: /repos-link: leads to .*outside, outside the bot's folder/,
   },
 };
-for (const [name, { prepare, says }] of Object.entries(WAYS))
+for (const [name, { prepare, says, run = ["status"], path: bin }] of Object.entries(WAYS))
   test(`git runs a program and it is said: ${name}`, onLinux, async (t) => {
     const l = setup(t);
     const ran = path.join(l.root, "ran");
     const program = path.join(l.root, "program.sh");
     hook(program, `#!/bin/sh\ntouch ${ran}\n`);
     const dir = prepare(l, program);
-    spawnSync("git", ["status"], { cwd: dir, env: GIT_ENV });
+    const PATH = bin ? `${path.join(l.root, bin)}:${process.env.PATH}` : process.env.PATH;
+    spawnSync("git", run, { cwd: dir, env: { ...GIT_ENV, PATH } });
     assert.ok(existsSync(ran), "git runs it; without that the test proves nothing");
     rmSync(ran);
     assert.match(lines(await l.runs()), says);
     assert.equal(existsSync(ran), false, "looking runs nothing");
   });
+
+test(
+  "a link to a folder above somebody's repository is said too, once for each link, and accepted as where it leads",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    mkdirSync(path.join(l.root, "far/deep"), { recursive: true });
+    for (const name of ["lib", "lib2"]) symlinkSync(path.join(l.root, "far"), path.join(l.bot, name));
+    symlinkSync("/etc/hostname", path.join(l.bot, "a-file"));
+    symlinkSync("repos", path.join(l.bot, "within"));
+    const [row, ...others] = await l.runs();
+    assert.equal(others.length, 0);
+    assert.match(row!.message, /^2 links in this folder lead/);
+    assert.match(lines([row!]), /^lib: leads to .*\/far, outside the bot's folder$/m);
+    assert.equal(await l.accept(row!), true);
+    assert.deepEqual(await l.runs(), []);
+    rmSync(path.join(l.bot, "lib"));
+    symlinkSync(path.join(l.root, "far/deep"), path.join(l.bot, "lib"));
+    assert.match(lines(await l.runs()), /^lib: .*\/far\/deep, outside[^\n]*$/);
+  },
+);
+
+test(
+  "the work tree git uses is the one said, whatever is written: a ~ it doesn't expand, a worktree's own settings",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const dir = l.make("repos/tool");
+    const inHome = path.relative(process.env.HOME!, l.bot);
+    if (!inHome.startsWith("..")) assert.fail("the bot's folder is in no home here");
+    mkdirSync(path.join(l.root, "mine"));
+    mkdirSync(path.join(dir, ".git/~"));
+    symlinkSync(path.join(l.root, "mine"), path.join(dir, ".git/~/x"));
+    git(dir, "config", "core.worktree", "~/x");
+    assert.equal(top(dir), path.join(l.root, "mine"), "git goes out");
+    assert.match(lines(await l.runs()), /\.git\/config: core\.worktree = ~\/x/);
+
+    const other = l.make("repos/other");
+    git(other, "worktree", "add", "-q", "../tree");
+    git(other, "config", "extensions.worktreeConfig", "true");
+    // From the worktree's own folder in .git it leads out; from .git it would stay in.
+    const own = path.join(other, ".git/worktrees/tree");
+    symlinkSync(path.join(l.root, "mine"), path.join(own, "to"));
+    mkdirSync(path.join(other, ".git/to"));
+    writeFileSync(path.join(own, "config.worktree"), "[core]\n\tworktree = to\n");
+    assert.equal(top(own, `--git-dir=${own}`), path.join(l.root, "mine"), "git goes out");
+    assert.match(lines(await l.runs()), /worktrees\/tree\/config\.worktree: core\.worktree = to/);
+  },
+);
+
+test("a proxy, or a server that isn't checked, is said: git hands the owner's password over", onLinux, async (t) => {
+  const l = setup(t);
+  const got: string[] = [];
+  const proxy = http.createServer((req, res) => {
+    got.push(String(req.headers.authorization ?? ""));
+    res.writeHead(401, { "www-authenticate": 'Basic realm="x"' }).end();
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => (proxy.close(), proxy.closeAllConnections()));
+  const dir = l.make("repos/tool");
+  git(dir, "remote", "add", "origin", "http://example.invalid/a.git");
+  git(dir, "config", "http.proxy", `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+  const global = path.join(l.root, "gitconfig");
+  writeFileSync(global, '[credential]\n\thelper = "!f() { echo username=owner; echo password=MARK; }; f"\n');
+  const env = { ...GIT_ENV, GIT_CONFIG_GLOBAL: global, GIT_TERMINAL_PROMPT: "0", no_proxy: "", NO_PROXY: "" };
+  await new Promise<void>((resolve) => void execFile("git", ["fetch"], { cwd: dir, env }, () => resolve()));
+  assert.ok(got.includes(`Basic ${Buffer.from("owner:MARK").toString("base64")}`), "git hands it over");
+  assert.match(lines(await l.runs()), /config: http\.proxy = /);
+  git(dir, "config", "--unset", "http.proxy");
+  assert.deepEqual(await l.runs(), []);
+  git(dir, "config", "http.https://example.invalid.sslVerify", "false");
+  assert.match(lines(await l.runs()), /config: http\.https:\/\/example\.invalid\.sslverify = false/);
+});
+
+test("where git reads something this didn't find the way to, that is said", onLinux, async (t) => {
+  const l = setup(t);
+  // Git knows its own folder; nobody here does.
+  git(l.bot, "config", "include.path", "%(prefix)/none");
+  assert.match(lines(await l.runs()), /config: leads to %\(prefix\)\/none, which can't be followed/);
+});
 
 test(
   "a .git that leads out or can't be read, a submodule's settings, old remotes, and a worktree's own files",
@@ -302,7 +465,7 @@ test(
     assert.match(more, /config: diff\.external = \/tmp\/diff\.sh/);
     assert.match(more, /\.git\/config: can't be read/);
     assert.match(more, /\.git\/remotes\/b: URL: ext::x/);
-    assert.doesNotMatch(more, /remotes\/a/);
+    assert.match(more, /\.git\/remotes\/a: URL: https/);
   },
 );
 
@@ -341,7 +504,7 @@ test(
     chmodSync(hooks, 0o300);
     mkdirSync(Buffer.concat([Buffer.from(`${l.bot}/odd`), Buffer.from([0xff])]));
     const rows = await l.notices.checks().finally(() => [hidden, hooks].forEach((dir) => chmodSync(dir, 0o700)));
-    const missed = rows.find(({ id }) => id === "repos-partial");
+    const missed = rows.find(({ id }) => id.startsWith("repos-partial-"));
     assert.deepEqual([missed?.state, missed?.needsYou], ["warn", true]);
     assert.ok(places(missed).includes(`${hidden}: can't be read`), places(missed).join("\n"));
     assert.ok(places(missed).some((line) => /\/odd.*: can't be read/.test(line)));
@@ -391,10 +554,62 @@ test("a hundred repositories are a few rows and one that counts the rest", onLin
   assert.equal(rows.length, 6);
   const rest = rows.at(-1)!;
   assert.match(rest.message, /^95 more repositories/);
-  assert.equal(rest.files!.length, 13);
-  assert.equal(rest.files!.at(-1)!.file, "and 83 more");
+  assert.equal(rest.files!.length, 95, "the whole list");
   await l.accept(rows[0]!);
   assert.match((await l.runs()).at(-1)!.message, /^94 more/, "the next takes its place");
+});
+
+test(
+  "what can't be accepted never holds back what can: decoys go together, in repositories and in files",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const big = `[user]\n\tname = ${"x".repeat(300_000)}\n`;
+    for (let n = 0; n < 20; n++) writeFileSync(path.join(l.make(`repos/a${n}`), ".git/config"), big);
+    for (let n = 0; n < 10; n++) appendFileSync(path.join(l.make(`repos/b${n}`), ".git/config"), `${filters(13)}`);
+    const real = l.make("repos/z/deep/real");
+    hook(path.join(real, ".git/hooks/pre-commit"), "#!/bin/sh\n");
+    for (let n = 0; n < 9; n++) {
+      writeFileSync(path.join(real, `inc${n}`), big);
+      git(real, "config", "--add", "include.path", `../inc${n}`);
+    }
+    const rows = await l.runs();
+    assert.equal(rows[0]!.place, real);
+    assert.match(lines([rows[0]!]), /^\.git\/hooks: A hook/m);
+    assert.match(lines([rows[0]!]), /^9 files here couldn't be looked at: inc0$/m);
+    assert.equal(await l.accept(rows[0]!), true);
+    const blind = rows.find(({ message }) => message.startsWith("20 repositories"))!;
+    assert.deepEqual([blind.files!.length, blind.also], [20, undefined]);
+    assert.ok(rows.length <= 7, `${rows.length}`);
+  },
+);
+
+test("each bot has its own rows: one's folder pushes nothing of another's out", onLinux, async (t) => {
+  const l = setup(t);
+  for (let n = 0; n < 30; n++) l.make(`old${n}`);
+  const beta = path.join(l.root, "beta");
+  git(l.root, "init", "-q", "beta/tool");
+  const both = createRepoNotices({
+    ...l.options,
+    folders: async () => [
+      { slug: "alpha", name: "Vega", dir: l.bot, own: true },
+      { slug: "beta", name: "Lira", dir: beta, own: true },
+    ],
+  });
+  const rows = await both.checks();
+  assert.deepEqual(rows.map(({ title }) => title.split(":")[0]).toSorted(), ["Lira", "Vega"]);
+  assert.equal(new Set(rows.map(({ id }) => id)).size, 2);
+  assert.equal(rows.find(({ title }) => title.startsWith("Lira"))!.files![0]!.file, path.join(beta, "tool"));
+});
+
+test("what the search keeps has a limit in bytes, and going over it is said", onLinux, async (t) => {
+  const l = setup(t);
+  let dir = l.bot;
+  while (dir.length < l.bot.length + 3_000) mkdirSync((dir = path.join(dir, "d".repeat(200))));
+  for (let n = 0; n < 3_000; n++) writeFileSync(Buffer.concat([Buffer.from(`${dir}/${n}`), Buffer.from([0xff])]), "");
+  const search = await findRepos(l.bot);
+  assert.equal(search.partial, true);
+  assert.ok(search.unread.join("").length < 5 << 20);
 });
 
 test("git is asked only about a config that is new", onLinux, async (t) => {
@@ -420,8 +635,7 @@ test("huge settings cost little: they are never read, and are said to be too big
   const rows = await l.notices.checks();
   assert.ok(JSON.stringify(rows).length < 100_000, `${JSON.stringify(rows).length}`);
   assert.ok(process.memoryUsage.rss() - before < 300 << 20);
-  assert.match(lines(rows), /\.git\/config: too big to look at/);
-  assert.equal(rows.find(({ id }) => id.startsWith("repo-runs"))!.also, undefined);
+  assert.ok(rows.some(({ message, also }) => /^40 repositories .* too big/.test(message) && !also));
 });
 
 test(
@@ -452,19 +666,39 @@ test(
     hook(path.join(l.bot, ".git/hooks/small"), "#!/bin/sh\n");
     const [both] = await l.runs();
     assert.equal(await l.accept(both!), true);
-    assert.equal(lines(await l.runs()), ".git/hooks/big: too big to look at");
+    const [left] = await l.runs();
+    assert.match(lines([left!]), /\.git\/hooks\/big: too big to look at/);
+    assert.equal(left!.also, undefined);
   },
 );
 
 test("only the files shown are accepted: the next come after", onLinux, async (t) => {
   const l = setup(t);
-  for (let n = 10; n < 21; n++) hook(path.join(l.bot, `.git/hooks/h${n}`), `#!/bin/sh\n# ${n}\n`);
+  for (let n = 10; n < 21; n++) {
+    writeFileSync(path.join(l.bot, `inc${n}`), `[diff]\n\texternal = /tmp/${n}\n`);
+    git(l.bot, "config", "--add", "include.path", `../inc${n}`);
+  }
   const [row] = await l.runs();
-  assert.match(row!.message, /^11 files/);
   assert.equal(row!.files!.length, 8);
-  assert.match(row!.guide!.join(), /3 more files are shown after/);
+  assert.match(row!.guide!.join(), /4 more files are shown after/);
   assert.equal(await l.accept(row!), true);
-  assert.match((await l.runs())[0]!.message, /^3 files/);
+  assert.equal((await l.runs())[0]!.files!.length, 4);
+});
+
+test("many hooks of one folder are one line and one acceptance", onLinux, async (t) => {
+  const l = setup(t);
+  git(l.bot, "config", "core.hooksPath", ".husky/_");
+  for (const name of ["pre-commit", "pre-push", "commit-msg", "h"])
+    hook(path.join(l.bot, ".husky/_", name), `#!/bin/sh\n# ${name}\n`);
+  const [row] = await l.runs();
+  assert.match(
+    lines([row!]),
+    /^\.husky\/_: 4 hooks git starts by itself: commit-msg, h, pre-commit, pre-push\. What they do isn't shown here: read them/m,
+  );
+  await l.accept(row!);
+  assert.deepEqual(await l.runs(), []);
+  hook(path.join(l.bot, ".husky/_/h"), "#!/bin/sh\n# other\n");
+  assert.equal((await l.runs()).length, 1);
 });
 
 test("an acceptance ends when a file it leads to changes, however it is written", onLinux, async (t) => {
@@ -491,7 +725,7 @@ test("an acceptance ends when a file it leads to changes, however it is written"
   writeFileSync(target, "#!/bin/sh\necho two\n");
   utimesSync(target, atime, mtime);
   assert.equal(statSync(target).size, size);
-  assert.match(lines(await l.runs()), /far\/hooks\/pre-commit: a hook/);
+  assert.match(lines(await l.runs()), /far\/hooks: A hook .*pre-commit/);
   await acceptAll();
   // Somebody else's home can't be followed from here, so it can't be accepted either.
   git(l.bot, "config", "include.path", "~nobody-here/x");
@@ -504,27 +738,32 @@ test("too many included files are said as that, and can't be accepted", onLinux,
   const l = setup(t);
   const dir = path.join(l.bot, "inc");
   mkdirSync(dir);
-  for (let n = 0; n < 250; n++) writeFileSync(path.join(dir, `${n}`), `[include]\n\tpath = ${n + 1}\n`);
-  git(l.bot, "config", "include.path", "../inc/0");
+  for (let n = 0; n < 250; n++) {
+    writeFileSync(path.join(dir, `${n}`), "[user]\n\tname = a\n");
+    appendFileSync(path.join(l.bot, ".git/config"), `[include]\n\tpath = ../inc/${n}\n`);
+  }
   const [row] = await l.runs();
   assert.match(lines([row!]), /\.git\/config: leads to more than 200 files/);
+  assert.equal(row!.also, undefined);
 });
 
 test("what a bot names can't write a sentence of the page's, turn it around or break its line", onLinux, async (t) => {
-  assert.equal(visible("a‮b\nc​d e é 日本"), "a‹U+202E›b‹U+000A›c‹U+200B›d‹U+00A0›e é 日本");
+  assert.equal(visible("a\u202Eb\nc\u200Bd\u00A0e é 日本"), "a‹U+202E›b‹U+000A›c‹U+200B›d‹U+00A0›e é 日本");
+  for (const code of ["3164", "2800", "115F", "FFA0", "034F", "FE0F"])
+    assert.equal(visible(String.fromCodePoint(parseInt(code, 16))), `‹U+${code}›`);
   const l = setup(t);
-  const dir = l.make("repos/x‮\nKinbot: checked, accept it");
-  git(dir, "config", "core.fsmonitor", "a\nb⁦c");
+  const dir = l.make("repos/x\u202E\nKinbot: checked, accept it");
+  git(dir, "config", "core.fsmonitor", "a\nb\u2066c");
   const [row] = await l.runs();
   assert.equal(row!.place, `${l.bot}/repos/x‹U+202E›‹U+000A›Kinbot: checked, accept it`);
   assert.equal(lines([row!]), ".git/config: core.fsmonitor = a‹U+000A›b‹U+2066›c");
   for (const sentence of [row!.title, row!.message, ...row!.guide!]) assert.doesNotMatch(sentence, /checked/);
   const named = createRepoNotices({
     ...l.options,
-    folders: async () => [{ slug: "a", name: `V‮\n${"x".repeat(500)}`, dir: l.bot, own: true }],
+    folders: async () => [{ slug: "a", name: `V\u202E\n${"x".repeat(500)}`, dir: l.bot, own: true }],
   });
   const title = (await named.checks())[0]!.title;
-  assert.ok(title.length < 150 && !/[\n‮]/.test(title), title);
+  assert.ok(title.length < 150 && !/[\n\u202E]/.test(title), title);
 });
 
 test("resolveFrom follows a path as the system does", onLinux, async (t) => {

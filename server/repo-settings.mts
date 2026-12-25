@@ -3,6 +3,8 @@
 // here only asks the owner once.
 
 const FLAG = /^(?:|true|false|yes|no|on|off|-?\d+[kmg]?)$/i;
+/** What git takes for yes or no where any other word is a program's name. */
+const SWITCH = /^(?:|true|false|yes|no|on|off|0|1)$/i;
 const WORD = /^[\w.,:%+ -]*$/;
 const ANY = /[^]*/;
 
@@ -11,6 +13,20 @@ export function plainAddress(value: string): boolean {
   if (/^[^/\\]*::/.test(value)) return false;
   const scheme = /^([^/:]*):\/\//.exec(value)?.[1];
   return scheme === undefined || /^(?:https?|ssh|git|file|git\+ssh|ssh\+git)$/i.test(scheme);
+}
+
+/**
+ * The folder of an address on this computer, or null when it is somewhere else or a remote's name. A push there runs that repository's own
+ * hooks, so one out of the bot's folder is said (`repo-notices.mts`).
+ */
+export function localFolder(name: string, value: string): string | null {
+  const plain = name.toLowerCase();
+  const isRemote = /^branch\..*\.(?:remote|pushremote)$/s.test(plain) || plain === "remote.pushdefault";
+  if (!isRemote && !/^(?:remote|submodule)\..*\.(?:url|pushurl)$/s.test(plain)) return null;
+  const file = /^file:\/\/[^/]*(\/[^]*)$/i.exec(value);
+  if (file) return file[1]!;
+  if (value === "" || /^[^/]*:/.test(value)) return null; // `scheme://` or `host:path`
+  return isRemote && !value.includes("/") ? null : value;
 }
 
 const READS = new Set(
@@ -36,10 +52,11 @@ function plainAlias(value: string): boolean {
 const PLAIN: Record<string, [keys: string, value: RegExp][]> = {
   core: [
     [
-      "bare filemode ignorecase precomposeunicode symlinks logallrefupdates repositoryformatversion autocrlf safecrlf trustctime preloadindex untrackedcache splitindex sparsecheckout sparsecheckoutcone quotepath longpaths protecthfs protectntfs fscache multipackindex commitgraph compression loosecompression bigfilethreshold deltabasecachelimit packedgitlimit packedgitwindowsize abbrev fsmonitor warnambiguousrefs maxtreedepth",
+      "bare filemode ignorecase precomposeunicode symlinks logallrefupdates repositoryformatversion autocrlf safecrlf trustctime preloadindex untrackedcache splitindex sparsecheckout sparsecheckoutcone quotepath longpaths protecthfs protectntfs fscache multipackindex commitgraph compression loosecompression bigfilethreshold deltabasecachelimit packedgitlimit packedgitwindowsize abbrev warnambiguousrefs maxtreedepth",
       /^(?:|true|false|yes|no|on|off|auto|input|warn|always|keep|-?\d+[kmg]?)$/i,
     ],
     ["eol whitespace checkstat sharedrepository commentchar commentstring createobject hidedotfiles", /^\S{0,40}$/],
+    ["fsmonitor", SWITCH],
     ["hookspath", /^(?:|\/dev\/null)$/],
   ],
   user: [["name email signingkey useconfigonly", ANY]],
@@ -99,15 +116,15 @@ const PLAIN: Record<string, [keys: string, value: RegExp][]> = {
     ["repositoryformatversion concurrenttransfers activitytimeout batch locksverify allowincompletepush", FLAG],
     ["fetchinclude fetchexclude", ANY],
   ],
+  // Not `proxy`, nor a server that isn't checked: with the two, somebody in between gets the owner's password.
   http: [
+    ["sslverify", /^(?:|true|yes|on|1)$/i],
     [
-      "postbuffer version sslverify proxy extraheader lowspeedlimit lowspeedtime followredirects maxrequests maxrequestbuffer useragent",
+      "postbuffer version extraheader lowspeedlimit lowspeedtime followredirects maxrequests maxrequestbuffer useragent",
       ANY,
     ],
   ],
   protocol: [["version", FLAG]],
-  sendemail: [["smtpuser smtppass smtpencryption smtpserverport from to cc bcc confirm chainreplyto thread", ANY]],
-  imap: [["host user pass port folder sslverify", ANY]],
 };
 /** Whole sections where a flag or a word can do nothing. */
 const WORDS_ONLY = /^(?:advice|color|column|pack|receive|transfer|pager)$/;
@@ -150,7 +167,7 @@ export function harmless(name: string, value: string): boolean {
   if (section === "alias") return plainAlias(value);
   if (OWN_PROTOCOLS.test(name.toLowerCase())) return /^(?:always|never|user)$/i.test(value);
   if (first !== last) return Boolean(Object.hasOwn(NAMED, section) && NAMED[section]!(key, value));
-  if (WORDS_ONLY.test(section)) return section === "pager" ? FLAG.test(value) || value === "cat" : WORD.test(value);
+  if (WORDS_ONLY.test(section)) return section === "pager" ? SWITCH.test(value) || value === "cat" : WORD.test(value);
   if (!Object.hasOwn(PLAIN, section)) return false;
   return PLAIN[section]!.some(([keys, allowed]) => keys.split(" ").includes(key) && allowed.test(value));
 }

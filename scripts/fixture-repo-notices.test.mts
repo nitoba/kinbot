@@ -58,16 +58,16 @@ test(
       );
       const [runs, elsewhere] = (await rows()).toSorted((a, b) => a.id.localeCompare(b.id));
       assert.ok(
-        runs!.files!.some(({ file }) => file === ".git/hooks/pre-commit"),
+        runs!.files!.some(({ file }) => file === ".git/hooks"),
         JSON.stringify(runs),
       );
-      assert.equal(elsewhere!.id, "repos-elsewhere");
+      assert.ok(elsewhere!.id.startsWith("repos-elsewhere-"));
       const accept = (param: string) => owner.post("/api/health/actions/accept-repo", { param });
       assert.equal((await accept(`${runs!.id}/other`)).status, 409);
       assert.equal((await accept(runs!.also!.param)).status, 200);
       assert.deepEqual(
         (await rows()).map(({ id }) => id),
-        ["repos-elsewhere"],
+        [elsewhere!.id],
       );
       assert.ok(existsSync(hook), "nothing is moved or changed");
 

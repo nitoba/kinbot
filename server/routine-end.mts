@@ -17,9 +17,8 @@ import {
   type RoutineEndRule,
   type RoutineEndView,
 } from "../shared/routine-end.mts";
-import { DamagedFile, firstRead, readObject } from "./first-read.mts";
+import { DamagedFile, firstRead, readObject, readOrLast } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
-import { setAside } from "./set-aside.mts";
 
 /** One look at a run of a routine, however often it is read (`routine-history.mts`). */
 export type SeenRun = {
@@ -115,14 +114,9 @@ export function createRoutineEnds({
     async () => {
       // One that can't be read now throws, and nothing is saved over it. A damaged one never will be: it is put aside, and the copy
       // of the last save takes its place.
-      try {
-        state = take(await readObject(file));
-      } catch (error) {
-        if (!(error instanceof DamagedFile)) throw error;
-        log(`routine end: ${path.basename(file)} is damaged; kept as ${setAside(file)}`);
-        state = take(await readObject(copy).catch(() => null));
-        await save();
-      }
+      const { value, again } = await readOrLast(file, take, (line) => log(`routine end: ${line}`));
+      state = value;
+      if (again) await save();
       return state;
     },
   );

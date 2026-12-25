@@ -26,7 +26,14 @@ export type PauseThread = {
   archivedAt?: string | null;
   lineage?: { parentThreadId?: string | null; rootThreadId?: string | null } | null;
 };
-export type Run = { id: string; status: string; userMessageId?: string; requestedAt?: string; queueHeld?: boolean };
+export type Run = {
+  id: string;
+  status: string;
+  userMessageId?: string;
+  requestedAt?: string;
+  startedAt?: string | null;
+  queueHeld?: boolean;
+};
 export type Message = {
   id: string;
   text?: string;

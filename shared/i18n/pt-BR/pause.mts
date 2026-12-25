@@ -56,7 +56,7 @@ export const PT_PAUSE: Record<keyof typeof EN_PAUSE, string> = {
   "pause.cardSince": "Desde {when}. O que você escrever fica guardado.",
   "pause.backAnswer": "Voltar e responder",
   "pause.back": "Voltar agora",
-  "pause.leaveKept": "Deixar guardada",
+  "pause.leaveKept": "{count, plural, one {Deixar guardada} other {Deixar guardadas}}",
   "pause.remove": "Remover",
   "pause.sent": "Já foi enviada",
   "pause.removed": "Mensagem removida",

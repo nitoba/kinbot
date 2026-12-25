@@ -610,7 +610,7 @@ test("Remote access: while the gateway answers, the cards are shimmer, not a bla
 
 // ---------- Computer ----------
 
-test("Computer: the address is checked, the note needs an address, and Use T3's browser clears it", async () => {
+test("Computer: the address is checked, the note needs an address, and Use Kinbot's browser clears it", async () => {
   routes["GET /t3/.well-known/t3/environment"] = () => ({
     label: "Test computer",
     serverVersion: "1.2.3",
@@ -620,12 +620,12 @@ test("Computer: the address is checked, the note needs an address, and Use T3's 
   m.useApp.setState({ settings });
   await section("ComputerSection");
   assert.match(text(), /The Computer view shows desk\.ts\.net:6080/);
-  assert.match(text(), /T3 Code 1\.2\.3/);
+  assert.match(text(), /1\.2\.3/);
   assert.match(text(), /Connected/, "the connection is a pill");
-  await click(buttonNamed("Use T3's browser"));
+  await click(buttonNamed("Use Kinbot's browser"));
   await settle();
   assert.deepEqual(puts().at(-1), { desktop: null });
-  assert.match(text(), /Bots use T3's browser/);
+  assert.match(text(), /Bots use Kinbot's browser/);
 });
 
 // ---------- Vault ----------

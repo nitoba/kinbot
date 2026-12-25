@@ -188,7 +188,9 @@ test("the arrows move in a segmented control and go round", async () => {
 
 test("an error says what to do, out loud, with a way to try again", async () => {
   let tries = 0;
-  await env.mount(h(m.ErrorNote, { title: "Couldn't read it", onRetry: () => tries++ }, "T3 Code didn't answer."));
+  await env.mount(
+    h(m.ErrorNote, { title: "Couldn't read it", onRetry: () => tries++ }, "Kinbot's engine didn't answer."),
+  );
   assert.equal($('[role="alert"]')!.querySelectorAll("button").length, 1);
   await click($('[role="alert"] button'));
   assert.equal(tries, 1);

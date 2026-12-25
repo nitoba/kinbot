@@ -165,7 +165,7 @@ export const EN_ORGANIZATIONS = {
   "org.profiles.step1": "A new organization is made with the profile's name.",
   "org.profiles.step2": "Bots, rooms, routines, vault and memory go with it. Nothing is deleted.",
   "org.profiles.step3":
-    "The profile stops and is kept as it was, and you can go back while it exists. Its T3 Code stays as it is.",
+    "The profile stops and is kept as it was, and you can go back while it exists. Its engine stays as it is.",
   // Moving a profile: the sheet
   "org.move.title": "Move {name} to an organization",
   "org.move.lead": "A new organization is made from this profile. The profile itself isn't changed.",
@@ -180,7 +180,7 @@ export const EN_ORGANIZATIONS = {
   "org.move.routines": "{count, plural, =0 {No routines} one {# routine} other {# routines}}",
   "org.move.routinesSub": "they arrive paused, for you to read first",
   "org.move.routinesUnknown": "Routines",
-  "org.move.routinesUnknownSub": "The profile's T3 Code didn't answer, so they can't be counted",
+  "org.move.routinesUnknownSub": "The profile's engine didn't answer, so they can't be counted",
   "org.move.vault": "{count, plural, =0 {No vault items} one {# vault item} other {# vault items}}",
   "org.move.vaultSub": "sealed again with this Kinbot's key, and each bot keeps the ones it could use",
   "org.move.memory": "Memory",
@@ -191,8 +191,8 @@ export const EN_ORGANIZATIONS = {
   "org.move.start": "Move it",
   "org.move.starting": "Starting…",
   // Notes, in the sheet and in the result
-  "org.move.note.chats": "Conversations stay in the profile's T3 Code. The bots arrive with new ones.",
-  "org.move.note.room-history": "Rooms arrive empty: their conversations stay in the profile's T3 Code.",
+  "org.move.note.chats": "Conversations stay in the profile. The bots arrive with new ones.",
+  "org.move.note.room-history": "Rooms arrive empty: their conversations stay in the profile.",
   "org.move.note.own-memory":
     "What {name} remembers only with you stays with the profile. To bring it, put its memory together first in the Memory tab.",
   "org.move.note.adopted": "{name} works in a project folder of your own, so it stays with the profile.",

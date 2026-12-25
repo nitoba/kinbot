@@ -6,8 +6,9 @@ export const EN_REST_WORDS = {
   "wd.todosDone": "{done} of {total} to-dos done",
   "wd.lockedNowMore": "Read-only: your settings, shell start-up and {count} more places",
   "wd.lockedNowTools": "Read-only: your settings, shell start-up and tools",
-  "wd.lockedLaterMore": "Read-only once T3 uses the sandbox: your settings, shell start-up and {count} more places",
-  "wd.lockedLaterTools": "Read-only once T3 uses the sandbox: your settings, shell start-up and tools",
+  "wd.lockedLaterMore":
+    "Read-only once Kinbot's engine uses the sandbox: your settings, shell start-up and {count} more places",
+  "wd.lockedLaterTools": "Read-only once Kinbot's engine uses the sandbox: your settings, shell start-up and tools",
   "wd.tokensUnknown": "{count} tokens used; this model's size is unknown",
   "wd.otherTab": " or in another tab",
   "wd.waitingForYou": "{count} waiting for you",

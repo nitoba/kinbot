@@ -1,7 +1,7 @@
 // Never fail silently (#57), the web half. A turn that ended with nothing to read says so and offers Try again; a run
 // the watchdog says is stuck is a Needs you item with Try again and Stop and a face in a stuck mood; and sending a
 // message again is idempotent: a double click, a reconnect or a failed send never make two. Driven the way a person
-// does it, on the real store with T3 answered by the test. No assertion compares a DOM element itself (a failing one
+// does it, on the real store with Kinbot's engine answered by the test. No assertion compares a DOM element itself (a failing one
 // once used 12 GB); they read text, attributes and counts.
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";

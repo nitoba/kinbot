@@ -623,7 +623,7 @@ test("with no answer from T3 the split waits, and nothing is taken for the owner
   assert.deepEqual(texts((await s.common.snapshot(s.bot)).entries), ["Invoices go to Ana by the 5th"]);
 });
 
-test("a try T3 didn't answer is shared, and answers the next minute at once; the owner's own asks again", async () => {
+test("a try Kinbot's engine didn't answer is shared, and answers the next minute at once; the owner's own asks again", async () => {
   const s = await filled();
   const own = s.open();
   s.record.away = true;

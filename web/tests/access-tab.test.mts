@@ -214,9 +214,9 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   );
   assert.doesNotMatch(t, new RegExp(`${tilde("/.kinbot/bots")}(?!${SEP})`));
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 1);
-  assert.match(t, /Hidden: your keys, T3's data, other bots, and 8 more/);
+  assert.match(t, /Hidden: your keys, the engine's data, other bots, and 8 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
-  assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
+  assert.match(t, /Conversations: its own, and it can message another bot\s*own/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
   assert.match(t, /Any website/);
@@ -285,7 +285,7 @@ test("the hidden line opens in place into the groups the plan makes, and closes 
   assert.ok(host.querySelector(".kin-acc-fold[data-open]"));
   for (const label of [
     "Kinbot's keys and settings",
-    "T3 Code's data and transcripts",
+    "The engine's data and transcripts",
     "Other bots' folders",
     "Kinbot's database, logs and deleted bots",
     "Browser cookies and passwords",
@@ -301,14 +301,17 @@ test("a bot made from a project: the owner's own sessions there lose the GPG key
   answers = [view({ bot: { ...bot, workspaceRoot: under("site"), adopted: true } })];
   await render(h(AccessTab, { bot }));
   await settle();
-  assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
+  assert.match(
+    text(),
+    /Your own sessions in this project, outside Kinbot, can't use your GPG keys or AWS sign-in either/,
+  );
 });
 
 test("#306: a bot made from a project reaches only the conversation it runs in, and the tab says so", async () => {
   answers = [view({ bot: { ...bot, workspaceRoot: under("site"), adopted: true }, conversations: "thread" })];
   await render(h(AccessTab, { bot }));
   await settle();
-  assert.match(text(), /T3 Code's conversations: only the one it runs in\s*this one/);
+  assert.match(text(), /Conversations: only the one it runs in\s*this one/);
 });
 
 test("#167, #164: a bot whose settings Kinbot couldn't harden says so, and the profiles kept elsewhere are named", async () => {
@@ -417,7 +420,7 @@ test("isolation off: 'Atlas runs as you' in amber with Turn on isolation, which 
   assert.match(text(), /Everything you can open/);
   assert.match(text(), /Nothing is hidden while isolation is off/);
   assert.match(text(), /This bot can read your SSH keys/, "off: it reads them too");
-  assert.match(text(), /Reaches every conversation in T3 Code/);
+  assert.match(text(), /Reaches every conversation on this computer/);
   await click(button("Turn on isolation"));
   assert.equal(useApp.getState().page, "settings");
   assert.equal(useApp.getState().settingsSection, "permissions");
@@ -427,9 +430,9 @@ test("isolation on but T3 not launching the sandbox yet: the hidden and read-onl
   answers = [view({ isolation: { supported: true, enabled: true, active: false, error: null } })];
   await render(h(AccessTab, { bot }));
   await settle();
-  assert.match(text(), /Isolation is on, but T3 isn't using it yet/);
-  assert.match(text(), /Hidden once T3 uses the sandbox: your keys/);
-  assert.match(text(), /Read-only once T3 uses the sandbox/);
+  assert.match(text(), /Isolation is on, but Kinbot's engine isn't using it yet/);
+  assert.match(text(), /Hidden once Kinbot's engine uses the sandbox: your keys/);
+  assert.match(text(), /Read-only once Kinbot's engine uses the sandbox/);
   assert.match(text(), /except what's to be hidden/);
   assert.equal(host.querySelectorAll(".kin-acc-fold[data-pending]").length, 2);
   assert.doesNotMatch(text(), /can't read what's hidden/);

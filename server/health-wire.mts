@@ -213,7 +213,7 @@ export function createGatewayHealth({
     fixed(
       "t3",
       "kinbot",
-      () => "T3 Code",
+      () => tr("words.engine"),
       () => t3Checks(deps),
     ),
     {

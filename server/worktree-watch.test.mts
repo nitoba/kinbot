@@ -122,7 +122,7 @@ test("a link in the worktrees' folder is never followed: what it points to isn't
   symlinkSync(elsewhere, path.join(worktrees, "alpha"));
   await wait(150);
   assert.ok(!fake.live().includes(path.join(worktrees, "alpha")));
-  // The root itself may be a link (T3's data on another disk): that one is the gateway's own setting and is resolved.
+  // The root itself may be a link (the engine's data on another disk): that one is the gateway's own setting and is resolved.
   const real = path.join(path.dirname(worktrees), "real-worktrees");
   mkdirSync(path.join(real, "beta"), { recursive: true });
   const front = path.join(path.dirname(worktrees), "front");

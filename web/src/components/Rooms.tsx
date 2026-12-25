@@ -385,7 +385,7 @@ function RoomRow({
         aria-label={t("words.optionsFor", { name: room.name })}
         title={t("words.optionsFor", { name: room.name })}
         onClick={(event) => onMenu(event, room)}
-        className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted after:absolute after:-inset-1.5 hover:bg-hover"
+        className="room-options absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted after:absolute after:-inset-1.5 hover:bg-hover"
       >
         <EllipsisIcon size={16} />
       </button>

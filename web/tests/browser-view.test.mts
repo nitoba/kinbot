@@ -600,7 +600,7 @@ test("clearing cookies goes through the gateway's two steps, and the shared prof
   };
   assert.match(host.querySelector(".kin-bv-profile").textContent, /Shared profile/);
   assert.doesNotMatch(host.querySelector(".kin-bv-profile").textContent, /Lab Bot/);
-  assert.match(host.querySelector<HTMLElement>(".kin-bv-profile").title, /Shared with T3 Code and other Bots/);
+  assert.match(host.querySelector<HTMLElement>(".kin-bv-profile").title, /Shared with other Bots/);
   await open("Clear cookies and cache");
   await settle(() => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.deepEqual(
@@ -609,7 +609,7 @@ test("clearing cookies goes through the gateway's two steps, and the shared prof
   );
   assert.match(
     document.body.textContent,
-    /signs out T3 Code and every bot using the shared profile, and closes their tabs/,
+    /signs out everything on the shared profile, every bot using it included, and closes their tabs/,
   );
   assert.equal(clearButton().disabled, true, "not until the name is typed");
   const field = document.querySelector('input[aria-label="Type the profile’s name"]');

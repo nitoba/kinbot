@@ -353,7 +353,7 @@ test("Escape closes the provider sign-in dialog opened from the guide", async ()
 test("T3 not answering is said in plain words, with Try again and the restart command folded away", async () => {
   useApp.setState({ connection: "closed", offline: true });
   await open({}, []);
-  assert.match(text(document.body), /T3 Code isn't answering/);
+  assert.match(text(document.body), /Kinbot's engine isn't answering/);
   assert.ok(buttonNamed("Try again"));
   const details = document.querySelector<HTMLDetailsElement>(".kin-ob-details")!;
   assert.ok(details && !details.open, "the technical part is collapsed");
@@ -361,7 +361,7 @@ test("T3 not answering is said in plain words, with Try again and the restart co
   assert.match(text(document.querySelector(".kin-ob-actions")), /Checking again in \d+ s/);
   assert.ok(primary().disabled);
   assert.equal(railItem("providers").getAttribute("data-status"), "locked");
-  assert.match(text(railItem("providers")), /Needs T3 Code/);
+  assert.match(text(railItem("providers")), /Needs Kinbot's engine/);
   assert.match(text(railItem("t3")), /Not answering/);
 });
 
@@ -422,7 +422,7 @@ test("a send that arrives after the crew's page is gone arms nothing", async () 
 test("a T3 that answers is no step at all: the guide settles it and goes to the AI account", async () => {
   useApp.setState({ connection: "connecting", offline: false });
   await open({}, []);
-  assert.match(text(document.body), /Connecting to T3 Code/);
+  assert.match(text(document.body), /Connecting to Kinbot's engine|Let me find Kinbot's engine/);
   assert.ok(primary().disabled);
   await env.act(async () => (useApp.setState({ connection: "open" }), await flush()));
   await settle();
@@ -437,7 +437,7 @@ test("a T3 that didn't answer and came back says so, and lets Continue through",
   await env.act(async () => (useApp.setState({ connection: "open", offline: false }), await flush()));
   await settle();
   assert.deepEqual(posted, [], "the person saw it down: they press Continue themselves");
-  assert.match(text(document.body), /T3 Code is connected/);
+  assert.match(text(document.body), /Kinbot's engine is connected/);
   assert.ok(!primary().disabled);
   await click(primary());
   await settle();
@@ -524,7 +524,7 @@ test("the AI accounts step says what each provider that isn't connected uses, an
   assert.equal(line("claudeAgent"), "Claude Pro or Max");
 });
 
-// The T3 card is on the page only after T3 didn't answer.
+// The T3 card is on the page only after Kinbot's engine didn't answer.
 const backFromDown = async () => {
   useApp.setState({ connection: "closed", offline: true });
   await open({ at: "t3" }, [provider()]);
@@ -824,7 +824,7 @@ test("a gateway that can't save the T3 step asks once and stays on it, with Cont
   await settle();
   await settle();
   assert.deepEqual(posted, [{ op: "complete", step: "t3" }], "once, not over and over");
-  assert.equal(title(), "Connect to T3 Code");
+  assert.equal(title(), "Connect to Kinbot's engine");
   assert.ok(!primary().disabled);
 });
 

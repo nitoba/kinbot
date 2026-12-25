@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Looks for text and buttons that don't fit: the built app over a fixture, in headless Chrome, with long names, in both
-// languages and several widths. Not part of `bun run check` (it takes minutes). It needs a Chrome or Chromium:
+// languages and several widths. A phone has its own, stricter tool: phone-audit.mts. Not part of `bun run check` (it takes minutes). It needs a Chrome or Chromium:
 //   bun run --cwd web build
 //   CHROME=/path/to/chrome node scripts/ui-audit.mts [--scenarios basic,home] [--widths 1440,390] [--locales pt-BR,en]
 //     [--pages home,settings:bots,bot] [--click] [--out FOLDER] [--themes dark,light]
@@ -8,10 +8,9 @@
 // `--out` keeps a picture of each. It exits 1 when it found something.
 // What runs in the page is sent there as text, so each piece holds its own helpers.
 /* oxlint-disable unicorn/consistent-function-scoping */
-import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { openChrome } from "./audit-chrome.mts";
 import { createFixture } from "./fixture.mts";
 
 type Json = any;
@@ -30,70 +29,6 @@ const PAGES = [
 ];
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-async function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME;
-  const cache = path.join(homedir(), ".cache", "ms-playwright");
-  for (const folder of (await readdir(cache).catch(() => [])).toSorted().toReversed())
-    if (folder.startsWith("chromium_headless_shell-"))
-      return path.join(cache, folder, "chrome-headless-shell-linux64", "chrome-headless-shell");
-  throw new Error("Set CHROME to a Chrome or Chromium.");
-}
-
-async function openChrome() {
-  const profile = await mkdtemp(path.join(tmpdir(), "kinbot-ui-audit-"));
-  const child = spawn(
-    await findChrome(),
-    ["--headless", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
-    { stdio: ["ignore", "ignore", "pipe"] },
-  );
-  const endpoint = await new Promise<string>((done, fail) => {
-    let said = "";
-    child.stderr.on("data", (chunk) => {
-      said += chunk;
-      const match = /ws:\/\/\S+/.exec(said);
-      if (match) done(match[0]);
-    });
-    child.once("exit", () => fail(new Error(`Chrome left: ${said}`)));
-  });
-  const socket = new WebSocket(endpoint);
-  await new Promise((done) => socket.addEventListener("open", done, { once: true }));
-  let serial = 0;
-  const waiting = new Map<number, { done: (value: Json) => void; fail: (error: Error) => void }>();
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data));
-    const asked = waiting.get(message.id);
-    if (!asked) return;
-    waiting.delete(message.id);
-    if (message.error) asked.fail(new Error(message.error.message));
-    else asked.done(message.result);
-  });
-  const send = (method: string, params: object = {}, sessionId?: string) =>
-    new Promise<Json>((done, fail) => {
-      waiting.set(++serial, { done, fail });
-      socket.send(JSON.stringify({ id: serial, method, params, sessionId }));
-    });
-  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-  const page = (method: string, params: object = {}) => send(method, params, sessionId);
-  await page("Page.enable");
-  await page("Runtime.enable");
-  return {
-    page,
-    async run(source: string): Promise<Json> {
-      const said = await page("Runtime.evaluate", { expression: source, awaitPromise: true, returnByValue: true });
-      if (said.exceptionDetails)
-        throw new Error(said.exceptionDetails.exception?.description ?? said.exceptionDetails.text);
-      return said.result.value;
-    },
-    async close() {
-      const left = new Promise((done) => child.once("exit", done));
-      child.kill();
-      await left;
-      await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-    },
-  };
-}
-
 // Runs in the page before the app: people's data gets long. Every answer the app reads goes through JSON.parse or json().
 function lengthen(locale: string) {
   localStorage.setItem("kinbot.language", locale);
@@ -107,7 +42,7 @@ function lengthen(locale: string) {
       if (typeof value[key] === "string" && value[key] && !value[key].includes(words)) value[key] += ` ${words}`;
     };
     if ("mainThreadId" in value && "slug" in value && typeof value.name === "string")
-      value.name = `Assistente Financeiro da Empresa Biosistêmica ${value.name}`.slice(0, 60);
+      value.name = `Assistente Financeiro da Empresa Agropecuária ${value.name}`.slice(0, 60);
     else if (typeof value.projectId === "string" && typeof value.id === "string" && "modelSelection" in value) {
       threads.set(value.id, value.projectId);
       longer("title", "· Fechamento mensal com a conciliação do extrato");
@@ -118,7 +53,7 @@ function lengthen(locale: string) {
     if (typeof value.instanceId === "string" && Array.isArray(value.models) && !value.displayName?.includes("Conta"))
       value.displayName = `${value.displayName ?? value.driver} Conta Secundária`;
     if (typeof value.email === "string" && value.email.includes("@"))
-      value.email = "financeiro.contabilidade@empresabiosistemica.com.br";
+      value.email = "financeiro.contabilidade@empresaagropecuaria.example";
     for (const key in value) walk(value[key]);
     return value;
   };

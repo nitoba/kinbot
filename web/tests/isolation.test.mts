@@ -188,7 +188,7 @@ test("the offer promises only what is true: no T3 key, no password, and running 
   const lead = rotationWords("offer", null, null).lead;
   assert.doesNotMatch(lead, /any copy stops working/);
   assert.match(lead, /any copy of the old ones useless/);
-  assert.match(lead, /doesn't cover T3 Code's key or your Kinbot password/);
+  assert.match(lead, /doesn't cover the engine's key or your Kinbot password/);
   assert.match(lead, /already running when isolation went on has to be restarted first/);
 });
 

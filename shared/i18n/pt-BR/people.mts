@@ -352,7 +352,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "roles.ready": "Pronto",
   "roles.people": "{count, plural, =0 {Ninguém} one {# pessoa} other {# pessoas}}",
   "roles.locked":
-    'Nenhum cargo recebe acesso total, "aprovar tudo" nem o que é só do dono do servidor (T3, máquinas, atualizações).',
+    'Nenhum cargo recebe acesso total, "aprovar tudo" nem o que é só do dono do servidor (motor do Kinbot, máquinas, atualizações).',
   "roles.empty.title": "Só os quatro cargos prontos",
   "roles.empty.text": "Crie um cargo quando eles não bastarem. Dá para partir de um pronto.",
   "roles.failed.title": "Não foi possível carregar os cargos",
@@ -429,7 +429,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "roles.scope.newRooms": "Uma sala nova não entra sozinha: escolha aqui.",
   "roles.scope.newBots": "Um bot novo não entra sozinho: escolha aqui.",
   "roles.scope.empty": "Nada para escolher ainda.",
-  "roles.never.title": "Acesso total · Aprovar tudo · T3 e máquinas",
+  "roles.never.title": "Acesso total · Aprovar tudo · Motor e máquinas",
   "roles.never.hint": "Só o dono do servidor",
   "roles.preview": "Quem tem este cargo pode:",
   "roles.preview.nothing": "Nada ainda.",

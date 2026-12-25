@@ -1,14 +1,14 @@
 // Settings › Updates (board "34 · Settings · Updates"): a card that says whether a newer version is ready, with your bots'
 // faces, "Install and restart" and what it adds; how to update; and the versions this copy has had. It calls the same routes
 // as before: check now, update (the gateway restarts and the page reloads once it answers with the new version), update
-// automatically, why the last update didn't stay, the notes of this version and the T3 Code server's version. The board's
+// automatically, why the last update didn't stay, the notes of this version and the engine's. The board's
 // "Test versions" switch isn't here (the gateway has one channel), and the bar while installing doesn't show a percentage:
 // the gateway doesn't report one.
 import { CheckIcon, ChevronDownIcon, DownloadIcon, InfoIcon, Undo2Icon } from "../../icons";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { api, type SystemInfo } from "../../lib/api";
-import { fmt, t } from "../../lib/i18n";
+import { dots, fmt, t } from "../../lib/i18n";
 import { readSystem } from "../../lib/kinbot/systemInfo";
 import { timeAgo } from "../../lib/projects";
 import type { AvatarState } from "../../lib/character";
@@ -73,26 +73,50 @@ function HeroSkeleton() {
   );
 }
 
-function T3Row() {
+/** What the bots run on, by what it does and not by its name; its long version waits behind Details. */
+function EngineRow() {
   const { state, retry } = useEnvironment();
+  const [open, setOpen] = useState(false);
   return (
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
       <Setting id="updates.t3">
         {state.kind === "loading" ? (
           <Bone width={150} height={10} radius={5} />
+        ) : state.kind === "ready" ? (
+          <Unfold open={open} onToggle={() => setOpen((was) => !was)}>
+            {t("words.details")}
+          </Unfold>
         ) : (
-          <span className="kin-swap text-right text-[12.5px] text-muted tabular-nums">
-            {state.kind === "ready"
-              ? t("updates.server", {
-                  version: state.value.serverVersion,
-                  protocol: state.value.protocol === "Not reported" ? t("computer.notReported") : state.value.protocol,
-                })
-              : t("updates.unavailable")}
-          </span>
+          <span className="kin-swap text-[12.5px] text-muted">{t("updates.unavailable")}</span>
         )}
       </Setting>
+      <Slot open={open && state.kind === "ready"}>
+        {state.kind === "ready" && (
+          <p className="px-4 pb-4 text-[12.5px] text-muted tabular-nums [overflow-wrap:anywhere]">
+            {t("updates.server", {
+              version: state.value.serverVersion,
+              protocol: state.value.protocol === "Not reported" ? t("computer.notReported") : state.value.protocol,
+            })}
+          </p>
+        )}
+      </Slot>
     </>
+  );
+}
+
+/** The quiet button at the end of a row that shows more under it. */
+function Unfold({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <Pill variant="ghost" aria-expanded={open} onClick={onToggle} className="text-muted hover:text-fg max-md:h-11">
+      {children}
+      <ChevronDownIcon
+        size={15}
+        aria-hidden="true"
+        className="transition-transform duration-200"
+        style={{ rotate: open ? "180deg" : undefined }}
+      />
+    </Pill>
   );
 }
 
@@ -247,12 +271,10 @@ export function UpdatesSection() {
       >
         {info.error
           ? t("updates.checkFailedBecause", { reason: info.error })
-          : [
+          : dots([
               t("updates.version", { version: info.version }),
-              info.checkedAt ? t("updates.checked", { when: timeAgo(info.checkedAt) }) : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+              info.checkedAt && t("updates.checked", { when: timeAgo(info.checkedAt) }),
+            ])}
       </Hero>
     );
   }
@@ -297,7 +319,7 @@ export function UpdatesSection() {
               <Bone width={38} height={22} radius={11} />
             )}
           </Setting>
-          <T3Row />
+          <EngineRow />
         </Panel>
       </Section>
       {versions > 0 && !(error && !info) ? (
@@ -313,26 +335,16 @@ export function UpdatesSection() {
                     </Tile>
                   }
                   title={current.version}
-                  detail={[t("updates.runningNow"), installed && `${dateOf(installed.at)}, ${t("updates.installed")}`]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  detail={dots([
+                    t("updates.runningNow"),
+                    installed && `${dateOf(installed.at)}, ${t("updates.installed")}`,
+                  ])}
                   end={
-                    <Pill
-                      variant="ghost"
-                      aria-expanded={notes}
-                      onClick={() => setNotes((value) => !value)}
-                      className="text-muted hover:text-fg max-md:h-11"
-                    >
+                    <Unfold open={notes} onToggle={() => setNotes((value) => !value)}>
                       {info?.updateAvailable
                         ? t("updates.yourVersion")
                         : t("updates.whatsNew", { version: current.version })}
-                      <ChevronDownIcon
-                        size={15}
-                        aria-hidden="true"
-                        className="transition-transform duration-200"
-                        style={{ rotate: notes ? "180deg" : undefined }}
-                      />
-                    </Pill>
+                    </Unfold>
                   }
                 />
               )}

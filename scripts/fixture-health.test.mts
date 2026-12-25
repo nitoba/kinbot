@@ -92,7 +92,7 @@ test(
       const refused = await fixture.request("/api/health/actions/delete-everything", "POST", {});
       assert.equal(refused.status, 404);
       const t3 = await fixture.request("/api/health/actions/checkpoint-t3", "POST", {});
-      assert.equal(t3.status, 404, "there is no action on T3's database");
+      assert.equal(t3.status, 404, "there is no action on the engine's database");
       const kinbot = await fixture.request("/api/health/actions/checkpoint-kinbot", "POST", {});
       assert.equal(kinbot.status, 200, JSON.stringify(kinbot.body));
       assert.match(kinbot.body.message, /The log went from/);

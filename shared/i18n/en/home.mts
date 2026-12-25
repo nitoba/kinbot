@@ -73,7 +73,7 @@ export const EN_HOME = {
   "home.today.emptyTitle": "Nothing scheduled for today",
   "home.today.emptyText": "Routines are tasks a bot does on its own, at the time you choose.",
   "home.today.create": "New routine",
-  "home.today.zone": "Times are in {zone}, the T3 server's time zone.",
+  "home.today.zone": "Times are in {zone}, the Kinbot server's time zone.",
   "home.today.status.done": "Ran",
   "home.today.status.failed": "Failed",
   "home.today.status.cancelled": "Cancelled",
@@ -103,10 +103,10 @@ export const EN_HOME = {
   "home.usage.noData": "No data",
   "home.usage.noDataText": "{name} isn't reporting its limits.",
   "home.usage.noDataSeen": "{name} stopped reporting its limits. Last seen: {percent}% used.",
-  "home.usage.claudeNote": "Claude runs through T3 count about 1.6 to 1.7 times on the 5-hour meter.",
+  "home.usage.claudeNote": "Claude runs through Kinbot count about 1.6 to 1.7 times on the 5-hour meter.",
   "home.usage.manage": "Manage",
   "home.usage.none": "No account is connected.",
-  "home.usage.failed": "Couldn't read your account usage from T3.",
+  "home.usage.failed": "Couldn't read your account usage.",
 
   // Your bots
   "home.bots.title": "Your bots",

@@ -42,7 +42,7 @@ test("a dialog's buttons go below each other when they don't fit", async () => {
 });
 
 test("the hover card's button says a short word and tells a screen reader the whole", async () => {
-  const name = "Assistente Financeiro da Empresa Biosistêmica";
+  const name = "Assistente Financeiro da Empresa Agropecuária";
   const bot = { slug: "a", name, shape: "sphere", color: "blue", projectId: "p", mainThreadId: "t", createdAt: "" };
   useApp.setState({ bots: { a: bot }, threads: {}, tasks: [], providers: [] });
   globalThis.fetch = async () => Response.json([]);

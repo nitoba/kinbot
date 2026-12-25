@@ -244,8 +244,8 @@ test("the rail and the phone's pinned cards name the state too", async () => {
   useApp.setState({ sidebarCompact: false, bots: { alpha: bot({ pinned: true }) } });
   root = createRoot(host);
   await act(async () => root.render(h(Sidebar, { wide: true })));
-  const pinned = host.querySelector('.pinned-bot[aria-label="Alpha, needs your reply"]');
-  assert.ok(pinned, "a pinned card names the state too");
+  const pinned = host.querySelector('.bot-row[aria-label="Chat with Alpha, needs your reply"]');
+  assert.ok(pinned, "a pinned row names the state too");
 });
 
 test("a failed run is named as one", async () => {

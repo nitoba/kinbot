@@ -103,7 +103,7 @@ function NoData({ row }: { row: QuotaRow }) {
   return (
     <li className="home-usage-row" data-provider={row.id} data-nodata="">
       <div className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{row.name}</span>
+        <span className="kf-two min-w-0 flex-1 truncate text-[15px] font-medium">{row.name}</span>
         <span className="shrink-0 text-[14px] text-muted">{t("home.usage.noData")}</span>
       </div>
       {/* No number, so no meter: an empty one would say the account is used up. */}

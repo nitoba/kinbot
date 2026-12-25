@@ -366,7 +366,11 @@ function Shell() {
       <main
         data-inset={narrow ? undefined : ""}
         className={
-          narrow ? (bot || page ? "flex min-w-0 flex-1 overflow-hidden" : "hidden") : "kin-inset flex min-w-0 flex-1"
+          narrow
+            ? bot || page
+              ? "relative flex min-w-0 flex-1 overflow-clip bg-chat"
+              : "hidden"
+            : "kin-inset flex min-w-0 flex-1"
         }
       >
         {/* The page in one rounded container (inset.css) */}

@@ -353,9 +353,11 @@
 /* On a phone the field gives the row's words their room: a long provider name is what wraps, not the price. */
 @media (max-width: 760px) {
   .kin-money {
+    height: 44px;
     padding: 0 10px;
   }
   .kin-money input {
-    width: 64px;
+    height: 100%;
+    width: 88px; /* "Sem limite", whole */
   }
 }

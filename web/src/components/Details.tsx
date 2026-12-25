@@ -788,7 +788,7 @@ function DetailsTab({
           }
         >
           {tasks.length === 0 ? (
-            <div className={clsx("kf-card", routinesOnly && "flex min-h-[calc(100dvh-322px)] items-center")}>
+            <div className={clsx("kf-card", routinesOnly && "flex min-h-[calc(var(--screen-h)-322px)] items-center")}>
               <div className="details-empty">
                 <Tile size={44}>
                   <ClockIcon size={22} />

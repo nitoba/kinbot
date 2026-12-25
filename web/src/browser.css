@@ -316,6 +316,7 @@
 }
 .kin-bv-over {
   position: absolute;
+  z-index: 3; /* over the bot's cursor: what it says is about the whole picture */
   inset: 0;
   pointer-events: none;
 }

@@ -63,6 +63,10 @@ export const localeOfLanguage = (language: unknown): Locale => (isLocale(languag
 
 export const t = (key: MessageKey, params?: Params): string => translate(current, key, params);
 
+/** Short things on one line, with a dot between them. The dot stays with the word before it, so no line starts with one. */
+export const dots = (parts: readonly (string | false | null | undefined)[]): string =>
+  parts.filter(Boolean).join("\u00a0· ");
+
 export const useLocale = (): Locale => useSyncExternalStore(subscribe, getLocale, getLocale);
 
 /** Money, dates and numbers in the current locale. */

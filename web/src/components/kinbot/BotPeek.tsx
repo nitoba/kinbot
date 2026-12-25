@@ -2,6 +2,7 @@
 // A card beside the bot's face: its live status, what it's waiting on, its chats and quick actions. The pointer opens it
 // after 300 ms; the keyboard opens it with → on the face and moves into it (Tab stays inside, Esc or ← goes back to the
 // face). One card at a time: moving to the next face swaps it at once.
+import { pageRect, pageWindow } from "../../lib/kinbot/pageUnits";
 import {
   useCallback,
   useEffect,
@@ -165,7 +166,7 @@ function PeekCard({
   useLayoutEffect(() => {
     const el = card.current;
     if (!el) return;
-    const place = () => setTop(peekTop(box, el.offsetHeight, window.innerHeight));
+    const place = () => setTop(peekTop(pageRect(box), el.offsetHeight, pageWindow().height));
     place();
     // What the bot did and remembers arrives after the card opens, and makes it taller.
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
@@ -216,8 +217,8 @@ function PeekCard({
       }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      className="kin-peek kin-peek-card fixed z-50 max-h-[calc(100dvh-24px)] w-[316px] overflow-x-hidden overflow-y-auto"
-      style={{ ...botTokens(bot.color), left: box.right + 6, top }}
+      className="kin-peek kin-peek-card fixed z-50 max-h-[calc(var(--screen-h)-24px)] w-[316px] overflow-x-hidden overflow-y-auto"
+      style={{ ...botTokens(bot.color), left: pageRect(box).right + 6, top }}
     >
       <div className="kin-peek-head">
         <RosterFace bot={bot} roster={roster} size={48} surface="elevated" />

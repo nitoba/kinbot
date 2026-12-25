@@ -1,5 +1,6 @@
 // A tooltip: a few words over a control whose icon alone may not say it. It shows after a moment under the pointer, at once
 // on keyboard focus, and never on touch. It names nothing by itself: the control keeps its own `aria-label`.
+import { pageRect, pageWindow } from "../../../lib/kinbot/pageUnits";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -25,9 +26,9 @@ export function Tip({ text, children }: { text: ReactNode; children: ReactNode }
     if (!element) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      const box = element.getBoundingClientRect();
+      const box = pageRect(element.getBoundingClientRect());
       const below = box.top < 56;
-      const x = Math.min(window.innerWidth - 24, Math.max(24, box.left + box.width / 2));
+      const x = Math.min(pageWindow().width - 24, Math.max(24, box.left + box.width / 2));
       setAt({ x, y: below ? box.bottom + GAP : box.top - GAP, below });
     }, wait);
   };

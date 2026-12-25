@@ -248,7 +248,7 @@ function MachineRow({ machine }: { machine: Machine }) {
       : machine.status === "online"
         ? t("machinesUi.seenNow")
         : t("machinesUi.lastSeen", { when: ago(machine.lastSeenAt).toLowerCase() }),
-    machine.t3Version ? `T3 Code ${machine.t3Version}` : t("machinesUi.t3Unknown"),
+    machine.t3Version ? t("words.engineVersion", { version: machine.t3Version }) : t("machinesUi.t3Unknown"),
     machine.kinbotVersion
       ? t("machinesUi.kinbotVersion", { version: machine.kinbotVersion })
       : machine.local

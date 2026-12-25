@@ -100,6 +100,6 @@ export const EN_DASHBOARD = {
 
   "dash.noBot": "That bot isn't here any more.",
   "dash.remoteBot": "This bot runs on another computer: its cards can't be kept up to date from here yet.",
-  "dash.noRoutine": "T3 didn't save the routine.",
+  "dash.noRoutine": "The routine wasn't saved.",
   "dash.routineTitle": "Dashboard: {title}",
 } as const;

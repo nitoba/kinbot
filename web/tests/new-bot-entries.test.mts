@@ -245,7 +245,7 @@ test("anything that sets the dialog to new-bot gets it, and Back from the adopt 
   assertNewBot();
   globalThis.fetch = async () => Response.json({ projects: [] });
   await click(document.querySelector('.kin-new-bot [role="tab"][data-id="scratch"]'));
-  await click(byText(/Use an existing T3 project/));
+  await click(byText(/Use an existing project/));
   assert.equal(useApp.getState().dialog, "adopt-project");
   assert.ok(!document.querySelector(".kin-new-bot"));
   await click(document.querySelector('button[aria-label="Back"]'));

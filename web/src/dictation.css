@@ -226,8 +226,8 @@
 
 /* ---- The models dialog ---- */
 .kin-dm-dialog {
-  width: min(1040px, 94vw);
-  max-height: min(90vh, 980px);
+  width: min(1040px, calc(var(--screen-w) * 0.94));
+  max-height: min(calc(var(--screen-h) * 0.9), 980px);
   overflow: hidden !important;
   background: var(--surface-raised);
 }

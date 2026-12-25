@@ -247,7 +247,11 @@ test("the swipe slides and the Undo ring run only when motion is welcome", () =>
   const outside = css.replace(motion.slice(0, motion.indexOf("\n}\n") + 3), "");
   assert.ok(!/\.kin-swipe-face \{\s*transition/.test(outside), "no slide outside the motion query");
   assert.match(css, /\.kin-swipe:not\(\[data-open\], \[data-dragging\]\) \.kin-swipe-actions \{\s*visibility: hidden/);
-  assert.match(css, /min-height: min\(640px, 76dvh\)/, "the sheet rests at about 640 px, as the boards' do");
+  assert.match(
+    css,
+    /min-height: min\(640px, calc\(var\(--screen-h\) \* 0\.76\)\)/,
+    "the sheet rests at about 640 px, as the boards' do",
+  );
 });
 
 // ---- The sheet. ----

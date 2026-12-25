@@ -24,6 +24,25 @@
     display: none;
   }
 }
+/* On a phone the room's name comes first: search is in the list too, and at the largest text so is who answers, in Details. */
+@container kin-room-head (max-width: 420px) {
+  .kin-room-head h1 > .font-display {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 17px;
+    white-space: normal;
+  }
+  .kin-room-head .kin-room-search {
+    display: none;
+  }
+}
+@container kin-room-head (max-width: 300px) {
+  .kin-room-head .kin-router-pill {
+    display: none;
+  }
+}
 /* The room's column starts in the light of its bots. */
 .kin-room-top {
   position: relative;
@@ -97,4 +116,26 @@
 }
 .kin-disc-chevron {
   transition: transform 180ms var(--ease-kin);
+}
+
+/* A topic's card on a phone: its title has the line, and how it goes is under it. */
+@media (max-width: 640px) {
+  .kin-disc-card:not(.kin-disc-card-needs) {
+    display: grid;
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 10px;
+  }
+  .kin-disc-card:not(.kin-disc-card-needs) > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .kin-disc-card:not(.kin-disc-card-needs) > .kin-disc-chevron {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .kin-disc-card > .truncate {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }

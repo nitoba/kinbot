@@ -139,7 +139,11 @@ export function ChooseBotsDialog({
     }
   };
   return (
-    <Modal onClose={() => !busy && onClose()} title={title} className="kin-cx-dialog w-[min(520px,94vw)]">
+    <Modal
+      onClose={() => !busy && onClose()}
+      title={title}
+      className="kin-cx-dialog w-[min(520px,calc(var(--screen-w)*0.94))]"
+    >
       <div className="dialog-body flex flex-col gap-4 p-4 sm:p-5">
         <BotChoice
           targets={targets}

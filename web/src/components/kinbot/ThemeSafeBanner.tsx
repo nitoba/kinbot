@@ -19,7 +19,7 @@ export function ThemeSafeBanner() {
     <div
       role="status"
       data-kin-trusted=""
-      className="kin-swap kin-notice fixed top-3 left-1/2 z-[80] w-max max-w-[calc(100vw-24px)] -translate-x-1/2 kin-notice-warn text-[13px]"
+      className="kin-swap kin-notice fixed top-3 left-1/2 z-[80] w-max max-w-[calc(var(--screen-w)-24px)] -translate-x-1/2 kin-notice-warn text-[13px]"
     >
       <span className="min-w-0">{t("themeSafe.off")}</span>
       <Pill variant="soft" onClick={useDefault}>

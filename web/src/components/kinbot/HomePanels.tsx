@@ -63,7 +63,7 @@ function NeedRow({ item }: { item: NeedsItem }) {
         <KindFace item={item} size={36} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14.5px] font-medium">{title}</span>
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
+          <span className="kf-meta flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
             <span className="max-w-[65%] shrink-0 truncate">{botName(item.bot)}</span>
             <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
           </span>
@@ -222,7 +222,7 @@ function WorkingRow({ entry, now }: { entry: HomeWorking; now: number }) {
         <Face bot={entry.bot} mood="working" size={40} threadId={entry.threadId ?? undefined} badge={false} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate">{botName(entry.bot)}</span>
+            <span className="kf-two min-w-0 flex-1 truncate">{botName(entry.bot)}</span>
             {entry.since && (
               <time dateTime={entry.since} className="tabular shrink-0 text-[12.5px] text-muted">
                 {timeAgo(entry.since, now)}

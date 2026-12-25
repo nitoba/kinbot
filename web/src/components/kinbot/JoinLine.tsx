@@ -25,15 +25,20 @@ export function JoinLine({ roomId, roomName, join }: { roomId: string; roomName:
     }
   };
   return (
-    <div data-join-line={join.id} className="fade-up mt-2 flex items-center gap-2 pl-[42px] text-[12px] text-muted">
+    <div
+      data-join-line={join.id}
+      className="fade-up mt-2 flex items-center gap-2 max-sm:flex-wrap max-sm:justify-end max-sm:gap-y-0 pl-[42px] text-[12px] text-muted"
+    >
       <Avatar shape={bot?.shape ?? "sphere"} color={bot?.color ?? "gray"} picture={bot?.avatarImage} size={16} />
-      <span className="min-w-0">{t("joinLine.added", { name, room: roomName })}</span>
+      <span className="min-w-0 max-sm:flex-[999_1_calc(100%-2rem)]">
+        {t("joinLine.added", { name, room: roomName })}
+      </span>
       {join.canUndo && (
         <button
           type="button"
           disabled={busy}
           onClick={() => void undo()}
-          className="shrink-0 rounded px-1 font-semibold text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
+          className="kf-hit shrink-0 rounded px-1 font-semibold text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
         >
           {t("words.undo")}
         </button>

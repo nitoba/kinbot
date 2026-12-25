@@ -106,8 +106,7 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.sync.button":
     "{count, plural, one {Sincronizar com # computador} other {Sincronizar com # computadores}}",
   "connectors.sync.syncing": "Sincronizando…",
-  "connectors.sync.title":
-    "Envia estas ferramentas a todos os computadores pareados que estão ligados, pelas configurações do T3",
+  "connectors.sync.title": "Envia estas ferramentas a todos os computadores pareados que estão ligados",
   "connectors.sync.done":
     "{count, plural, one {Ferramentas sincronizadas com # computador.} other {Ferramentas sincronizadas com # computadores.}}",
   "connectors.sync.doneWithSecrets":

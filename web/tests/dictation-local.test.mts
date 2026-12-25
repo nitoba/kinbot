@@ -321,5 +321,8 @@ test("a T3 without local models (older than 0.1.16) says to update it, and nothi
 test("T3 not answering: the sleeping scene, with Try again", async () => {
   modelsStatus = 503;
   await section();
-  assert.match(text(q("[data-dm-local]")), /T3 is off.*Meanwhile, dictation uses the browser\..*Try again/);
+  assert.match(
+    text(q("[data-dm-local]")),
+    /Kinbot's engine is off.*Meanwhile, dictation uses the browser\..*Try again/,
+  );
 });

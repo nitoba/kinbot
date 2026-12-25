@@ -66,7 +66,7 @@ export const PT_PLAN: Record<keyof typeof EN_PLAN, string> = {
   "plan.api.title": "{name} · pago por uso",
   "plan.api.limit": "{spent} este mês · limite de {limit}",
   "plan.api.noLimit": "{spent} este mês · sem limite definido",
-  "plan.api.unknown": "O custo deste mês é desconhecido: o T3 não tem preço para os modelos usados.",
+  "plan.api.unknown": "O custo deste mês é desconhecido: não há preço para os modelos usados.",
   "plan.api.note": "Este limite avisa aqui. Quem para o trabalho é o limite de cada bot.",
 
   "plan.unit.percent": "% do plano",
@@ -96,7 +96,7 @@ export const PT_PLAN: Record<keyof typeof EN_PLAN, string> = {
   "plan.none": "Nenhuma conta de IA conectada ainda.",
   "plan.none.hint": "Conecte uma em Modelos e esta página diz até quando o plano dela dura.",
   "plan.failed": "Não deu para ler seu uso.",
-  "plan.failedProvider": "Não deu para ler seus planos no T3.",
+  "plan.failedProvider": "Não deu para ler seus planos.",
 
   "plan.cap.percentOfPlan": "do plano",
   "plan.cap.about": "cerca de {money}",

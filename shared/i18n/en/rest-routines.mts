@@ -25,7 +25,7 @@ export const EN_REST_ROUTINES = {
   "rd.destination": "Unsupported routine destination; use T3 to edit this routine.",
   "rd.needsProjectModel": "This Bot needs a project and model before creating a routine.",
   "rd.signingSecret": "Enter a signing secret for HMAC verification.",
-  "rd.needsT3Project": "This Bot needs a T3 project before a routine can have its own conversation.",
+  "rd.needsT3Project": "This Bot needs a project before a routine can have its own conversation.",
   "rd.noConversation": "This routine has no conversation.",
   "rd.alreadyChat": "This routine already runs in the chat.",
   "rd.botNoConversation": "This Bot has no conversation yet.",

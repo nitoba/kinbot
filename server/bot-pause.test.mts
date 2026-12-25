@@ -110,7 +110,8 @@ beforeEach(async () => {
   t3.add("main");
   t3.add("other", "bia");
 });
-afterEach(() => rm(dir, { recursive: true, force: true }));
+// What a gateway of the test's still writes ends first.
+afterEach(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 }));
 
 function boot(over: Partial<Parameters<typeof createBotPause>[0]> = {}) {
   const { world } = t3;

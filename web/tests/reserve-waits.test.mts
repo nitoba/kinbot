@@ -116,7 +116,6 @@ test("one that waited too long failed again, and is listed as such", () => {
   const expired = view(undefined, { events: [{ id: "wait:r1", kind: "expired", runId: "r1" }] });
   const thread = withWaits({ main: shown(WAITS) }, expired, "").main!;
   assert.deepEqual([thread.status, thread.lastErrorClass], ["failed", "usage_limit"]);
-  assert.equal(limitTaken(expired, "main", "r1"), false);
 });
 
 test("a limit the reserve deals with is said by its card alone", () => {

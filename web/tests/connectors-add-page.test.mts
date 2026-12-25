@@ -266,7 +266,7 @@ beforeEach(() => {
         connections: [],
       });
     if (path === "/api/mcp" && req.method === "GET" && gw.failList)
-      return reply(502, { error: "T3 Code isn't answering." });
+      return reply(502, { error: "Kinbot's engine isn't answering." });
     if (path === "/api/mcp" && req.method === "GET")
       return reply(200, {
         supported: true,
@@ -476,7 +476,7 @@ test("an import copies a key only for the server whose key was turned on, and sa
   );
   await click(labeled("Copy the key of postgres too"));
   assert.equal(labeled("Copy the key of postgres too")!.getAttribute("aria-pressed"), "true");
-  assert.match(text(dialog()), /The keys you chose go to T3 Code's secret store/);
+  assert.match(text(dialog()), /The keys you chose go to the tools' secret store/);
   await click(button("Import 4 tools"));
   const [run] = calls("POST", "/api/mcp/import");
   assert.deepEqual(run.body!.items, [
@@ -664,7 +664,7 @@ test("a pasted README snippet is understood as it is typed, in plain words when 
   assert.match(text(github!), /URL · https:\/\/api\.githubcopilot\.com\/mcp\//);
   assert.match(
     text(brave!),
-    /Command · npx -y @brave\/brave-search-mcp-server BRAVE_API_KEY •••••••• goes to T3's secret store/,
+    /Command · npx -y @brave\/brave-search-mcp-server BRAVE_API_KEY •••••••• goes to the tools' secret store/,
   );
   assert.equal(labeled<HTMLInputElement>("Name for brave-search")!.value, "brave-search");
   assert.ok(
@@ -1041,7 +1041,7 @@ test("without T3's gateway nothing can sign a server in before a chat uses it: t
   gw.gateway = false;
   gw.probes[ELEVEN] = OAUTH;
   await pasteUrl();
-  assert.match(text($("[data-oauth-limit]")), /can't start a sign-in before a chat uses the tool/);
+  assert.match(text($("[data-oauth-limit]")), /a sign-in can't start before a chat uses the tool/);
   assert.ok(!button("Connect"), "no Connect that couldn't connect");
   await click(button("Add now"));
   assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 1);
@@ -1157,7 +1157,7 @@ test("when T3 can't be asked whether it can sign a server in, the box says so an
   await type($("textarea"), JSON.stringify({ mcpServers: { elevenlabs: { url: ELEVEN } } }));
   await wait(650);
   await settle();
-  assert.match(text($("[data-oauth-list-failed]")), /couldn't ask T3 Code/);
+  assert.match(text($("[data-oauth-list-failed]")), /couldn't ask its engine/);
   assert.ok(button("Check again"));
   assert.ok(!button("Add now") && !button("Connect"));
   assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 0);

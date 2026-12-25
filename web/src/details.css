@@ -176,6 +176,18 @@
   font-size: 12.5px;
   font-weight: 600;
 }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .details-section-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .details-section-head > span:not(.ml-auto) {
+    flex: 1 1 120px;
+  }
+  .details-section-act {
+    white-space: nowrap;
+  }
+}
 .details-section-act {
   display: flex;
   height: 26px;

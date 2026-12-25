@@ -115,7 +115,7 @@ test("an answer goes to the gateway and the bot leaves the card; one that fails 
   await mount(h(mod.BotHomesCard));
   // A second step says what becomes of the old conversation; leaving it changes nothing.
   await start();
-  assert.match(document.querySelector("[role=dialog]")!.textContent!, /stays in T3 Code/);
+  assert.match(document.querySelector("[role=dialog]")!.textContent!, /it is kept/);
   await inDialog("Cancel");
   await settle();
   assert.deepEqual(calls, []);
@@ -137,7 +137,7 @@ test("a list that can't be read is one thing to do for every bot, in plain words
   show([bot("alpha", "unreadable"), bot("beta", "unreadable")]);
   await mount(h(mod.BotHomesCard));
   assert.equal(rows().length, 0);
-  assert.match(document.body.textContent!, /conversations are safe in T3 Code/);
+  assert.match(document.body.textContent!, /conversations are safe/);
   await click(
     [...document.querySelectorAll("button")].find((button) => /Make the list again/.test(button.textContent!)),
   );

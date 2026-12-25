@@ -21,13 +21,14 @@ export const EN_SETTINGS_BOTS = {
     'Kinbot enforces these. "Never allow" blocks an action at every level, Full access included; "Always allow" skips the question for exactly what it names.',
   "rules.title": "Rules",
   "rules.count": "{count, plural, =0 {No rules} one {# rule} other {# rules}}",
-  "rules.mode": "With a Never rule Kinbot has T3 ask about every action of {bot}.",
+  "rules.mode": "With a Never rule Kinbot asks about every action of {bot}.",
   "rules.mode.full": "Whatever no rule blocks still goes through without asking you.",
   "rules.mode.ask": "Whatever no rule covers still asks you, as before.",
   "rules.mode.auto":
-    "Whatever no rule covers asks you, because T3's reviewer doesn't tell Kinbot what it lets through.",
+    "Whatever no rule covers asks you, because the automatic reviewer doesn't tell Kinbot what it lets through.",
   "rules.files": "File changes ask first too: a file a bot changes could make a later command run something else.",
-  "rules.pending": "Saved, but not active yet: Kinbot hasn't made T3 ask about {bot}'s actions. It keeps trying.",
+  "rules.pending":
+    "Saved, but not active yet: Kinbot's engine doesn't ask about {bot}'s actions yet. Kinbot keeps trying.",
   "rules.never.long": "Never allow",
   "rules.allow.long": "Always allow",
   "rules.never.short": "Never",
@@ -65,8 +66,9 @@ export const EN_SETTINGS_BOTS = {
   "isolation.fix":
     "This change makes it work. Run it in a terminal on the computer where Kinbot runs, then turn the switch on again.",
   "isolation.off": "Off. Bots run Claude Code as you, with access to Kinbot's files.",
-  "isolation.noAnswer": "On. T3 Code isn't answering, so Kinbot can't confirm it is using the sandbox.",
-  "isolation.notLaunching": "On, but T3 Code isn't launching the sandbox. Turn it off and on again to apply it.",
+  "isolation.noAnswer": "On. Kinbot's engine isn't answering, so there is no confirming it is using the sandbox.",
+  "isolation.notLaunching":
+    "On, but Kinbot's engine isn't launching the sandbox. Turn it off and on again to apply it.",
   "isolation.on":
     "On. Claude Code sessions that start now run in the sandbox; a conversation already running keeps the isolation it started with, and the ones to restart are listed below. Kinbot asks for your password on this computer too. A bot that ran before could have copied your Kinbot password, the vault key and Kinbot's tokens: replace the keys below, and change your Kinbot password (Kinbot can't tell if it was copied).",
   "sessions.title":
@@ -75,7 +77,7 @@ export const EN_SETTINGS_BOTS = {
   "sessions.lead":
     "A conversation keeps the isolation it started with. Restart it to apply the one you have now: nothing said is lost.",
   "sessions.lead.notLaunching":
-    "T3 Code isn't starting the sandbox right now, so restarting wouldn't protect them. Turn isolation off and on again first.",
+    "Kinbot's engine isn't starting the sandbox right now, so restarting wouldn't protect them. Turn isolation off and on again first.",
   "sessions.unknown":
     "Kinbot couldn't check the conversations running now, so it can't say if they have this protection.",
   "sessions.kind.room": "in a room",
@@ -128,7 +130,8 @@ export const EN_SETTINGS_BOTS = {
   "access.sshKeys": "This bot can read your SSH keys (~/.ssh)",
   "access.sshKeysMac":
     "On a Mac this bot can't read your SSH keys (~/.ssh): ssh still uses your agent and the hosts you know",
-  "access.project.yours": "Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either",
+  "access.project.yours":
+    "Your own sessions in this project, outside Kinbot, can't use your GPG keys or AWS sign-in either",
   "access.unhardened":
     "Claude's own sandbox isn't set up for this bot: its .claude/settings.local.json is tracked by git or isn't JSON. Its commands can still write your home folder, and make a start-up file such as ~/.zlogin or a server in ~/.claude.json that runs later as you.",
   "access.profilesElsewhere":
@@ -137,7 +140,8 @@ export const EN_SETTINGS_BOTS = {
   "access.containers.off": "Hidden from this bot.",
   "access.containers.on":
     "Allowed: {bot} can leave the sandbox from its next session, and use your SSH keys, saved passwords, screen and sound.",
-  "access.containers.project": "Your own T3 sessions in this project can't use them either, unless you allow this bot.",
+  "access.containers.project":
+    "Your own sessions in this project, outside Kinbot, can't use them either, unless you allow this bot.",
   "access.containers.failed": "Couldn't change that",
   "access.containers.confirm": "Let {bot} use Podman and Docker?",
   "access.containers.confirm.out":
@@ -147,19 +151,19 @@ export const EN_SETTINGS_BOTS = {
   "access.containers.confirm.allow": "Let it leave the sandbox",
   "access.uncovered": "Not isolated",
   "access.uncovered.text": "Bots on {provider} aren't covered yet. {name} runs as you here.",
-  "access.conversations.own": "T3 Code's conversations: its own, and it can message another bot",
-  "access.conversations.all": "Reaches every conversation in T3 Code",
-  "access.conversations.thread": "T3 Code's conversations: only the one it runs in",
+  "access.conversations.own": "Conversations: its own, and it can message another bot",
+  "access.conversations.all": "Reaches every conversation on this computer",
+  "access.conversations.thread": "Conversations: only the one it runs in",
   "access.reads": "Reads: the rest of your files, except what's hidden",
   "access.reads.later": "Reads: the rest of your files, except what's to be hidden",
   "access.hidden.none": "Nothing is hidden",
   "access.hidden.off": "Nothing is hidden while isolation is off",
   "access.hidden.now": "Hidden: {what}",
-  "access.hidden.later": "Hidden once T3 uses the sandbox: {what}",
+  "access.hidden.later": "Hidden once Kinbot's engine uses the sandbox: {what}",
   "access.hidden.more": "{count} more",
   "access.hidden.short.kinbot-keys": "your keys",
   "access.hidden.short.kinbot-data": "Kinbot's database and logs",
-  "access.hidden.short.t3-data": "T3's data",
+  "access.hidden.short.t3-data": "the engine's data",
   "access.hidden.short.other-bots": "other bots",
   "access.hidden.short.browsers": "browser cookies",
   "access.hidden.short.credentials": "GPG keys and AWS sign-in",
@@ -170,7 +174,7 @@ export const EN_SETTINGS_BOTS = {
   "access.hidden.short.containers": "Podman and Docker",
   "access.hidden.kinbot-keys": "Kinbot's keys and settings",
   "access.hidden.kinbot-data": "Kinbot's database, logs and deleted bots",
-  "access.hidden.t3-data": "T3 Code's data and transcripts",
+  "access.hidden.t3-data": "The engine's data and transcripts",
   "access.hidden.other-bots": "Other bots' folders",
   "access.hidden.browsers": "Browser cookies and passwords",
   "access.hidden.credentials": "Your GPG keys and AWS sign-in",
@@ -185,7 +189,7 @@ export const EN_SETTINGS_BOTS = {
   "rules.example.ask": "Deleting files outside ~/bots",
   "rules.example.allow": "Reading my calendar",
   "rules.boundary":
-    "Kinbot enforces the Always allow and Never allow rules above: it answers T3's approval requests with them. The Always ask and Allow without asking lists are instructions in each bot's prompt: a bot follows them, and nothing stops one that doesn't.",
+    "Kinbot enforces the Always allow and Never allow rules above: it answers approval requests with them. The Always ask and Allow without asking lists are instructions in each bot's prompt: a bot follows them, and nothing stops one that doesn't.",
   "models.accounts": "Your accounts",
   "models.addAccount": "Add account",
   "accounts.add.title": "Add an AI account",
@@ -201,7 +205,7 @@ export const EN_SETTINGS_BOTS = {
   "accounts.line.opencode": "Models from many companies in one place",
   "accounts.line.kiro": "Amazon’s assistant, with your Kiro account",
   "accounts.line.pi": "A small, open agent that uses the keys you give it",
-  "accounts.line.other": "Another AI that T3 Code knows",
+  "accounts.line.other": "Another AI that Kinbot knows",
   "accounts.have.title": "{name} accounts",
   "accounts.have.list": "Connected accounts",
   "accounts.another": "Connect another {name} account",
@@ -230,7 +234,7 @@ export const EN_SETTINGS_BOTS = {
   "accounts.why.signedOut": "Nobody is signed in to {name}, so your bots can’t use it.",
   "accounts.why.missing": "{name} isn’t installed on this computer.",
   "accounts.why.off": "{name} is turned off in T3 Code.",
-  "accounts.why.unknown": "T3 Code says {name} has a problem.",
+  "accounts.why.unknown": "Kinbot's engine says {name} has a problem.",
   "accounts.more": "and {count} more",
   "accounts.again": "Sign in again",
   "accounts.again.hint": "When it stopped answering, or to change who is in",
@@ -241,7 +245,7 @@ export const EN_SETTINGS_BOTS = {
   "accounts.signingOut": "Signing out…",
   "accounts.remove": "Remove this account",
   "accounts.remove.ask": "Remove {name} from Kinbot? Bots that use it need another account.",
-  "accounts.remove.cannotCheck": "T3 Code couldn’t check whether anyone is signed in. Try again in a moment.",
+  "accounts.remove.cannotCheck": "Kinbot's engine couldn’t check whether anyone is signed in. Try again in a moment.",
   "accounts.remove.loginLeft":
     "This account’s sign-in is still on this computer. Sign in again, sign out, and then remove it.",
   "accounts.removing": "Removing…",
@@ -256,7 +260,7 @@ export const EN_SETTINGS_BOTS = {
     "The backup model is off while you have more than one organization: it would answer one organization's chats with another's account.",
   "models.automatic": "Automatic",
   "models.avatar.chosen": "Automatic picks a fast model for avatars instead.",
-  "models.avatar.fast": "Avatars use a fast model that T3 offers: GPT-6 Luna (Fast), else Claude Haiku.",
+  "models.avatar.fast": "Avatars use a fast model: GPT-6 Luna (Fast), else Claude Haiku.",
   "models.avatar.none": "No fast model is available, so each Bot draws its avatars with its own model.",
   "botsPage.moveTo": "Move to {section}",
   "botsPage.chats": "{count, plural, one {# chat} other {# chats}}",

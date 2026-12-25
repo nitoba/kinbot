@@ -88,7 +88,7 @@ export const EN_SKILLS = {
   "skills.installed.removeFailed": "Couldn't remove {name}",
   "skills.installed.empty": "No skills reported for this workspace.",
   "skills.installed.noMatch": "No skills match your search.",
-  "skills.installed.snapshotNote": "Workspace skills appear when T3 has a snapshot for this bot.",
+  "skills.installed.snapshotNote": "Workspace skills appear when Kinbot has a snapshot for this bot.",
   "skills.installed.refresh": "Refresh workspace skills",
   "skills.installed.refreshing": "Refreshing workspace skills…",
 
@@ -207,7 +207,7 @@ export const EN_SKILLS = {
   "skills.step.checkedNone": "no links, no duplicates",
   "skills.step.copying": "Copying into {name}'s folders",
   "skills.step.recording": "Recording it",
-  "skills.step.telling": "Telling T3 about it",
+  "skills.step.telling": "Telling Kinbot's engine about it",
   "skills.step.tellingDetail": "so {name} can use it in the next message",
 
   "skills.update.label": "Update {name}",

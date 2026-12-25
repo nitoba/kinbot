@@ -631,7 +631,7 @@ export function ChatComposer({
               }
             }}
             placeholder={hint}
-            // kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (foundations.css)
+            // kin-composer-input keeps a long hint ("Reply to Notas Fiscais…") on one line (foundations.css)
             className="kin-composer-input scroll-thin"
             onScroll={(e) => fadeField(e.currentTarget)}
           />

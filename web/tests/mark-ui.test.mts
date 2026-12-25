@@ -45,9 +45,9 @@ test("the mark draws the character and reads as decoration unless it is named", 
   assert.ok(svg.querySelector(".kin-logo-bulb"), "the bulb");
   assert.ok(svg.querySelectorAll(".kin-logo-eye").length === 2, "two eyes");
   assert.ok(svg.getAttribute("width") === "64" && svg.getAttribute("height") === "64");
-  await env.render(h(mod.KinbotMark, { size: 64, title: "Kinbot · T3 disconnected" }));
+  await env.render(h(mod.KinbotMark, { size: 64, title: "Kinbot · Kinbot's engine disconnected" }));
   assert.ok(mark()!.getAttribute("role") === "img");
-  assert.ok(mark()!.getAttribute("aria-label") === "Kinbot · T3 disconnected");
+  assert.ok(mark()!.getAttribute("aria-label") === "Kinbot · Kinbot's engine disconnected");
   assert.ok(!mark()!.getAttribute("aria-hidden"));
 });
 
@@ -117,7 +117,7 @@ test("the brand row wears the mark in the sidebar's state, with the status said 
   assert.ok(!document.querySelector(".kin-brand .sr-only"), "connected and idle: nothing extra to hear");
   await seed({ connection: "closed", offline: true });
   assert.ok(mark()!.getAttribute("data-state") === "down");
-  assert.ok(document.querySelector(".kin-brand .sr-only")!.textContent!.includes("T3 disconnected"));
+  assert.ok(document.querySelector(".kin-brand .sr-only")!.textContent!.includes("Kinbot's engine disconnected"));
   await seed({ connection: "connecting", offline: true });
   assert.ok(mark()!.getAttribute("data-state") === "reconnecting");
 });
@@ -143,9 +143,9 @@ test("the rail's mark is the Expand button, 34 px, and names the status for assi
   assert.ok(button.querySelector(".kin-brand-face svg.kin-logo"), "the mark is the face");
   assert.ok(button.querySelector("svg.kin-logo")!.getAttribute("width") === "34");
   assert.ok(button.querySelector(".kin-brand-expand svg"), "the Expand icon it turns into on hover");
-  assert.ok(button.getAttribute("aria-description") === "Kinbot · T3 connected");
+  assert.ok(button.getAttribute("aria-description") === "Kinbot · Kinbot's engine connected");
   await seed({ connection: "closed", offline: true });
-  assert.ok(button.getAttribute("aria-description") === "Kinbot · T3 disconnected");
+  assert.ok(button.getAttribute("aria-description") === "Kinbot · Kinbot's engine disconnected");
   await env.click(button);
   assert.ok(expanded === 1);
 });

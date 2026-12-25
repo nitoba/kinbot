@@ -80,7 +80,7 @@ test("steps after T3 are locked while T3 doesn't answer, and the AI step says wh
     ["providers", "bot", "app", "notify", "ready"].map((id) => items[id as "bot"]!.status),
     Array(5).fill("locked"),
   );
-  assert.equal(items.providers!.sub, "Needs T3 Code");
+  assert.equal(items.providers!.sub, "Needs Kinbot's engine");
   assert.equal(lockedBy("t3", live({ t3: "down" })), null);
   assert.equal(reachable(items.providers!), false);
   assert.equal(reachable(items.t3!), true);

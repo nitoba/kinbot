@@ -103,7 +103,7 @@ export const PT_APP: Record<keyof typeof EN_APP, string> = {
   "healthPage.address": "Endereço do Kinbot",
   "words.notifications": "Notificações",
   "healthPage.remote": "Usar longe deste computador",
-  "healthPage.dataT3": "Dados do T3 Code",
+  "healthPage.dataT3": "Dados do motor do Kinbot",
   "healthPage.dataKinbot": "Dados do Kinbot",
   "healthPage.memory": "Memória do Kinbot",
   "healthPage.memorySearch": "Busca na memória",
@@ -261,7 +261,7 @@ export const PT_APP: Record<keyof typeof EN_APP, string> = {
   "oldSettings.yourNameHint": "Seus bots usam este nome ao falar com você.",
   "oldSettings.enterName": "Digite seu nome",
   "oldSettings.timezone": "Fuso horário",
-  "oldSettings.timezoneHint": "Só muda a exibição. As rotinas do T3 usam o fuso do servidor.",
+  "oldSettings.timezoneHint": "Só muda a exibição. As rotinas usam o fuso do servidor.",
   "oldSettings.computerDefault": "Padrão do computador",
   "oldSettings.defaultModel": "Modelo padrão",
   "oldSettings.defaultModelHint": "Usado nos bots novos. Cada bot pode trocar nos detalhes dele.",
@@ -270,7 +270,7 @@ export const PT_APP: Record<keyof typeof EN_APP, string> = {
   "oldSettings.cloudFailed": "Não deu para carregar esta configuração.",
   "oldSettings.cloudRow": "Transcrever com OpenAI ou Gemini",
   "oldSettings.cloudText":
-    "O ditado grava aqui e o Kinbot envia o áudio para o serviço que você escolher. Funciona melhor quando você mistura idiomas (ele espera o idioma da voz e inglês). Desligado, usa o navegador ou o T3 Code.",
+    "O ditado grava aqui e o Kinbot envia o áudio para o serviço que você escolher. Funciona melhor quando você mistura idiomas (ele espera o idioma da voz e inglês). Desligado, usa o navegador ou o motor do Kinbot.",
   "words.off": "Desligado",
   "oldSettings.apiKey": "Chave de API da {provider}",
   "oldSettings.keySaved": "Salva e protegida no seu computador. Cole uma nova para trocar.",
@@ -281,13 +281,13 @@ export const PT_APP: Record<keyof typeof EN_APP, string> = {
   "oldSettings.openaiModelText":
     "O texto aparece enquanto você fala: o gpt-live-transcribe escreve palavra por palavra e lida melhor com idiomas misturados; os outros escrevem cada frase quando você faz uma pausa. O gpt-4o-transcribe e o gpt-4o-mini-transcribe param de funcionar em 26 de fevereiro de 2027.",
   "oldSettings.geminiModelText": "O Gemini escreve o texto quando você para de gravar.",
-  "oldSettings.t3Transcribe": "Transcrever no T3 Code",
+  "oldSettings.t3Transcribe": "Transcrever no computador do Kinbot",
   "oldSettings.t3TranscribeText":
-    "O ditado grava aqui, o seu T3 Code transcreve e depois apaga o áudio. É usado automaticamente quando o navegador não tem entrada por voz.",
+    "O ditado grava aqui, o motor do Kinbot transcreve e depois apaga o áudio. É usado automaticamente quando o navegador não tem entrada por voz.",
   "oldSettings.backupFailed": "Não deu para salvar o modelo reserva",
   "oldSettings.backupModel": "Modelo reserva",
   "oldSettings.backupText":
-    "O T3 usa este modelo nas conversas novas quando o uso do modelo padrão acaba. Rotinas com conversa própria continuam no modelo delas.",
+    "O motor do Kinbot usa este modelo nas conversas novas quando o uso do modelo padrão acaba. Rotinas com conversa própria continuam no modelo delas.",
   "words.turnOff": "Desligar",
   "oldSettings.avatarWhat":
     "Desenha os avatares que você descreve no editor de avatar de um bot, em Desenhados pelos seus bots.",
@@ -386,15 +386,15 @@ export const PT_APP: Record<keyof typeof EN_APP, string> = {
   "words.unavailable": "Indisponível",
   "oldSettings.remoteDesktop": "Área de trabalho remota",
   "oldSettings.remoteDesktopText":
-    "Mostrar na tela Computador uma área de trabalho que seus bots dividem, como o noVNC em uma tela virtual, no lugar do navegador do T3. A anotação vai para as instruções de todos os bots.",
+    "Mostrar na tela Computador uma área de trabalho que seus bots dividem, como o noVNC em uma tela virtual, no lugar do navegador do Kinbot. A anotação vai para as instruções de todos os bots.",
   "oldSettings.remoteAddress": "Endereço da área de trabalho remota",
   "oldSettings.remoteHow": "Como os bots usam a área de trabalho remota",
   "oldSettings.remoteHowExample":
     "Como os bots usam, por exemplo: Chrome por CDP em http://127.0.0.1:9333; outros programas com DISPLAY=:20 xdotool e scrot.",
-  "oldSettings.useT3Browser": "Usar o navegador do T3",
+  "oldSettings.useT3Browser": "Usar o navegador do Kinbot",
   "oldSettings.fromProject": "Criar um bot a partir de um projeto",
   "oldSettings.fromProjectText":
-    "Escolha um projeto do T3 neste computador. O bot trabalha na pasta dele, e o git nunca vê os arquivos do bot.",
+    "Escolha um projeto deste computador. O bot trabalha na pasta dele, e o git nunca vê os arquivos do bot.",
   "oldSettings.importZip": "Importar bot de um arquivo ZIP",
   "oldSettings.importBot": "Importar bot…",
   "oldSettings.importText":

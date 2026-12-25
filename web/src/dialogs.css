@@ -311,6 +311,10 @@
     border-color var(--motion-fast) ease-out,
     box-shadow 180ms ease-out;
 }
+.resource-composer-input > textarea {
+  min-height: 36px;
+  padding-block: 6px;
+}
 .resource-composer-input:focus-within {
   outline: none;
   border-color: color-mix(in srgb, var(--bot) 40%, var(--edge));
@@ -408,5 +412,28 @@
   }
   .kin-template {
     min-height: 0;
+  }
+}
+
+.resource-composer-input > textarea:placeholder-shown {
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
+}
+
+/* Two across on a phone, and the one that is left takes the line. */
+@media (max-width: 480px) {
+  .dlg-bots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dlg-bots > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A command or an address in a box breaks anywhere: it never widens the box. */
+@media (max-width: 760px) {
+  .kf-inset {
+    overflow-wrap: anywhere;
   }
 }

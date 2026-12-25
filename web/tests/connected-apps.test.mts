@@ -119,7 +119,7 @@ test("the approval switch takes its name from the visible title, not a second la
   const title = document.getElementById(switchControl.getAttribute("aria-labelledby") ?? "");
   assert.equal(title?.textContent, "Automatic app approval");
   const note = document.getElementById(switchControl.getAttribute("aria-describedby") ?? "");
-  assert.equal(note?.textContent, "Applies to new sessions. T3 permissions still decide what this Bot may run.");
+  assert.equal(note?.textContent, "Applies to new sessions. Permissions still decide what this Bot may run.");
   assert.equal(switchControl.getAttribute("aria-checked"), "true");
   assert.match(host.textContent ?? "", /without asking/u);
 });

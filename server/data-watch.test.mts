@@ -1,6 +1,6 @@
 // The data and memory watch (issue #70): the sizes it measures, the limits that turn a row amber and red, the WAL
 // checkpoint of Kinbot's own database that runs on a schedule and is written down, the cleanup that copies first, and the rule
-// that T3's database is never opened. Every file is in a temp folder, T3's included: nothing here touches a real ~/.t3.
+// that the engine's database is never opened. Every file is in a temp folder, T3's included: nothing here touches a real ~/.t3.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -59,7 +59,7 @@ const lengthen = (file: string, size: number) => {
   truncateSync(file, size);
 };
 
-/** A folder laid out like Kinbot's and T3's data, and a watch over it. T3's database is a plain file: nothing opens it. */
+/** A folder laid out like Kinbot's and the engine's data, and a watch over it. the engine's database is a plain file: nothing opens it. */
 function setup(patch: Partial<Parameters<typeof createDataWatch>[0]> = {}) {
   const home = temp();
   const appDir = path.join(home, "bots", ".botapp");
@@ -105,7 +105,7 @@ test("the rows carry the real sizes of both databases, the WAL and the gateway's
   );
   const t3Row = byId(rows, "data-t3");
   assert.equal(t3Row.meter?.value, 50_000, "the number is the file's size");
-  assert.match(t3Row.message, /^T3 Code's database takes /);
+  assert.match(t3Row.message, /^The engine's database takes /);
   assert.ok(t3Row.detail?.includes(t3File));
   assert.ok(t3Row.detail?.includes(`Log file: ${formatBytes(70_000)}`), "T3's log is shown, from its size alone");
   assert.equal(byId(rows, "data-kinbot").meter?.value, sizesOf(kinbotFile).db);
@@ -124,7 +124,7 @@ test("the rows carry the real sizes of both databases, the WAL and the gateway's
   );
 });
 
-test("T3's database is found under either name it has used, and not found is not an error", async () => {
+test("the engine's database is found under either name it has used, and not found is not an error", async () => {
   const dir = temp();
   assert.equal(findT3Db(dir), null);
   writeFileSync(path.join(dir, "state.sqlite"), "a");
@@ -194,7 +194,7 @@ test("past a limit each row turns amber or red, asks for the person, and T3's ha
   );
   assert.ok(
     rows.every((row) => !String(row.action?.id).includes("t3")),
-    "no action anywhere is about T3's database",
+    "no action anywhere is about the engine's database",
   );
   const kinbotRow = byId(rows, "data-kinbot");
   assert.equal(kinbotRow.state, "warn");
@@ -209,7 +209,7 @@ test("past a limit each row turns amber or red, asks for the person, and T3's ha
   assert.equal(disk.needsYou, true);
 });
 
-test("Needs you gets one card for one cause: T3's data and the full disk are one, Kinbot's database and its log are one", async () => {
+test("Needs you gets one card for one cause: the engine's data and the full disk are one, Kinbot's database and its log are one", async () => {
   const { watch, t3File, kinbotFile } = setup({
     rss: () => 2 * GiB,
     statfs: async () => ({ free: 1 * GiB, total: 100 * GiB }),
@@ -227,7 +227,7 @@ test("Needs you gets one card for one cause: T3's data and the full disk are one
   );
   const needs = healthNeeds({ checks: rows });
   assert.equal(needs.length, 3, "three causes, three cards");
-  assert.equal(needs[0].id, "disk", "the worst of T3's data and the disk, which share a key");
+  assert.equal(needs[0].id, "disk", "the worst of the engine's data and the disk, which share a key");
   assert.deepEqual(needs.map((row) => row.id).toSorted(), ["data-kinbot", "disk", "memory"]);
 });
 
@@ -279,7 +279,7 @@ const finished = (work: Promise<unknown>) =>
 
 // --- T3 OWNS ITS DATABASE: it is measured with stat and never opened ---------------------------------------------------
 
-test("T3's database is never opened: with a named pipe where it and its log should be, every path still finishes", async () => {
+test("the engine's database is never opened: with a named pipe where it and its log should be, every path still finishes", async () => {
   const { watch, t3File } = setup({ limits: { ...DEFAULT_LIMITS, wal: { warn: 1, problem: 20 * GiB } } });
   rmSync(t3File);
   // Opening a FIFO for reading blocks until someone writes: any open of T3's files by this code would hang here.
@@ -398,7 +398,7 @@ test("the cleanup copies the database first, then removes only activity-log rows
   opened.push(copy);
   assert.equal(count(copy, "audit_log"), 7);
   assert.equal(result.backup.file, path.join(dir, backups[0]));
-  // T3's data is not Kinbot's to delete: byte for byte as it was.
+  // the engine's data is not Kinbot's to delete: byte for byte as it was.
   assert.deepEqual(readFileSync(t3File), t3Before);
 });
 

@@ -33,7 +33,11 @@ export function ThemeExport({ theme, onClose }: { theme: KinbotTheme; onClose: (
   }, [copied, onClose]);
 
   return (
-    <Modal onClose={onClose} title={t("themeExport.title", { name: theme.name })} className="w-[min(480px,96vw)]">
+    <Modal
+      onClose={onClose}
+      title={t("themeExport.title", { name: theme.name })}
+      className="w-[min(480px,calc(var(--screen-w)*0.96))]"
+    >
       <div className="kin-export">
         {copied ? (
           <div role="status" className="kin-export-copied kin-swap">

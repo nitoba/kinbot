@@ -12,7 +12,8 @@ import path from "node:path";
 
 export const REFRESH_DELAYS_MS = [200, 1_500, 5_000, 15_000];
 
-type Watch = (dir: string, listener: () => void) => Pick<FSWatcher, "close">;
+type Watcher = Pick<FSWatcher, "close"> & { on?: (event: "error", listener: (error: Error) => void) => unknown };
+type Watch = (dir: string, listener: () => void) => Watcher;
 const defaultWatch: Watch = (dir, listener) => fsWatch(dir, { persistent: false }, () => listener());
 
 export function watchWorktreeRoots({
@@ -33,7 +34,14 @@ export function watchWorktreeRoots({
   watch?: Watch;
   log?: (line: string) => void;
 }) {
-  const watchers = new Map<string, Pick<FSWatcher, "close">>();
+  const watchers = new Map<string, Watcher>();
+  const told = new Set<string>();
+  /** Logged once for each folder: it is tried again at every look (`rescanMs`). */
+  const failed = (dir: string, error: Error) => {
+    if (told.has(dir)) return;
+    told.add(dir);
+    log(`worktrees: couldn't watch ${dir}: ${error.message}`);
+  };
   let timers: ReturnType<typeof setTimeout>[] = [];
   let closed = false;
 
@@ -76,10 +84,16 @@ export function watchWorktreeRoots({
   const ensure = (dir: string) => {
     if (watchers.has(dir)) return false;
     try {
-      watchers.set(dir, watch(dir, changed));
+      const watcher = watch(dir, changed);
+      watchers.set(dir, watcher);
+      watcher.on?.("error", (error) => {
+        watcher.close();
+        if (watchers.get(dir) === watcher) watchers.delete(dir);
+        failed(dir, error);
+      });
       return true;
     } catch (error) {
-      log(`worktrees: couldn't watch ${dir}: ${(error as Error).message}`);
+      failed(dir, error as Error);
       return false;
     }
   };

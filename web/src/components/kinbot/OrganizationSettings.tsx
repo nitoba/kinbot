@@ -12,7 +12,7 @@ import {
   PlugIcon,
   TrashIcon,
 } from "../../icons";
-import { t } from "../../lib/i18n";
+import { dots, t } from "../../lib/i18n";
 import {
   firstOrganization,
   keepOrganization,
@@ -205,67 +205,79 @@ function OrganizationPage() {
         <Section title={t("org.data.title")} hint={t("org.data.lead")}>
           <div className="org-rows">
             <div className="org-row">
-              <Tile size={36}>
-                <KeyRoundIcon size={17} />
-              </Tile>
-              <span className="org-row-copy">
-                <strong>{t("org.ai.title")}</strong>
-                <span>
-                  {account.state === "none"
-                    ? t("org.ai.noneBody")
-                    : account.state === "same"
-                      ? t("org.ai.sameBody")
-                      : account.names.join(" · ")}
+              <span className="org-row-main">
+                <Tile size={36}>
+                  <KeyRoundIcon size={17} />
+                </Tile>
+                <span className="org-row-copy">
+                  <strong>{t("org.ai.title")}</strong>
+                  <span>
+                    {account.state === "none"
+                      ? t("org.ai.noneBody")
+                      : account.state === "same"
+                        ? t("org.ai.sameBody")
+                        : dots(account.names)}
+                  </span>
                 </span>
               </span>
-              <Chip tone={account.state === "connected" ? "ok" : "warn"} dot>
-                {account.state === "connected"
-                  ? t("org.ai.connected")
-                  : account.state === "same"
-                    ? t("org.ai.same", { first: first?.name ?? "" })
-                    : t("org.ai.notConnected")}
-              </Chip>
-              <Pill variant="soft" onClick={() => (chooses ? setChoosing("account") : openSettings("models"))}>
-                {account.state === "none" ? t("org.ai.connect") : t("org.ai.change")}
-              </Pill>
-            </div>
-            <div className="org-row">
-              <Tile size={36}>
-                <LockIcon size={17} />
-              </Tile>
-              <span className="org-row-copy">
-                <strong>{t("words.vault")}</strong>
-                <span>{t("org.vault.body", { count: vault?.length ?? 0 })}</span>
-              </span>
-              <Pill variant="soft" onClick={() => openSettings("vault")}>
-                {t("org.vault.open")}
-              </Pill>
-            </div>
-            <div className="org-row">
-              <Tile size={36}>
-                <PlugIcon size={17} />
-              </Tile>
-              <span className="org-row-copy">
-                <strong>{t("org.apps.title")}</strong>
-                {connections && (
-                  <span>
-                    {connections.mcp.kind === "shared" && connections.executor.kind === "shared"
-                      ? t("org.apps.shared", { first: first?.name ?? "" })
-                      : `${connections.executor.configured ? t("org.apps.executorOn") : t("org.apps.executorOff")} · ${t(
-                          "org.apps.servers",
-                          { count: connections.mcp.ids.length },
-                        )}`}
-                  </span>
-                )}
-              </span>
-              {chooses && (
-                <Pill variant="ghost" onClick={() => setChoosing("apps")}>
-                  {t("org.apps.choose")}
+              <span className="org-row-end">
+                <Chip tone={account.state === "connected" ? "ok" : "warn"} dot>
+                  {account.state === "connected"
+                    ? t("org.ai.connected")
+                    : account.state === "same"
+                      ? t("org.ai.same", { first: first?.name ?? "" })
+                      : t("org.ai.notConnected")}
+                </Chip>
+                <Pill variant="soft" onClick={() => (chooses ? setChoosing("account") : openSettings("models"))}>
+                  {account.state === "none" ? t("org.ai.connect") : t("org.ai.change")}
                 </Pill>
-              )}
-              <Pill variant="soft" onClick={() => openSettings("connectors")}>
-                {t("org.apps.manage")}
-              </Pill>
+              </span>
+            </div>
+            <div className="org-row">
+              <span className="org-row-main">
+                <Tile size={36}>
+                  <LockIcon size={17} />
+                </Tile>
+                <span className="org-row-copy">
+                  <strong>{t("words.vault")}</strong>
+                  <span>{t("org.vault.body", { count: vault?.length ?? 0 })}</span>
+                </span>
+              </span>
+              <span className="org-row-end">
+                <Pill variant="soft" onClick={() => openSettings("vault")}>
+                  {t("org.vault.open")}
+                </Pill>
+              </span>
+            </div>
+            <div className="org-row">
+              <span className="org-row-main">
+                <Tile size={36}>
+                  <PlugIcon size={17} />
+                </Tile>
+                <span className="org-row-copy">
+                  <strong>{t("org.apps.title")}</strong>
+                  {connections && (
+                    <span>
+                      {connections.mcp.kind === "shared" && connections.executor.kind === "shared"
+                        ? t("org.apps.shared", { first: first?.name ?? "" })
+                        : dots([
+                            connections.executor.configured ? t("org.apps.executorOn") : t("org.apps.executorOff"),
+                            t("org.apps.servers", { count: connections.mcp.ids.length }),
+                          ])}
+                    </span>
+                  )}
+                </span>
+              </span>
+              <span className="org-row-end">
+                {chooses && (
+                  <Pill variant="ghost" onClick={() => setChoosing("apps")}>
+                    {t("org.apps.choose")}
+                  </Pill>
+                )}
+                <Pill variant="soft" onClick={() => openSettings("connectors")}>
+                  {t("org.apps.manage")}
+                </Pill>
+              </span>
             </div>
           </div>
         </Section>
@@ -299,22 +311,26 @@ function OrganizationPage() {
         <Section title={t("org.delete.title")}>
           <div className="org-rows">
             <div className="org-row">
-              <Tile size={36}>
-                <TrashIcon size={17} />
-              </Tile>
-              <span className="org-row-copy">
-                <strong>{t("org.delete.row")}</strong>
-                <span>
-                  {org.personal
-                    ? t("org.delete.first", { first: org.name })
-                    : empty
-                      ? t("org.delete.empty")
-                      : t("org.delete.blocked", { bots: counts.bots, rooms: counts.rooms })}
+              <span className="org-row-main">
+                <Tile size={36}>
+                  <TrashIcon size={17} />
+                </Tile>
+                <span className="org-row-copy">
+                  <strong>{t("org.delete.row")}</strong>
+                  <span>
+                    {org.personal
+                      ? t("org.delete.first", { first: org.name })
+                      : empty
+                        ? t("org.delete.empty")
+                        : t("org.delete.blocked", { bots: counts.bots, rooms: counts.rooms })}
+                  </span>
                 </span>
               </span>
-              <Pill variant="danger" disabled={!deletable} onClick={() => setConfirming(true)}>
-                {t("org.delete.title")}
-              </Pill>
+              <span className="org-row-end">
+                <Pill variant="danger" disabled={!deletable} onClick={() => setConfirming(true)}>
+                  {t("org.delete.title")}
+                </Pill>
+              </span>
             </div>
           </div>
         </Section>
@@ -338,7 +354,7 @@ function ConfirmDelete({ id, name, onClose }: { id: string; name: string; onClos
       onClose={onClose}
       bare
       label={t("org.delete.confirmTitle", { name })}
-      className="w-[min(94vw,470px)]"
+      className="w-[min(calc(var(--screen-w)*0.94),470px)]"
       initialFocus={field}
     >
       <form

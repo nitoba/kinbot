@@ -1,6 +1,6 @@
 .quote-selection-sheet {
   width: min(640px, 100%);
-  height: min(80dvh, 680px);
+  height: min(calc(var(--screen-h) * 0.8), 680px);
   overflow: hidden;
 }
 .quote-selection-instruction {

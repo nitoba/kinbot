@@ -92,7 +92,7 @@ test("a stream that never showed a picture gives up after three tries and says w
     checks({ network: true, t3: true }).map((check) => [check.label, check.ok]),
     [
       ["your connection", true],
-      ["T3 Code", true],
+      ["Kinbot's engine", true],
       ["the browser", false],
     ],
   );
@@ -112,10 +112,13 @@ test("the close codes of T3 and the gateway: the tab closed, refused, the host n
     command: "sudo npx t3 browser setup",
   });
   const unavailable = run(
-    message({ type: "unavailable", message: "T3 Code isn’t open on this computer." }),
+    message({ type: "unavailable", message: "Kinbot's engine isn’t running on this computer." }),
     closed(1011),
   );
-  assert.deepEqual([unavailable.link, unavailable.reason], ["unavailable", "T3 Code isn’t open on this computer."]);
+  assert.deepEqual(
+    [unavailable.link, unavailable.reason],
+    ["unavailable", "Kinbot's engine isn’t running on this computer."],
+  );
 });
 
 test("a file picker, a select menu and a download are kept until the page withdraws them", () => {

@@ -1452,7 +1452,7 @@ test("a notice about Kinbot itself skips a device that has the app in focus", as
   await store.subscribe(subscription);
   const notice = {
     title: "Kinbot",
-    body: "Lost the connection to T3.",
+    body: "Lost the connection to Kinbot's engine.",
     tag: "kinbot:t3-link",
     url: "/",
     unlessWatching: true as const,
@@ -1523,7 +1523,7 @@ test("T3 gone for a while is one notice, its return is one more, and a blip is n
   assert.equal(boot.length, 0, "T3 slow to start after a reboot is not a lost link");
   early.stop();
 
-  // A real outage: T3 answered, then went away past the grace period, then came back.
+  // A real outage: Kinbot's engine answered, then went away past the grace period, then came back.
   up = true;
   let drop: (error: Error) => void = () => {};
   const outage: any[] = [];
@@ -1562,7 +1562,7 @@ test("T3 gone for a while is one notice, its return is one more, and a blip is n
     [outage[0].title, outage[0].tag, outage[0].kind, outage[0].unlessWatching],
     ["Kinbot", "kinbot:t3-link", "failed", true],
   );
-  assert.match(outage[0].body, /Lost the connection to T3/u);
+  assert.match(outage[0].body, /Lost the connection to Kinbot's engine/u);
   up = true;
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(outage.length, 1, "connected but T3 has not spoken yet");
@@ -1570,7 +1570,7 @@ test("T3 gone for a while is one notice, its return is one more, and a blip is n
   await until(() => outage.length > 1);
   assert.equal(outage.length, 2);
   assert.deepEqual([outage[1].tag, outage[1].kind], ["kinbot:t3-link", "finished"]);
-  assert.match(outage[1].body, /Connected to T3 again/u);
+  assert.match(outage[1].body, /Connected to Kinbot's engine again/u);
   real.stop();
 });
 

@@ -1,6 +1,6 @@
 // "Always allow" and "Never allow" on the card, in the Always menu and in Settings (issue #62), and the requests that go stale or
 // dead-end (issue #63): old requests with Dismiss, the expiry warning, "waiting on another bot", and a card that always has buttons.
-// Driven as a person does it: the Needs you page mounted in happy-dom, T3 answered by the test and the gateway's own routes over real
+// Driven as a person does it: the Needs you page mounted in happy-dom, Kinbot's engine answered by the test and the gateway's own routes over real
 // HTTP. No assertion compares a DOM element itself (a failing one once used 12 GB); they read text, attributes and counts.
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -169,7 +169,7 @@ const gateway = http.createServer((req, res) => {
     decisions: decisionLog,
     ...common,
     apply: async () => {
-      if (applyFails) throw new Error("T3 didn't answer the mode change.");
+      if (applyFails) throw new Error("Kinbot's engine didn't answer the mode change.");
     },
   });
   void dismissed
@@ -476,7 +476,7 @@ test("a Never rule the gateway couldn't make active is shown as saved but not ac
   await settle();
   assert.match(
     document.querySelector('[role="alert"]')!.textContent!,
-    /Saved, but not active yet: T3 didn't answer the mode change\./,
+    /Saved, but not active yet: Kinbot's engine didn't answer the mode change\./,
   );
   assert.equal(
     document.querySelectorAll('[data-bot="atlas"] [data-rule]').length,
@@ -596,7 +596,7 @@ test("a request past its deadline says it expired", async () => {
   await open("ls");
   assert.match(
     pane().querySelector('[data-expiry="expired"]')!.textContent!,
-    /Expired\. T3 may not take an answer now/,
+    /Expired\. Kinbot's engine may not take an answer now/,
   );
 });
 
@@ -656,7 +656,7 @@ test("only a helper's question T3 says is the bot's to answer waits on another b
   assert.equal(mod.workFacts({ ...asks("user_input", { userOnly: false }), archivedAt: ago(1) }).waitsOnBot, false);
 });
 
-test("a helper's question with no userOnly in T3's shell stays in Needs you", () => {
+test("a helper's question with no userNot here's shell stays in Needs you", () => {
   const sub = { relationshipToParent: "subagent", parentThreadId: "p", rootThreadId: "p" };
   const shellOf = (extra: object) => ({
     pendingRuntimeRequest: { id: "r", kind: "user_input", blocking: true, ...extra },

@@ -247,7 +247,7 @@ test(
     assert.deepEqual(preview.bots.map((bot: { slug: string }) => bot.slug).toSorted(), ["alpha", "dev"]);
     assert.equal(preview.vault.items, 1);
     assert.equal(preview.sharedMemory, true);
-    assert.equal(typeof preview.routines, "number", "its T3 Code answered");
+    assert.equal(typeof preview.routines, "number", "its Kinbot's engine answered");
     assert.equal(preview.routines, 4, "the routines of its bots, read from its T3 Code");
     assert.deepEqual(preview.blockers, []);
     assert.equal((await http(personalUrl + "/api/organizations")).body.organizations.length, 1);

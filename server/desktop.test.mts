@@ -23,7 +23,7 @@ test("a remote desktop needs a plain http(s) address", () => {
   assert.throws(() => desktopPatch("https://desk.example"), { status: 400 });
 });
 
-test("Bots use T3's browser until a remote desktop is set, then the desktop and the user's note", () => {
+test("Bots use Kinbot's browser until a remote desktop is set, then the desktop and the user's note", () => {
   assert.match(render(), /Use the T3 browser tools \(`preview_open`/);
   const text = render({
     userName: "Sam",

@@ -1,4 +1,4 @@
-// The expanded sidebar's footer (Guide · Sidebar): you, "T3 connected" with its dot, What's new's icon once read and the settings gear. The
+// The expanded sidebar's footer (Guide · Sidebar): you, "Connected" with its dot, What's new's icon once read and the settings gear. The
 // account menu is Kinbot's own (Sidebar.tsx's AccountMenu), and the rail keeps Kinbot's AccountRow: your initial.
 import { useState, type ReactNode } from "react";
 import { clsx } from "clsx";
@@ -10,10 +10,11 @@ import { InstallApp } from "./InstallApp";
 import { WhatsNewBadge, WhatsNewIconButton } from "./WhatsNewBadge";
 import { t } from "../../lib/i18n";
 
+/** `text` is read whole beside the two buttons; `whole` says whose engine, under the pointer. */
 const CONNECTION = {
-  open: { text: "sidebar.t3.open", dot: "bg-success" },
-  connecting: { text: "sidebar.t3.connecting", dot: "bg-attention" },
-  closed: { text: "sidebar.t3.closed", dot: "bg-danger" },
+  open: { text: "sidebar.engine.open", whole: "sidebar.t3.open", dot: "bg-success" },
+  connecting: { text: "sidebar.engine.connecting", whole: "sidebar.t3.connecting", dot: "bg-attention" },
+  closed: { text: "sidebar.engine.closed", whole: "sidebar.t3.closed", dot: "bg-danger" },
 } as const;
 
 export function SidebarFooter({ update }: { update?: ReactNode }) {
@@ -44,7 +45,10 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
           <span className="kin-you">{name[0]?.toUpperCase()}</span>
           <span className="min-w-0">
             <span className="block truncate text-[13px] leading-4 font-semibold">{name}</span>
-            <span className="flex items-center gap-1.5 text-[11.5px] leading-4 text-text-subtle">
+            <span
+              title={t(status.whole)}
+              className="flex items-center gap-1.5 text-[11.5px] leading-4 text-text-subtle"
+            >
               <span
                 key={connection}
                 className={clsx("kin-count kin-conn-dot size-1.5 shrink-0 rounded-full", status.dot)}

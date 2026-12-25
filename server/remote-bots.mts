@@ -418,7 +418,7 @@ export async function adoptRemoteProject<T = RemoteAdoption>({
 
   const { projects, threads } = await machineShell(pool, environmentId, LIST_TIMEOUT_MS);
   const project = projects.filter(liveProject).find((candidate) => candidate.id === projectId);
-  if (!project) throw failure("That T3 project isn't on that machine.", 404);
+  if (!project) throw failure("That project isn't on that machine.", 404);
 
   if (threadId) {
     let thread: ShellThread | undefined = threads?.find((candidate) => candidate.id === threadId);

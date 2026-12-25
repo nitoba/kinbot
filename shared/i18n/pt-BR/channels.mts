@@ -16,11 +16,12 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.voiceNoFfmpeg":
     "O Kinbot precisa do ffmpeg neste computador para ler áudios. Instale-o e mande o áudio de novo.",
   "channels.voiceUnreadable": "não deu para ler a gravação.",
-  "channels.voice.busy": "o T3 Code está ocupado com outra gravação. Mande de novo daqui a pouco.",
-  "channels.voice.noModel": "o T3 Code não tem um modelo de fala pronto. Escolha um no Kinbot, em Configurações › Voz.",
+  "channels.voice.busy": "o motor do Kinbot está ocupado com outra gravação. Mande de novo daqui a pouco.",
+  "channels.voice.noModel":
+    "o motor do Kinbot não tem um modelo de fala pronto. Escolha um no Kinbot, em Configurações › Voz.",
   "channels.voice.oldT3": "este T3 Code ainda não escreve fala. Atualize-o e tente de novo.",
-  "channels.voice.http": "o T3 Code respondeu {status}.",
-  "channels.voice.noText": "o T3 Code não devolveu o texto.",
+  "channels.voice.http": "o motor do Kinbot respondeu {status}.",
+  "channels.voice.noText": "o motor do Kinbot não devolveu o texto.",
   "channels.fileTooBig": "“{name}” é grande demais para passar (no máximo 20 MB). Mande pelo Kinbot.",
   "channels.fileFailed": "O app de mensagens não entregou “{name}”, então ele não foi. Mande pelo Kinbot.",
   "channels.voiceEmpty": "Não ouvi nenhuma palavra nesse áudio.",
@@ -28,7 +29,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.paused": "{line} Sua mensagem ficou guardada.",
   "channels.late": "Você mandou isto às {at}, com o Kinbot desligado. **{bot}** recebeu agora.",
   "channels.held":
-    "O Kinbot não alcança o T3 Code agora. Sua mensagem está guardada e vai para **{bot}** assim que ele voltar.",
+    "O Kinbot não alcança o motor dele agora. Sua mensagem está guardada e vai para **{bot}** assim que ele voltar.",
   "channels.gaveUp":
     "Sua mensagem não chegou a **{bot}** por um dia, então o Kinbot parou de tentar. Mande de novo quando o Kinbot voltar.",
   "channels.planWaitUntil":
@@ -52,7 +53,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.declined": "Agora não. **{bot}** foi avisado.",
   "channels.buttonUsed": "Já respondido",
   "channels.answerGone": "Esse pedido foi respondido ou mudou nesse meio-tempo.",
-  "channels.answerFailed": "A resposta não chegou ao T3 Code.",
+  "channels.answerFailed": "A resposta não chegou ao motor do Kinbot.",
   "channels.openLink": "Abra no Kinbot (o link funciona uma vez): {link}",
   "channels.quiet.title":
     "{count, plural, one {# coisa esperou por você no horário de silêncio} other {# coisas esperaram por você no horário de silêncio}}",

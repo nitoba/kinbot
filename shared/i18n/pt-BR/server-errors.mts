@@ -240,4 +240,7 @@ export const PT_SERVER_ERRORS: Record<keyof typeof EN_SERVER_ERRORS, string> = {
   "srv.err.memoryContainsHiddenCharacters": "A memória tem caracteres de controle ou de direção do texto.",
   "srv.err.memoryContainsAPossibleSecret": "A memória parece ter uma senha ou chave. Guarde isso no Cofre.",
   "srv.err.memoryContainsAPossibleOverride": "A memória parece ter uma ordem para ignorar as instruções.",
+  "srv.err.aFolderIsWhereOneOf": "Há uma pasta no lugar de um arquivo do Kinbot. Tire-a de lá e tente de novo.",
+  "srv.err.aLinkThatLeadsBackTo":
+    "Há um link que volta para ele mesmo no lugar de um arquivo do Kinbot. Tire-o de lá e tente de novo.",
 };

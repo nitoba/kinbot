@@ -42,8 +42,25 @@
 
 .rsv-at {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(max-content, 1fr));
   gap: 8px;
+}
+/* Four in a line only where each fits its words: else two and two. The card's rows have a padding of their own. */
+.rsv-card {
+  container: rsv-card / inline-size;
+}
+.rsv-body {
+  container: rsv-body / inline-size;
+}
+@container rsv-card (max-width: 352px) {
+  .rsv-at {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container rsv-body (max-width: 336px) {
+  .rsv-at {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .rsv-at > button {
   min-height: 38px;
@@ -263,7 +280,7 @@
     width: 100%;
   }
   /* The plan's reserve sits under its words: beside them it leaves no room for either. */
-  .rsv-card > .kf-row[data-reserve-plan] {
+  .rsv-card > .kf-row:is([data-reserve-plan], [data-setting="usage.reserveBots"]) {
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -274,7 +291,25 @@
   }
   .rsv-sheet .rsv-foot > button {
     width: 100%;
+    height: auto;
     min-height: 48px;
+    padding-block: 10px;
+    line-height: 20px;
+    text-wrap: balance;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .rsv-card > .kf-row[data-setting="usage.reserveBots"] button {
+    width: 100%;
+    min-height: 44px;
+  }
+  /* A model's long name is read whole here: there is no pointer to rest on it. */
+  .rsv-model {
+    padding-block: 10px;
+  }
+  .rsv-model > span {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 }
 @media (max-width: 767px) {
@@ -368,10 +403,55 @@
   justify-content: space-between;
   gap: 12px;
 }
-.rsv-room-list strong {
-  font-weight: 600;
-}
 .rsv-room-list span {
   color: var(--fg-muted);
   text-align: right;
+}
+@media (max-width: 767px) {
+  /* It never takes the conversation's place, and each bot has the whole line. */
+  .rsv-room {
+    max-height: 46dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .rsv-room-list > li {
+    flex-direction: column;
+    gap: 1px;
+  }
+  .rsv-room-list > li > span {
+    text-align: left;
+  }
+}
+.rsv-room-list strong {
+  font-weight: 600;
+}
+
+/* The phone's header: what the bot is doing is read whole. Where both don't fit, its name goes (its face and the chat's title are
+ * right there), and before that the context's meter, which Details has too. */
+.kin-phone-head .kin-crumb {
+  container: phone-crumb / inline-size;
+}
+@container phone-crumb (max-width: 112px) {
+  .kin-phone-bot:has(+ .kin-conv-status),
+  .kin-phone-dot {
+    display: none;
+  }
+  .kin-phone-head .kin-conv-status {
+    max-width: 100%;
+  }
+}
+@media (max-width: 330px) {
+  .kin-phone-head .kin-ctx-chip {
+    display: none;
+  }
+}
+@media (max-width: 363px) {
+  :root[data-zoom="110"] .kin-phone-head .kin-ctx-chip {
+    display: none;
+  }
+}
+@media (max-width: 412px) {
+  :root[data-zoom="125"] .kin-phone-head .kin-ctx-chip {
+    display: none;
+  }
 }

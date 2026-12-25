@@ -97,6 +97,14 @@ export function isAllowedSyncPath(rel: string): boolean {
   return false;
 }
 
+const BOT_FILE = /^([^/]+)\/\.bot\/bot\.json$/u;
+const MEMORY_OF = /^([^/]+)\/memory\/MEMORY\.md$/u;
+/** The files in the order they go, with the new bots' own (`bot.json`, which makes them bots) after everything they come with. */
+const botsLast = (files: readonly SyncFileEntry[], isNew: (rel: string) => boolean) => {
+  const last = files.filter(({ path: rel }) => BOT_FILE.test(rel) && isNew(rel));
+  return [...files.filter((file) => !last.includes(file)), ...last];
+};
+
 /** Whose instructions or memory a path is; null for anything else of a bot's, which is synced all the same. */
 export function memoryPathOf(rel: string): string | null {
   return /^([^/]+)\/(?:AGENTS\.md|memory\/.+)$/u.exec(rel)?.[1] ?? null;
@@ -528,18 +536,32 @@ export function createNodeSync({
     );
 
     // Pull files where remote wins. The first instructions before the bot itself: once it is there, this computer writes some of its own.
-    for (const remote of [...firstHere, ...remoteList]) {
+    // A bot that isn't here yet comes after its files: seen without its memory, what it remembers would then come as lines nobody knows.
+    const isNewHere = (rel: string) => !existsSync(resolveSyncTarget(botsRoot, vaultFile, rel));
+    /** The bots whose memory didn't come through: a new one waits for the next sync with it. */
+    const without = new Set<string>();
+    const waits = (rel: string, isNew: (rel: string) => boolean) => {
+      const slug = BOT_FILE.exec(rel)?.[1];
+      return slug !== undefined && without.has(slug) && isNew(rel);
+    };
+    const missed = (rel: string) => {
+      const slug = MEMORY_OF.exec(rel)?.[1];
+      if (slug) without.add(slug);
+    };
+    for (const remote of [...firstHere, ...botsLast(remoteList, isNewHere)]) {
       const first = firstHere.includes(remote);
-      if (!isAllowedSyncPath(remote.path)) continue;
+      if (!isAllowedSyncPath(remote.path) || waits(remote.path, isNewHere)) continue;
       if (!first && !incomingWins(localMap.get(remote.path), remote)) continue;
       const res = await fetcher(`${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}`, {
         redirect: "error",
         signal: AbortSignal.timeout(20_000),
         headers,
       });
-      if (!res.ok) continue;
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (createHash("sha256").update(bytes).digest("hex") !== remote.sha256) continue;
+      const bytes = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+      if (!bytes || createHash("sha256").update(bytes).digest("hex") !== remote.sha256) {
+        missed(remote.path);
+        continue;
+      }
       const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch, { first });
       if (wrote) {
         pulled++;
@@ -548,11 +570,17 @@ export function createNodeSync({
     }
 
     // Push files where local wins.
-    for (const local of [...firstThere, ...localList]) {
+    without.clear();
+    const isNewThere = (rel: string) => !remoteMap.has(rel);
+    for (const local of [...firstThere, ...botsLast(localList, isNewThere)]) {
+      if (waits(local.path, isNewThere)) continue;
       const remote = remoteMap.get(local.path);
       if (remote && !incomingWins(remote, local)) continue;
       const data = await readSyncFile(local.path);
-      if (!data || data.sha256 !== local.sha256) continue;
+      if (!data || data.sha256 !== local.sha256) {
+        missed(local.path);
+        continue;
+      }
       const res = await fetcher(`${peer.url}/api/cluster/file`, {
         method: "PUT",
         redirect: "error",
@@ -567,6 +595,7 @@ export function createNodeSync({
         }),
       });
       if (res.ok) pushed++;
+      else missed(local.path);
     }
 
     peer.lastSyncedAt = new Date(now()).toISOString();

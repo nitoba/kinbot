@@ -725,9 +725,26 @@ test(
     assert.equal(preview.instructions, "Personal prefix\n\n\nBe helpful\n");
     assert.deepEqual(preview.skills, [".agents/skills/demo"]);
     assert.equal((await app.request("/api/bots")).body.bots.length, before);
-    const result = await post("/api/bots/import?name=alpha", bytes);
+    // Somebody looks at the bots' memory all along, as Kinbot itself does: the new one has its memory from the first look on.
+    let importing = true;
+    let looks = 0;
+    const looking = (async () => {
+      while (importing) {
+        const { status } = await app.request("/api/bots/alpha-2/memory/review");
+        if (status === 200) looks += 1;
+      }
+    })();
+    const result = await post("/api/bots/import?name=alpha", bytes).finally(() => (importing = false));
+    await looking;
     assert.equal(result.status, 200, await result.clone().text());
     const created = (await result.json()) as any;
+    assert.equal(created.bot.slug, "alpha-2");
+    assert.ok(looks > 0, "it was looked at before the import was over");
+    const { entries } = (await app.request("/api/bots/alpha-2/memory/review")).body;
+    assert.deepEqual(
+      entries.map((entry: { text: string; status: string }) => [entry.text, entry.status]),
+      [["remember tea", "active"]],
+    );
     assert.equal(created.bot.name, "alpha 2");
     assert.notEqual(created.bot.slug, "alpha");
     assert.equal((await fetch(`${app.url}${created.bot.avatarImage}`)).status, 200);

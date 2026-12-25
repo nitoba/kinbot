@@ -105,8 +105,10 @@ test("Undo is pressed once, and the card says what the gateway said", async () =
   answer = () => ({ body: { line: { ...one, undo: { state: "done", at: one.at, by: "Bruno", mine: true } } } });
   await card([one]);
   const undo = button("Undo")!;
-  undo.click();
-  undo.click();
+  await env.act(() => {
+    undo.click();
+    undo.click();
+  });
   await env.flush();
   assert.deepEqual(
     asked.filter(({ url }) => url.endsWith("/undo")),

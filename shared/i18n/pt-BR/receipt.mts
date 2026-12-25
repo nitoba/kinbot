@@ -5,7 +5,7 @@ export const PT_RECEIPT: Record<keyof typeof EN_RECEIPT, string> = {
   "receipt.title": "O que eu fiz nos seus apps",
   "receipt.titleRoom": "O que {bot} fez nos apps",
   "receipt.count":
-    "{programs, plural, =0 {{actions, plural, one {# ação} other {# ações}}} one {{actions, plural, =0 {1 programa} one {# ação e 1 programa} other {# ações e 1 programa}}} other {{actions, plural, =0 {# programas} other {{actions, plural, one {# ação} other {# ações}} e {programs} programas}}}}, sem pedir antes",
+    "{programs, plural, =0 {{actions, plural, one {# ação} other {# ações}}} one {{actions, plural, =0 {1 programa} one {# ação e 1 programa} other {# ações e 1 programa}}} other {{actions, plural, =0 {{programs} programas} other {{actions, plural, one {# ação} other {# ações}} e {programs} programas}}}}, sem pedir antes",
   "receipt.all": "Ver todas ({count})",
   "receipt.fewer": "Ver menos",
   "receipt.until": "Dá para desfazer até {when}. O recibo continua aqui depois.",

@@ -3,7 +3,7 @@ export const EN_RECEIPT = {
   "receipt.title": "What I did in your apps",
   "receipt.titleRoom": "What {bot} did in the apps",
   "receipt.count":
-    "{programs, plural, =0 {{actions, plural, one {# action} other {# actions}}} one {{actions, plural, =0 {1 program} one {# action and 1 program} other {# actions and 1 program}}} other {{actions, plural, =0 {# programs} other {{actions, plural, one {# action} other {# actions}} and {programs} programs}}}}, without asking first",
+    "{programs, plural, =0 {{actions, plural, one {# action} other {# actions}}} one {{actions, plural, =0 {1 program} one {# action and 1 program} other {# actions and 1 program}}} other {{actions, plural, =0 {{programs} programs} other {{actions, plural, one {# action} other {# actions}} and {programs} programs}}}}, without asking first",
   "receipt.all": "See all ({count})",
   "receipt.fewer": "See fewer",
   "receipt.until": "You can undo until {when}. The receipt stays here after that.",

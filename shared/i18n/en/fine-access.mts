@@ -266,6 +266,7 @@ export const EN_FINE_ACCESS = {
   "orgLog.tool.reset": "{actor} put every bot back at the safe defaults",
   "orgLog.tool.alwaysRemoved": "{actor} removed the “always” of {tool} ({app}) for {bot}",
   "vaultAsk.loadFailed": "Couldn't read which logins ask.",
+  "orgLog.tool.undone": "{actor} undid {tool} ({app}), done by {bot}",
   "orgLog.tool.approved": "{actor} approved {tool} ({app}) for {bot}",
   "orgLog.tool.always": "{actor} allowed {tool} ({app}) for {bot} from now on, within limits",
   "orgLog.tool.denied": "{actor} refused {tool} ({app}) for {bot}",

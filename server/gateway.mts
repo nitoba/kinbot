@@ -4907,6 +4907,9 @@ const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 // ("Acesso fino") What each bot may do in each app, the calls that wait for a person, and who may answer them.
 const fineAccess = createFineAccess({
   accessChanged: (slug) => appsChanged(slug),
+  executorRequest: (slug, init) => executorProxy.request(slug, init),
+  executorGeneration: (slug) => executorProxy.generation(slug),
+  executorNever: async (slug) => Boolean(neverSendsFile(await approvalRules.get(slug))),
   keysDir,
   dataDir: appDir,
   baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise

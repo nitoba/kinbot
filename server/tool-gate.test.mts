@@ -12,7 +12,8 @@ import { alwaysSpec, changes, covers, parseAmount, roundUp, toolSubject } from "
 import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
-import { createToolGate, parseToolPath } from "./tool-gate.mts";
+import { createToolGate } from "./tool-gate.mts";
+import { parseToolPath } from "./tool-path.mts";
 import {
   classifyTool,
   loosens,

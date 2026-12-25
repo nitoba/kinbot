@@ -15,6 +15,7 @@ import {
   endOfProgram,
   endOfServerCall,
   endsOfCalls,
+  masked,
   object,
   programTool,
   readsOnly,
@@ -26,6 +27,8 @@ import {
   type MailCard,
   type SeenCall,
 } from "./receipt-calls.mts";
+import type { Before } from "./receipt-ways.mts";
+import type { ReceiptUndoer } from "./receipt-undo.mts";
 import { RECEIPT_LIMITS, type ReceiptStore, type StoredLine } from "./receipt-store.mts";
 import { withTimeout } from "./timeout.mts";
 import { callKey } from "./tool-gate.mts";
@@ -54,6 +57,8 @@ export type ReceiptDeps = {
   facts: (slug: string, app: string, tool: string) => Promise<CallFacts>;
   /** The conversations a call may come from (call-origin.mts); none when it can't be told. */
   origin: (slug: string, threadId?: string | null) => Promise<CallPlace[]>;
+  /** Kinbot's own way back (receipt-undo.mts). */
+  undo?: Pick<ReceiptUndoer, "before" | "after" | "warm" | "knows">;
   mailCard?: (slug: string, call: SeenCall) => ReturnType<MailCard>;
   mask?: (text: string) => string;
   now?: () => number;
@@ -122,6 +127,7 @@ export function createReceipts({
   store,
   facts,
   origin,
+  undo,
   mailCard,
   mask = (text) => text,
   now = Date.now,
@@ -129,14 +135,8 @@ export function createReceipts({
 }: ReceiptDeps) {
   const failed = (what: string) => (error: unknown) =>
     void log(`[receipts] ${what}: ${error instanceof Error ? error.message : String(error)}`);
-  const masked = <T,>(value: T): T => {
-    if (typeof value === "string") return mask(value) as T;
-    if (Array.isArray(value)) return value.map(masked) as T;
-    if (!object(value)) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, masked(one)])) as T;
-  };
   const what = async (slug: string, call: SeenCall, answer?: unknown): Promise<ReceiptWhat> =>
-    masked(await whatOf(call, answer, mailCard && ((one) => mailCard(slug, one))));
+    masked(await whatOf(call, answer, mailCard && ((one) => mailCard(slug, one))), mask);
 
   const draft = (call: SeenCall): StoredLine => ({
     id: store.newId(),
@@ -172,7 +172,8 @@ export function createReceipts({
     slug: string,
     { line, call }: Pick<Draft, "line" | "call">,
     end: CallEnd,
-    tools?: string[] | null,
+    tools: string[] | null | undefined,
+    before: Before | null,
   ) {
     const change = (edit: (now: StoredLine) => StoredLine | null) => store.change(slug, line.id, edit);
     if (end.state === "not-run") return void (await change(() => null));
@@ -190,6 +191,8 @@ export function createReceipts({
     if (line.requestId !== undefined && !(object(end.value) && end.value.summary)) return;
     const said = await what(slug, call, end.value);
     await change((found) => ({ ...found, what: said }));
+    // One that was paused lost the values it was asked with: there is nothing to go back by.
+    if (line.requestId === undefined) await undo?.after(slug, line, call, end.value, before);
   }
 
   /** The app's name, what the app says of the tool, and where it was asked from: none of it is waited for by the call. */
@@ -281,6 +284,7 @@ export function createReceipts({
     for (const message of [parsed].flat()) {
       if (!object(message) || message.method !== "tools/call") continue;
       const found = await drafts(slug, server, message.params, approved);
+      if (undo && server === null && found.some(({ call }) => call && undo.knows(call))) undo.warm(slug);
       if (!found.length) continue;
       const key = JSON.stringify(message.id ?? null);
       open.set(key, [...(open.get(key) ?? []), ...found]);
@@ -299,7 +303,14 @@ export function createReceipts({
       ),
       ...resumed.map(({ line }) => store.change(slug, line.id, (found) => ({ ...found, outcome: "sent" }))),
     ]);
-    await withTimeout(adding, SAVE_MS, "the disk is slow").catch(failed(`${slug}'s line isn't on the disk yet`));
+    // The bot's call waits for these two and nothing else; each has its limit.
+    const [before] = await Promise.all([
+      undo?.before(
+        slug,
+        written.flatMap(({ call }) => call ?? []),
+      ),
+      withTimeout(adding, SAVE_MS, "the disk is slow").catch(failed(`${slug}'s line isn't on the disk yet`)),
+    ]);
 
     let cancelled = false;
     let status = 200;
@@ -328,7 +339,7 @@ export function createReceipts({
     const finish = (one: Draft, end: CallEnd, tools?: string[] | null) =>
       void (async () => {
         if ((await filled.get(one)) === false) return;
-        await settle(slug, one, end, tools);
+        await settle(slug, one, end, tools, (one.call && before?.get(one.call)) ?? null);
       })().catch(failed(`${slug}'s answer`));
 
     const reader = answers((message) => {

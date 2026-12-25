@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ReceiptOutcome, ReceiptWay, ReceiptWhat } from "../shared/receipt.mts";
 import type { CallPlace } from "./call-approvals.mts";
+import type { Back, UndoEnd } from "./receipt-ways.mts";
 import { openNoLink, replaceFile } from "./safe-write.mts";
 
 export type StoredLine = {
@@ -23,6 +24,10 @@ export type StoredLine = {
   /** Which of the calls paused together this is, and how many they are: their answer comes for all. */
   part?: { index: number; of: number };
   way: ReceiptWay;
+  /** What Kinbot keeps to undo it; gone a day after it can't be any more. Never sent to a page. */
+  back?: Back;
+  undo?: ({ state: "doing" } | UndoEnd) & { at: string; by: { id: string | null; name: string } };
+  asked?: { at: string; by: { id: string | null; name: string } };
   /** The conversations it may come from; null while that is being asked, none when it couldn't be told. */
   from: CallPlace[] | null;
 };
@@ -54,7 +59,13 @@ function parseLine(value: unknown): StoredLine | null {
   const line = value as unknown as StoredLine;
   const from = Array.isArray(value.from) ? line.from : [];
   // Kinbot stopped with the call on its way: its answer went nowhere.
-  return { ...line, from, outcome: line.outcome === "sent" ? "unanswered" : line.outcome };
+  return {
+    ...line,
+    from,
+    outcome: line.outcome === "sent" ? "unanswered" : line.outcome,
+    // Nor is it known whether an undo it stopped in the middle of was done.
+    ...(line.undo?.state === "doing" ? { undo: { ...line.undo, state: "unknown" } } : {}),
+  };
 }
 
 export function createReceiptStore({
@@ -131,6 +142,7 @@ export function createReceiptStore({
     const text = () => JSON.stringify({ version: 1, ...kept });
     const old = now() - RECEIPT_LIMITS.days * DAY;
     kept.lines = kept.lines.filter((line) => Date.parse(line.at) > old);
+    for (const line of kept.lines) if (Date.parse(line.at) < now() - 2 * DAY) delete line.back;
     let programs = 0;
     for (const line of kept.lines.toReversed())
       if (line.what.kind === "program" && line.what.code && ++programs > RECEIPT_LIMITS.programs)

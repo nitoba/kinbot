@@ -385,6 +385,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/, inTab("executor.manage")],
   [/^\/api\/executor\/connections\/([^/]+)$/, inTab("executor.manage")],
   [/^\/api\/call-approvals\/([0-9a-f-]{36})$/u, mine],
+  [/^\/api\/receipts\/(rcp_[0-9a-f]{24})\/(undo|asked)$/u, mine], // the handler takes only who may approve that there
   [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, unscoped("bot.manage")],
   ["/api/tool-access/reset", unscoped("app.manage")],
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],

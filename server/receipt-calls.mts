@@ -3,7 +3,7 @@
 import { plainText } from "../shared/plain-text.mts";
 import { classifyTool, type ToolClass, type ToolFacts } from "../shared/tool-access.mts";
 import type { ReceiptWay, ReceiptWhat, ReceiptWhen } from "../shared/receipt.mts";
-import { parseToolPath } from "./tool-gate.mts";
+import { parseToolPath } from "./tool-path.mts";
 
 export type Json = Record<string, unknown>;
 export const object = (value: unknown): value is Json =>
@@ -17,6 +17,14 @@ export const words = (value: unknown, max: number): string => {
     .trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 };
+
+/** A value with every secret in its words taken out. */
+export function masked<T>(value: T, mask: (text: string) => string): T {
+  if (typeof value === "string") return mask(value) as T;
+  if (Array.isArray(value)) return value.map((one) => masked(one, mask)) as T;
+  if (!object(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, masked(one, mask)])) as T;
+}
 
 // ---------- the call ----------
 

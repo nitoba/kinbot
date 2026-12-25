@@ -37,3 +37,23 @@ O limite escolhido é **1 segundo**, só nessas mudanças. Passou disso, falhou,
 ## O que fica guardado
 
 Um arquivo por bot em `receipts/`, na pasta das chaves, fora do alcance dos bots: até 1.000 linhas, 30 dias e 4 MB. Fica o que o cartão mostra, em texto puro e com os segredos conhecidos mascarados, nunca os argumentos da chamada nem o corpo de um e-mail. O que saiu por falta de espaço ou não pôde ser lido é dito ao dono.
+
+## Desfazer
+
+O caminho de volta é uma tabela curta (`server/receipt-ways.mts`). Fora dela não há "Desfazer": o bot pode ser pedido para tentar, ou não tem volta (enviado, pago, publicado).
+
+| O bot | O Kinbot faz | Não vale quando |
+| --- | --- | --- |
+| criou um evento | apaga o evento | tem convidados |
+| apagou um evento | volta o evento para `confirmed` | tem convidados, se repete, é de outra pessoa ou o Google não o devolve mais |
+| mudou um evento | põe de volta só os campos que mudaram (título, lugar, início, fim, cor, ocupado, visível) | tem convidados, se repete, ou mudou outro campo: a descrição, por exemplo, teria de ser guardada, e o cartão não a mostra |
+| mexeu em marcadores do Gmail | devolve a cada e-mail os marcadores que ele perdeu e tira os que ganhou | são mais de 100 e-mails |
+
+- **Os valores são fixos.** Ficam na linha do recibo quando a mudança é feita. A página manda só o número da linha.
+- **Olha antes e olha depois.** Se já voltou, não faz nada. Se alguém mudou o evento, diz quando e não mexe; "Desfazer assim mesmo" vale só para a versão que a pessoa viu. Depois de mandar, o que conta é o que está no app, não a resposta do pedido.
+- **Uma vez só.** Um toque de cada vez por linha: duas pessoas ou duas páginas recebem o mesmo resultado, com o nome de quem desfez.
+- **Escrito antes de feito.** Se o Kinbot parar no meio, a linha fica "Não sei se voltou" e nada é repetido sozinho.
+- **24 horas** no relógio do servidor. Depois o recibo fica, com "Pedir para desfazer".
+- **O nível do bot vale.** Se a ferramenta da volta está em Não, o Kinbot não desfaz. Se está em Pedir aprovação, o toque da pessoa é a aprovação.
+- **Quem vê e quem toca.** O dono do servidor, tudo. Uma pessoa vê só o que foi feito com certeza numa sala que ela lê, sem valores; vê os valores e desfaz quem poderia aprovar ali. Ninguém além do dono vê o que veio de uma conversa dele ou de uma conversa a sós.
+- **Pedir para desfazer** é uma mensagem da pessoa ao bot, com a hora, o app e a ferramenta. O título de um evento ou o assunto de um e-mail não vão nela: seriam palavras de um estranho faladas em nome da pessoa.

@@ -31,7 +31,13 @@ const room = (id: string): CallPlace => ({ threadId: `t-${id}`, rooms: [id], pri
 const inAll = (from: readonly CallPlace[], list: string[]) =>
   from.length > 0 && from.every((one) => !one.privateChat && one.rooms.some((id) => list.includes(id)));
 const looking = (rooms: string[], approves: string[]): Onlooker => {
-  return { owner: false, sees: (_, from) => inAll(from, rooms), may: (_, from) => inAll(from, approves) };
+  return {
+    owner: false,
+    id: "ana",
+    name: "Ana",
+    sees: (_, from) => inAll(from, rooms),
+    may: (_, from) => inAll(from, approves),
+  };
 };
 
 const ran =
@@ -50,7 +56,7 @@ const ran =
 
 test("a change a bot made by itself is one line, with what the app answered", async (t) => {
   const { call, lines } = await setup(t);
-  await call(INSERT, { accountId: "acc", input: insert });
+  await call(INSERT, { accountId: "acc", input: { ...insert, body: { ...EVENT, description: "PRIVATE" } } });
   const [line] = await lines(([one]) => one?.outcome === "done" && one.what.kind === "event");
   assert.equal(line!.app.name, "App agenda");
   assert.equal(line!.toolTitle, "Create event");
@@ -61,7 +67,7 @@ test("a change a bot made by itself is one line, with what the app answered", as
     start: { at: "2026-01-08T14:00:00-03:00", allDay: false },
   });
   assert.deepEqual(line!.from, [PLACE]);
-  assert.ok(!JSON.stringify(line).includes('"acc"'), "the call's arguments aren't kept");
+  assert.ok(!JSON.stringify(line).includes("PRIVATE"), "what the card doesn't show isn't kept");
 });
 
 test("what only reads leaves nothing; a tool that sounds like it but says it writes does", async (t) => {
@@ -170,7 +176,7 @@ test("a program is a program; only when Executor itself lists nothing but reads 
 
 test("what Executor paused isn't done until it is answered; a no leaves nothing", async (t) => {
   const { call, tool, executor, lines } = await setup(t);
-  const owner: Onlooker = { owner: true, sees: () => true, may: () => true };
+  const owner: Onlooker = { owner: true, id: null, name: "Bruno", sees: () => true, may: () => true };
   const shown = (line: StoredLine) => lineView({ slug: "atlas", name: "Atlas" }, line, owner);
   executor.state.on = () => paused("apr_1");
   await call(INSERT, insert);
@@ -318,7 +324,11 @@ test("a person sees only what was surely done in a room they read, without its v
     let said: any;
     const routes = createReceiptRoutes({
       store,
-      onlooker: () => who,
+      undo: { press: async () => ({ refused: "cant" }) },
+      onlooker: async () => who,
+      readBody: async () => ({}),
+      requireJson: () => {},
+      checkOrigin: () => true,
       botName: async () => "Atlas",
       send: (_res, status, body) => void (said = { status, body }),
     });
@@ -337,10 +347,10 @@ test("a person sees only what was surely done in a room they read, without its v
   const approver = await ask(looking(["sales"], ["sales"]), "room=sales");
   assert.equal(approver.lines[0].what.title, "Terapia");
   assert.equal(approver.lines[0].mayUndo, true);
-  const owner = await ask({ owner: true, sees: () => true, may: () => true }, day);
+  const owner = await ask({ owner: true, id: null, name: "Bruno", sees: () => true, may: () => true }, day);
   assert.equal(owner.lines.length, 6);
   // One that may be of two conversations is in neither's, only in the bot's day.
-  const chat = await ask({ owner: true, sees: () => true, may: () => true }, "thread=chat-1");
+  const chat = await ask({ owner: true, id: null, name: "Bruno", sees: () => true, may: () => true }, "thread=chat-1");
   assert.deepEqual(
     chat.lines.map((one: any) => one.id),
     ["own"],

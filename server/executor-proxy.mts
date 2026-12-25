@@ -468,6 +468,7 @@ export function createExecutorProxy({
       fallback,
       timeoutMs = HEADERS_TIMEOUT_MS,
       asBot = true,
+      gated = true,
     }: {
       method?: string;
       headers?: Record<string, string>;
@@ -476,6 +477,8 @@ export function createExecutorProxy({
       timeoutMs?: number;
       /** The bot asked for it (a file to send): what it does goes in its receipt. Not what Kinbot looks up by itself. */
       asBot?: boolean;
+      /** Not held by the bot's levels here: whoever asks has checked them, and a person pressed for what it changes (receipt-undo.mts). */
+      gated?: boolean;
     },
   ): Promise<{ response: Response; done: () => void }> {
     if (!allowed(slug)) throw refuse(403, "This bot doesn't have Executor.");
@@ -493,7 +496,8 @@ export function createExecutorProxy({
     let limited = false;
     let watch: ((chunk: string, ended: boolean) => void) | undefined;
     let yes: ReadonlySet<string> | undefined;
-    if (gate) {
+    if (!gated) limited = true;
+    else if (gate) {
       limited = await gate.limited(slug).catch(() => true);
       if (limited && body !== undefined) {
         const verdict = await gate.executor(slug, Buffer.from(body), controller.signal);

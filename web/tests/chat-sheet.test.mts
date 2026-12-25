@@ -754,6 +754,14 @@ test("a tap on the menu in its first moments is the lifting finger's: it picks n
   assert.ok(document.querySelector("[data-bot-modal]"), "a tap after the moment counts");
 });
 
+const pressU = async (target: Element, init: object = {}) => {
+  const event = new window.KeyboardEvent("keydown", { key: "u", bubbles: true, cancelable: true, ...init });
+  Object.defineProperty(event, "target", { value: target });
+  onUnreadKey(event);
+  await flush();
+  return event.defaultPrevented;
+};
+
 test("U marks as unread the row with the focus, else the chat on screen; in a field it is a letter", async () => {
   const at = "2026-01-01T10:00:00.000Z";
   const read = { latestRunCompletedAt: at, lastVisitedAt: "2026-01-02T10:00:00.000Z" };
@@ -763,22 +771,15 @@ test("U marks as unread the row with the focus, else the chat on screen; in a fi
     selectedThreadId: "vps",
     threads: { ...threads, vps: { ...threads.vps, ...read }, monitor: { ...threads.monitor, ...read } },
   } as never);
-  const row = document.createElement("div");
-  row.dataset.unreadChat = "monitor";
-  row.innerHTML = "<button></button>";
+  const focusedRow = document.createElement("div");
+  focusedRow.dataset.unreadChat = "monitor";
+  focusedRow.innerHTML = "<button></button>";
   const field = document.createElement("textarea");
   const editor = document.createElement("div");
   editor.setAttribute("contenteditable", "true");
-  document.body.append(row, field, editor);
+  document.body.append(focusedRow, field, editor);
   dispatched.length = 0;
-  const key = async (target: Element, init: object = {}) => {
-    const event = new window.KeyboardEvent("keydown", { key: "u", bubbles: true, cancelable: true, ...init });
-    Object.defineProperty(event, "target", { value: target });
-    onUnreadKey(event);
-    await flush();
-    return event.defaultPrevented;
-  };
-  for (const target of [field, editor]) assert.equal(await key(target), false);
+  for (const target of [field, editor]) assert.equal(await pressU(target), false);
   for (const init of [
     { ctrlKey: true },
     { metaKey: true },
@@ -787,15 +788,15 @@ test("U marks as unread the row with the focus, else the chat on screen; in a fi
     { repeat: true },
     { key: "i" },
   ])
-    assert.equal(await key(document.body, init), false);
+    assert.equal(await pressU(document.body, init), false);
   const dialog = document.createElement("div");
   dialog.setAttribute("aria-modal", "true");
   document.body.append(dialog);
-  assert.equal(await key(document.body), false, "a dialog is over the chat");
+  assert.equal(await pressU(document.body), false, "a dialog is over the chat");
   dialog.remove();
   assert.deepEqual(dispatched, []);
-  assert.equal(await key(row.firstElementChild!), true);
-  assert.equal(await key(document.body), true);
+  assert.equal(await pressU(focusedRow.firstElementChild!), true);
+  assert.equal(await pressU(document.body), true);
   assert.deepEqual(
     dispatched.map(({ type, threadId }) => [type, threadId]),
     [
@@ -803,5 +804,5 @@ test("U marks as unread the row with the focus, else the chat on screen; in a fi
       ["thread.mark-unread", "vps"],
     ],
   );
-  for (const element of [row, field, editor]) element.remove();
+  for (const element of [focusedRow, field, editor]) element.remove();
 });

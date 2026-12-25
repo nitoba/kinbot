@@ -64,6 +64,10 @@ export type HealthCheck = {
   message: string;
   /** The technical part (a path, a version, a number), under "Details". */
   detail?: string;
+  /** A folder the row is about, on a line of its own: its name may be anybody's words. */
+  place?: string;
+  /** Files and what each one says, apart from the row's own sentences for the same reason. */
+  files?: { file: string; says: string[] }[];
   /** The steps of a `guide` action, or the way out when no button can do it. */
   guide?: string[];
   action?: HealthAction;

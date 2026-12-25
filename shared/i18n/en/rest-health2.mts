@@ -108,20 +108,28 @@ export const EN_REST_HEALTH2 = {
   "repos.source": "The repositories in your bots' folders",
   "repos.title": "Programs in a repository of {name}'s",
   "repos.message":
-    "{count, plural, one {A file} other {# files}} in {folder} would start a program as you if you or another program of yours uses git there. The bot can write in this folder.",
+    "{count, plural, one {A file here} other {# files here}} could start a program as you if you or another program of yours uses git in this folder. The bot can write in it.",
   "repos.messageProject":
-    "{count, plural, one {A file} other {# files}} in {folder} would start a program as you when git is used there. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
+    "{count, plural, one {A file here} other {# files here}} could start a program as you when git is used in this folder. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
   "repos.show": "See",
-  "repos.leads": "leads to {to}, outside this folder",
+  "repos.leads": "leads to {to}, outside the bot's folder",
   "repos.leadsWithin": "leads to {to}",
-  "repos.tooBig": "too big to look at, so it can't be accepted",
+  "repos.unfollowed": "leads to {to}, which can't be followed from here",
+  "repos.tooBig": "too big to look at",
+  "repos.tooMany": "leads to more than {count} files",
+  "repos.tooMuch": "has more than fits here",
   "repos.more": "and {count} more",
-  "repos.moreFiles": "{count, plural, one {And one more file} other {And # more files}}, shown after you accept these.",
+  "repos.hidden": "(hidden, it may be a password)",
+  "repos.moreFiles": "{count, plural, one {One more file is} other {# more files are}} shown after you accept these.",
+  "repos.moreRows":
+    "{count, plural, one {One more repository} other {# more repositories}} in this folder could start a program too.",
+  "repos.moreRowsHow": "They are shown one by one as you accept the others.",
   "repos.unread": "can't be read, so nobody can say what it runs",
   "repos.hook": "a hook: git starts it by itself",
   "repos.how":
     "If you don't recognize it, don't use git in that folder. Ask {name} what it is, or delete the file or that line.",
   "repos.acceptWhen": "If it is yours, or one you expected, accept it. You are asked again if it changes.",
+  "repos.cantAccept": "What isn't shown whole here can't be accepted: open the file and look at it.",
   "repos.accept": "Accept",
   "repos.confirm":
     "{product} stops warning about these files as they are now. It changes nothing in them, and warns again if one changes.",
@@ -134,9 +142,9 @@ export const EN_REST_HEALTH2 = {
   "repos.partial": "Not everything in your bots' folders was looked at",
   "repos.partialText":
     "The search for repositories that run programs couldn't look at some places, so there may be more than is shown here.",
-  "repos.missedUnread": "{where}: this folder can't be read",
-  "repos.missedBig": "{where}: too many files to look at them all",
-  "repos.missedTime": "{where}: there wasn't time yet",
+  "repos.missedUnread": "can't be read",
+  "repos.missedBig": "has too much in it to look at all of it",
+  "repos.missedTime": "there wasn't time yet",
   "repos.partialHow":
     "Check again in a moment. If a place stays here, don't use git in it before you know what is there. A bot's folder normally has none that can't be read.",
   "hd.leftClear": "Stop and delete",

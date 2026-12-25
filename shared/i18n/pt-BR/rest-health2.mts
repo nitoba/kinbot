@@ -115,21 +115,29 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.source": "Os repositórios nas pastas dos bots",
   "repos.title": "Programas em um repositório de {name}",
   "repos.message":
-    "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você se você ou outro programa seu usar o git ali. O bot pode escrever nessa pasta.",
+    "{count, plural, one {Um arquivo aqui poderia} other {# arquivos aqui poderiam}} iniciar um programa como você se você ou outro programa seu usar o git nesta pasta. O bot pode escrever nela.",
   "repos.messageProject":
-    "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você quando o git é usado ali. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve nesse projeto.",
+    "{count, plural, one {Um arquivo aqui poderia} other {# arquivos aqui poderiam}} iniciar um programa como você quando o git é usado nesta pasta. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve neste projeto.",
   "repos.show": "Ver",
-  "repos.leads": "leva a {to}, fora desta pasta",
+  "repos.leads": "leva a {to}, fora da pasta do bot",
   "repos.leadsWithin": "leva a {to}",
-  "repos.tooBig": "grande demais para olhar, então não pode ser aceito",
+  "repos.unfollowed": "leva a {to}, que não dá para seguir daqui",
+  "repos.tooBig": "grande demais para olhar",
+  "repos.tooMany": "leva a mais de {count} arquivos",
+  "repos.tooMuch": "tem mais do que cabe aqui",
   "repos.more": "e mais {count}",
+  "repos.hidden": "(escondido, pode ser uma senha)",
   "repos.moreFiles":
-    "{count, plural, one {E mais um arquivo} other {E mais # arquivos}}, que {count, plural, one {aparece} other {aparecem}} depois que você aceitar estes.",
+    "{count, plural, one {Mais um arquivo aparece} other {Mais # arquivos aparecem}} depois que você aceitar estes.",
+  "repos.moreRows":
+    "{count, plural, one {Mais um repositório desta pasta também poderia} other {Mais # repositórios desta pasta também poderiam}} iniciar um programa.",
+  "repos.moreRowsHow": "Eles aparecem um a um conforme você aceita os outros.",
   "repos.unread": "não pode ser lido, então ninguém sabe dizer o que ele executa",
   "repos.hook": "um hook: o git o inicia sozinho",
   "repos.how":
     "Se você não reconhece, não use o git nessa pasta. Pergunte a {name} o que é, ou apague o arquivo ou essa linha.",
   "repos.acceptWhen": "Se é seu, ou se você já esperava, aceite. Se mudar, o aviso volta.",
+  "repos.cantAccept": "O que não aparece inteiro aqui não pode ser aceito: abra o arquivo e olhe.",
   "repos.accept": "Aceitar",
   "repos.confirm":
     "O {product} para de avisar sobre estes arquivos como estão agora. Nada muda neles, e o aviso volta se algum mudar.",
@@ -142,9 +150,9 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.partial": "Nem tudo nas pastas dos bots foi olhado",
   "repos.partialText":
     "A busca por repositórios que executam programas não conseguiu olhar alguns lugares, então pode haver mais do que aparece aqui.",
-  "repos.missedUnread": "{where}: esta pasta não pode ser lida",
-  "repos.missedBig": "{where}: arquivos demais para olhar todos",
-  "repos.missedTime": "{where}: ainda não deu tempo",
+  "repos.missedUnread": "não pode ser lida",
+  "repos.missedBig": "tem coisa demais para olhar tudo",
+  "repos.missedTime": "ainda não deu tempo",
   "repos.partialHow":
     "Verifique de novo daqui a pouco. Se um lugar continuar aqui, não use o git nele antes de saber o que há ali. A pasta de um bot normalmente não tem nenhum que não possa ser lido.",
   "hd.leftClear": "Parar e apagar",

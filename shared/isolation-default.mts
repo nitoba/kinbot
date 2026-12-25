@@ -181,7 +181,7 @@ export const GAPS: readonly Gap[] = [
     title: "A repository a bot makes in its folder runs as you on Linux",
     status: "closed",
     issues: [],
-    note: "Done in #279, as the owner chose: the settings and hooks of the bot's own repository are locked, its clones have a folder of their own (repos/), and Health says which repository would run something until it is accepted. Git you, your editor or T3 Code run in a folder a bot writes still obeys what is there: that is a warning, not a wall.",
+    note: "Done in #279, as the owner chose: the settings and hooks of the bot's own repository are locked, its clones have a folder of their own (repos/), and Health says which repository has a hook or a setting not known to be harmless, until it is accepted, and what it could not look at. Git you, your editor or T3 Code run in a folder a bot writes still obeys what is there: that is a warning, not a wall.",
   },
   {
     id: "home-project",

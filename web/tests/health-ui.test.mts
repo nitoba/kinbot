@@ -309,7 +309,9 @@ test("a row's second button is under its steps, asks first, and sends what the r
     title: "A repository in Vega's folder runs programs",
     state: "warn",
     message: "A file in /bots/vega/repos/tool would start a program as you.",
-    guide: ["/bots/vega/repos/tool/.git/hooks/pre-commit: a hook"],
+    place: "/bots/vega/repos/tool",
+    files: [{ file: ".git/config", says: ["a.b = c", "a.b = c"] }],
+    guide: ["Look at it.", "Look at it."],
     action: { id: "guide", label: "See" },
     also: { id: "accept-repo", label: "Accept", param: "repo-runs:1/abc", confirm: "Kinbot stops warning." },
   };
@@ -317,6 +319,11 @@ test("a row's second button is under its steps, asks first, and sends what the r
   await page();
   await env.act(async () => flush());
   await click(buttonNamed("See", row("repo-runs:1")!));
+  // What a bot may have written stands apart from the page's own sentence, and equal lines are each there.
+  const place = row("repo-runs:1")!.querySelector("[data-place]")!;
+  assert.deepEqual([text(place), place.getAttribute("dir")], ["/bots/vega/repos/tool", "ltr"]);
+  assert.equal(text(row("repo-runs:1")!).split("a.b = c").length, 3);
+  assert.equal(text(row("repo-runs:1")!).split("Look at it.").length, 3);
   await click(buttonNamed("Accept", row("repo-runs:1")!));
   assert.ok(!requests.some((r) => r.method === "POST"), "nothing is sent before the person agrees");
   await click(buttonNamed("Accept", q('[role="dialog"]')!));

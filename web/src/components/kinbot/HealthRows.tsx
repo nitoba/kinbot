@@ -234,16 +234,44 @@ export function RowNote({ id }: { id: string }) {
   );
 }
 
+/** The folder a row is about: somebody else's words, so apart from its sentence, and never read right to left. */
+export function Place({ check }: { check: HealthCheck }) {
+  if (!check.place) return null;
+  return (
+    <p
+      dir="ltr"
+      data-place=""
+      className="mt-1.5 font-mono text-[12px] leading-[18px] text-muted [overflow-wrap:anywhere] [unicode-bidi:isolate]"
+    >
+      {check.place}
+    </p>
+  );
+}
+
 /** The technical part and the steps of a guide, under the row. */
 export function Details({ check, open }: { check: HealthCheck; open: boolean }) {
-  if (!check.detail && !check.guide?.length) return null;
+  if (!check.detail && !check.guide?.length && !check.files?.length) return null;
   return (
     <Slot open={open} className="kin-health-more">
       <div className="kf-inset mt-2 flex flex-col gap-2 text-[12.5px] leading-[19px]">
+        {check.files && (
+          <ul dir="ltr" className="flex flex-col gap-2 font-mono text-[12px] leading-[18px] [unicode-bidi:isolate]">
+            {check.files.map(({ file, says }, index) => (
+              <li key={index} className="[overflow-wrap:anywhere]">
+                <span className="font-medium">{file}</span>
+                {says.map((said, line) => (
+                  <span key={line} className="block pl-3 text-muted">
+                    {said}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
         {check.guide && (
           <ol className="list-decimal pl-4 text-muted">
-            {check.guide.map((step) => (
-              <li key={step} className="py-0.5 [overflow-wrap:anywhere]">
+            {check.guide.map((step, index) => (
+              <li key={index} className="py-0.5 [overflow-wrap:anywhere]">
                 {step}
               </li>
             ))}
@@ -269,7 +297,7 @@ export function HealthRow({ check, main }: { check: HealthCheck; main?: boolean 
   const asking = useHealth((s) => !!s.checkingRows[check.id]);
   const [open, setOpen] = useState(false);
   const shown = asking ? "checking" : check.state;
-  const hasMore = !!check.detail || !!check.guide?.length;
+  const hasMore = !!check.detail || !!check.guide?.length || !!check.files?.length;
   const guideAction = check.action?.id === "guide";
   return (
     <div data-check={check.id} data-state={shown} className="kf-row kin-health-row">
@@ -278,6 +306,7 @@ export function HealthRow({ check, main }: { check: HealthCheck; main?: boolean 
         <div className="kf-row-copy">
           <div className="kf-row-title">{check.title}</div>
           <p className="kf-row-detail">{check.message}</p>
+          <Place check={check} />
           <Meter check={check} />
           <RowNote id={check.id} />
           {hasMore && (

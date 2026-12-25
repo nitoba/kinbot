@@ -10,7 +10,7 @@ import { ANA, browser } from "../server/account-testkit.mts";
 import { createFixture } from "./fixture.mts";
 
 const cli = fileURLToPath(new URL("../server/cli.mts", import.meta.url));
-type Row = { id: string; message: string; guide?: string[]; also?: { id: string; param: string } };
+type Row = { id: string; message: string; files?: { file: string }[]; also?: { id: string; param: string } };
 
 test(
   "a repository that runs something is said in Health until it is accepted, only while bots are isolated",
@@ -58,7 +58,7 @@ test(
       );
       const [runs, elsewhere] = (await rows()).toSorted((a, b) => a.id.localeCompare(b.id));
       assert.ok(
-        runs!.guide!.some((line) => line.startsWith(hook)),
+        runs!.files!.some(({ file }) => file === ".git/hooks/pre-commit"),
         JSON.stringify(runs),
       );
       assert.equal(elsewhere!.id, "repos-elsewhere");

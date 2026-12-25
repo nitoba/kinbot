@@ -1,23 +1,29 @@
 // What the bot or the person writes in a memory file while Kinbot is writing it: never lost, at worst there twice (#413).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
+  existsSync,
+  mkdirSync,
   openSync,
   promises as fs,
+  readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
+  statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { DEFAULT_MEMORY_SETTINGS } from "../shared/memory-review.mts";
 import type { Evidence } from "./memory-evidence.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
-import { readMemory, replaceMemory } from "./memory-write.mts";
+import { readMemory, replaceMemory, settleMemory } from "./memory-write.mts";
 import { readMemoryFiles, revisionOf, saveMemoryFile } from "./memory.mts";
+import { notOnWindows } from "./test-platform.mts";
 import { testDir } from "./testdirs.mts";
 
 const SETTINGS = { ...DEFAULT_MEMORY_SETTINGS };
@@ -153,29 +159,137 @@ test("what was changed in the file is joined, and what the gateway took out stay
   assert.equal(t.read(), now);
 });
 
-test("a gateway that stopped right after a write: the next one joins what the replaced file got", async () => {
+const START_LESS = "# Atlas memory\n\n";
+/** What the write just made left beside the file, as a process that is gone would have: the same, under its number. */
+const leftBy = (file: string, pid = 999_999_999) => {
+  const dir = path.dirname(file);
+  const names = readdirSync(dir).filter((name) => name.includes(`.${process.pid}.`));
+  assert.deepEqual(names.map((name) => /(\w+)\.tmp$/u.exec(name)![1]).toSorted(), ["known", "was"]);
+  for (const name of names)
+    writeFileSync(path.join(dir, name.replace(`.${process.pid}.`, `.${pid}.`)), readFileSync(path.join(dir, name)));
+  return path.join(dir, names.find((name) => name.endsWith(".was.tmp"))!.replace(`.${process.pid}.`, `.${pid}.`));
+};
+const beside = (file: string) => readdirSync(path.dirname(file)).filter((name) => name.endsWith(".tmp"));
+
+test("a gateway that stopped right after a write: the next one joins what came late, and nothing that was taken out", async () => {
   const t = await setup();
   const target = { file: t.file, root: t.botDir };
-  await replaceMemory(target, START, "# Atlas memory\n\n");
-  const dir = path.dirname(t.file);
-  const [aside] = readdirSync(dir).filter((name) => name.endsWith(".was.tmp"));
-  assert.ok(aside);
-  // The same names, as another process left them: one as it was read, and one somebody wrote in.
-  const as = (last: string) => path.join(dir, aside.replace(/[0-9a-f]{12}(?=\.was)/u, last));
-  writeFileSync(as("000000000001"), START);
-  writeFileSync(as("000000000002"), `${START}${LINE}\n`);
-  assert.equal(await readMemory(target), "# Atlas memory\n\n", "young ones may be another process's");
-  const { ctimeMs } = await fs.stat(as("000000000002"));
-  const clock = Date.now;
-  Date.now = () => ctimeMs + 60_000;
-  try {
-    const text = await readMemory(target);
-    assert.equal(times(text, LINE), 1);
-  } finally {
-    Date.now = clock;
-  }
-  assert.deepEqual(
-    readdirSync(dir).filter((name) => /00000000000\d\.was/u.test(name)),
-    [],
-  );
+  await replaceMemory(target, START, START_LESS);
+  const aside = leftBy(t.file);
+  assert.equal(await readMemory(target), START_LESS, "Prefers Postgres was taken out");
+  assert.ok(!existsSync(aside));
+  await settleMemory();
+  assert.deepEqual(beside(t.file), []);
+
+  await replaceMemory(target, START_LESS, `${START_LESS}- New\n`);
+  appendFileSync(leftBy(t.file), `${LINE}\n`);
+  const text = await readMemory(target);
+  assert.deepEqual([times(text, LINE), times(text, "- New"), times(text, "- Prefers Postgres")], [1, 1, 0]);
+  await settleMemory();
+  assert.deepEqual(beside(t.file), []);
+});
+
+test("one of a process that still runs is let be, and one whose list is gone brings nothing back", async () => {
+  const t = await setup();
+  const target = { file: t.file, root: t.botDir };
+  await replaceMemory(target, START, START_LESS);
+  const running = leftBy(t.file, process.ppid);
+  appendFileSync(running, `${LINE}\n`);
+  assert.equal(await readMemory(target), START_LESS);
+  assert.ok(existsSync(running));
+  const unlisted = leftBy(t.file);
+  rmSync(unlisted.replace(".was.", ".known."));
+  assert.equal(await readMemory(target), START_LESS);
+  assert.ok(!existsSync(unlisted));
+});
+
+test(
+  "a gateway that stops joins what is still to be looked at first",
+  notOnWindows("no file somebody has open is replaced"),
+  async () => {
+    const t = await setup();
+    const open = openSync(t.file, "a");
+    await replaceMemory({ file: t.file, root: t.botDir }, START, START_LESS);
+    writeSync(open, `${LINE}\n`);
+    closeSync(open);
+    await settleMemory();
+    assert.equal(t.read(), `${START_LESS}${LINE}\n`);
+    assert.deepEqual(beside(t.file), []);
+  },
+);
+
+test("what the last gateway left of the shared file is joined at the start, as nobody's yet", async () => {
+  const t = await setup();
+  const text = t.read(t.sharedFile);
+  await replaceMemory({ file: t.sharedFile }, text, text.replace("6", "7"));
+  appendFileSync(leftBy(t.sharedFile), `${LINE}\n`);
+  await settleMemory();
+  const judge = await createMemoryLedger({ dir: path.join(t.botDir, "..", "keys"), sharedFile: t.sharedFile });
+  await judge.judgeShared();
+  assert.equal(times(t.read(t.sharedFile), LINE), 1);
+  assert.equal(times(t.read(t.sharedFile), "- The office closes at 6"), 0);
+});
+
+test("a folder or a pipe a bot puts at such a name holds nothing up", { timeout: 10_000 }, async () => {
+  const t = await setup();
+  const name = (kind: string, n: number) =>
+    path.join(path.dirname(t.file), `.MEMORY.md.999999999.00000000-0000-0000-0000-00000000000${n}.${kind}.tmp`);
+  mkdirSync(name("was", 1));
+  mkdirSync(name("known", 2));
+  writeFileSync(name("was", 2), LINE);
+  writeFileSync(name("was", 4), LINE);
+  if (process.platform !== "win32") execFileSync("mkfifo", [name("was", 3), name("known", 4)]);
+  assert.equal(await readMemory({ file: t.file, root: t.botDir }), START);
+});
+
+/** The nth writes of the file `fails` says fail, until it is called. */
+function fullDisk(fails: (write: number) => boolean) {
+  const real = fs.writeFile;
+  let writes = 0;
+  fs.writeFile = (async (file: string, ...rest: [never]) => {
+    if (/^\.MEMORY\.md\.[0-9a-f-]{36}\.tmp$/u.test(path.basename(file)) && fails(++writes))
+      throw new Error("the disk is full");
+    return real(file, ...rest);
+  }) as typeof real;
+  return () => void (fs.writeFile = real);
+}
+
+for (const [how, fails] of [
+  ["for a moment", (write: number) => write === 2],
+  ["for good", (write: number) => write >= 2],
+] as const)
+  test(`the disk full ${how} as the bot's line is being joined: nothing of it goes, nor of what was to wait`, async () => {
+    const t = await setup();
+    appendFileSync(t.file, "- Read on a page\n");
+    const page = { outside: "web" as const, label: "x.test", url: "https://x.test", fileName: null };
+    const web: Evidence = { ...chat, outside: [page] };
+    let release: (() => void) | undefined;
+    const evidence = async () => {
+      appendFileSync(t.file, `${LINE}\n`);
+      release = fullDisk(fails);
+      return web;
+    };
+    try {
+      await assert.rejects(t.ledger.reconcile(t.bot, SETTINGS, evidence), /the disk is full/);
+    } finally {
+      release?.();
+    }
+    await settleMemory();
+    await t.ledger.reconcile(t.bot, SETTINGS, async () => web);
+    const { entries } = await t.ledger.snapshot(t.bot);
+    const waiting = entries.filter((entry) => entry.status === "pending").map((entry) => `- ${entry.text}`);
+    assert.deepEqual(waiting.toSorted(), ["- Read on a page", LINE]);
+  });
+
+test("the date given goes with the swap, and not on a file something was joined to", async () => {
+  const t = await setup();
+  const mtime = new Date(Date.UTC(2026, 10, 1));
+  const target = { file: t.file, root: t.botDir };
+  await replaceMemory(target, START, START_LESS, { mtime });
+  assert.equal(statSync(t.file).mtimeMs, mtime.getTime());
+  await replaceMemory(target, START_LESS, `${START_LESS}- New\n`, { mtime });
+  assert.equal(statSync(t.file).mtimeMs, mtime.getTime());
+  appendFileSync(t.file, `${LINE}\n`);
+  await replaceMemory(target, `${START_LESS}- New\n`, START, { mtime });
+  assert.ok(statSync(t.file).mtimeMs > mtime.getTime());
 });

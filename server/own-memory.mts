@@ -18,7 +18,6 @@ import type { LedgerBot, MemoryLedger } from "./memory-ledger.mts";
 import { ftsTerms } from "./memory-search.mts";
 import { indexable } from "./memory-sync.mts";
 import type { SavedNote } from "./memory-evidence.mts";
-import { joinedSince } from "./memory-write.mts";
 import { readSnapshot } from "./memory.mts";
 import { safeRoutineId, saveRoutineProgress } from "./routine-progress.mts";
 import {
@@ -116,8 +115,6 @@ const isState = (found: unknown): found is OwnState =>
   ["separating", "separate", "joining"].includes((found as OwnState).phase);
 const saved = (entries: MemoryEntry[]) =>
   entries.filter((entry) => entry.status === "active" && entry.scope !== "shared");
-/** The conversation that wrote a note nobody had read. */
-const UNSAID = "";
 const noteFile = (routineId: string) => `${safeRoutineId(routineId)}.md`;
 const hashed = (key: string) => createHash("sha256").update(key).digest("hex");
 
@@ -274,29 +271,11 @@ export function createOwnMemory({
     return next;
   }
 
-  /**
-   * Each note of the owner's part as each conversation knows it (the last text it read there, or wrote). A conversation writes it again from
-   * that one, which may be older than what another left there since.
-   */
-  const readNotes = new Map<string, Map<string, string>>();
-  const readersOf = (slug: string, name: string) => {
-    const key = `${slug}/${name}`;
-    if (!readNotes.has(key)) readNotes.set(key, new Map());
-    return readNotes.get(key)!;
-  };
+  /** The notes of the owner's part the bot has read, or written, as they are now: one it writes again takes the place of the one there. */
+  const readNotes = new Map<string, string>();
   const knownNotes = (slug: string): KnownNotes => ({
-    may: (name, had, next) => {
-      const texts = [...readersOf(slug, pageName(name)).values()];
-      // Any of them may be the one that wrote it: none may have missed something that isn't in it now.
-      return texts.includes(had) && texts.every((known) => !joinedSince(joinedSince(had, known), next));
-    },
-    wrote: (name, had, next) => {
-      const readers = readersOf(slug, pageName(name));
-      const knew = [...readers].filter(([, text]) => text === had).map(([reader]) => reader);
-      // Of two that knew the one before, it can't be told whose this is: both read it again before one may take its place.
-      if (had === null) readers.set(UNSAID, next);
-      else if (knew.length === 1) readers.set(knew[0]!, next);
-    },
+    has: (name, text) => readNotes.get(`${slug}/${pageName(name)}`) === hashed(text),
+    wrote: (name, text) => void readNotes.set(`${slug}/${pageName(name)}`, hashed(text)),
   });
 
   /** The notes that wait for T3's word, without this routine's. */
@@ -859,16 +838,16 @@ export function createOwnMemory({
     },
     /**
      * One page: `own/main.md`, `own/log.md`, `own/notes/<name>.md`, or another file the bot had written. A long one is given in parts
-     * (`own/log.md#2`); with none asked for, the first, or of the work log the last, which has the newest. `reader`: the conversation that asks.
+     * (`own/log.md#2`); with none asked for, the first, or of the work log the last, which has the newest.
      */
-    async page(slug: string, name: string, reader: string) {
+    async page(slug: string, name: string) {
       const [, file, asked] = /^(.*?)(?:#(\d+))?$/u.exec(name)!;
       let raw = "";
       const text = await this.whole(slug, file!, (found) => (raw = found));
       if (text === null) return null;
       const parts = partsOf(text);
-      // Read whole, the conversation may write it again whole.
-      if (parts.length === 1) readersOf(slug, file!.slice(OWN_PAGE.length)).set(reader, raw);
+      // Read whole, the bot may write it again whole.
+      if (parts.length === 1) knownNotes(slug).wrote(file!.slice(OWN_PAGE.length), raw);
       const part = asked ? Number(asked) : file === `${OWN_PAGE}log.md` ? parts.length : 1;
       if (!parts[part - 1] && asked) return null;
       return {

@@ -42,9 +42,9 @@ const inside = (root: string, file: string) => {
  * What a write may make. `makeRoot`: `root` itself too, when it is missing. Without it a missing `root` is an ENOENT: a bot's
  * folder is made only by what makes the bot, so a writer that read the roster before the bot was deleted (the provisioner, a
  * managed file, a memory save) can never make it again, as a folder with no bot and no organization (#306).
- * `aside`: the name the file that is replaced keeps (`keepReplaced`).
+ * `aside`: the name the file that is replaced keeps (`keepReplaced`). `mtime`: the new one's date.
  */
-export type WriteOptions = { makeRoot?: boolean; aside?: string };
+export type WriteOptions = { makeRoot?: boolean; aside?: string; mtime?: Date };
 
 const gone = (root: string, doing: string) =>
   Object.assign(new Error(`Refusing to ${doing} in ${root}: it is gone`), { status: 404, code: "ENOENT" });
@@ -137,6 +137,7 @@ export async function writeInside(
   try {
     // "wx" creates the file or fails: it never opens something already there, a link included.
     await fs.writeFile(temp, content, { flag: "wx", mode: mode ?? (existing ? existing.mode & 0o777 : 0o644) });
+    if (options?.mtime) await fs.utimes(temp, options.mtime, options.mtime);
     await renameReplacing(temp, target, options?.aside);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});
@@ -205,8 +206,8 @@ export async function replaceFile(
   file: string,
   content: string | Uint8Array,
   mode = 0o644,
-  /** `sync`: on the disk before it takes the name. `aside`: the name the file that is replaced keeps (`keepReplaced`). */
-  { sync = false, aside }: { sync?: boolean; aside?: string } = {},
+  /** `sync`: on the disk before it takes the name. `aside`: the name the file that is replaced keeps (`keepReplaced`). `mtime`: its date. */
+  { sync = false, aside, mtime }: { sync?: boolean; aside?: string; mtime?: Date } = {},
 ) {
   assertFoldersAbove(file);
   const temp = tempBeside(file);
@@ -218,6 +219,7 @@ export async function replaceFile(
     } finally {
       await handle.close();
     }
+    if (mtime) await fs.utimes(temp, mtime, mtime);
     await renameReplacing(temp, file, aside);
   } catch (error) {
     await fs.rm(temp, { force: true }).catch(() => {});

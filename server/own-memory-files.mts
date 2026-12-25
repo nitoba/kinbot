@@ -102,17 +102,11 @@ export async function filesIn(root: string, at = ""): Promise<string[]> {
   return found.toSorted();
 }
 
-/**
- * What the owner's conversations know of the owner's notes. `may`: whether `next` can take the place of `had`. `wrote`: it did, or nothing was
- * there (`had` null). Which conversation wrote it, nobody says.
- */
-export type KnownNotes = {
-  may: (name: string, had: string, next: string) => boolean;
-  wrote: (name: string, had: string | null, next: string) => void;
-};
+/** What the bot knows of the owner's notes: whether it has seen one as it is now, and that it has just written one. */
+export type KnownNotes = { has: (name: string, text: string) => boolean; wrote: (name: string, text: string) => void };
 /**
  * What came in before (a move that was cut short too) takes its place among the owner's files. A note written again whole takes the place of
- * the one there only if whoever wrote it knew that one; if not, what it wrote is added, or what it had no idea of would go.
+ * the one there only if the bot knew that one; if not, what it wrote is added, or what it had no idea of would go.
  */
 export async function settleIncoming(ownDir: string, known?: KnownNotes) {
   const incoming = path.join(ownDir, INCOMING);
@@ -122,12 +116,12 @@ export async function settleIncoming(ownDir: string, known?: KnownNotes) {
       const target = path.join(ownDir, "memory", name);
       const [had, next] = await Promise.all([readText(target), readText(path.join(from, name))]);
       if (had === null && !(await fs.lstat(target).catch(missing))) {
-        if (next !== null) known?.wrote(name, null, next);
+        if (next !== null) known?.wrote(name, next);
         await move(path.join(from, name), target);
       } else if (had !== null && next !== null) {
-        const again = rewrites(name, had, next) && known?.may(name, had, next) === true;
+        const again = known?.has(name, had) === true && rewrites(name, had, next);
         if (again && had !== next) await keepOlder(ownDir, name, had, batch);
-        if (again) known!.wrote(name, had, next);
+        if (again) known!.wrote(name, next);
         const both = again ? next : together(name, had, next);
         if (both !== had) await writeInside(ownDir, target, both, 0o600);
         // One who had it open when it was moved may still have been writing.

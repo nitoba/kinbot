@@ -21,7 +21,7 @@ export function withOwnMemory(inner: ExtraTools, own: () => OwnMemory): ExtraToo
       const mine = await own().conversation(slug, context.auth.conversation);
       if (!mine) return inner.call(name, args, context);
       if (name === "memory_read" && typeof args?.path === "string" && args.path.startsWith(OWN_PAGE)) {
-        const page = await own().page(slug, args.path, mine);
+        const page = await own().page(slug, args.path);
         return page
           ? json({ note: NOTE, scope: "bot", path: page.path, title: page.title, ...page.parts, content: page.body })
           : { content: [{ type: "text", text: "That page isn't in your memory. Search again." }], isError: true };

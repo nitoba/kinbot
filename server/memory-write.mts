@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { memoryFrom, memorySegments } from "./memory-doc.mts";
-import { folderInside, openNoLink, removeInside, replaceFile, writeInside } from "./safe-write.mts";
+import { folderInside, openNoLink, processAlive, removeInside, replaceFile, writeInside } from "./safe-write.mts";
 
 /** `root`: the bot's folder, where anything on the way to the file may be a link the bot made. `mode`: without it, the one it has. */
 export type MemoryTarget = { file: string; root?: string | null; mode?: number };
@@ -16,7 +16,7 @@ export type MemoryTarget = { file: string; root?: string | null; mode?: number }
 const LATE_MS = 1_000;
 /** The same, for one that mustn't stay (`soon`): the caller waits for it. */
 const SOON_MS = 100;
-/** An aside this old, that this process doesn't know, is from a gateway that stopped. */
+/** An aside this old, of another process, is from one that stopped, whoever has its number now. */
 const LEFT_MS = 10_000;
 
 const writers = new Map<string, Promise<void>>();
@@ -47,36 +47,45 @@ export const joinedSince = (text: string, written: string) => (text === written 
 const joined = (text: string, more: string) => `${text === "" || text.endsWith("\n") ? text : `${text}\n`}${more}\n`;
 const hashed = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+const missing = (error: NodeJS.ErrnoException) => {
+  if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code ?? "")) return null;
+  throw error;
+};
+/** A plain file's text; null for anything else there (a folder, a pipe, a link a bot put at the name). */
 const textOf = async (file: string): Promise<string | null> => {
-  const handle = await openNoLink(file).catch((error: NodeJS.ErrnoException) => {
-    if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code ?? "")) return null;
-    throw error;
-  });
+  if (!(await fs.lstat(file).catch(missing))?.isFile()) return null;
+  const handle = await openNoLink(file).catch(missing);
   return handle ? handle.readFile("utf8").finally(() => handle.close()) : null;
 };
 
-/** The asides of this process that wait for the later look: of which file, and what was already read of each. */
-const waiting = new Map<string, { file: string; known: ReadonlySet<string> }>();
-/** An aside says what the gateway had read of it, so one left by a gateway that stopped tells whether it holds anything else. */
-const asideOf = (file: string, read: string) =>
-  path.join(path.dirname(file), `.${path.basename(file)}.${hashed(read)}.${randomUUID()}.was.tmp`);
-const ASIDE = /^\.(.+)\.([0-9a-f]{16})\.[0-9a-f-]{36}\.was\.tmp$/u;
+/** The asides of this process, until the later look: `known`, the lines of each that the file has or that the gateway took out of it. */
+const waiting = new Map<string, { target: MemoryTarget; known: ReadonlySet<string> }>();
+const asideOf = (file: string) =>
+  path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.was.tmp`);
+const LEFT = /^\.(.+)\.(\d+)\.[0-9a-f-]{36}\.(?:was|known)\.tmp$/u;
+/** `known`, by hash, for the gateway that finds the aside after this one stopped. */
+const listOf = (aside: string) => aside.replace(/\.was\.tmp$/u, ".known.tmp");
 
+const write = async ({ file, root, mode }: MemoryTarget, text: string, kept: { aside?: string; mtime?: Date }) => {
+  if (root) return writeInside(root, file, text, mode, kept);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const existing = await fs.stat(file).catch(() => null);
+  await replaceFile(file, text, mode ?? (existing ? existing.mode & 0o777 : 0o644), kept);
+};
+async function keep(target: MemoryTarget, aside: string, known: ReadonlySet<string>) {
+  waiting.set(aside, { target, known });
+  await write({ file: listOf(aside), root: target.root, mode: 0o600 }, [...known].map(hashed).join("\n"), {});
+}
 const removeAside = async ({ root }: MemoryTarget, aside: string) => {
-  await (root ? removeInside(root, aside) : fs.rm(aside, { force: true })).catch(() => {});
+  // The list last: with none, an aside says nothing that can be told from what was taken out.
+  for (const file of [aside, listOf(aside)])
+    await (root ? removeInside(root, file) : fs.rm(file, { force: true })).catch(() => {});
   waiting.delete(aside);
 };
 
-async function write({ file, root, mode }: MemoryTarget, text: string, aside: string) {
-  if (root) return writeInside(root, file, text, mode, { aside });
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const existing = await fs.stat(file).catch(() => null);
-  await replaceFile(file, text, mode ?? (existing ? existing.mode & 0o777 : 0o644), { aside });
-}
-
-/** Joins to the file what an aside got after it was read, in the file's turn. */
-async function lookAgain(target: MemoryTarget, aside: string, known: ReadonlySet<string>, soon = false) {
-  const late = newIn((await textOf(aside)) ?? "", known);
+/** Joins to the file what an aside has that isn't known, in the file's turn. */
+async function lookAgain(target: MemoryTarget, aside: string, isKnown: (key: string) => boolean, soon = false) {
+  const late = memoryFrom((await textOf(aside)) ?? "", ({ key }) => !isKnown(key));
   if (late) {
     const now = (await textOf(target.file)) ?? "";
     const more = newIn(late, keysOf(now));
@@ -84,59 +93,58 @@ async function lookAgain(target: MemoryTarget, aside: string, known: ReadonlySet
   }
   await removeAside(target, aside);
 }
-
+const lookAt = async (aside: string, soon = false) => {
+  const one = waiting.get(aside);
+  if (one) await lookAgain(one.target, aside, (key) => one.known.has(key), soon);
+};
 /** The later look at what the writes until now left aside, already: none of it stays. In the file's turn. */
-export async function lookAtAll(target: MemoryTarget) {
-  for (const [aside, { file, known }] of waiting) if (file === target.file) await lookAgain(target, aside, known, true);
+export async function lookAtAll({ file }: MemoryTarget) {
+  for (const [aside, { target }] of waiting) if (target.file === file) await lookAt(aside, true);
+}
+/** The same for every file, as the gateway stops. */
+export async function settleMemory() {
+  const targets = new Map([...waiting.values()].map(({ target }) => [target.file, target]));
+  await Promise.allSettled([...targets.values()].map((target) => oneWriter(target.file, () => lookAtAll(target))));
 }
 
 /**
  * Writes `text`, made from `read`, over the file. What came in since `read` is added at its end, unless `text` has it. Gives what the file
  * holds. The caller has the file's turn (`oneWriter`). `soon`: what was in the file isn't for whoever reads the folder any more, so nothing
- * of it stays there after this.
+ * of it stays there after this. `mtime`: the file's date, if nothing came in.
  */
 export async function replaceMemory(
   target: MemoryTarget,
   read: string,
   text: string,
-  { soon = false }: { soon?: boolean } = {},
+  { soon = false, mtime }: { soon?: boolean; mtime?: Date } = {},
 ): Promise<string> {
+  /** What each file replaced here held: known only once the file has it all. A write that fails half way leaves it to the later look. */
+  const held: { aside: string; read: string; was: string }[] = [];
   for (;;) {
-    const aside = asideOf(target.file, read);
-    waiting.set(aside, { file: target.file, known: keysOf(read) });
-    let was: string | null;
+    const aside = asideOf(target.file);
     try {
-      await write(target, text, aside);
-      was = await textOf(aside);
+      await keep(target, aside, keysOf(read));
+      await write(target, text, { aside, ...(held.length || !mtime ? {} : { mtime }) });
     } catch (error) {
       await removeAside(target, aside);
       throw error;
     }
-    if (was === null) {
-      waiting.delete(aside);
-      if (soon) await lookAtAll(target);
-      return text;
-    }
-    if (soon) {
-      await new Promise((resolve) => setTimeout(resolve, SOON_MS));
-      was = (await textOf(aside)) ?? was;
-      await removeAside(target, aside);
-    } else {
-      const known = keysOf(read, was);
-      waiting.set(aside, { file: target.file, known });
-      setTimeout(
-        () => void oneWriter(target.file, () => lookAgain(target, aside, known)).catch(() => waiting.delete(aside)),
-        LATE_MS,
-      ).unref();
-    }
+    setTimeout(
+      () => void oneWriter(target.file, () => lookAt(aside)).catch(() => waiting.delete(aside)), // the next read looks again
+      LATE_MS,
+    ).unref();
+    if (soon) await new Promise((resolve) => setTimeout(resolve, SOON_MS));
+    const was = (await textOf(aside)) ?? "";
+    held.push({ aside, read, was });
     const more = was === read ? "" : newIn(was, keysOf(read, text));
-    if (!more) {
-      if (soon) await lookAtAll(target);
-      return text;
-    }
+    if (!more) break;
     read = text;
     text = joined(text, more);
   }
+  for (const { aside, ...texts } of held)
+    if (texts.was !== texts.read) await keep(target, aside, keysOf(texts.read, texts.was)).catch(() => {});
+  if (soon) await lookAtAll(target);
+  return text;
 }
 
 /**
@@ -148,14 +156,19 @@ export async function readMemory(target: MemoryTarget): Promise<string> {
   const names =
     root && !(await folderInside(root, dir).catch(() => false)) ? [] : await fs.readdir(dir).catch(() => []);
   for (const name of names) {
-    const found = ASIDE.exec(name);
-    const aside = path.join(dir, name);
-    if (found?.[1] !== path.basename(file) || waiting.has(aside)) continue;
-    const stats = await fs.lstat(aside).catch(() => null);
-    if (!stats || Date.now() - stats.ctimeMs < LEFT_MS) continue; // another process may be at it
-    const text = await textOf(aside);
-    if (text === null || hashed(text) === found[2]) await removeAside(target, aside);
-    else await lookAgain(target, aside, new Set());
+    const [, of, pid] = LEFT.exec(name) ?? [];
+    const aside = path.join(dir, name.replace(/\.known\.tmp$/u, ".was.tmp"));
+    if (of !== path.basename(file) || waiting.has(aside)) continue;
+    const stats = await fs.lstat(path.join(dir, name)).catch(() => null);
+    if (!stats?.isFile()) continue;
+    const running = Number(pid) !== process.pid && processAlive(Number(pid));
+    if (running && Date.now() - stats.ctimeMs < LEFT_MS) continue; // another process is at it
+    const list = await textOf(listOf(aside));
+    if (list === null) await removeAside(target, aside);
+    else {
+      const known = new Set(list.split("\n"));
+      await lookAgain(target, aside, (key) => known.has(hashed(key)));
+    }
   }
   return fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return "";

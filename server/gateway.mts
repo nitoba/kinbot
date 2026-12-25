@@ -537,6 +537,7 @@ import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
 import { createMemoryLedger } from "./memory-ledger.mts";
+import { settleMemory } from "./memory-write.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
 import { createMemorySide, createOwnMemoryWire, routinesFrom } from "./own-memory-wire.mts";
@@ -10097,8 +10098,12 @@ async function stopGateway() {
   awakeJournal.close();
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
+  // What came into a memory file as it was written is joined to it (memory-write.mts).
   // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.
-  await stopEach([() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop()], 3_000);
+  await stopEach(
+    [() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop(), settleMemory],
+    3_000,
+  );
   try {
     db.close();
   } catch {}

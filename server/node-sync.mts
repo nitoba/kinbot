@@ -467,9 +467,9 @@ export function createNodeSync({
     if (local && (/^[^/]+\/memory\/MEMORY\.md$/u.test(rel) || rel === ".botapp/shared-memory.md")) {
       const root = rel.startsWith(".botapp/") ? null : path.join(botsRoot, rel.split("/")[0]!);
       const text = bytes.toString("utf8");
-      // What came in here since the two were compared is joined, and the file is then newer than the sender's.
-      if ((await replaceMemory({ file: full, root, mode: 0o600 }, local.bytes.toString("utf8"), text)) === text)
-        await utimes(full, time, time);
+      // What came in here since the two were compared is joined, and the file is then newer than the sender's. The date goes with the
+      // swap: put on after it, a line written in between would look as old as the sender's, and never be sent.
+      await replaceMemory({ file: full, root, mode: 0o600 }, local.bytes.toString("utf8"), text, { mtime: time });
       return true;
     }
     const tmp = `${full}.${process.pid}.sync.tmp`;

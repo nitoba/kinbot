@@ -379,30 +379,37 @@ export function createMemoryLedger({
     const target = shared ? await sharedOf(bot.slug) : null;
     const run = async (sharedBefore: string | null) => {
       const undo: (() => Promise<unknown>)[] = [];
+      let back = true;
       try {
         if (ledgerFirst) {
           const before = await readIfExists(fileOf(bot.slug));
           await writeLedger(bot.slug, state.ledger);
-          undo.push(() =>
-            before ? replaceFile(fileOf(bot.slug), before, 0o600) : fs.rm(fileOf(bot.slug), { force: true }),
-          );
+          // Not when the file couldn't go back: a line that waits in the ledger is then in neither.
+          undo.push(async () => {
+            if (!back) return;
+            await (before ? replaceFile(fileOf(bot.slug), before, 0o600) : fs.rm(fileOf(bot.slug), { force: true }));
+          });
         }
         if (file !== undefined && file !== state.fileText) {
           const written = withNewline(file);
+          // Before: it may stop half way, or before anything changed.
+          undo.push(async () => {
+            if ((await readIfExists(state.file.file)) !== state.fileText)
+              await replaceMemory(state.file, written, state.fileText);
+          });
           await replaceMemory(state.file, state.fileText, written, { soon });
-          undo.push(() => replaceMemory(state.file, written, state.fileText));
         } else if (soon) await lookAtAll(state.file);
         if (shared && target && sharedBefore !== null) {
           const after = shared(sharedBefore);
           if (after !== sharedBefore) {
             const written = withNewline(after);
-            await replaceMemory({ file: target }, sharedBefore, written);
             undo.push(() => replaceMemory({ file: target }, written, sharedBefore));
+            await replaceMemory({ file: target }, sharedBefore, written);
           }
         }
         if (!ledgerFirst) await writeLedger(bot.slug, state.ledger);
       } catch (error) {
-        for (const step of undo.toReversed()) await step().catch(() => {});
+        for (const step of undo.toReversed()) await step().catch(() => (back = false));
         throw error;
       }
     };
@@ -625,8 +632,14 @@ export function createMemoryLedger({
     return keys;
   }
 
+  /** The shared files whose leftovers (`readMemory`) were looked at since the start: nothing else reads one in its turn until it is written. */
+  const sharedRead = new Set<string>();
   async function judgeSharedText(file: string | null = sharedFile): Promise<Judge> {
     if (!file) return file === sharedFile ? (text) => text : () => "";
+    if (!sharedRead.has(file)) {
+      sharedRead.add(file);
+      await oneWriter(file, () => readMemory({ file })).catch(() => sharedRead.delete(file));
+    }
     const name = sharedNameOf(file);
     const registry = await exclusive(name, async () => {
       const found = await readShared(file);

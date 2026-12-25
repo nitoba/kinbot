@@ -132,3 +132,29 @@ test("a link in the worktrees' folder is never followed: what it points to isn't
   later(t, () => viaLink.close());
   assert.deepEqual(second.live().toSorted(), [path.join(real, "beta"), real].toSorted());
 });
+
+test("an error of one folder's watch is that folder's: logged once, tried again, the rest watched", async (t) => {
+  const { worktrees, refresh } = setup(t);
+  mkdirSync(path.join(worktrees, "alpha"), { recursive: true });
+  mkdirSync(path.join(worktrees, "beta"));
+  const open = new Map<string, (error: Error) => void>();
+  const lines: string[] = [];
+  const watcher = watchWorktreeRoots({
+    roots: [worktrees],
+    refresh,
+    rescanMs: 30,
+    log: (line) => lines.push(line),
+    watch: (dir) => ({
+      close: () => void open.delete(dir),
+      on: (_event, listener) => void open.set(dir, listener),
+    }),
+  });
+  later(t, () => watcher.close());
+  const alpha = path.join(worktrees, "alpha");
+  for (let n = 0; n < 3; n++) {
+    assert.ok(await until(() => open.has(alpha)), "watched again");
+    open.get(alpha)!(new Error("not now"));
+    assert.ok(open.has(path.join(worktrees, "beta")) && !open.has(alpha));
+  }
+  assert.deepEqual(lines, [`worktrees: couldn't watch ${alpha}: not now`]);
+});

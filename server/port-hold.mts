@@ -36,6 +36,7 @@ export function listenRefusing(
       if (port !== 0 && (error.code === "EADDRINUSE" || error.code === "EACCES")) resolve(null);
       else reject(error);
     });
+    listener.on("error", () => {}); // one connection's, once it listens: it is refused anyway
     listener.listen({ port, host }, () => resolve(listener.unref()));
   });
 }
@@ -58,6 +59,7 @@ export async function listenInherited(fd: number, make: () => Server = net.creat
     server.once("error", reject);
     server.listen({ fd }, () => {
       server.off("error", reject);
+      server.on("error", () => {}); // one connection's, until `listenOnHeld`
       resolve();
     });
   });

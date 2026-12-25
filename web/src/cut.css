@@ -76,7 +76,9 @@
   }
   .kin-cut-actions > .kin-cut-look {
     min-width: 0;
-    padding-inline: 8px;
+    padding-inline: 6px;
+    font-size: 13.5px;
+    text-align: center;
     flex-basis: 100%;
   }
 }

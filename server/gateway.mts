@@ -1390,12 +1390,12 @@ const memoryElsewhere = createMemoryElsewhere({
 });
 const nodeSync = createNodeSync({
   lines: createMemoryLines({
-    botOf: async (slug) => {
-      const bot = await getBot(slug);
-      return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
+    ledger: {
+      snapshot: (...of) => memoryReview.ledger.snapshot(...of),
+      join: (...of) => memoryReview.ledger.join(...of),
+      arrived: (...of) => memoryReview.ledger.arrived(...of),
     },
-    ledgerOf: (bot) => memoryReview.ledger.snapshot(bot),
-    takes: async (slug) => (await memoryReview.settings.get(slug)).mode !== "off",
+    settingsOf: (slug) => memoryReview.settings.get(slug),
   }),
   apart: (slug) => ownMemory.kept(slug),
   // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.

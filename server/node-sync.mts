@@ -341,6 +341,7 @@ export function createNodeSync({
     return { clusterId: cfg.clusterId, peer, synced };
   }
 
+  const memoryBot = (slug: string) => ({ slug, botDir: path.join(botsRoot, slug) });
   /**
    * A file as another computer may have it; null for one that isn't there, or a bot's memory that isn't sent now (`held`). `bare`: the
    * instructions without what the bot remembers.
@@ -353,20 +354,22 @@ export function createNodeSync({
     }
     const slug = MEMORY_OF.exec(rel)?.[1];
     if (!file || !slug || !lines) return file;
-    return (await lines.sent(slug, file.bytes.toString("utf8"))).held ? null : file;
+    return (await lines.sent(memoryBot(slug), file.bytes.toString("utf8"))).held ? null : file;
   }
 
-  /** Beside the manifest: what is known here of each line of the bots' memories, and the bots whose memory isn't sent now. */
-  async function memories(): Promise<{ memory: Record<string, MemoryMarks>; held: string[] }> {
-    const [memory, held]: [Record<string, MemoryMarks>, string[]] = [{}, []];
+  /** Beside the manifest: what is known here of each line of the bots' memories, the bots whose memory isn't sent now, and the ones that remember nothing new. */
+  async function memories(): Promise<{ memory: Record<string, MemoryMarks>; held: string[]; closed: string[] }> {
+    const memory: Record<string, MemoryMarks> = {};
+    const [held, closed]: string[][] = [[], []];
     for (const entry of lines ? await readdir(botsRoot, { withFileTypes: true }).catch(() => []) : []) {
       const file = entry.isDirectory() ? await hashFile(path.join(botsRoot, entry.name, "memory", "MEMORY.md")) : null;
       if (!file || apart(entry.name) || !existsSync(path.join(botsRoot, entry.name, ".bot", "bot.json"))) continue;
-      const sent = await lines!.sent(entry.name, file.bytes.toString("utf8"));
-      if (sent.held) held.push(entry.name);
+      const sent = await lines!.sent(memoryBot(entry.name), file.bytes.toString("utf8"));
+      if (!sent.takes) closed!.push(entry.name);
+      if (sent.held) held!.push(entry.name);
       else if (sent.marks) memory[entry.name] = sent.marks;
     }
-    return { memory, held };
+    return { memory, held: held!, closed: closed! };
   }
 
   /** Build a manifest of all portable replicated files on this node. `bare`: for a Kinbot that asked for it so. */
@@ -489,23 +492,25 @@ export function createNodeSync({
       !(first && existsSync(full)) &&
       (INSTRUCTIONS_OF.test(rel) && !first
         ? await writeInstructions(full, rel, bytes, mtimeMs)
-        : ((marks && (await joinMemory(full, rel, bytes, marks))) ??
-          (await writeIncomingFile(full, rel, bytes, mtimeMs, epoch))));
+        : ((await joinMemory(full, rel, bytes, marks)) ??
+          (await writeIncomingFile(full, rel, bytes, mtimeMs, epoch, marks))));
     return withFileLock(full, () => (applyFile ? applyFile(rel, write) : write()));
   }
 
   /** A bot's memory put together with another computer's, line by line. Whether it changed; null when it is a file like any other. */
-  async function joinMemory(full: string, rel: string, bytes: Buffer, marks: MemoryMarks): Promise<boolean | null> {
+  async function joinMemory(
+    full: string,
+    rel: string,
+    bytes: Buffer,
+    marks: MemoryMarks | null,
+  ): Promise<boolean | null> {
     const slug = MEMORY_OF.exec(rel)?.[1];
     const local = slug && lines ? await hashFile(full) : null;
     if (!slug || !local || !isUtf8(bytes) || !isUtf8(local.bytes)) return null;
     if (keptHere(rel)) return false;
-    const mine = local.bytes.toString("utf8");
-    // With a ledger nobody can read here, what is in the file stays: which of its lines are the person's can't be told.
-    const both = await lines!.joined(slug, mine, bytes.toString("utf8"), marks).catch(() => mine);
-    if (both === null || both === mine) return both === null ? null : false;
-    await replaceMemory({ file: full, root: path.join(botsRoot, slug), mode: 0o600 }, mine, both);
-    return true;
+    // A file that comes whole doesn't go over one with something nobody looked at yet, or whose lines nobody can tell about.
+    if (!marks) return (await lines!.sent(memoryBot(slug), local.bytes.toString("utf8"))).held ? false : null;
+    return lines!.joined(memoryBot(slug), bytes.toString("utf8"), marks).catch(() => false);
   }
 
   /** Another computer's instructions of a bot, with what it remembers here. */
@@ -528,7 +533,14 @@ export function createNodeSync({
     return true;
   }
 
-  async function writeIncomingFile(full: string, rel: string, bytes: Buffer, mtimeMs: number, epoch?: number) {
+  async function writeIncomingFile(
+    full: string,
+    rel: string,
+    bytes: Buffer,
+    mtimeMs: number,
+    epoch?: number,
+    marks: MemoryMarks | null = null,
+  ) {
     const local = await hashFile(full);
     if (keptHere(rel)) return false; // an older Kinbot still sends its own
     let localEpoch: number | undefined;
@@ -563,6 +575,7 @@ export function createNodeSync({
       // What came in here since the two were compared is joined, and the file is then newer than the sender's. The date goes with the
       // swap: put on after it, a line written in between would look as old as the sender's, and never be sent.
       await replaceMemory({ file: full, root, mode: 0o600 }, local.bytes.toString("utf8"), text, { mtime: time });
+      await arrived(rel, marks);
       return true;
     }
     const tmp = `${full}.${process.pid}.sync.tmp`;
@@ -571,8 +584,13 @@ export function createNodeSync({
     });
     await utimes(tmp, time, time);
     await rename(tmp, full);
+    await arrived(rel, marks);
     return true;
   }
+  const arrived = async (rel: string, marks: MemoryMarks | null) => {
+    const slug = MEMORY_OF.exec(rel)?.[1];
+    if (slug && lines) await lines.arrived(memoryBot(slug), marks).catch(() => {}); // the next look has it
+  };
 
   /** Bidirectional sync with one peer node: pulls newer files and pushes our newer files. */
   async function syncWithPeer(peer: ClusterPeer): Promise<{ pulled: number; pushed: number }> {
@@ -590,20 +608,22 @@ export function createNodeSync({
       offers?: SyncFileEntry[];
       memory?: unknown;
       held?: unknown;
+      closed?: unknown;
       bare?: unknown;
     } | null;
     /** What the other says of the lines of its bots' memories; null from a Kinbot that doesn't. */
     const itsLines =
       lines && said?.memory && typeof said.memory === "object" ? (said.memory as Record<string, unknown>) : null;
-    const { memory: ourLines, held } = await memories();
+    const { memory: ourLines, held, closed } = await memories();
+    const itsClosed = new Set(Array.isArray(said?.closed) ? said.closed.map(String) : []);
     /** The two memories of a bot are put together, whichever file is newer, once for what each of them says now. */
     const joins = (rel: string, there: string, here: string) => {
       const slug = MEMORY_OF.exec(rel)?.[1];
       if (!slug || !itsLines || !ourLines[slug]) return null;
       const marks = readMarks(itsLines[slug]);
       if (!marks) return null;
-      const now = JSON.stringify([there, here, marks, ourLines[slug]]);
-      return { marks, now, done: there === here || joinedAs.get(`${peer.url} ${slug}`) === now };
+      const now = JSON.stringify([there, here, marks, ourLines[slug], itsClosed.has(slug), closed.includes(slug)]);
+      return { marks, now, done: joinedAs.get(`${peer.url} ${slug}`) === now };
     };
     /** Both compare the instructions without what the bot remembers; an older Kinbot has them whole. */
     const bare = said?.bare === true;
@@ -653,15 +673,11 @@ export function createNodeSync({
     for (const remote of [...firstHere, ...botsLast(remoteList, isNewHere)]) {
       const first = firstHere.includes(remote);
       if (!isAllowedSyncPath(remote.path) || waits(remote.path, isNewHere)) continue;
+      const slug = MEMORY_OF.exec(remote.path)?.[1];
+      if (slug && held.includes(slug)) continue; // the one here is being looked at, or can't be told about
       const here = localMap.get(remote.path);
       const join = here ? joins(remote.path, remote.sha256, here.sha256) : null;
       if (join ? join.done : !first && !incomingWins(here, remote)) continue;
-      const res = await fetcher(`${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}`, {
-        redirect: "error",
-        signal: AbortSignal.timeout(20_000),
-        headers,
-      });
-      if (!first && !incomingWins(localMap.get(remote.path), remote)) continue;
       const res = await fetcher(
         `${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}${bare ? "&bare=1" : ""}`,
         {
@@ -677,7 +693,7 @@ export function createNodeSync({
       }
       const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch, {
         first,
-        marks: join?.marks ?? null,
+        marks: join?.marks ?? (slug && !here ? readMarks(itsLines?.[slug]) : null),
       });
       if (wrote) {
         pulled++;
@@ -696,8 +712,6 @@ export function createNodeSync({
       if (slug && itsHeld.has(slug)) continue; // it has one, which it is looking at
       const join = remote ? joins(local.path, remote.sha256, local.sha256) : null;
       if (remote && (join ? join.done : !incomingWins(remote, local))) continue;
-      const data = await readSyncFile(local.path);
-      if (remote && !incomingWins(remote, local)) continue;
       const data = await readSyncFile(local.path, { bare });
       if (!data || data.sha256 !== local.sha256) {
         missed(local.path);

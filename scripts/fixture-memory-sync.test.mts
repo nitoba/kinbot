@@ -59,8 +59,15 @@ test(
     for (const line of SAVED) assert.ok(active.includes(line), line);
     for (const line of SAVED) assert.ok(a.agents().includes(line), `its sessions still read it: ${line}`);
 
+    // What each bot is told it remembers is its own computer's, whoever wrote its instructions last.
+    const told = (text: string) => SAVED.filter((line) => text.includes(line));
+    assert.deepEqual(told(b.agents()), [], "there it isn't told of what waits");
+    assert.match(b.agents(), /Typed on the other/);
+    assert.doesNotMatch(a.agents(), /Typed on the other/);
+
     // Nothing goes back and forth for ever.
-    const marks = () => [a, b].map((one) => statSync(file(one)).mtimeMs);
+    const marks = () =>
+      [a, b].flatMap((one) => [file(one), path.join(one.alpha, "AGENTS.md")].map((name) => statSync(name).mtimeMs));
     const before = marks();
     await rounds(3);
     assert.deepEqual(marks(), before);
@@ -73,6 +80,7 @@ test(
     };
     await answer(SAVED[1]!, "keep");
     await rounds(3);
+    assert.deepEqual([told(a.agents()), told(b.agents())], [SAVED, [SAVED[1]]], "and each its own after a yes");
     for (const line of SAVED) assert.ok(memory(a).includes(line), `after a yes: ${line}\n${memory(a)}`);
     await answer(SAVED[2]!, "decline");
     await rounds(3);

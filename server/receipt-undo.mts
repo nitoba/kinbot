@@ -20,16 +20,21 @@ import {
 } from "./receipt-calls.mts";
 import type { ReceiptStore, StoredLine } from "./receipt-store.mts";
 import {
+  MAX_READS,
+  isBehind,
+  leftBy,
   needsBefore,
   readsBefore,
   toolsBack,
   touches,
   undoIt,
+  wasBehind,
   wayBack,
   whoseAccount,
   type AppCall,
   type Before,
   type Called,
+  type Left,
   type Reads,
   type Run,
 } from "./receipt-ways.mts";
@@ -45,12 +50,14 @@ export const UNDO_MS = 24 * 3_600_000;
 export const beforeLimit = (things: number) => (things <= 3 ? 2_000 : 3_000);
 /** The most it waits, besides, for a session that isn't open yet. */
 const OPEN_MS = 1_000;
-/** The most that is read ahead of one app's account at once: Google refused 28 of 59 changes asked right after 59 reads. */
-export const MAX_AHEAD = 20;
 /** How long an app that said there were too many requests is left alone. */
 const QUIET_MS = 10_000;
 /** What Google just took may show only some seconds later: a second look waits this long. */
 const LATER_MS = 2_000;
+/** For this long what a change left is kept in mind, to tell a read that doesn't show it yet. */
+const LEFT_MS = 60_000;
+/** A session that let this many limits in a row run out, with nothing said, is taken for dead: a new one takes its place. */
+const MAX_SILENT = 2;
 /** Whose account it is doesn't change from one line to the next: for this long it isn't asked again. */
 const MARK_MS = 60_000;
 /** All that is said of a call to Executor that failed: its words, and the app's, may name whose account it is. */
@@ -72,6 +79,8 @@ export type UndoDeps = {
   tools: (slug: string, app: string) => Promise<readonly string[]>;
   /** Changes when what was opened before can't be used any more. */
   generation: (slug: string) => string;
+  /** Which Executor the bot uses, null for none: each organization may have its own, with accounts of the same names. */
+  executor: (slug: string) => string | null;
   may: (slug: string, app: string, tool: string) => Promise<ToolSay>;
   now?: () => number;
   beforeMs?: (things: number) => number;
@@ -81,7 +90,16 @@ export type UndoDeps = {
   mask?: (text: string) => string;
   log?: (line: string) => void;
 };
-type Session = ReturnType<typeof executorSession>;
+/** `busy`: messages on their way; `heard`: answers that came; `silent`: limits that ran out in a row with none. */
+type Session = {
+  generation: string;
+  open: Promise<ReturnType<typeof executorSession>>;
+  timer: ReturnType<typeof setTimeout>;
+  busy: number;
+  heard: number;
+  silent: number;
+  over: boolean;
+};
 
 /** One call's answer. Only the number the app itself answered says a thing isn't there: "not found" is also said of other things. */
 function called(item: unknown): Called {
@@ -100,6 +118,8 @@ function called(item: unknown): Called {
 }
 /** No place was free, at the gateway or at Executor: nothing was sent, and the session is as good as before. */
 const NO_PLACE: Called = { ok: false, gone: false, refused: true };
+/** The app answered with what was there before a change that is known. */
+const TOO_OLD: Called = { ok: false, gone: false, refused: false };
 type Sent = AppCall & { app: string; account: string | null };
 type How = { writes?: boolean; ahead?: AbortSignal | undefined };
 
@@ -116,6 +136,7 @@ export function createReceiptUndo({
   request,
   tools: toolsOf,
   generation,
+  executor,
   may,
   now = Date.now,
   beforeMs = beforeLimit,
@@ -124,31 +145,37 @@ export function createReceiptUndo({
   mask = (text) => text,
   log = () => {},
 }: UndoDeps) {
-  const sessions = new Map<
-    string,
-    { generation: string; open: Promise<Session>; timer: ReturnType<typeof setTimeout> }
-  >();
-  function drop(slug: string) {
-    const had = sessions.get(slug);
-    if (!had) return;
-    sessions.delete(slug);
-    clearTimeout(had.timer);
-    void had.open.then((ended) => ended.close()).catch(() => {});
+  const sessions = new Map<string, Session>();
+  const shut = ({ open }: Session) => void open.then((ended) => ended.close()).catch(() => {});
+  /** It takes nothing more. Ending it would cut what others still wait for in it, so the last of them does that. */
+  function drop(slug: string, one = sessions.get(slug)) {
+    if (!one || one.over) return;
+    if (sessions.get(slug) === one) sessions.delete(slug);
+    one.over = true;
+    clearTimeout(one.timer);
+    if (!one.busy) shut(one);
   }
-  function session(slug: string): Promise<Session> {
+  function session(slug: string): Session {
     const kept = sessions.get(slug);
     if (kept?.generation === generation(slug)) {
       kept.timer.refresh();
-      return kept.open;
+      return kept;
     }
     drop(slug);
     const made = executorSession(request, slug, { client: "kinbot-undo", callMs: 45_000 });
-    const open = made.open().then(() => made);
-    const timer = setTimeout(() => drop(slug), SESSION_MS);
-    timer.unref?.();
-    sessions.set(slug, { generation: generation(slug), open, timer });
-    open.catch(() => sessions.get(slug)?.open === open && drop(slug));
-    return open;
+    const one: Session = {
+      generation: generation(slug),
+      open: made.open().then(() => made),
+      timer: setTimeout(() => drop(slug, one), SESSION_MS),
+      busy: 0,
+      heard: 0,
+      silent: 0,
+      over: false,
+    };
+    one.timer.unref?.();
+    sessions.set(slug, one);
+    one.open.catch(() => drop(slug, one));
+    return one;
   }
 
   /** Makes the calls in one message, each to its app and account; `ahead`: reads before a call, given up when it says so. */
@@ -165,29 +192,35 @@ export function createReceiptUndo({
     let yeses = writes ? calls.length : 0;
     let turnedDown = false;
     let answer: Json;
+    const kept = session(slug);
+    kept.busy++;
+    const heard = (said: Json) => {
+      kept.heard++;
+      kept.silent = 0;
+      return said;
+    };
     try {
-      const used = await session(slug);
-      answer = await used.tool("call", { calls: given }, scrub, {
+      const used = await kept.open;
+      const first = await used.tool("call", { calls: given }, scrub, {
         ...how,
         ...(ahead ? { signal: ahead, lane: "ahead" as const } : {}),
       });
+      answer = heard(first);
       for (let left = calls.length * 2 + 4; isAsking(answer); left--) {
         if (!left) throw new Error("Executor doesn't stop asking.");
         const accept = answer.status === "approval-required" && yeses-- > 0;
         turnedDown ||= !accept;
-        answer = await used.tool(
-          "resume",
-          { requestId: answer.requestId, response: accept ? { action: "accept", content: {} } : { action: "decline" } },
-          scrub,
-          how,
-        );
+        const response = accept ? { action: "accept", content: {} } : { action: "decline" };
+        answer = heard(await used.tool("resume", { requestId: answer.requestId, response }, scrub, how));
       }
     } catch (error) {
       if ((error as { status?: number }).status === 429) return calls.map(() => NO_PLACE);
-      // It may be the session that is no good: the next one starts anew. Not when it was only given up.
-      if (!ahead?.aborted) drop(slug);
+      // It may be the session that is no good: the next one starts anew. Not when it was only given up (`before` counts those).
+      if (!ahead?.aborted) drop(slug, kept);
       // oxlint-disable-next-line eslint/preserve-caught-error -- its words may name whose account it is
       throw new Error(SILENT);
+    } finally {
+      if (!--kept.busy && kept.over) shut(kept);
     }
     if (answer.status === "capacity-exceeded") return calls.map(() => NO_PLACE);
     const execution = object(answer.execution) ? answer.execution : {};
@@ -196,20 +229,74 @@ export function createReceiptUndo({
     const { value } = execution;
     return calls.map(({ app, account }, index) => {
       const item: unknown = value[index];
-      if (object(item) && object(item.error) && isLimited(item.error)) hush(app, account);
+      if (object(item) && object(item.error) && isLimited(item.error)) hush(slug, app, account);
       const one = called(item);
       return one.ok === false && turnedDown && writes && !one.gone ? { ...one, why: one.why ?? "approval" } : one;
     });
   }
-  /** One app's tools as this bot's Executor has them, for one account. */
+  /**
+   * One app's tools as this bot's Executor has them, for one account. Reads wait for room among all there are of that account, and an
+   * event that comes as it was before a change that is known is read once more.
+   */
   const runner =
     (slug: string, app: string, account: string | null): Run =>
-    (calls, { writes = false } = {}) =>
-      send(
-        slug,
-        calls.map((one) => ({ ...one, app, account })),
-        { writes },
-      );
+    async (calls, { writes = false } = {}) => {
+      const key = keyOf(slug, app, account);
+      const go = (some: readonly AppCall[]) =>
+        send(
+          slug,
+          some.map((one) => ({ ...one, app, account })),
+          { writes },
+        );
+      if (writes) {
+        const told = await go(calls);
+        for (const [index, { tool, ...input }] of calls.entries()) {
+          const one = told[index]!;
+          if (one.ok) keepLeft(key, leftBy({ app, tool, input }, one.value, null));
+        }
+        return told;
+      }
+      const read = async (some: readonly AppCall[]) => {
+        while (taken.has(key) && taken.get(key)! + some.length > MAX_READS)
+          await new Promise<void>((resolve) => forRoom.push(resolve));
+        hold(key, some.length);
+        return go(some).finally(() => hold(key, -some.length));
+      };
+      const old = ({ path = {} }: AppCall, one: Called) => one.ok && isBehind(path, one.value, knownOf(key));
+      const found = await read(calls);
+      const late = calls.filter((one, index) => old(one, found[index]!));
+      if (!late.length) return found;
+      await later();
+      const again = await read(late);
+      return calls.map((one, index) => {
+        const at = late.indexOf(one);
+        if (at < 0) return found[index]!;
+        return old(one, again[at]!) ? TOO_OLD : again[at]!;
+      });
+    };
+
+  /** What the changes just made left, by app, account and thing: Google may still answer with what was there before them. */
+  const lefts = new Map<string, { until: number; left: Left }>();
+  const knownOf = (key: string) => (thing: string) => {
+    const kept = lefts.get(`${key}\n${thing}`);
+    return kept && kept.until > Date.now() ? kept.left : undefined;
+  };
+  function keepLeft(key: string, all: readonly [string, Left][]) {
+    for (const [id, { until }] of lefts) if (until <= Date.now()) lefts.delete(id);
+    for (const [thing, left] of all) {
+      const had = knownOf(key)(thing);
+      if (had && "updated" in had && "updated" in left && had.updated > left.updated) continue;
+      const both = had && "labels" in had && "labels" in left ? { labels: { ...had.labels, ...left.labels } } : left;
+      lefts.set(`${key}\n${thing}`, { until: Date.now() + LEFT_MS, left: both });
+    }
+  }
+  /** A change was made. What was read before it, or null when that was of before another change too. */
+  function saw(slug: string, call: SeenCall, answer: unknown, was: Before | null): Before | null {
+    const key = keyOf(slug, call.app, accountOf(call));
+    const good = was && !wasBehind(call, was, knownOf(key)) ? was : null;
+    keepLeft(key, leftBy(call, answer, was));
+    return good;
+  }
 
   const allReads = async (slug: string, app: string, tools: readonly string[]) =>
     (await Promise.all(tools.map((tool) => may(slug, app, tool)))).every((one) => one === "yes");
@@ -246,17 +333,32 @@ export function createReceiptUndo({
     return typeof who === "string" && who ? { mark: callHash(who.toLowerCase()) } : { why: "unreachable" };
   }
 
-  /** What is being read ahead of each app's account, over all bots: the app counts them together. */
-  const ahead = new Map<string, number>();
+  const keyOf = (slug: string, app: string, account: string | null) => `${executorOf(slug)}\n${app}\n${account ?? ""}`;
+  function executorOf(slug: string): string {
+    try {
+      return executor(slug) ?? slug;
+    } catch {
+      return slug;
+    }
+  }
+  /** What is being read of each app's account, over all bots: the app counts them together. */
+  const taken = new Map<string, number>();
+  /** Reads that wait for others to end. */
+  let forRoom: (() => void)[] = [];
   const hold = (key: string, count: number) => {
-    const next = (ahead.get(key) ?? 0) + count;
-    if (next > 0) ahead.set(key, next);
-    else ahead.delete(key);
+    const next = (taken.get(key) ?? 0) + count;
+    if (next > 0) taken.set(key, next);
+    else taken.delete(key);
+    if (count > 0) return;
+    const waiting = forRoom;
+    forRoom = [];
+    for (const go of waiting) go();
   };
   const free = (plans: readonly Plan[]) => plans.forEach(({ key, calls }) => hold(key, -calls.length));
   /** Until when each app's account is left alone, because it said there were too many requests. */
   const quiet = new Map<string, number>();
-  const hush = (app: string, account: string | null) => quiet.set(keyOf(app, account), Date.now() + quietMs);
+  const hush = (slug: string, app: string, account: string | null) =>
+    quiet.set(keyOf(slug, app, account), Date.now() + quietMs);
   const quietFor = (key: string) => Math.max(0, (quiet.get(key) ?? 0) - Date.now());
 
   /** Kinbot's few places for reading ahead, taken in turn by a bot's calls that go at once. */
@@ -277,14 +379,14 @@ export function createReceiptUndo({
 
   type Plan = Reads & { call: SeenCall; key: string };
   /** What is read for these calls: none for two of the same thing, no more than the app takes at once, and none while it wants quiet. */
-  function planned(calls: readonly SeenCall[]): Plan[] {
+  function planned(slug: string, calls: readonly SeenCall[]): Plan[] {
     // Two calls of one message on the same thing: what is there now is before only one of them.
     const times = new Map<string, number>();
     for (const one of calls) for (const id of new Set(touches(one))) times.set(id, (times.get(id) ?? 0) + 1);
     return calls.filter(needsBefore).flatMap((call) => {
-      const key = keyOf(call.app, accountOf(call));
+      const key = keyOf(slug, call.app, accountOf(call));
       const reads = touches(call).some((id) => times.get(id)! > 1) ? null : readsBefore(call);
-      if (!reads || quietFor(key) || (ahead.get(key) ?? 0) + reads.calls.length > MAX_AHEAD) return [];
+      if (!reads || quietFor(key) || (taken.get(key) ?? 0) + reads.calls.length > MAX_READS) return [];
       hold(key, reads.calls.length);
       return [{ ...reads, call, key }];
     });
@@ -296,7 +398,7 @@ export function createReceiptUndo({
    */
   async function before(slug: string, calls: readonly SeenCall[]): Promise<Map<SeenCall, Before>> {
     const found = new Map<SeenCall, Before>();
-    const plans = planned(calls);
+    const plans = planned(slug, calls);
     if (!plans.length) return found;
     const late = "what was there before wasn't read in time";
     const inTime = (work: Promise<unknown>, ms: number) =>
@@ -304,8 +406,9 @@ export function createReceiptUndo({
         () => true,
         (error: Error) => (log(`[receipts] ${slug}: ${error.message}`), false),
       );
+    const kept = session(slug);
     const opened = await inTime(
-      session(slug).catch(() => {
+      kept.open.catch(() => {
         throw new Error(SILENT);
       }),
       OPEN_MS,
@@ -315,15 +418,20 @@ export function createReceiptUndo({
       return found;
     }
     const cut = new AbortController();
+    const { heard } = kept;
+    let asked = false;
     async function readPart(part: readonly Plan[]) {
       try {
         const allowed = await Promise.all(part.map(({ call }) => allReads(slug, call.app, toolsBack(call)!.reads)));
         const mine = part.filter((_, index) => allowed[index]);
         if (!mine.length) return;
-        const asked = mine.flatMap(({ call, calls: its }) =>
+        const things = mine.flatMap(({ call, calls: its }) =>
           its.map((one) => ({ ...one, app: call.app, account: accountOf(call) })),
         );
-        const answers = await inPlace(slug, cut.signal, () => send(slug, asked, { ahead: cut.signal }));
+        const answers = await inPlace(slug, cut.signal, () => {
+          asked = true;
+          return send(slug, things, { ahead: cut.signal });
+        });
         // What comes once the call has gone may be from after it.
         if (!answers || cut.signal.aborted) return;
         let from = 0;
@@ -351,9 +459,10 @@ export function createReceiptUndo({
       least.size += plan.calls.length;
     }
     const things = plans.reduce((sum, { calls: its }) => sum + its.length, 0);
-    await inTime(Promise.all(parts.map((part) => readPart(part.plans))), beforeMs(things));
+    const whole = await inTime(Promise.all(parts.map((part) => readPart(part.plans))), beforeMs(things));
     // Nothing goes on being read that nobody will use.
     cut.abort();
+    if (!whole && asked && kept.heard === heard && ++kept.silent >= MAX_SILENT) drop(slug, kept);
     return new Map(found);
   }
 
@@ -366,7 +475,7 @@ export function createReceiptUndo({
     const says = await Promise.all(tools.writes.map((tool) => may(slug, call.app, tool)));
     if (says.some((one) => one !== "yes" && one !== "ask")) return;
     // Nobody waits for this: an app that wants fewer requests gets them later.
-    await wait(quietFor(keyOf(call.app, accountOf(call))));
+    await wait(quietFor(keyOf(slug, call.app, accountOf(call))));
     const known = await knownTools(slug, call.app, tools.writes[0]!);
     const found = await wayBack(call, answer, was, runner(slug, call.app, accountOf(call)), known, later);
     if (!found) return;
@@ -386,7 +495,7 @@ export function createReceiptUndo({
   /** `markOf`, asked once for many lines. One kept too long only keeps an undo from being tried. */
   const marks = new Map<string, { until: number; whose: { mark: string | null } }>();
   async function keptMark(slug: string, app: string, account: string | null) {
-    const key = `${slug}\n${generation(slug)}\n${keyOf(app, account)}`;
+    const key = `${slug}\n${generation(slug)}\n${keyOf(slug, app, account)}`;
     const kept = marks.get(key);
     if (kept && kept.until > Date.now()) return kept.whose;
     marks.delete(key);
@@ -484,22 +593,21 @@ export function createReceiptUndo({
 
   return {
     before,
+    saw,
     after,
     press,
     /**
      * Opens what a read before a change needs as soon as a bot's message names an app whose changes Kinbot may know the way back of,
      * also while it only looks for what the app has.
      */
-    warm: (slug: string, message: string) =>
-      void (/(?:calendarEvents|gmailUsers)[A-Z]/.test(message) && session(slug).catch(() => {})),
+    warm: (slug: string, message: string) => void (/(?:calendarEvents|gmailUsers)[A-Z]/.test(message) && session(slug)),
     /** An app told a bot there were too many requests. */
-    limited: (call: SeenCall) => hush(call.app, accountOf(call)),
-    close: () => [...sessions.keys()].forEach(drop),
+    limited: (slug: string, call: SeenCall) => hush(slug, call.app, accountOf(call)),
+    close: () => [...sessions.keys()].forEach((slug) => drop(slug)),
   };
 }
 export type ReceiptUndoer = ReturnType<typeof createReceiptUndo>;
 
-const keyOf = (app: string, account: string | null) => `${app}\n${account ?? ""}`;
 const wait = (ms: number) =>
   ms > 0
     ? new Promise<void>((resolve) => {

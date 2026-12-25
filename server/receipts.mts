@@ -61,7 +61,7 @@ export type ReceiptDeps = {
   /** The conversations a call may come from (call-origin.mts); none when it can't be told, null when it may be a private chat. */
   origin: (slug: string, threadId?: string | null) => Promise<CallPlace[] | null>;
   /** Kinbot's own way back (receipt-undo.mts). */
-  undo?: Pick<ReceiptUndoer, "before" | "after" | "warm" | "limited">;
+  undo?: Pick<ReceiptUndoer, "before" | "saw" | "after" | "warm" | "limited">;
   mailCard?: (slug: string, call: SeenCall) => ReturnType<MailCard>;
   mask?: (text: string) => string;
   now?: () => number;
@@ -350,11 +350,16 @@ export function createReceipts({
           return true;
         }),
       );
-    const finish = (one: Draft, end: CallEnd, tools?: string[] | null) =>
+    const finish = (one: Draft, end: CallEnd, tools?: string[] | null) => {
+      // At once: the bot's next change may be read ahead as soon as it has this answer.
+      const was =
+        (end.state === "done" && one.call && undo?.saw(slug, one.call, end.value, before?.get(one.call) ?? null)) ||
+        null;
       void (async () => {
         if ((await filled.get(one)) === false) return;
-        await settle(slug, one, end, tools, (one.call && before?.get(one.call)) ?? null);
+        await settle(slug, one, end, tools, was);
       })().catch(failed(`${slug}'s answer`));
+    };
 
     const reader = answers((message) => {
       if (!("result" in message) && !("error" in message)) return;
@@ -363,7 +368,7 @@ export function createReceipts({
       for (const one of open.get(key) ?? []) {
         const { end, tools } =
           "error" in message && turnedAway() ? { end: { state: "not-run" } as const } : one.end(message);
-        if (end.state === "error" && end.limited && one.call) undo?.limited(one.call);
+        if (end.state === "error" && end.limited && one.call) undo?.limited(slug, one.call);
         finish(one, end, tools);
       }
       open.delete(key);

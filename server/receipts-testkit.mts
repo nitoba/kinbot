@@ -37,16 +37,22 @@ export async function fakeExecutor(t: TestContext) {
     asks: ((path: string) => Step[]) | null;
     batch: unknown[] | null;
     client: string;
+    /** The session of the message being answered. */
+    session: string;
     room: number;
     /** How long an answer takes, by the calls in its message, and a session to open. */
     pace: ((paths: string[]) => number) | null;
     openMs: number;
-  } = { on: null, asks: null, batch: null, client: "", room: 64, pace: null, openMs: 0 };
+  } = { on: null, asks: null, batch: null, client: "", session: "", room: 64, pace: null, openMs: 0 };
+  /** Things being read at once, now and at most. */
+  const reading = { now: 0, most: 0 };
   const open = new Set<Running>();
   const waiting = new Map<string, Running>();
   let asked = 0;
   let sessions = 0;
   const clients = new Map<string, string>();
+  /** What each session still waits for: ending it cuts all of that. */
+  const pending = new Map<string, Set<http.ServerResponse>>();
 
   const run = (one: Json) => {
     // A path only this reads isn't one Kinbot may leave out.
@@ -107,7 +113,14 @@ export async function fakeExecutor(t: TestContext) {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const text = Buffer.concat(chunks).toString("utf8").replace(/^﻿/, "");
-    if (req.method === "DELETE") return void res.writeHead(200).end();
+    const own = String(req.headers["mcp-session-id"]);
+    if (req.method === "DELETE") {
+      for (const one of pending.get(own) ?? []) one.destroy();
+      return void res.writeHead(200).end();
+    }
+    const held = pending.get(own) ?? new Set();
+    pending.set(own, held.add(res));
+    res.once("close", () => held.delete(res));
     const sent: unknown = JSON.parse(text || "{}");
     if (Array.isArray(sent) && state.batch) {
       res.writeHead(200, { "content-type": "application/json" });
@@ -126,7 +139,8 @@ export async function fakeExecutor(t: TestContext) {
       res.setHeader("mcp-session-id", id);
       return answer({ protocolVersion: "2025-06-18" });
     }
-    state.client = clients.get(String(req.headers["mcp-session-id"])) ?? "";
+    state.session = own;
+    state.client = clients.get(own) ?? "";
     const special = await state.on?.(message);
     if (special === "hang") return;
     if (special === "cut") {
@@ -141,7 +155,11 @@ export async function fakeExecutor(t: TestContext) {
     if (message.params?.name !== "call") return say({ status: "completed", execution: { ok: true, value: null } });
     const { calls: given } = message.params.arguments;
     const said = call(given);
-    await pause(state.pace?.([given].flat().map((one: Json) => String(one?.path))) ?? 0);
+    const paths = [given].flat().map((one: Json) => String(one?.path));
+    const gets = paths.filter((one) => one.endsWith("Get")).length;
+    reading.most = Math.max(reading.most, (reading.now += gets));
+    await pause(state.pace?.(paths) ?? 0);
+    reading.now -= gets;
     say(said);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -155,6 +173,7 @@ export async function fakeExecutor(t: TestContext) {
     calls,
     state,
     waiting,
+    reading,
     sessions: () => sessions,
   };
 }
@@ -181,10 +200,17 @@ export async function setup(
     beforeMs = 5_000,
     quietMs = 100,
     maxOpenPerBot,
+    executorOf = () => "executor|org",
     ...more
-  }: { old?: string[]; dir?: string; beforeMs?: number | null; quietMs?: number; maxOpenPerBot?: number } & Partial<
-    Pick<ReceiptDeps, "origin" | "facts" | "mailCard" | "now" | "mask">
-  > = {},
+  }: {
+    /** Which Executor each bot has. */
+    executorOf?: UndoDeps["executor"];
+    old?: string[];
+    dir?: string;
+    beforeMs?: number | null;
+    quietMs?: number;
+    maxOpenPerBot?: number;
+  } & Partial<Pick<ReceiptDeps, "origin" | "facts" | "mailCard" | "now" | "mask">> = {},
 ) {
   const dir = given ?? (await fs.mkdtemp(path.join(tmpdir(), "kinbot-receipts-")));
   // A line may still be on its way to the disk.
@@ -218,6 +244,7 @@ export async function setup(
     store,
     request: (slug, init) => proxy.request(slug, { lane: "undo", ...init, asBot: false, gated: false }),
     generation: (slug) => proxy.generation(slug),
+    executor: executorOf,
     async may(slug, app, tool) {
       const told = says.get(tool.split(".").at(-1)!) ?? says.get(app);
       if (told) return told;

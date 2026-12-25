@@ -261,6 +261,7 @@ export function createFineAccess(deps: FineAccessDeps) {
     store: receiptStore,
     request: (slug, init) => deps.executorRequest(slug, { lane: "undo", ...init, asBot: false, gated: false }),
     generation: deps.executorGeneration,
+    executor: (slug) => catalog.key(slug),
     may: maySay,
     async tools(slug, app) {
       const found = (await catalog.apps(slug))?.find((one) => one.id === app);

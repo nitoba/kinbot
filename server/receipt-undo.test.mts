@@ -904,8 +904,6 @@ test("a change the app shows only a moment later is looked for twice, before say
   google.state.slow = 1;
   await kit.call(calendar("Patch"), { path: at("moved"), body: LATER });
   await kit.lines(([one]) => one?.back !== undefined);
-  // The one read left is of before the bot's change.
-  await kit.executor.google.call("api.calendars.calendarEventsGet", { accountId: "acc", input: { path: at("moved") } });
   await kit.call(calendar("Delete"), { path: at("gone") });
   const both = await kit.lines((all) => all.length === 2 && all.every((one) => one.back));
   for (const { id } of both) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "done");
@@ -913,4 +911,186 @@ test("a change the app shows only a moment later is looked for twice, before say
   await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
   const third = (await kit.lines((all) => all[2]?.back !== undefined))[2]!;
   assert.equal(stateOf(await kit.undo.press("atlas", third.id, BRUNO, null)), "unknown");
+});
+
+test("a thing read as it was before the bot's change isn't said to be back: it is looked at again, then undone or not known", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  for (const id of ["shown", "hidden"]) google.addEvent(id, EVENT);
+  const old = structuredClone(google.events.get("shown")!);
+  const never = structuredClone(google.events.get("hidden")!);
+  for (const id of ["a", "b", "c"]) google.addMail(id, ["INBOX", "UNREAD"]);
+  const unread = ["a", "b", "c"].map((id) => google.view(id));
+  await kit.call(calendar("Delete"), { path: at("shown") });
+  await kit.call(calendar("Delete"), { path: at("hidden") });
+  await kit.call(gmail("MessagesBatchModify"), { path: { userId: "me" }, body: { ids: ["a", "b", "c"], ...READ } });
+  const all = await kit.lines((lines) => lines.length === 3 && lines.every((one) => one.back));
+  const press = async (index: number) => stateOf(await kit.undo.press("atlas", all[index]!.id, BRUNO, null));
+  google.stale("shown", old);
+  assert.equal(await press(0), "done");
+  assert.equal(google.events.get("shown")!.status, "confirmed");
+  google.stale("hidden", never, 9);
+  assert.equal(await press(1), "unknown");
+  assert.equal(google.events.get("hidden")!.status, "cancelled");
+  google.stale("c", unread[2]!, 9);
+  assert.equal(await press(2), "unknown");
+  assert.equal(writesOf(kit).length, 4, "the bot's three, and the event put back");
+  for (const one of unread) google.stale(one.id, one);
+  assert.equal(await press(2), "done");
+  for (const { id } of unread) assert.ok(google.mails.get(id)!.labelIds.includes("UNREAD"), id);
+  // Nor is what is read after it: here the deletion didn't take, and what is read is of before the bot's.
+  google.stale("hidden", never, 0);
+  kit.executor.state.on = (message: any) => {
+    if (!/EventsPatch"/.test(JSON.stringify(message.params ?? {}))) return null;
+    google.stale("hidden", never, 9);
+    return completed([{ ok: true, value: null }]);
+  };
+  assert.equal(await press(1), "unknown");
+});
+
+test("what a person put back is said to be back, after a second look and with nothing sent", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  const [line] = await kit.lines(undoable);
+  google.relabel("a", { addLabelIds: ["UNREAD"] });
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "done");
+  assert.equal(writesOf(kit).length, 1);
+});
+
+test("an Undo of several e-mails is for all that changed: one that doesn't show it is looked at again, or there is none", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  const some = ["a", "b", "c", "x", "y"];
+  for (const id of some) google.addMail(id, ["INBOX", "UNREAD"]);
+  google.state.slow = (id) => ({ c: 1, y: 9 })[id] ?? 0;
+  const mark = (which: string[]) =>
+    kit.call(gmail("MessagesBatchModify"), { path: { userId: "me" }, body: { ids: which, ...READ } });
+  await mark(["a", "b", "c"]);
+  await kit.lines(undoable);
+  await mark(["x", "y"]);
+  await kit.settled();
+  await pause(200);
+  const { lines } = await kit.store.read("atlas");
+  assert.ok(lines[0]!.what.kind === "mail-marked" && lines[0]!.what.count === 3);
+  assert.deepEqual([lines[1]!.way, lines[1]!.back], ["ask", undefined]);
+  assert.equal(stateOf(await kit.undo.press("atlas", lines[0]!.id, BRUNO, null)), "done");
+  assert.ok(["a", "b", "c"].every((id) => google.mails.get(id)!.labelIds.includes("UNREAD")));
+});
+
+test("a star somebody put before Kinbot looked at what the trash changed stays when it is undone", async (t) => {
+  const kit = await setup(t);
+  const { google, state } = kit.executor;
+  google.addMail("a", ["INBOX", "IMPORTANT"]);
+  google.addMail("b", ["INBOX", "IMPORTANT"]);
+  let seen = 0;
+  state.on = (message: any) => {
+    // The first is what was there before; at the second, the person was there already.
+    if (state.client === "kinbot-undo" && /MessagesGet"/.test(JSON.stringify(message.params ?? {})) && ++seen % 2 === 0)
+      google.relabel(seen === 2 ? "a" : "b", { addLabelIds: ["STARRED"], removeLabelIds: ["IMPORTANT"] });
+    return null;
+  };
+  await kit.call(gmail("MessagesTrash"), { path: { userId: "me", id: "a" } });
+  await kit.lines(undoable);
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "b" }, body: { addLabelIds: ["SPAM"] } });
+  const all = await kit.lines((lines) => lines.length === 2 && lines.every((one) => one.back));
+  state.on = null;
+  for (const { id } of all) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "done");
+  assert.deepEqual(google.mails.get("a")!.labelIds.toSorted(), ["INBOX", "STARRED"]);
+  assert.ok(google.mails.get("b")!.labelIds.includes("STARRED"));
+  assert.ok(!google.mails.get("b")!.labelIds.includes("IMPORTANT"));
+});
+
+test("a session that stopped answering is replaced after two limits, and the changes after it have their Undo", async (t) => {
+  const kit = await setup(t, { beforeMs: 200 });
+  const { google, state } = kit.executor;
+  for (const id of ids(3)) google.addEvent(id, EVENT);
+  kit.undo.warm("atlas", calendar("Patch"));
+  await pause(100);
+  state.on = (message: any) => (state.session === "s1" && message.method === "tools/call" ? "hang" : null);
+  for (const id of ids(3)) await kit.tool("call", { calls: patch(id) });
+  await kit.lines((lines) => undoables(lines) === 1 && lines[2]?.back !== undefined);
+  assert.ok(ids(3).every((id) => google.events.get(id)!.start.dateTime === LATER.start.dateTime));
+  assert.equal(writesOf(kit).length, 3, "each of the bot's went once");
+});
+
+test("a read that Executor refuses doesn't cut the others that go in the same session", async (t) => {
+  const kit = await setup(t);
+  const { google, state } = kit.executor;
+  for (const id of ids(6)) google.addEvent(id, EVENT);
+  kit.undo.warm("atlas", calendar("Patch"));
+  await pause(100);
+  state.pace = (paths) => (paths[0]!.endsWith("EventsGet") ? 300 : 0);
+  // Once the others are on their way.
+  state.on = (message: any) =>
+    state.client === "kinbot-undo" && /EventsGet.*"e0"/.test(JSON.stringify(message.params ?? {}))
+      ? pause(100).then(() => 500)
+      : null;
+  await kit.tool("call", { calls: ids(6).map(patch) });
+  await kit.lines((lines) => undoables(lines) === 4);
+});
+
+test("too many requests at one Executor say nothing of another, also with an account of the same name", async (t) => {
+  for (const [executorOf, way] of [
+    [(slug: string) => `https://${slug}.test|org`, "undo"],
+    [() => "https://one.test|org", "ask"],
+  ] as const) {
+    const kit = await setup(t, { old: ["atlas", "nilo"], quietMs: 60_000, executorOf });
+    kit.executor.google.addEvent("ev", EVENT);
+    kit.executor.state.on = () => completed([fails.limited("me@x.test")]);
+    await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
+    kit.executor.state.on = null;
+    await kit.lines(([one]) => one?.outcome === "error");
+    await kit.call(calendar("Patch"), { path: at("ev"), body: LATER }, "nilo");
+    if (way === "undo") await kit.lines(undoable, "nilo");
+    else assert.equal(kit.executor.calls.filter((one) => one.path.endsWith("EventsGet")).length, 0);
+  }
+});
+
+test("a change right after another, read as before the first, has no Undo: it would take back both", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.addEvent("ev", EVENT);
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  google.state.slow = 1;
+  await kit.call(calendar("Patch"), { path: at("ev"), body: { summary: "First" } });
+  await kit.call(calendar("Patch"), { path: at("ev"), body: { summary: "Second" } });
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: { removeLabelIds: ["INBOX"] } });
+  google.state.slow = 0;
+  await kit.lines((lines) => lines[2]?.back !== undefined);
+  google.stale("a", { ...google.view("a"), labelIds: ["INBOX", "UNREAD"] });
+  await kit.call(gmail("MessagesTrash"), { path: { userId: "me", id: "a" } });
+  await kit.settled();
+  await pause(200);
+  const { lines } = await kit.store.read("atlas");
+  assert.deepEqual(
+    lines.slice(0, 4).map((one) => one.way),
+    ["undo", "ask", "undo", "ask"],
+  );
+  // The first isn't undone over the second either, while Google still shows what the first left.
+  google.stale("ev", {
+    ...google.events.get("ev")!,
+    etag: lines[0]!.back!.kind === "event-changed" ? (lines[0]!.back as any).etag : "",
+    summary: "First",
+    updated: new Date(1_800_000_000_000).toISOString(),
+  });
+  assert.equal(stateOf(await kit.undo.press("atlas", lines[0]!.id, BRUNO, null)), "moved");
+  assert.equal(google.events.get("ev")!.summary, "Second");
+});
+
+test("no more than twenty e-mails of an account are read at once after a change or for an Undo, whoever's bot it is", async (t) => {
+  const kit = await setup(t, { old: ["atlas", "nilo"] });
+  const { google, state, reading } = kit.executor;
+  state.pace = (paths) => (paths[0]!.endsWith("Get") ? 40 : 0);
+  const talks = ["atlas", "nilo"];
+  for (const talk of talks)
+    for (const id of ids(60)) google.addMail(`${talk}-${id}`, ["INBOX", "UNREAD"], { threadId: talk });
+  await Promise.all(
+    talks.map((id) => kit.call(gmail("ThreadsModify"), { path: { userId: "me", id }, body: READ }, id)),
+  );
+  const lines = await Promise.all(talks.map((bot) => kit.lines(undoable, bot)));
+  assert.ok(lines.every(([one]) => one!.what.kind === "mail-marked" && one!.what.count === 60));
+  assert.equal(stateOf(await kit.undo.press("atlas", lines[0]![0]!.id, BRUNO, null)), "done");
+  assert.ok(reading.most <= 20, `${reading.most} at once`);
 });

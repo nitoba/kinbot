@@ -302,8 +302,14 @@ export function seedConversation({
     add(vps.id, 7, "dynamic_tool", {
       runId: "conv-vps-1",
       status: "running",
-      toolName: "mcp__gmail__send_email",
-      input: { to: "ana@empresaagropecuaria.example", subject: "Postgres box" },
+      // As the owner's apps are really called: through Executor, the app and the action inside.
+      toolName: "mcp__executor__call",
+      input: {
+        calls: {
+          path: "tools.gmail.send_email",
+          input: { input: { to: "ana@empresaagropecuaria.example", subject: "Postgres box" } },
+        },
+      },
       startedAt: ago(3),
       completedAt: null,
     });

@@ -417,6 +417,28 @@ export function measurePhone(foot: boolean): Finding[] {
       add("touch", el, `${wide}x${tall}`);
     }
   }
+  // A switch is wider than tall; one a rule for buttons stretched isn't.
+  for (const el of live) {
+    const box = el.getBoundingClientRect();
+    if (el.getAttribute("role") === "switch" && box.height > box.width * 0.9)
+      add("stretched", el, `${Math.round(box.width)}x${Math.round(box.height)}`);
+  }
+  // A short word in two halves, as "Kinbo/t": the column left for it is narrower than the word.
+  const written = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = written.nextNode(); node; node = written.nextNode()) {
+    const el = node.parentElement!;
+    if (!/\p{L}{4}/u.test(node.textContent ?? "") || !shown(el) || style(el).fontFamily.includes("mono")) continue;
+    for (const word of (node.textContent ?? "").matchAll(/(?<![^\s])\p{L}{4,14}(?![^\s.,:;!?…])/gu)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      const lines = new Set([...range.getClientRects()].map((one) => Math.round(one.top)));
+      if (lines.size > 1) {
+        add("broken-word", el, `"${word[0]}" on ${lines.size} lines`);
+        break;
+      }
+    }
+  }
   for (let i = 0; i < live.length; i++)
     for (let j = i + 1; j < live.length; j++) {
       const [a, b] = [live[i]!, live[j]!];

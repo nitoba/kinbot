@@ -1457,7 +1457,7 @@
   .image-viewer-bar > a,
   .kf-search > input,
   .people-search > input,
-  .kin-routine-row > button,
+  .kin-routine-row > button:not([role="switch"]),
   .private-rules-list > li,
   :is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg [role="tab"],
   .people-search {

@@ -26,6 +26,16 @@ const CARD = "border:1px solid #888;border-radius:16px;background:#eee;";
 /** One fault each, drawn as small as it can be, and the same thing done right. */
 const FAULTS: { kind: string; wrong: string; right: string }[] = [
   {
+    kind: "stretched",
+    wrong: `<button role="switch" style="width:36px;height:44px;margin:20px">Rotina</button>`,
+    right: `<button role="switch" style="width:46px;height:26px;margin:20px">Rotina</button>`,
+  },
+  {
+    kind: "broken-word",
+    wrong: `<p style="width:40px;overflow-wrap:anywhere">Kinbot grafite</p>`,
+    right: `<p style="width:90px;overflow-wrap:anywhere">Kinbot grafite</p>`,
+  },
+  {
     kind: "edge",
     wrong: `<div style="${CARD}height:60px">Organização</div>`,
     right: `<div style="${CARD}height:60px;margin:0 16px">Organização</div>`,

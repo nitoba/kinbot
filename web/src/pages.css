@@ -61,6 +61,10 @@
     min-height: 64px;
     padding: 8px 14px;
   }
+  /* A round button stays beside the title with the largest text too. */
+  .kin-pagebar-copy {
+    flex-basis: min(170px, 46%);
+  }
 }
 
 /* ---- Home ---- */

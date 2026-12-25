@@ -22,7 +22,11 @@ type Json = Record<string, any>;
 export async function fakeExecutor(t: TestContext) {
   const google = fakeGoogle();
   const calls: { path: string; input: any }[] = [];
-  const state: { on: ((message: Json) => unknown) | null; client: string } = { on: null, client: "" };
+  const state: { on: ((message: Json) => unknown) | null; batch: unknown[] | null; client: string } = {
+    on: null,
+    batch: null,
+    client: "",
+  };
   let sessions = 0;
   const clients = new Map<string, string>();
   const server = http.createServer(async (req, res) => {
@@ -30,7 +34,12 @@ export async function fakeExecutor(t: TestContext) {
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const text = Buffer.concat(chunks).toString("utf8").replace(/^﻿/, "");
     if (req.method === "DELETE") return void res.writeHead(200).end();
-    const message = JSON.parse(text || "{}") as Json;
+    const sent: unknown = JSON.parse(text || "{}");
+    if (Array.isArray(sent) && state.batch) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify(state.batch));
+    }
+    const message = sent as Json;
     if (message.id === undefined) return void res.writeHead(202).end();
     const answer = (result: unknown) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -78,8 +87,9 @@ export async function setup(
     old = ["atlas"],
     dir: given,
     beforeMs = 5_000,
+    maxOpenPerBot,
     ...more
-  }: { old?: string[]; dir?: string; beforeMs?: number } & Partial<
+  }: { old?: string[]; dir?: string; beforeMs?: number; maxOpenPerBot?: number } & Partial<
     Pick<ReceiptDeps, "origin" | "facts" | "mailCard" | "now" | "mask">
   > = {},
 ) {
@@ -112,7 +122,7 @@ export async function setup(
   const says = new Map<string, Awaited<ReturnType<UndoDeps["may"]>>>();
   const undo = createReceiptUndo({
     store,
-    request: (slug, init) => proxy.request(slug, { ...init, asBot: false, gated: false }),
+    request: (slug, init) => proxy.request(slug, { lane: "undo", ...init, asBot: false, gated: false }),
     generation: (slug) => proxy.generation(slug),
     async may(slug, app, tool) {
       const told = says.get(tool.split(".").at(-1)!) ?? says.get(app);
@@ -120,6 +130,7 @@ export async function setup(
       const found = await access.check(slug, app, tool);
       return found.ok ? found.level : "no";
     },
+    tools: async (_slug, app) => (APP_TOOLS[app] ?? []).map((one) => one.name),
     beforeMs,
     log: (line) => logged.push(line),
     ...(more.now ? { now: more.now } : {}),
@@ -146,6 +157,7 @@ export async function setup(
     approval: async () => undefined,
     gate,
     receipts,
+    ...(maxOpenPerBot ? { maxOpenPerBot } : {}),
   });
   const server = http.createServer((req, res) => void proxy.handle(req, res));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

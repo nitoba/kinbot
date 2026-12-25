@@ -28,7 +28,7 @@ export type StoredLine = {
   back?: Back;
   undo?: ({ state: "doing" } | UndoEnd) & { at: string; by: { id: string | null; name: string } };
   asked?: { at: string; by: { id: string | null; name: string } };
-  /** The conversations it may come from; null while that is being asked, none when it couldn't be told. */
+  /** The conversations it may come from; null when that was never learned and may be a person's private chat; none: it couldn't be told. */
   from: CallPlace[] | null;
 };
 
@@ -45,6 +45,20 @@ const FILE_LIMIT = 16 << 20;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const OUTCOMES = new Set(["sent", "done", "error", "unanswered", "paused"]);
 
+/**
+ * Without `count` of its oldest lines, but for the ones that must stay in sight: what can't be undone, or isn't known to have gone
+ * well. Fewer go when there aren't enough others.
+ */
+export function withoutOldest<Line extends Pick<StoredLine, "way"> & { outcome: string }>(
+  lines: readonly Line[],
+  count: number,
+): { kept: Line[]; dropped: Line[] } {
+  const dropped = new Set(
+    lines.filter((line) => line.way !== "none" && line.outcome === "done").slice(0, Math.max(0, count)),
+  );
+  return { kept: lines.filter((line) => !dropped.has(line)), dropped: [...dropped] };
+}
+
 type Book = { lines: StoredLine[]; lostAt: string | null; cutAt: string | null };
 
 const time = (value: unknown) => (typeof value === "string" ? value : null);
@@ -57,7 +71,7 @@ function parseLine(value: unknown): StoredLine | null {
   if (typeof value.app.id !== "string" || typeof value.app.name !== "string") return null;
   if (!OUTCOMES.has(value.outcome as string) || !Number.isFinite(Date.parse(value.at as string))) return null;
   const line = value as unknown as StoredLine;
-  const from = Array.isArray(value.from) ? line.from : [];
+  const from = Array.isArray(value.from) ? line.from : null;
   // Kinbot stopped with the call on its way: its answer went nowhere.
   return {
     ...line,
@@ -148,8 +162,15 @@ export function createReceiptStore({
       if (line.what.kind === "program" && line.what.code && ++programs > RECEIPT_LIMITS.programs)
         line.what = { kind: "program", code: "", cut: true };
     const drop = (count: number) => {
-      const last = kept.lines.splice(0, count).at(-1);
-      if (last) kept.cutAt = last.at;
+      const { kept: left, dropped } = withoutOldest(kept.lines, count);
+      // There is a limit even for those: then the oldest of all go.
+      const over = left.splice(0, count - dropped.length);
+      kept.lines = left;
+      const last = [...dropped, ...over]
+        .map((line) => line.at)
+        .toSorted()
+        .at(-1);
+      if (last) kept.cutAt = last;
     };
     if (kept.lines.length > RECEIPT_LIMITS.lines) drop(kept.lines.length - RECEIPT_LIMITS.lines);
     let out = text();

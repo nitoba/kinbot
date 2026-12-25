@@ -94,11 +94,14 @@ const inside = (root: string, file: string) => {
 
 /** Links followed in one path, as the system has it: with one more it opens nothing there. */
 const MAX_LINKS = 40;
+/** Names one search remembers. */
+const MAX_KNOWN = 50_000;
 /**
  * Where `to` leads from `base` (already real), one name at a time as the system does: `..` after a link is above where the link leads, and
- * a link is followed also when what it leads to isn't there, since a write through it makes that. Null for one that never ends.
+ * a link is followed also when what it leads to isn't there, since a write through it makes that. Null for one with no end that can be known (too
+ * many links, or a name too long to look at). `known`: what each name was, for a search that meets the same ones again and again.
  */
-async function follow(base: string, to: string): Promise<string | null> {
+async function follow(base: string, to: string, known?: Map<string, string | null>): Promise<string | null> {
   let at = to.startsWith("/") ? "/" : base;
   let links = 0;
   const left = to.split("/").toReversed();
@@ -109,7 +112,17 @@ async function follow(base: string, to: string): Promise<string | null> {
       continue;
     }
     const next = path.join(at, name);
-    const link = await fs.readlink(next).catch(() => null); // not a link, or not there, or nobody can say
+    let link = known?.get(next);
+    if (link === undefined) {
+      try {
+        link = await fs.readlink(next);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENAMETOOLONG") return null;
+        link = null; // not a link, or not there, or nobody can say
+      }
+      if (known && known.size >= MAX_KNOWN) known.clear();
+      known?.set(next, link);
+    }
     if (link === null) at = next;
     else {
       if (++links > MAX_LINKS) return null;
@@ -133,7 +146,7 @@ function expand(value: string): string | null {
 
 /**
  * What a search found: the repositories, the links to folders that lead out, the other links that do (to a file, or to a name that isn't
- * there: git writes through one of its own), those to a folder in here (what one of git's leads to is git's too), the places it couldn't
+ * there: git writes through one of its own) or whose end can't be known, those to a folder in here (what one of git's leads to is git's too), the places it couldn't
  * look at, and whether there was more.
  */
 export type Search = {
@@ -153,6 +166,7 @@ export type Search = {
 export async function findRepos(root: string, max = MAX_ENTRIES): Promise<Search> {
   const found: Search = { repos: [], links: [], fileLinks: [], folderLinks: [], unread: [], partial: false };
   const gitFolders = new Set<string>();
+  const known = new Map<string, string | null>();
   let kept = 0;
   let waiting = 0;
   let seen = 0;
@@ -186,8 +200,11 @@ export async function findRepos(root: string, max = MAX_ENTRIES): Promise<Search
             waiting += at.length;
             (entry.name === "node_modules" ? last : next).push(at);
           } else if (entry.isSymbolicLink() && entry.name !== ".git") {
-            const to = await targetOf(path.join(root, at));
-            if (to === null) continue;
+            const to = await follow(path.join(root, rel), entry.name, known);
+            if (to === null) {
+              keep(found.fileLinks, at, at.length); // git reads some links by itself, further than the system does
+              continue;
+            }
             const isFolder = await fs.lstat(to).then(
               (stat) => stat.isDirectory(),
               (error) => !gone(error),
@@ -739,7 +756,8 @@ function places(list: string[], says: string[] = []): Shown[] {
 const linkFindings = (root: string, links: string[]): Promise<Finding[]> =>
   Promise.all(
     links.map(async (at) => {
-      const to = (await targetOf(path.join(root, at))) ?? "";
+      const to = await targetOf(path.join(root, at));
+      if (to === null) return { file: at, says: [tr("repos.endless")], mark: null, blind: true as const };
       const said = tr("repos.leads", { to: visible(to) });
       return { file: at, says: [cut(said)], mark: said.length <= MAX_LINE ? mark("link", to) : null };
     }),
@@ -886,7 +904,7 @@ export function createRepoNotices({
         const shown = mark(...findings.flatMap((finding) => [finding.file, finding.mark ?? ""])).slice(0, 32);
         return [{ ...one, id, findings, shown, more: from.length - findings.length, hidden }];
       })
-      .toSorted((a, b) => rank(a.findings[0]!) - rank(b.findings[0]!));
+      .toSorted((a, b) => (a.links ? 0 : rank(a.findings[0]!)) - (b.links ? 0 : rank(b.findings[0]!)));
   }
 
   /** The rows of one bot's folder. */
@@ -901,8 +919,8 @@ export function createRepoNotices({
       action: { id: "guide" as const, label: tr("repos.show") },
       needsYou: true,
     };
-    const blind = rows.filter((row) => row.findings[0]!.blind);
-    const clear = rows.slice(0, rows.length - blind.length);
+    const blind = rows.filter((row) => row.findings[0]!.blind && !row.links);
+    const clear = rows.filter((row) => !blind.includes(row));
     for (const row of clear.slice(0, MAX_ROWS)) {
       const { id, repo, findings, shown, more, hidden, links } = row;
       const where = path.join(root, repo.at);

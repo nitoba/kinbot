@@ -123,6 +123,7 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.leads": "leva a {to}, fora da pasta do bot",
   "repos.leadsWithin": "leva a {to}",
   "repos.unfollowed": "leva a {to}, que não dá para seguir daqui",
+  "repos.endless": "um link que não dá para seguir até o fim, então ninguém sabe dizer onde o git gravaria",
   "repos.tooBig": "grande demais para olhar",
   "repos.tooMany": "leva a mais de {count} arquivos",
   "repos.tooMuch": "tem mais do que cabe aqui",

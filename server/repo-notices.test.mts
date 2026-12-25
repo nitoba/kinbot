@@ -765,6 +765,68 @@ test(
 );
 
 const nested = (depth: number) => Array(depth).fill("a").join("/") || ".";
+test(
+  "a link that can't be followed to its end is said, and never accepted: git goes further than the system",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const dir = l.make("repos/tool");
+    const outside = path.join(l.root, "outside");
+    const info = path.join(dir, ".git/objects/info");
+    mkdirSync(info, { recursive: true });
+    // A link git reads by itself, to a file by the way of a folder that is `steps` links away.
+    const chain = (steps: number) => {
+      rmSync(outside, { recursive: true, force: true });
+      rmSync(path.join(info, "commit-graph"), { force: true });
+      rmSync(path.join(dir, "c"), { recursive: true, force: true });
+      mkdirSync(outside);
+      mkdirSync(path.join(dir, "c"));
+      for (let n = 1; n < steps; n++) symlinkSync(n === 1 ? outside : `n${n - 1}`, path.join(dir, `c/n${n}`));
+      symlinkSync(`../../../c/n${steps - 1}/graph`, path.join(info, "commit-graph"));
+    };
+    const links = async () => (await l.runs()).find(({ id }) => id.startsWith("repo-runs:links"));
+    const file = "repos/tool/.git/objects/info/commit-graph";
+    chain(40);
+    assert.match(lines([(await links())!]), new RegExp(`^${file}: leads to .*/outside/graph, outside`, "m"));
+    for (const steps of [41, 42, 60]) {
+      chain(steps);
+      const row = (await links())!;
+      assert.match(lines([row]), new RegExp(`${file}: a link that couldn't be followed to its end`), `${steps}`);
+    }
+    // Two links git reads by their text, with no more than the system takes in either: 41 in one path, and it still writes.
+    chain(40);
+    rmSync(path.join(info, "commit-graph"));
+    symlinkSync("n39/graph", path.join(dir, "c/hop"));
+    symlinkSync("../../../c/hop", path.join(info, "commit-graph"));
+    const row = (await links())!;
+    assert.match(lines([row]), new RegExp(`${file}: a link that couldn't be followed to its end`));
+    // The links that can be accepted are, and it stays.
+    let left = row;
+    for (let n = 0; left.also && n < 10; n++) {
+      assert.equal(await l.accept(left), true);
+      left = (await links())!;
+    }
+    assert.equal(left.also, undefined);
+    assert.equal(
+      lines([left]),
+      `${file}: a link that couldn't be followed to its end, so nobody can say where git would write`,
+    );
+    git(dir, "gc", "-q");
+    assert.deepEqual(readdirSync(outside), ["graph"], "git writes there");
+    // One that goes round, and one beside git's folder, where git writes nothing.
+    rmSync(path.join(info, "commit-graph"));
+    symlinkSync("shallow", path.join(dir, ".git/shallow"));
+    symlinkSync("round", path.join(dir, "round"));
+    assert.deepEqual(
+      lines([(await links())!])
+        .split("\n")
+        .filter((line) => /followed/.test(line))
+        .map((line) => line.split(":")[0]),
+      ["repos/tool/.git/shallow"],
+    );
+  },
+);
+
 test("each link is looked at once, however many folders lead to each other", onLinux, () => {
   const within = Array.from({ length: 1_000 }, (_, n) => ({ at: `${nested(n + 1)}/x`, to: nested(n) }));
   for (let n = 0; n < 60_000; n++) within.push({ at: `${nested(1_000)}/${n}`, to: "q" });

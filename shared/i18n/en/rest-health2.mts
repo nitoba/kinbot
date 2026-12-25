@@ -115,6 +115,7 @@ export const EN_REST_HEALTH2 = {
   "repos.leads": "leads to {to}, outside the bot's folder",
   "repos.leadsWithin": "leads to {to}",
   "repos.unfollowed": "leads to {to}, which can't be followed from here",
+  "repos.endless": "a link that couldn't be followed to its end, so nobody can say where git would write",
   "repos.tooBig": "too big to look at",
   "repos.tooMany": "leads to more than {count} files",
   "repos.tooMuch": "has more than fits here",

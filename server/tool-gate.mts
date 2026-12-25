@@ -73,7 +73,11 @@ export function parseToolPath(path: unknown): { app: string; tool: string } | nu
 }
 
 export type GateCall = { app: string; tool: string; input: unknown };
-export type GateVerdict = { ok: true; approved: boolean } | { ok: false; text: string };
+/** `yes`: the calls among them (`callKey`) a person said yes to; the others ran by themselves. */
+export type GateVerdict = { ok: true; approved: boolean; yes?: ReadonlySet<string> } | { ok: false; text: string };
+
+/** One exact call, however many times it is written. */
+export const callKey = ({ app, tool, input }: GateCall) => `${app}\n${tool}\n${callHash(input ?? null)}`;
 
 export type ToolGateDeps = {
   access: Pick<ToolAccess, "limited" | "check" | "server" | "sawServer">;
@@ -235,7 +239,7 @@ export function createToolGate({
           asks.map((one) => one.hash),
         )
       )
-        return { ok: true, approved: true };
+        return { ok: true, approved: true, yes: new Set(asks.map(({ call }) => callKey(call))) };
       if (attempt) break;
       waiting = [];
       const bot = { slug, name: await botName(slug) };
@@ -390,7 +394,7 @@ export function createToolGate({
     return true;
   }
 
-  type Passed = { body: Buffer; watch?: (chunk: string, ended: boolean) => void };
+  type Passed = { body: Buffer; watch?: (chunk: string, ended: boolean) => void; yes?: ReadonlySet<string> };
   type Refused = { status: number; reply: unknown };
 
   /**
@@ -410,6 +414,7 @@ export function createToolGate({
     if (batch && messages.some((one) => record(one) && one.method === "tools/call"))
       return { status: 403, reply: { error: "Send one tool call at a time." } };
     let watch: Passed["watch"];
+    let yes: Passed["yes"];
     for (const message of messages) {
       if (!record(message)) return { status: 400, reply: { error: "Bad request body." } };
       const method = message.method;
@@ -441,6 +446,7 @@ export function createToolGate({
         const verdict = await decide(slug, calls, signal);
         if (!verdict.ok) return refuse(verdict.text);
         watch = watcher(slug, calls, verdict.approved);
+        yes = verdict.yes;
         continue;
       }
       if (name === "resume") {
@@ -460,11 +466,12 @@ export function createToolGate({
         `You have limited access to apps, so "${plain(name).slice(0, 80)}" is off: programs can't be checked. Call the app's tools one by one, or several independent ones, with call.`,
       );
     }
-    return { body: Buffer.from(JSON.stringify(parsed)), ...(watch ? { watch } : {}) };
+    return { body: Buffer.from(JSON.stringify(parsed)), ...(watch ? { watch } : {}), ...(yes ? { yes } : {}) };
   }
 
   /**
-   * What a bot sends one of the owner's MCP servers through the gateway: the answer in the server's place, or null to send it on.
+   * What a bot sends one of the owner's MCP servers through the gateway: the answer in the server's place, or null to send it on
+   * (`{ yes }` when a person said yes to it).
    * A server that was there before and that nobody limited passes as it is. `list` asks the server what tools it has.
    */
   async function server(
@@ -474,7 +481,8 @@ export function createToolGate({
     list: () => Promise<ToolFacts[]>,
     signal?: AbortSignal,
     threadId?: string | null,
-  ): Promise<Refused | null> {
+  ): Promise<Refused | { yes: ReadonlySet<string>; reply?: undefined } | null> {
+    let yes: ReadonlySet<string> | undefined;
     const found = await access.server(slug, name);
     if (found.state === "unchanged") return null;
     const batch = Array.isArray(sent);
@@ -512,8 +520,9 @@ export function createToolGate({
         threadId,
       );
       if (!verdict.ok) return answer(message, verdict.text);
+      yes = verdict.yes;
     }
-    return null;
+    return yes ? { yes } : null;
   }
 
   return { limited: (slug: string) => access.limited(slug), executor, server, decide };

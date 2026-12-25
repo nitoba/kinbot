@@ -22,6 +22,7 @@ import type { RelaySession } from "./t3-tools-relay.mts";
 import type { GuestReader } from "./guest-reads.mts";
 import type { GuestTurn } from "./guest-turn-tools.mts";
 import type { ToolFacts } from "../shared/tool-access.mts";
+import type { Receipts, Watch } from "./receipts.mts";
 import {
   checkT3Call,
   filterT3Tools,
@@ -144,6 +145,17 @@ export function routineChange(
   return name === "delete_scheduled_task" ? { change: "deleted", enabled: null } : null;
 }
 
+/** Hands each piece of an answer on as it comes, and says it to `told` too. */
+function tapOf(told: (text: string) => void): Transform {
+  const decoder = new TextDecoder();
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      told(decoder.decode(chunk, { stream: true }));
+      done(null, chunk);
+    },
+  });
+}
+
 /** The page after this one of a list, when there is one. */
 const nextOf = (result: unknown) => {
   const next = (result as { nextCursor?: unknown } | null)?.nextCursor;
@@ -163,6 +175,7 @@ export function createT3ToolsProxy({
   guard,
   upGuard,
   upGate,
+  receipts,
   reader,
   boundTo = async () => undefined,
   routineChanged,
@@ -220,9 +233,11 @@ export function createT3ToolsProxy({
       list: () => Promise<ToolFacts[]>,
       signal?: AbortSignal,
       threadId?: string | null,
-    ) => Promise<{ status: number; reply: unknown } | null>;
+    ) => Promise<{ status: number; reply: unknown } | { yes: ReadonlySet<string> } | null>;
     saw: (slug: string, name: string, tools: ToolFacts[], page?: { cursor?: string; next?: string }) => Promise<void>;
   };
+  /** Takes down what the bots do in the owner's servers (receipts.mts); it never stops a call. */
+  receipts?: Pick<Receipts, "begin">;
   /** What the person it works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
   reader?: (slug: string, threadId: string | null, turns: readonly GuestTurn[]) => Promise<GuestReader | null>;
   /** The conversation a routine posts to, null when it posts to none, undefined when it isn't known. */
@@ -353,6 +368,7 @@ export function createT3ToolsProxy({
     body: Buffer | undefined,
     change?: (result: unknown) => unknown,
     tap?: () => Transform,
+    receipt?: Watch | null,
   ) {
     const headers: Record<string, string> = { authorization: session.authorization };
     for (const name of FORWARDED_REQUEST) if (typeof req.headers[name] === "string") headers[name] = req.headers[name];
@@ -361,6 +377,7 @@ export function createT3ToolsProxy({
     // `http`, not `fetch`: a call may take an hour to answer (`request_secret` waits for the person), and this one sets no deadline.
     const upstream = http.request(target, { method: req.method, headers }, (answer) => {
       const status = answer.statusCode ?? 502;
+      receipt?.status(status);
       if (status === 401 || (status >= 300 && status < 400)) {
         answer.resume();
         return json(res, 502, { error: "T3 Code didn't take this session's tools. Start the conversation again." });
@@ -373,7 +390,8 @@ export function createT3ToolsProxy({
       if (!change || status !== 200) {
         res.writeHead(status, out);
         answer.on("error", () => res.destroy());
-        return void (tap ? answer.pipe(tap()) : answer).pipe(res);
+        const passed = receipt ? answer.pipe(tapOf(receipt.chunk)) : answer;
+        return void (tap ? passed.pipe(tap()) : passed).pipe(res);
       }
       read(answer, MAX_LIST)
         .then((whole) => changeResults(whole.toString("utf8"), out["content-type"] ?? "", change))
@@ -471,6 +489,7 @@ export function createT3ToolsProxy({
             : json(res, 200, { jsonrpc: "2.0", id: sent?.id ?? null, result: t3Refusal(refused) });
         }
       }
+      let yes: ReadonlySet<string> | undefined;
       if (upGate) {
         const cut = new AbortController();
         res.on("close", () => cut.abort());
@@ -484,19 +503,28 @@ export function createT3ToolsProxy({
               result: t3Refusal("Kinbot couldn't check this call."),
             },
           }));
-        if (held) {
+        if (held && "yes" in held) yes = held.yes;
+        else if (held) {
           log(`[t3-tools] ${slug}: ${up} held by the bot's level`);
           return json(res, held.status, held.reply);
         }
       }
       const lists = [sent].flat().filter((one) => one?.method === "tools/list");
       const asked = (lists[0] as { params?: { cursor?: unknown } } | undefined)?.params?.cursor;
+      const asIs = JSON.stringify(sent);
+      const receipt = await receipts?.begin(slug, asIs, {
+        server: up,
+        approved: yes,
+        threadId: session.threadId || null,
+      });
+      if (res.destroyed) return receipt?.cancel();
+      res.on("close", () => receipt?.over());
       return forward(
         req,
         res,
         session,
         target,
-        Buffer.from(JSON.stringify(sent)),
+        Buffer.from(asIs),
         // Of several lists at once, which page is which can't be told: they are read again when a call needs them.
         upGate && lists.length === 1
           ? async (result) => {
@@ -510,6 +538,8 @@ export function createT3ToolsProxy({
               return result;
             }
           : undefined,
+        undefined,
+        receipt,
       );
     }
     if (pathname !== "/mcp/t3") return json(res, 404, { error: "not found" });

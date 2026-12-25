@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable, Transform } from "node:stream";
 import { unquietAll } from "../shared/prompt-words.mts";
 import { executorMcpDefinition, type ExecutorElicitationMode, type ExecutorProfile } from "./executor-config.mts";
+import type { Receipts, Watch } from "./receipts.mts";
 import type { ToolGate } from "./tool-gate.mts";
 import type { McpAuth } from "./vault-mcp.mts";
 
@@ -61,6 +62,8 @@ export type ExecutorProxyDeps = {
    * gateway's alike, so there is one way to an app.
    */
   gate?: Pick<ToolGate, "limited" | "executor">;
+  /** Takes down what the bots do (receipts.mts); it never stops a call. */
+  receipts?: Pick<Receipts, "begin">;
   fetch?: typeof globalThis.fetch;
   /** Limits, for tests. */
   bodyTimeoutMs?: number;
@@ -151,6 +154,22 @@ function plainTools(url: string): string {
   return parsed.href.replace(/\/$/, "");
 }
 
+/** Whether a request never reached the other side: nobody was listening there. */
+const neverLeft = (error: unknown) =>
+  ["ECONNREFUSED", "ConnectionRefused"].includes(
+    String(((error as { cause?: { code?: unknown } }).cause ?? (error as { code?: unknown }))?.code),
+  );
+
+/** What reads an answer as it goes by: the gate, the receipt, both or neither. */
+function both(gate: ((chunk: string, ended: boolean) => void) | undefined, receipt: Watch | null | undefined) {
+  if (!receipt) return gate;
+  return (chunk: string, ended: boolean) => {
+    gate?.(chunk, ended);
+    receipt.chunk(chunk);
+    if (ended) receipt.over();
+  };
+}
+
 /** Hands each chunk on as it comes, and tells `watch` of it. */
 function watched(watch: (chunk: string, ended: boolean) => void): Transform {
   const decoder = new TextDecoder();
@@ -174,6 +193,7 @@ export function createExecutorProxy({
   approval,
   guard,
   gate,
+  receipts,
   fetch = globalThis.fetch,
   bodyTimeoutMs = BODY_TIMEOUT_MS,
   maxOpenPerBot = MAX_OPEN_PER_BOT,
@@ -277,6 +297,7 @@ export function createExecutorProxy({
     // ("Acesso fino") The bot's own level, tool by tool. A call that asks a person is held here for the answer.
     let limited = false;
     let watch: ((chunk: string, ended: boolean) => void) | undefined;
+    let yes: ReadonlySet<string> | undefined;
     if (gate) {
       limited = await gate.limited(slug).catch(() => true);
       if (limited && body) {
@@ -288,7 +309,7 @@ export function createExecutorProxy({
           return sendJson(verdict.status, verdict.reply);
         }
         body = verdict.body;
-        watch = verdict.watch;
+        ({ watch, yes } = verdict);
         // Whose turn it is may have changed while a person was deciding.
         const late = calls && guard ? await guard(slug).catch(() => "Kinbot couldn't check that again.") : null;
         if (late) {
@@ -325,6 +346,14 @@ export function createExecutorProxy({
     }
     Object.assign(headers, target.headers);
 
+    const receipt = body ? await receipts?.begin(slug, body, { approved: yes }) : null;
+    if (controller.signal.aborted || generationOf(slug) !== admitted) {
+      receipt?.cancel();
+      release();
+      return sendJson(503, { error: "Executor's setup changed." });
+    }
+    res.on("close", () => receipt?.over());
+
     const headersTimer = setTimeout(() => controller.abort(), HEADERS_TIMEOUT_MS);
     let upstream: Response;
     try {
@@ -335,12 +364,14 @@ export function createExecutorProxy({
         signal: controller.signal,
         redirect: "manual",
       });
-    } catch {
+    } catch (error) {
       clearTimeout(headersTimer);
+      if (neverLeft(error)) receipt?.cancel();
       release();
       return sendJson(502, { error: "Executor didn't answer." });
     }
     clearTimeout(headersTimer);
+    receipt?.status(upstream.status);
     // A redirect would carry the credential to wherever it points; a 401 means Kinbot's token, which is not the bot's to act on (and `www-authenticate` would send its client to Executor's sign-in).
     if (upstream.status >= 300 && upstream.status < 400) {
       controller.abort();
@@ -380,7 +411,8 @@ export function createExecutorProxy({
     const stream = Readable.fromWeb(upstream.body as never);
     stream.on("error", () => res.destroy());
     stream.on("close", release);
-    (watch ? stream.pipe(watched(watch)) : stream).pipe(res);
+    const told = both(watch, receipt);
+    (told ? stream.pipe(watched(told)) : stream).pipe(res);
   }
 
   /** Cuts the requests of the bots `which` picks, and turns away the ones they have reading a body. */
@@ -435,12 +467,15 @@ export function createExecutorProxy({
       body,
       fallback,
       timeoutMs = HEADERS_TIMEOUT_MS,
+      asBot = true,
     }: {
       method?: string;
       headers?: Record<string, string>;
       body?: string;
       fallback?: ExecutorElicitationMode;
       timeoutMs?: number;
+      /** The bot asked for it (a file to send): what it does goes in its receipt. Not what Kinbot looks up by itself. */
+      asBot?: boolean;
     },
   ): Promise<{ response: Response; done: () => void }> {
     if (!allowed(slug)) throw refuse(403, "This bot doesn't have Executor.");
@@ -449,12 +484,15 @@ export function createExecutorProxy({
     const controller = new AbortController();
     open.set(controller, slug);
     const admitted = generationOf(slug);
+    let receipt: Watch | null | undefined;
     const done = () => {
       controller.abort();
       open.delete(controller);
+      receipt?.over();
     };
     let limited = false;
     let watch: ((chunk: string, ended: boolean) => void) | undefined;
+    let yes: ReadonlySet<string> | undefined;
     if (gate) {
       limited = await gate.limited(slug).catch(() => true);
       if (limited && body !== undefined) {
@@ -470,7 +508,7 @@ export function createExecutorProxy({
           };
         }
         body = verdict.body.toString("utf8");
-        watch = verdict.watch;
+        ({ watch, yes } = verdict);
       }
     }
     let target: ReturnType<typeof executorMcpDefinition>;
@@ -485,6 +523,12 @@ export function createExecutorProxy({
       done();
       throw refuse(503, "Executor isn't connected.");
     }
+    if (asBot && body !== undefined) receipt = await receipts?.begin(slug, body, { approved: yes });
+    if (controller.signal.aborted || generationOf(slug) !== admitted) {
+      receipt?.cancel();
+      done();
+      throw refuse(503, "Executor isn't connected.");
+    }
     const headersTimer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
@@ -495,7 +539,8 @@ export function createExecutorProxy({
         signal: controller.signal,
         redirect: "manual",
       });
-    } catch {
+    } catch (error) {
+      if (neverLeft(error)) receipt?.cancel();
       done();
       // The body may have reached Executor before it stopped answering: a caller that wrote says so, never "try again".
       throw Object.assign(refuse(502, "Executor didn't answer."), {
@@ -504,6 +549,7 @@ export function createExecutorProxy({
     } finally {
       clearTimeout(headersTimer);
     }
+    receipt?.status(response.status);
     if (response.status >= 300 && response.status < 400) {
       done();
       throw refuse(502, "Executor answered with a redirect.");
@@ -512,8 +558,8 @@ export function createExecutorProxy({
       done();
       throw refuse(502, "Executor rejected Kinbot's token. Connect Executor again in Settings.");
     }
-    if (watch && response.body) {
-      const note = watch;
+    const note = both(watch, receipt);
+    if (note && response.body) {
       const decoder = new TextDecoder();
       const tap = new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, out) {

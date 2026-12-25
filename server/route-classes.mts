@@ -267,6 +267,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access\/always\/([0-9a-f-]{36})$/u, ofBot("bot.manage")],
   // A call waiting for a person: the handler shows and takes only what the one asking may approve.
   ["/api/call-approvals", mine],
+  // What the bots did in apps without asking: the handler shows a person only what was done in a room they read.
+  ["/api/receipts", mine],
   // What a bot remembers, its conversations, its skills, its commands and its ZIP hold what the server's owner said and did: theirs
   // alone, whoever manages the bot. A person's own chats are `/api/dm`.
   ["/api/chat-links", unscoped("chat.manage")],

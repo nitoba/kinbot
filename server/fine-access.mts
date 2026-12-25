@@ -5,12 +5,16 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createCallApprovalRoutes, createCallApprovals, type CallPlace, type CallRequest } from "./call-approvals.mts";
 import { createExecutorClient } from "./executor-client.mts";
 import type { ExecutorProfile } from "./executor-config.mts";
-import { gatePrincipalOf } from "./gate.mts";
+import { askedByOwner, gatePrincipalOf } from "./gate.mts";
 import { can } from "./permission-check.mts";
 import { effectivePermissions, isAll } from "../shared/permissions.mts";
 import type { CallSubject } from "../shared/call-approvals.mts";
 import { createToolAccess, createToolAccessRoutes, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate } from "./tool-gate.mts";
+import { createCallReader } from "./call-reader.mts";
+import { createReceiptRoutes, type Onlooker } from "./receipt-routes.mts";
+import { createReceiptStore } from "./receipt-store.mts";
+import { createReceipts } from "./receipts.mts";
 import { createVaultAskRoutes, createVaultAskStore, createVaultUseGate } from "./vault-asks.mts";
 import { tr } from "./owner-language.mts";
 import type { HearsFrom } from "../shared/tool-access.mts";
@@ -52,7 +56,7 @@ export type FineAccessDeps = {
   revoke: (slug?: string) => void;
   /** What a bot may do changed: its instructions are written again. */
   instructions: (slug: string) => void;
-  emit: (event: "call-approvals" | "tool-access", data?: unknown) => void;
+  emit: (event: "call-approvals" | "tool-access" | "receipts", data?: unknown) => void;
   /** An entry of the organization's action log, by the one who did it. */
   record: (
     req: IncomingMessage,
@@ -95,6 +99,7 @@ const about = (request: CallRequest) =>
 
 const ofExecutor = (appId: string) => !appId.startsWith("mcp:");
 
+const noChat = (places: readonly CallPlace[]) => !places.some((place) => place.privateChat);
 const approvesAll = (held: Held | null, places: readonly CallPlace[]) =>
   held !== null &&
   places.length > 0 &&
@@ -224,6 +229,87 @@ export function createFineAccess(deps: FineAccessDeps) {
     allowedByRule: access.allowedByRule,
     holdMs: deps.holdMs,
     log,
+  });
+
+  // (section 53) What the bots did in their apps without asking.
+  const receiptStore = createReceiptStore({
+    dir: path.join(deps.keysDir, "receipts"),
+    beforeWrite: deps.checkKeys,
+    onChange: () => deps.emit("receipts"),
+    log,
+  });
+  const receiptReader = createCallReader({ mask: deps.mask });
+  const receipts = createReceipts({
+    store: receiptStore,
+    async facts(slug, app, tool) {
+      if (app.startsWith("mcp:")) {
+        const found = await access.check(slug, app, tool);
+        return { appName: found.app.name, tool: found.ok ? found.tool : null };
+      }
+      const found = (await catalog.apps(slug))?.find((one) => one.id === app);
+      if (!found) return { appName: app, tool: null };
+      const tools = await catalog.tools(slug, found).catch(() => []);
+      return { appName: found.name, tool: tools.find((one) => one.name === tool) ?? null };
+    },
+    async origin(slug, threadId) {
+      const places = await deps.origin(slug, threadId);
+      if (places.length) return places;
+      // It can't be told where: with other people talking to the bot, it may be in a private chat of one of them.
+      const people = (await deps.hearsFrom?.(slug).catch(() => null))?.people;
+      return people === false || !deps.hearsFrom ? places : null;
+    },
+    async mailCard(slug, { app, tool, input }) {
+      const base = { appId: app, appName: app, tool, toolTitle: tool, marks: ["sends" as const] };
+      const [read] = await receiptReader(slug, [{ input, base }]);
+      const fields = read?.subject.fields ?? [];
+      const said = (kind: string) => fields.filter((field) => field.kind === kind).map((field) => field.value);
+      return { to: said("to"), subject: said("subject")[0] ?? "" };
+    },
+    mask: deps.mask,
+    log,
+  });
+  /** Who may see the receipt, and undo what is in it: as with the approvals, and nothing at all for anyone nobody knows. */
+  function onlooker(req: IncomingMessage): Onlooker {
+    // Somebody's private chat with a bot isn't the owner's to look into, nor to undo in; nor is what may be from one.
+    if (askedByOwner(req)) {
+      return {
+        owner: true,
+        id: null,
+        sees: (_, from) => !from || noChat(from),
+        may: (_, from) => from !== null && noChat(from),
+      };
+    }
+    const principal = gatePrincipalOf(req);
+    if (principal?.kind !== "person") return { owner: false, id: "", sees: () => false, may: () => false };
+    const { personId } = principal;
+    // Only what was surely done in rooms they read, or in their own private chat with the bot: never in the owner's conversations.
+    const sees: Onlooker["sees"] = (slug, from) => {
+      const held = deps.rights(personId, slug);
+      return (
+        held !== null &&
+        Boolean(from?.length) &&
+        from!.every((place) =>
+          place.privateChat
+            ? place.chat?.personId === personId && can(held, "bots.private", slug)
+            : place.rooms.some((room) => can(held, "rooms.read", room)),
+        )
+      );
+    };
+    return {
+      owner: false,
+      id: personId,
+      sees,
+      may: (slug, from) => {
+        const held = deps.rights(personId, slug);
+        return sees(slug, from) && (can(held, "bots.manage", slug) || approvesAll(held, from!));
+      },
+    };
+  }
+  const receiptRoutes = createReceiptRoutes({
+    store: receiptStore,
+    onlooker,
+    botName: async (slug) => (await deps.bot(slug).catch(() => null))?.name ?? slug,
+    send: deps.send,
   });
 
   const toolRoutes = createToolAccessRoutes({
@@ -357,12 +443,15 @@ export function createFineAccess(deps: FineAccessDeps) {
     gate,
     /** The `/up/` side of the gate (t3-tools-proxy.mts). */
     upGate: { server: gate.server, saw: access.sawServer },
+    /** What takes down the calls going by (executor-proxy.mts, t3-tools-proxy.mts). */
+    receipts,
     /** Asked by the Vault's tools before a login is used (vault-mcp.mts). */
     askUse: vaultUse.use,
     vaultAsks,
     handle: async (req: IncomingMessage, res: ServerResponse, url: URL) =>
       (await toolRoutes.handle(req, res, url)) ||
       (await approvalRoutes.handle(req, res, url)) ||
+      (await receiptRoutes.handle(req, res, url)) ||
       (await vaultRoutes.handle(req, res, url)),
     /** At the start: the bots and the MCP servers there are. No Executor is asked anything until something needs it. */
     seed: () => access.seed(),
@@ -410,7 +499,7 @@ export function createFineAccess(deps: FineAccessDeps) {
       await access.startsLimited(slug);
     },
     async forget(slug: string) {
-      await Promise.all([access.forget(slug), approvals.forget(slug)]);
+      await Promise.all([access.forget(slug), approvals.forget(slug), receiptStore.forget(slug)]);
     },
   };
 }

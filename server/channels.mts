@@ -693,6 +693,7 @@ export function createChannelHub({
       store.setChatBot(row.channel, row.chatId, bot.slug);
       const waits = await ports.waiting?.(bot.slug, messageId).catch(() => null);
       if (waits?.standing === "kept") {
+        if (!waits.line) return void typing(row.channel, row.chatId); // the bot is back: it goes after those before it
         say(row.channel, row.chatId, t("channels.paused", { line: waits.line }), { botSlug: bot.slug });
         return;
       }

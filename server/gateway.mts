@@ -626,6 +626,7 @@ import { readStartedEmpty } from "./keys-kept.mts";
 import { findAbove } from "./above-folders.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
+import { botGone } from "./bot-pause-owner.mts";
 import { createBotPauseWire } from "./bot-pause-wire.mts"; // (section 54) Pausing a whole bot
 import { createBotPauseRoutes } from "./bot-pause-routes.mts";
 import type { PauseTask } from "./bot-pause-types.mts";
@@ -1840,6 +1841,7 @@ const {
   ...pauseLinks
 } = createBotPauseWire({
   file: path.join(appDir, "bot-pauses.json"),
+  gone: (slug) => botGone(cfg.botsRoot, slug),
   owner: {
     bots: () => listBots(),
     rooms: () => threadRooms(),

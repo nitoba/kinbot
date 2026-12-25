@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { botCapKey, isCapPaused, routineCapKey } from "../../lib/kinbot/spend";
+import { useRoutineEnds } from "../../lib/kinbot/routineEnds";
 import { usePauseOf } from "../../lib/kinbot/usePause";
 import { useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/kinbot/routines";
@@ -60,6 +61,7 @@ function Row({
       (isCapPaused(s.view?.caps[routineCapKey(view.id)]) || isCapPaused(s.view?.caps[botCapKey(bot.slug)])),
   );
   const held = usePauseOf(bot.slug)?.held.includes(view.id) === true; // off because its bot is
+  const end = useRoutineEnds((s) => s.ends[view.id]);
   const stacked = rows === "stacked";
   const tone =
     limited || held
@@ -71,13 +73,15 @@ function Row({
       {(status === "failed" || status === "on-schedule" || status === "running") && (
         <span className="sr-only">{STATUS_LABEL[status]}: </span>
       )}
-      {held
-        ? t("pause.routineHeld", { name: bot.name })
-        : limited
-          ? t("routines.next.pausedLimit")
-          : status === "paused" && !view.author?.paused
-            ? t("routines.next.paused")
-            : view.next}
+      {end && end.phase !== "on" && end.phase !== "last"
+        ? t(end.phase === "over" ? "end.list" : "end.listFailed")
+        : held
+          ? t("pause.routineHeld", { name: bot.name })
+          : limited
+            ? t("routines.next.pausedLimit")
+            : status === "paused" && !view.author?.paused
+              ? t("routines.next.paused")
+              : view.next}
     </>
   );
   return (

@@ -679,6 +679,15 @@ Rules worth keeping:
 - **Going back to an older Kinbot:** the routines are ordinary webhook routines there, which nobody calls: they don't run and their history stays. Back again, a silence is watched from then on, and an app from where the last look was: what came meanwhile, up to 7 days, is one run (or more, by the hundred).
 - Fixture: `node scripts/fixture.mts --scenario routine-triggers`.
 
+### When a routine ends (section 54)
+
+T3 runs a routine for ever, so `server/routine-end.mts` keeps the end beside it (`routine-ends.json`, by T3's id): a last day, on the clock of the zone T3 runs routines in, or a number of times. `shared/routine-end.mts` has the rule and the last date (`lastRun`), which the app and the gateway read the same way, over changes of daylight saving.
+
+- **What counts:** a run the clock or an event started, let go after the end was set, that worked (`completed`, or a quiet `passed`). Each once: the runs' ids are kept, and `routine-history.mts` hands every look at a run to `noticeRun`, after a restart too. A run by hand, a failure, a skipped or missed slot don't count.
+- **It goes off as its last run begins** (written down first, then `scheduledTasks.setEnabled`), or a one-minute routine would begin another. If that run fails, the routine waits: "Run it again" (which counts) or "End as it is".
+- **Off means off:** an ended routine that something switches on goes off at the next look. "More times" and "Don't end" switch it on only when its bot isn't paused and no limit or author holds it; the pause and the spend guard ask `holds` before they switch one on.
+- **With Kinbot off** T3 goes on, so a routine may run past its end until Kinbot is back. A version from before ends runs it for ever: `kinbot rollback` says so.
+
 ### The week, full screen (board `49 · Semana`)
 
 "See week" in the strip (`?page=routines&week=1`, `routinesWeek` in the store, a page of its own for Back) opens `components/kinbot/WeekView.tsx`. `lib/kinbot/weekView.ts` decides what goes where: the days are columns and the parts of the day rows.

@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { KinbotDb } from "./db.mts";
+import type { SeenRun } from "./routine-end.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import {
@@ -160,8 +161,11 @@ export function createRoutineHistory({
   onChange,
   onResult,
   onEnded,
+  onRun,
   extraRows,
 }: {
+  /** (section 54) Every look at a run of a routine, under way or over: what counts toward its end. */
+  onRun?: (run: SeenRun) => void;
   file: string;
   now?: () => string;
   limit?: number;
@@ -434,7 +438,15 @@ export function createRoutineHistory({
               at: stamp(run.startedAt) ?? run.requestedAt,
               endedAt: stamp(run.completedAt),
             });
-          const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
+          const dispatchedAt = dispatchedAtOf(message.id, taskId);
+          onRun?.({
+            taskId,
+            runId: run.id,
+            at: dispatchedAt ?? stamp(run.startedAt) ?? run.requestedAt,
+            trigger: triggerFromMessage(message.id, taskId),
+            status,
+            over: TERMINAL.has(run.status),
+          }); // a queued run starts late; when T3 dispatched it is in its message id
           const reply = replies.get(run.id) ?? "";
           if (status === "completed" && reply.trim())
             results.push({
@@ -550,6 +562,7 @@ export function createRoutineHistoryRoutes({
   onChange,
   onTasks,
   onResult,
+  onRun,
   onEnded,
   watchMs = 15_000,
   mask = (value) => value,
@@ -570,6 +583,7 @@ export function createRoutineHistoryRoutes({
   onResult?: (result: RoutineResult, task: RoutineTask) => void;
   /** A run is over (`createRoutineHistory`). */
   onEnded?: (run: { taskId: string; runId: string; at: string; endedAt: string | null }) => void;
+  onRun?: (run: SeenRun) => void;
   /** (#71) Every task snapshot, for the model guard (it shares this connection's task stream) */
   onTasks?: (tasks: RoutineTask[], timeZone?: string | null) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */
@@ -600,6 +614,7 @@ export function createRoutineHistoryRoutes({
     ...(onMissed ? { onMissed } : {}),
     ...(onChange ? { onChange } : {}),
     ...(onEnded ? { onEnded } : {}),
+    ...(onRun ? { onRun } : {}),
     onResult: (result) => {
       const task = tasks.find((entry) => entry.id === result.taskId);
       if (task) onResult?.(result, task);

@@ -67,5 +67,21 @@ export function pausesWarning(target: string, appDir: string): string {
   }
 }
 
+/** The routines that have an end a version from before ends doesn't know: there they go on for ever. Empty when there are none. */
+export function endsWarning(target: string, appDir: string): string {
+  if (existsSync(path.join(target, "server", "routine-end.mts"))) return "";
+  try {
+    const { ends } = JSON.parse(readFileSync(path.join(appDir, "routine-ends.json"), "utf8"));
+    const going = Object.values(ends as Record<string, { phase?: string }>).filter(
+      ({ phase }) => phase === "on",
+    ).length;
+    return going
+      ? `Careful: ${going === 1 ? "one routine has an end" : `${going} routines have an end`}, and that version doesn't know of it: there ${going === 1 ? "it runs" : "they run"} for ever. Pause or delete ${going === 1 ? "it" : "them"} by hand.`
+      : "";
+  } catch {
+    return "";
+  }
+}
+
 export const limitsWarning = (version: string, ignored: readonly string[]) =>
   `Careful: ${version} is from before the limits you set, and ignores them. While it runs, ${ignored.join("; and ")}. They are kept, and hold again when you update.`;

@@ -624,6 +624,7 @@ import { readStartedEmpty } from "./keys-kept.mts";
 import { findAbove } from "./above-folders.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
+import { createRoutineEndRoutes, createRoutineEnds, type EndTask } from "./routine-end.mts"; // (section 54) When a routine ends
 import { createBotPauseWire } from "./bot-pause-wire.mts"; // (section 54) Pausing a whole bot
 import { createBotPauseRoutes } from "./bot-pause-routes.mts";
 import type { PauseTask } from "./bot-pause-types.mts";
@@ -1839,17 +1840,52 @@ const {
   dispatch: (machine, command) => environmentPool.dispatch(machine, command),
   withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   engineOf: (roomId) => (PRIVATE_CHAT_ID.test(roomId) ? privateEngine : roomEngine),
-  runTask: async (id) =>
-    routineTriggers.has(id) ? routineTriggers.runNow(id) : t3Adapter.call("scheduledTasks.runNow", { id }),
-  mayResume: async (id) => routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  runTask: (id) => runRoutine(id),
+  mayResume: async (id) =>
+    routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok && !(await routineEnds.holds(id)),
   zone: async () => routineZoneNow ?? (await spendToday()).zone,
   locale: () => ownerLocale(),
   t: (key, params) => tr(key, params),
   onChange: () => events.emit("bot-pauses"),
   log: (line) => console.log(line),
 });
-/** Whether nothing holds a routine: its bot's pause, or a spend limit. */
-const routineFree = async (id: string) => (await botPause.mayRun(id)) && (await spendGuard.mayRun(id)).ok;
+/** Whether nothing holds a routine: its bot's pause, a spend limit, or its own end. */
+const routineFree = async (id: string) =>
+  (await botPause.mayRun(id)) && (await spendGuard.mayRun(id)).ok && !(await routineEnds.holds(id));
+const runRoutine = async (id: string) =>
+  routineTriggers.has(id) ? routineTriggers.runNow(id) : t3Adapter.call("scheduledTasks.runNow", { id });
+// (section 54) When a routine ends: T3 runs it for ever, so Kinbot counts and switches it off.
+const routineEnds = createRoutineEnds({
+  file: path.join(appDir, "routine-ends.json"),
+  zone: () => routineZoneNow,
+  setEnabled: (id, enabled) => t3Adapter.call("scheduledTasks.setEnabled", { id, enabled }),
+  free: async (id) => routineAuthors.mayRun(id) && (await botPause.mayRun(id)) && (await spendGuard.mayRun(id)).ok,
+  runTask: async (id) => {
+    await routineAuthors.start(id, null); // the owner pressed it
+    return runRoutine(id);
+  },
+  told: async (task, end) => {
+    const bot = await routineOwnerOf(routineTasks.find((one) => one.id === task.id) ?? ({ id: task.id } as never));
+    await pushStore.send({
+      title: tr(end.phase === "over" ? "end.push.over" : "end.push.failed", { title: task.title }),
+      body: tr(end.phase === "over" ? "end.push.overBody" : "end.push.failedBody", { count: end.done }),
+      tag: `routine-end:${task.id}`,
+      url: `/?page=routines&routine=${encodeURIComponent(task.id)}`,
+      kind: end.phase === "over" ? ("finished" as const) : ("failed" as const),
+      ...(bot ? await botIdentity(bot) : {}),
+      timestamp: Date.now(),
+    });
+  },
+  onChange: () => events.emit("routine-health"),
+  log: (line) => console.log(line),
+});
+const routineEndRoutes = createRoutineEndRoutes({
+  ends: routineEnds,
+  known: (id) => routineTasks.some((task) => task.id === id && task.schedule?.type !== "once"),
+  send,
+  readBody,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 /** The room's requests and who hears them: made with the people (below), after the engine that pushes through it. */
 let roomRequests: ReturnType<typeof createRoomRequests>;
@@ -2396,6 +2432,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
     botPause.noticeTasks(tasks as PauseTask[]);
+    routineEnds.noticeTasks(tasks as EndTask[]);
     keepAwake.noticeTasks(tasks);
     void dashboard.noticeTasks(tasks).catch(() => {});
     return modelGuard.noticeTasks(tasks);
@@ -2407,6 +2444,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     );
   },
   onChange: () => events.emit("routine-health"),
+  onRun: (run) => void routineEnds.noticeRun(run),
   // A dashboard card's refresh is the card itself, not a result to read on Home.
   onEnded: (run) =>
     void routineTriggers.ended(run).catch((error: Error) => console.error("routine triggers:", error.message)),
@@ -9503,6 +9541,7 @@ const server = http.createServer(async (req, res) => {
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
     if (await botPauseRoutes(req, res, url)) return;
+    if (await routineEndRoutes(req, res, url)) return;
     if (await planUsageRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
@@ -10122,6 +10161,7 @@ const pushNotifier = createPushNotifier({
 });
 notifyMissed = (task, slot) => pushNotifier.missed(task, slot);
 botPause.start();
+if (!remoteOnly) routineEnds.start();
 if (!remoteOnly) {
   pushNotifier.start();
   routineHistoryRoutes.start();

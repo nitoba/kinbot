@@ -408,15 +408,33 @@ export function withoutMemory(text: string): string {
   return open ? left.slice(0, open.index) : left;
 }
 const MEMORY_PLACE = "\n## Visuals\n";
+const SECTION = /^## /mu;
+/**
+ * Kinbot's part of the file without the memory block. Its marks stay, and so does the rest of what it says, also when somebody took out one
+ * of the block's own marks: then what goes is from the block's first line to the section after it.
+ */
+function managedWithoutMemory(managed: string): string {
+  const inner = managed.slice(MANAGED_START.length, -MANAGED_END.length).replaceAll(MEMORY_BLOCK, "");
+  const mark = /^[ \t]*<(\/?)memory>[ \t]*$/mu.exec(inner);
+  let left = inner;
+  if (mark) {
+    const first = mark[1] ? inner.search(/^### (?:Shared by all Bots|This Bot \()/mu) : mark.index;
+    const from = first >= 0 && first < mark.index ? first : mark.index;
+    const place = inner.indexOf(MEMORY_PLACE, from);
+    const next = inner.slice(from).search(SECTION);
+    left = inner.slice(0, from) + (place >= 0 ? inner.slice(place) : next >= 0 ? inner.slice(from + next) : "\n");
+  }
+  return MANAGED_START + left.replace(/\n{3,}/gu, "\n\n") + MANAGED_END;
+}
 /**
  * A bot's instructions as two computers compare and send them: without what the bot remembers, which each has of its own. The empty lines
- * around the block go with it, so a bot that remembers nothing has the same text.
+ * around the block go with it, so a bot that remembers nothing has the same text. What the owner wrote goes as it is, whatever it looks
+ * like, and so does a file with no part of Kinbot's.
  */
 export function withoutOwnMemory(text: string): string {
   const parts = splitManaged(text);
-  if (!parts) return withoutMemory(text);
-  const before = withoutMemory(text.slice(0, text.indexOf(MANAGED_START)));
-  return before + withoutMemory(parts.managed).replace(/\n{3,}/gu, "\n\n") + withoutMemory(parts.custom);
+  if (!parts) return text;
+  return text.slice(0, text.indexOf(MANAGED_START)) + managedWithoutMemory(parts.managed) + parts.custom;
 }
 /** Those instructions with this computer's block (`renderMemoryBlock`) where the template puts it. */
 export function withOwnMemory(text: string, block: string): string {

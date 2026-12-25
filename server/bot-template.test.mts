@@ -365,3 +365,38 @@ test("without its memory a bot's instructions are the same whatever it remembers
   assert.equal(withOwnMemory(none, blockOf("- Likes tea")), one);
   assert.equal(withOwnMemory("Only the owner's.\n", blockOf("- Likes tea")), "Only the owner's.\n");
 });
+
+test("what the owner wrote goes to the other computer as it is, also with a mark of the memory's in it", () => {
+  for (const mine of [
+    "Say this:\n<memory>\nand all that follows is mine.\n",
+    "Before it.\n</memory>\nAfter it.\n",
+    "<memory>\n- an example of mine\n</memory>\n\n\n\nMore.\n",
+  ]) {
+    const file = `Above.\n${asWritten("- Likes tea")}${mine}`;
+    assert.ok(withoutOwnMemory(file).endsWith(mine), mine);
+    assert.doesNotMatch(withoutOwnMemory(file), /Likes tea/);
+    assert.equal(withOwnMemory(file, blockOf("- Likes tea")), file);
+    assert.equal(withoutOwnMemory(mine), mine, "and where Kinbot has no part");
+  }
+});
+
+test("a memory block somebody broke takes nothing of Kinbot's part with it", () => {
+  const good = asWritten("- Likes tea\n- And cake");
+  for (const [broken, gone] of [
+    [good.replace("\n</memory>\n", "\n"), "its end"],
+    [good.replace("\n<memory>\n", "\n"), "its beginning"],
+    [good.replace("\n<memory>\n### Shared by all Bots\n", "\n"), "its beginning and the first heading"],
+    [
+      good.replace("\n</memory>\n", "\n").replace("\n## Visuals\n", "\n## Others\n"),
+      "its end, in another version's file",
+    ],
+  ] as const) {
+    assert.notEqual(broken, good);
+    const bare = withoutOwnMemory(broken);
+    assert.equal(bare.split(MANAGED_START).length, 2, gone);
+    assert.equal(bare.split(MANAGED_END).length, 2, gone);
+    assert.doesNotMatch(bare, /Likes tea|And cake/, gone);
+    assert.match(bare, /What the owner wrote/);
+    if (bare.includes("\n## Visuals\n") && !gone.includes("heading")) assert.equal(bare, withoutOwnMemory(good), gone);
+  }
+});

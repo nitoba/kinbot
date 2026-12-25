@@ -350,9 +350,16 @@ test("what a bot remembers on one computer isn't in its instructions on the othe
       for (let times = 0; times < 3; times++) await round();
       assert.equal(went, 0, "nothing goes back and forth");
       // The owner's own words still go.
-      await write(b, said("Three", remembers.b));
+      const mine = "\nLike this:\n<memory>\nand this is mine too.\n";
+      await write(b, said("Three", remembers.b) + mine);
       await round();
-      assert.deepEqual(await both(), [said("Three", remembers.a!), said("Three", remembers.b)]);
+      assert.deepEqual(await both(), [said("Three", remembers.a!) + mine, said("Three", remembers.b) + mine]);
+      // With the block's end taken out by hand on one, and something new from the other.
+      await write(a, (said("Three", remembers.a!) + mine).replace("\n</memory>\n", "\n"));
+      await round();
+      await write(b, said("Four", remembers.b) + mine);
+      await round();
+      assert.deepEqual(await both(), [said("Four", remembers.a!) + mine, said("Four", remembers.b) + mine]);
     } finally {
       await rm(a.root, { recursive: true });
       await rm(b.root, { recursive: true });

@@ -65,6 +65,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.pick.saving": "Salvando…",
   "reserve.paid.title": "{model} gasta dinheiro",
   "reserve.paid.text": "Os bots param de usar quando chegarem no limite do mês: {limit}.",
+  "reserve.paid.helpers":
+    "O Claude só diz quanto os ajudantes dele gastaram quando a resposta termina. Por isso os bots param com 15% do limite de sobra, e mesmo assim uma resposta com muitos ajudantes pode passar dele.",
   "reserve.paid.accept": "Aceitar até {limit}",
   "reserve.paid.change": "Mudar o limite",
   "reserve.paid.field": "Limite por mês",

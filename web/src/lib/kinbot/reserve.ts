@@ -104,7 +104,7 @@ const paidNow = (view: ReserveView | null, threadId: string) => {
 };
 /**
  * Before the app sends to a conversation of this machine: the gateway moves it, or brings it back. It holds a message back only when
- * the gateway says so, or can't be asked while the conversation spends money.
+ * the gateway says so, or can't be asked while the conversation spends money or its model wasn't told what was already done.
  */
 export async function readyForAnswer(threadId: string): Promise<void> {
   if (!useReserve.getState().view) await loading; // the app just opened: what is on is still on its way
@@ -116,7 +116,8 @@ export async function readyForAnswer(threadId: string): Promise<void> {
     signal: AbortSignal.timeout(20_000),
   }).catch((error: unknown) => {
     const { status, code } = (error ?? {}) as { status?: number; code?: string };
-    if ((status === 409 && code === "reserve-hold") || paidNow(view, threadId))
+    const owes = here?.owes || useReserve.getState().view?.threads[threadId]?.owes; // it may have changed model meanwhile
+    if ((status === 409 && code === "reserve-hold") || paidNow(view, threadId) || owes)
       throw new ReserveHold(t("reserve.hold"));
   });
 }

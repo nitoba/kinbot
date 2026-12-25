@@ -7,6 +7,7 @@ import {
   type BotReserve,
   type PlanProvider,
   type ReserveSettings,
+  type ReserveView,
 } from "../../../../shared/reserve.mts";
 import { ArrowLeftRightIcon, CalendarClockIcon, CpuIcon, HourglassIcon, ShieldCheckIcon } from "../../icons";
 import { t } from "../../lib/i18n";
@@ -173,10 +174,14 @@ export function BotReserveSheet({ bot, onClose }: { bot: Bot; onClose: () => voi
 /** The row in a bot's Details that says its rule and opens the sheet. The server's owner's, like the setting itself. */
 export function BotReserveRow({ bot }: { bot: Bot }) {
   const view = useReserve((state) => state.view);
+  // The accounts are only asked for when there is a rule to say.
+  return view && (view.settings.on || view.settings.bots[bot.slug]) ? <RuleRow bot={bot} view={view} /> : null;
+}
+function RuleRow({ bot, view }: { bot: Bot; view: ReserveView }) {
   const plans = usePlans();
   const model = useBotModel(bot);
   const [open, setOpen] = useState(false);
-  if (!view || !plans || (!view.settings.on && !view.settings.bots[bot.slug])) return null;
+  if (!plans) return null;
   const { mode, line } = botRule(bot, view.settings, plans, model?.instanceId);
   return (
     <>

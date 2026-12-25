@@ -63,6 +63,8 @@ export const EN_RESERVE = {
   "reserve.pick.saving": "Saving…",
   "reserve.paid.title": "{model} costs money",
   "reserve.paid.text": "The bots stop using it when they reach the month's limit: {limit}.",
+  "reserve.paid.helpers":
+    "Claude only says what its helpers spent when the answer ends. So the bots stop with 15% of the limit left, and an answer with many helpers can still go past it.",
   "reserve.paid.accept": "Accept up to {limit}",
   "reserve.paid.change": "Change the limit",
   "reserve.paid.field": "Limit a month",

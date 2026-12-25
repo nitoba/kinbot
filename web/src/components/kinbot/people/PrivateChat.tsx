@@ -53,7 +53,8 @@ import { followPrivateChat, refreshPerson } from "../../../store/personSlice";
 import { BoneRows, Empty } from "../finish";
 import { RoomUserMessage } from "../RoomUserMessage";
 import { NotFoundPage } from "./PersonPages";
-import { Answering, Reply, Request, Skipped, personRows } from "./PersonRoom";
+import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "../AppReceipt";
+import { Answering, Reply, Request, Skipped, busyIn, personRows, receiptMember, saidIn } from "./PersonRoom";
 
 const NONE: RoomRequestView[] = [];
 const clockOf = (at: string | null) => {
@@ -225,6 +226,8 @@ function Conversation({
   const running = chat.turns.some((turn) => turn.status === "running" || turn.status === "queued");
   const title = chat.name.trim() || t("private.title.untitled");
   const writer = !!membership && !!permissionsOf(membership).bots.private;
+  const said = useMemo(() => saidIn(rows), [rows]);
+  const ask: RoomAsk = writer && !chat.closed ? { now: true, send: (text) => sendPrivate(chat.id, text) } : null;
 
   return (
     <section
@@ -287,11 +290,15 @@ function Conversation({
                 {startsDay(row.at, rows[index - 1]?.at) && <DateSep at={row.at} />}
                 {row.kind === "user" && <RoomUserMessage turn={row.turn} roomId={chat.id} />}
                 {row.kind === "reply" && <Reply row={row} />}
+                {row.kind === "reply" && row.reply.status !== "working" && (
+                  <RoomReceipt roomId={chat.id} member={receiptMember(row)} at={row.at} replies={said} ask={ask} />
+                )}
                 {row.kind === "answering" && <Answering members={row.members as MemberView[]} />}
                 {row.kind === "skipped" && <Skipped bots={row.bots} />}
                 {row.kind === "request" && <Request card={row.card} owner={null} scope="private" onAnswered={reload} />}
               </Fragment>
             ))}
+            <RoomReceiptEnd roomId={chat.id} members={bot ? [bot] : []} replies={said} busy={busyIn(rows)} ask={ask} />
             {chat.memory.map((memory) => (
               <MemoryCard key={memory.id} chatId={chat.id} memory={memory} org={org} />
             ))}

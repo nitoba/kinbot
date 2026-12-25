@@ -28,7 +28,7 @@ import { botTokens } from "../lib/kinbot/botTokens";
 import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
 import { BotTurn, LiveWork, RunSteps, WorkingLine, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
-import { ChatReceipt } from "./kinbot/AppReceipt"; // (section 53) what the turn changed in apps without asking, with Undo
+import { ChatReceipt, ChatReceiptEnd } from "./kinbot/AppReceipt"; // (section 53) what the turn changed in apps without asking, with Undo
 import { RedoMark, WhatIDid } from "./kinbot/WhatIDid"; // (#64) "What I did" under a turn that did something, and the line a redo leaves
 import {
   ArchivedBar,
@@ -787,6 +787,9 @@ export function Chat({
                         {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
                       </div>
                     ),
+                  )}
+                  {threadId && !embedded && (
+                    <ChatReceiptEnd bot={bot} identity={identity} threadId={threadId} readOnly={archived} />
                   )}
                   {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}
                   {/* (#65) "Continued in …" */}

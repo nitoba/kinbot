@@ -122,6 +122,7 @@ export function followPersonRoom(): () => void {
           if (!view || view.id !== event.roomId) return;
           const applied = applyLive(view, event);
           set({ roomView: applied.room });
+          if (event.type === "reply" && event.reply.status !== "working") receiveReceipts();
           if (applied.resync) void loadRoom(view.id, true);
           return;
         }
@@ -174,6 +175,7 @@ export function followPrivateChat(): () => void {
             // A turn that ended may have left a memory waiting for their yes (it is the chat's own, read with it).
             if (event.type === "reply" && event.reply.status !== "working" && id === event.roomId)
               void loadPrivateChat(id, true);
+            if (event.type === "reply" && event.reply.status !== "working") receiveReceipts();
             if (event.type === "turn" || event.reply.status !== "working") void loadPrivate();
             return;
           }

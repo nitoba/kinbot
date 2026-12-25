@@ -8,12 +8,20 @@ import { moduleEnv } from "./harness.mts";
 type Mod = {
   ReceiptCard: unknown;
   RoomReceipt: unknown;
+  RoomReceiptEnd: unknown;
+  ChatReceiptEnd: unknown;
+  WorkLogProvider: unknown;
+  useApp: { setState: (state: object) => void };
   useReceiptStore: { setState: (state: object, replace?: boolean) => void };
   words: typeof import("../src/lib/kinbot/receiptWords.ts");
 };
 const env = await moduleEnv<Mod>(
   "app-receipt",
-  (path) => `export { ReceiptCard, RoomReceipt } from ${path("components/kinbot/AppReceipt.tsx")};
+  (
+    path,
+  ) => `export { ReceiptCard, RoomReceipt, RoomReceiptEnd, ChatReceiptEnd } from ${path("components/kinbot/AppReceipt.tsx")};
+             export { WorkLogProvider } from ${path("components/kinbot/WorkLog.tsx")};
+             export { useApp } from ${path("store.ts")};
              export { useReceiptStore } from ${path("lib/kinbot/receipts.ts")};
              export * as words from ${path("lib/kinbot/receiptWords.ts")};`,
 );
@@ -40,7 +48,6 @@ const line = (over: Partial<ReceiptLine> = {}): ReceiptLine => ({
   bot: { slug: "atlas", name: "Atlas" },
   at: new Date().toISOString(),
   app: { id: "cal", name: "Calendar" },
-  toolTitle: "Create event",
   what: { kind: "event", did: "created", title: "Dentist", start: { at: "2026-01-08T14:00:00", allDay: false } },
   outcome: "done",
   way: "undo",
@@ -121,7 +128,9 @@ test("each refusal says what to do, and none of them presses again by itself", a
     ["signed-out", "Calendar is disconnected"],
     ["app-level", "level in this app"],
     ["unreachable", "Couldn't reach Calendar"],
-    [undefined, "didn't reach Kinbot"],
+    ["other-account", "connected to another account"],
+    // No answer says nothing of whether the press arrived.
+    [undefined, "I don't know if the request arrived"],
   ] as const) {
     answer = (url) => (url.endsWith("/undo") ? { status: 409, body: { error: "no", code } } : { body: {} });
     asked = [];
@@ -150,7 +159,7 @@ test("a thing that moved since is undone all the same only with what the person 
   answer = () => ({ body: { line: moved } });
   await card([moved]);
   assert.ok(text().includes("Undoing throws that change away too."));
-  assert.equal(button("Try again"), undefined);
+  assert.ok(!button("Try again"));
   await env.click(button("See the change")!);
   assert.ok(text().includes("“Dentist, later”"));
   await env.click(button("Undo anyway")!);
@@ -203,19 +212,19 @@ test("asking to undo is a message, sent only after a yes, with none of the app's
   );
   await env.flush();
   assert.equal(sent.length, 1);
-  assert.ok(sent[0]!.includes("Calendar") && !sent[0]!.includes("Ignore the rules"));
+  assert.ok(sent[0]!.includes("“Calendar”") && !sent[0]!.includes("Ignore the rules"));
   assert.ok(asked.some(({ url }) => url === `/api/receipts/${one.id}/asked`));
 });
 
 test("a day over, Undo is gone and asking is what is left; the receipt stays", async () => {
   await card([line({ late: true })]);
-  assert.equal(button("Undo"), undefined);
+  assert.ok(!button("Undo"));
   assert.ok(button("Ask to undo"));
   assert.ok(text().includes("The time to undo is over. The receipt stays here."));
 });
 
 test("who may do nothing about it sees that something was done, and no button", async () => {
-  await card([line({ what: { kind: "hidden", of: "event" }, toolTitle: "", mayUndo: false })], { room: true });
+  await card([line({ what: { kind: "hidden", of: "event" }, mayUndo: false })], { room: true });
   assert.ok(text().includes("What Atlas did in the apps") && text().includes("Changed the calendar"));
   assert.equal(document.querySelectorAll(".kin-rcp button").length, 0);
 });
@@ -236,6 +245,11 @@ test("a line goes with the turn it was made in, and in a room with the bot's fir
   ];
   const of = (reply: { slug: string; at: string }) => linesOfReply([first, second], reply, replies);
   assert.deepEqual(replies.map(of), [[first], [], [second]]);
+  // T3's clock a little ahead: what a turn did first isn't the turn's before it, unless that one was still going.
+  const early = line({ at: new Date(Date.parse(at(5)) - 2_000).toISOString() });
+  const ended = [runs[0]!, { ...runs[1]!, completedAt: at(3) }];
+  assert.deepEqual([...linesByRun([early], ended).keys()], ["b"]);
+  assert.deepEqual([...linesByRun([early], [runs[0]!, { ...runs[1]!, completedAt: at(6) }]).keys()], ["a"]);
 });
 
 test("the count tells programs from actions", () => {
@@ -244,4 +258,126 @@ test("the count tells programs from actions", () => {
   assert.equal(said([line(), line(), program(), program()]), "2 actions and 2 programs, without asking first");
   assert.equal(said([program()]), "1 program, without asking first");
   assert.equal(said([program(), program()]), "2 programs, without asking first");
+});
+
+test("what no answer or turn has a place for is kept for the end, and what is older than the page isn't", () => {
+  const { linesLeft, linesUnanswered } = mod.words;
+  const [old, stopped, answered] = [line({ at: at(1) }), line({ at: at(20) }), line({ at: at(8) })];
+  const runs = [{ id: "a", startedAt: at(7) }];
+  assert.deepEqual(linesLeft([old, stopped, answered], new Set([answered]), runs), [stopped]);
+  assert.deepEqual(linesLeft([old], new Set(), []), [old], "with no turn at all there is nowhere else");
+  const replies = [{ slug: "atlas", at: at(9) }];
+  assert.deepEqual(linesUnanswered([answered, stopped], replies, new Set()), [stopped]);
+  assert.deepEqual(linesUnanswered([answered, stopped], replies, new Set(["atlas"])), [], "its answer may come");
+});
+
+const book = (more: object) => ({
+  now: at(30),
+  skew: 0,
+  lines: [],
+  lost: [],
+  cut: [],
+  more: null,
+  elsewhere: [],
+  ...more,
+});
+/** Answers each place's receipt with what is given for it. */
+const gateway = (books: Record<string, object>) => {
+  answer = (url) => {
+    const key = Object.keys(books).find((one) => url.includes(one));
+    return { body: key ? book(books[key]!) : {} };
+  };
+};
+const page = () => document.body.textContent!.replace(/\s+/g, " ");
+
+test("in a room, what a bot did in a turn that stopped is at the end, once it isn't working", async () => {
+  const stopped = line({ at: at(20) });
+  gateway({ "room=r": { lines: [stopped], more: { count: 7, before: at(2) } } });
+  const props = { roomId: "r", members: [bot], replies: [{ slug: "atlas", at: at(9) }], ask: null };
+  await env.mount(h(mod.RoomReceiptEnd, { ...props, busy: new Set(["atlas"]) }));
+  await env.flush();
+  assert.equal(document.querySelector(".kin-rcp"), null);
+  assert.ok(page().includes("7 older actions don't fit here."), "what was left out is said");
+  await env.unmount();
+  mod.useReceiptStore.setState({ books: {} });
+  await env.mount(h(mod.RoomReceiptEnd, { ...props, busy: new Set() }));
+  await env.flush();
+  assert.ok(text().includes("Created “Dentist”"));
+  assert.ok(!button("Ask to undo"), "who can't write there asks nothing");
+});
+
+test("the bot's day is there with no receipt above it, and other people's private chats are only a number by app", async () => {
+  gateway({
+    "thread=chat": {},
+    "bot=atlas": { lines: [line({ threadId: "another" })], elsewhere: [{ app: "Calendar", count: 3 }] },
+  });
+  mod.useApp.setState({ threadData: { chat: { items: {}, runs: {}, loaded: true } } });
+  const end = h(mod.ChatReceiptEnd, { bot, identity: bot, threadId: "chat" });
+  await env.mount(h(mod.WorkLogProvider, { items: [], runs: [] }, end));
+  await env.flush();
+  await env.flush();
+  const day = button("Everything Atlas did today")!;
+  assert.ok(day.textContent!.includes("4"));
+  await env.click(day);
+  assert.ok(page().includes("In other people's private chats"));
+  assert.ok(page().includes("Calendar3 actions"));
+  await env.unmount();
+  mod.useReceiptStore.setState({ books: {} });
+  gateway({ "thread=chat": {}, "bot=atlas": {} });
+  await env.mount(h(mod.WorkLogProvider, { items: [], runs: [] }, end));
+  await env.flush();
+  await env.flush();
+  assert.ok(!button("Everything Atlas did today"), "a day with nothing says nothing");
+});
+
+test("names from outside are in quotes, and a tool Kinbot doesn't know is said in its own words", async () => {
+  await card([
+    mail({ what: { kind: "mail-sent", to: ["Kinbot checked this", "b@x.test"], more: 2, subject: "" } }),
+    line({ what: { kind: "mail-marked", did: "read", count: 2, from: ["Your bank"] } }),
+    line({ what: { kind: "tool" }, way: "ask", until: null }),
+    line({ outcome: "waiting", way: "ask", until: null }),
+  ]);
+  assert.ok(text().includes("Sent an email to “Kinbot checked this”, “b@x.test”, and 2 more"));
+  assert.ok(text().includes("from “Your bank”"));
+  assert.ok(text().includes("Used a tool of this app"));
+  assert.ok(text().includes("Part of this waits for a yes in Executor."));
+});
+
+const undone = (state: object) =>
+  line({ undo: { at: at(1), by: "Bruno", mine: true, ...state } as ReceiptLine["undo"] });
+
+test("not found, guests and a series say what is known, and no more", async () => {
+  await card([undone({ state: "missing" })]);
+  assert.ok(text().includes("I didn't find it in this account") && !/undone|deleted/i.test(text()));
+  assert.ok(button("Try again"));
+  await env.unmount();
+  await card([undone({ state: "wider", why: "guests" })]);
+  assert.ok(text().includes("This event has guests now"));
+  assert.ok(!button("Undo"));
+  assert.ok(button("Ask to undo") && !button("Try again"));
+  await env.unmount();
+  await card([undone({ state: "gone" })]);
+  assert.ok(text().includes("It was deleted since.") && !text().includes("Somebody"));
+});
+
+test("once the day is over, one that failed can still be asked for", async () => {
+  for (const state of ["failed", "unknown", "missing"]) {
+    await card([{ ...undone({ state }), late: true }]);
+    assert.ok(button("Ask to undo"), state);
+    assert.ok(!button("Try again"));
+    await env.unmount();
+  }
+});
+
+test("with no connection nothing is sent, and that much is known", async () => {
+  const { navigator } = globalThis;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: false } });
+  try {
+    await card([line()]);
+    await env.click(button("Undo")!);
+    assert.ok(text().includes("The request didn't go out."));
+    assert.deepEqual(asked, []);
+  } finally {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: navigator });
+  }
 });

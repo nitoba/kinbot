@@ -14,15 +14,18 @@ const REFUSALS = new Set<string>([
   "gone",
   "late",
   "signed-out",
+  "other-account",
   "app-level",
   "cant",
   "unreachable",
 ] satisfies UndoRefusal[]);
+/** `unsent`: this device had no connection, so nothing went. `unsure`: no answer came, and the press may have counted. */
+export type PressFailed = UndoRefusal | "unsent" | "unsure";
 type Store = {
   books: Record<string, ReceiptBook | "failed">;
   /** Lines being undone from this page, and why the last press of one didn't go. */
   pressing: Record<string, true>;
-  refused: Record<string, UndoRefusal | "unsent">;
+  refused: Record<string, PressFailed>;
 };
 export const useReceiptStore = create<Store>(() => ({ books: {}, pressing: {}, refused: {} }));
 
@@ -92,7 +95,7 @@ function put(line: ReceiptLine) {
     ),
   }));
 }
-const mark = (id: string, pressing: boolean, refused: UndoRefusal | "unsent" | null) =>
+const mark = (id: string, pressing: boolean, refused: PressFailed | null) =>
   useReceiptStore.setState((state) => {
     const { [id]: _was, ...others } = state.pressing;
     const { [id]: _why, ...reasons } = state.refused;
@@ -105,6 +108,7 @@ const mark = (id: string, pressing: boolean, refused: UndoRefusal | "unsent" | n
 /** Undo, once: `seen` when the person was told it changed since and wants it all the same. */
 export async function undoLine(id: string, seen?: string): Promise<void> {
   if (useReceiptStore.getState().pressing[id]) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return mark(id, false, "unsent");
   mark(id, true, null);
   try {
     const { line } = await apiRequest<{ line: ReceiptLine }>(`/api/receipts/${id}/undo`, {
@@ -118,7 +122,7 @@ export async function undoLine(id: string, seen?: string): Promise<void> {
     // The line may be another by now. With no answer of the gateway's the press may even have counted: it is read again, and never
     // pressed again by itself.
     receiveReceipts();
-    mark(id, false, REFUSALS.has(code ?? "") ? (code as UndoRefusal) : "unsent");
+    mark(id, false, REFUSALS.has(code ?? "") ? (code as UndoRefusal) : "unsure");
   }
 }
 export const clearRefusal = (id: string) => mark(id, false, null);

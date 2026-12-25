@@ -18,11 +18,14 @@ import {
   MessageSquareTextIcon,
   PencilIcon,
   RefreshCwIcon,
+  RepeatIcon,
+  SearchXIcon,
   Table2Icon,
   TerminalIcon,
   TriangleAlertIcon,
   Undo2Icon,
   UnplugIcon,
+  UsersIcon,
   WifiOffIcon,
   WrenchIcon,
 } from "../../icons";
@@ -45,7 +48,9 @@ import {
   eventWhen,
   firstLines,
   linesByRun,
+  linesLeft,
   linesOfReply,
+  linesUnanswered,
   untilOf,
   whatText,
   whenText,
@@ -205,22 +210,53 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
         {again()}
       </Panel>
     );
-  if (refused === "unreachable" || refused === "unsent")
+  if (refused === "other-account")
     return (
       <Panel
-        icon={<CircleAlertIcon size={18} />}
-        tone="bad"
-        title={t("receipt.unreachable", { app })}
-        text={t(refused === "unsent" ? "receipt.pressFailed" : "receipt.unreachableWhy")}
+        icon={<UnplugIcon size={18} />}
+        tone="warn"
+        title={t("receipt.otherAccount", { app })}
+        text={t("receipt.otherAccountWhy")}
+      >
+        <Button look="warn" onClick={() => openSettings("connectors")}>
+          {t("receipt.connect", { app })}
+        </Button>
+        {again()}
+      </Panel>
+    );
+  if (refused === "unreachable" || refused === "unsent" || refused === "unsure")
+    return (
+      <Panel
+        icon={refused === "unsure" ? <TriangleAlertIcon size={18} /> : <CircleAlertIcon size={18} />}
+        tone={refused === "unsure" ? "warn" : "bad"}
+        title={refused === "unreachable" ? t("receipt.unreachable", { app }) : t(`receipt.${refused}Title`)}
+        text={t(refused === "unreachable" ? "receipt.unreachableWhy" : `receipt.${refused}`)}
       >
         {again()}
       </Panel>
     );
   if (!undo || (line.late && undo.state === "moved")) return null;
-  if (undo.state === "failed" || undo.state === "unknown")
+  if (undo.state === "wider")
     return (
       <Panel
-        icon={undo.state === "failed" ? <CircleAlertIcon size={18} /> : <TriangleAlertIcon size={18} />}
+        icon={undo.why === "guests" ? <UsersIcon size={18} /> : <RepeatIcon size={18} />}
+        tone="warn"
+        title={t(`receipt.wider.${undo.why}`)}
+        text={t(`receipt.wider.${undo.why}Why`)}
+      />
+    );
+  if (undo.state === "failed" || undo.state === "unknown" || undo.state === "missing")
+    return (
+      <Panel
+        icon={
+          undo.state === "failed" ? (
+            <CircleAlertIcon size={18} />
+          ) : undo.state === "missing" ? (
+            <SearchXIcon size={18} />
+          ) : (
+            <TriangleAlertIcon size={18} />
+          )
+        }
         tone={undo.state === "failed" ? "bad" : "warn"}
         title={t(`receipt.${undo.state}`)}
         text={t(`receipt.${undo.state}Why`, { app })}
@@ -278,7 +314,6 @@ function AskButton({ line, ask, label, sent }: { line: ReceiptLine; ask: Ask; la
         t(line.what.kind === "mail-sent" ? "receipt.sentText" : "receipt.askText", {
           time: clock(line.at),
           app: line.app.name,
-          tool: line.toolTitle,
         }),
       );
       sent?.();
@@ -368,10 +403,24 @@ function Line({
   // Its day may run out with the page open: the gateway says so when it is pressed.
   const late = line.way === "undo" && (line.late || refused === "late");
   const fresh = settled && !undo && !doing && (!refused || late) && line.mayUndo;
-  const askable = line.way === "ask" || late;
+  // Undo tried and not done stays askable: once its day is over, or when Kinbot itself won't.
+  const stuck = undo?.state === "wider" || (late && !!undo && !["done", "gone", "doing"].includes(undo.state));
+  const mayAsk =
+    !!ask && !line.asked && settled && !doing && line.mayUndo && (stuck || (fresh && (line.way === "ask" || late)));
+  const askButton = mayAsk && (
+    <Button
+      look="line"
+      icon={<MessageSquareTextIcon size={16} />}
+      onClick={() => setAsking(true)}
+      disabled={offline || asking}
+      label={t("receipt.askOf", { what })}
+    >
+      {t("receipt.ask")}
+    </Button>
+  );
   const sentMail = line.what.kind === "mail-sent";
   const leftWords = partial
-    ? (["deleted", "changed", "failed"] as const).flatMap((why) => {
+    ? (["deleted", "changed", "missing", "failed"] as const).flatMap((why) => {
         const count = partial.left.filter((one) => one.why === why).length;
         return count ? [t(`receipt.left.${why}`, { count })] : [];
       })
@@ -400,19 +449,19 @@ function Line({
             </Status>
           ) : undo?.state === "gone" || refused === "gone" ? (
             <Status icon={<CircleCheckIcon size={14} />}>
-              {`${t("receipt.gone")}. ${t("receipt.goneWhy", { app: line.app.name })}`}
+              {t(undo?.state === "gone" ? "receipt.gone" : "receipt.notHere")}
             </Status>
           ) : (
             <p className="kin-rcp-detail">{detailText(line)}</p>
           )}
           {place && <p className="kin-rcp-detail">{place}</p>}
           {line.outcome === "sent" && <Status icon={<ClockIcon size={14} />}>{t("receipt.going")}</Status>}
-          {(line.outcome === "unanswered" || line.outcome === "error") && (
+          {(line.outcome === "unanswered" || line.outcome === "error" || line.outcome === "waiting") && (
             <Status icon={<TriangleAlertIcon size={14} />} tone="warn">
               {t(`receipt.${line.outcome}`)}
             </Status>
           )}
-          {line.what.kind === "hidden" && line.outcome === "done" && (
+          {!line.mayUndo && line.way !== "none" && line.outcome === "done" && (
             <Status icon={<LockIcon size={14} />}>{t("receipt.hiddenWhy")}</Status>
           )}
           {line.asked && !undo && (
@@ -432,6 +481,7 @@ function Line({
                   {t("receipt.again")}
                 </Button>
               )}
+              {askButton}
             </>
           ) : line.way === "undo" && fresh && !late ? (
             <Button
@@ -442,16 +492,8 @@ function Line({
             >
               {t("receipt.undo")}
             </Button>
-          ) : askable && fresh && ask && !line.asked ? (
-            <Button
-              look="line"
-              icon={<MessageSquareTextIcon size={16} />}
-              onClick={() => setAsking(true)}
-              disabled={offline || asking}
-              label={t("receipt.askOf", { what })}
-            >
-              {t("receipt.ask")}
-            </Button>
+          ) : askButton ? (
+            askButton
           ) : line.way === "none" && settled && line.what.kind !== "hidden" ? (
             <button
               type="button"
@@ -469,7 +511,7 @@ function Line({
       {line.mayUndo && !doing && (line.way === "undo" || refused) && settled && (
         <UndoPanel line={line} bot={bot} offline={offline} />
       )}
-      {asking && askable && ask && !line.asked && (
+      {asking && mayAsk && ask && (
         <Panel
           icon={late ? <ClockIcon size={18} /> : <MessageSquareTextIcon size={18} />}
           title={late ? t("receipt.late") : t("receipt.askTitle", { bot: bot.name })}
@@ -578,6 +620,12 @@ export function ReceiptCard({
   );
 }
 
+/** That there are older lines the answer has no room for: never one that can't be undone. */
+function More({ book }: { book: ReceiptBook }) {
+  if (!book.more) return null;
+  return <p className="kin-rcp-sheet-note">{t("receipt.more", { count: book.more.count })}</p>;
+}
+
 /** Midnight here, as the day starts for the person. */
 const midnight = () => new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
 
@@ -589,6 +637,11 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
   const offline = useOffline();
   const phone = usePhone();
   const lines = book && book !== "failed" ? book.lines : [];
+  const elsewhere = book && book !== "failed" ? book.elsewhere : [];
+  const total =
+    lines.length +
+    elsewhere.reduce((sum, one) => sum + one.count, 0) +
+    (book && book !== "failed" ? (book.more?.count ?? 0) : 0);
   const missing =
     book && book !== "failed"
       ? [
@@ -597,7 +650,7 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
         ].filter(([, at]) => at >= since)
       : [];
   // Only where the day has more than what is right above it.
-  if (lines.length <= here && !missing.length) return null;
+  if (total <= here && !missing.length) return null;
   const place = (line: ReceiptLine) =>
     `${clock(line.at)} · ${t(
       line.threadId === null
@@ -615,11 +668,11 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
         type="button"
         className={clsx("kin-rcp-day", !phone && "kin-did-indent")}
         onClick={() => setOpen(true)}
-        aria-label={t("receipt.dayOpen", { bot: bot.name, count: lines.length })}
+        aria-label={t("receipt.dayOpen", { bot: bot.name, count: total })}
       >
         <ListChecksIcon size={18} aria-hidden="true" />
         <span className="min-w-0 flex-1">{title}</span>
-        {book && book !== "failed" && <span className="kin-rcp-day-count">{fmt.number(lines.length)}</span>}
+        {book && book !== "failed" && <span className="kin-rcp-day-count">{fmt.number(total)}</span>}
         <ChevronRightIcon size={16} aria-hidden="true" />
       </button>
       {open && (
@@ -630,7 +683,7 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
               <p role="alert" className="kin-rcp-sheet-note">
                 {t("receipt.dayFailed")}
               </p>
-            ) : lines.length === 0 ? (
+            ) : total === 0 ? (
               <p className="kin-rcp-sheet-note">{t("receipt.dayEmpty")}</p>
             ) : (
               <ul className="kin-rcp-lines kin-rcp-day-lines">
@@ -646,6 +699,23 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
                   />
                 ))}
               </ul>
+            )}
+            {book && book !== "failed" && <More book={book} />}
+            {elsewhere.length > 0 && (
+              <section className="kin-rcp-elsewhere" aria-label={t("receipt.elsewhere")}>
+                <h3>
+                  <LockIcon size={14} aria-hidden="true" /> {t("receipt.elsewhere")}
+                </h3>
+                <ul>
+                  {elsewhere.map((one) => (
+                    <li key={one.app}>
+                      <span>{one.app || t("receipt.program")}</span>
+                      <span>{t("receipt.elsewhereCount", { count: one.count })}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p>{t("receipt.elsewhereWhy")}</p>
+              </section>
             )}
             {missing.map(([why, at]) => (
               <p key={why + at} className="kin-rcp-sheet-note" data-tone="warn">
@@ -666,7 +736,13 @@ const chatAsk = (slug: string, threadId: string): Ask => ({
 });
 
 type Log = NonNullable<ReturnType<typeof useWorkLog>>;
-type Places = { byRun: Map<string, ReceiptLine[]>; anchors: Map<string, string>; last: string | undefined };
+type Places = {
+  byRun: Map<string, ReceiptLine[]>;
+  anchors: Map<string, string>;
+  last: string | undefined;
+  /** What no turn on screen has a place for. */
+  left: ReceiptLine[];
+};
 /** Worked out once for every entry of the conversation that asks. */
 const known = new WeakMap<Log, { book: ReceiptBook; places: Places }>();
 function placesOf(log: Log, book: ReceiptBook): Places {
@@ -674,13 +750,19 @@ function placesOf(log: Log, book: ReceiptBook): Places {
   if (had?.book === book) return had.places;
   const runs = Object.values(log.runs);
   const byRun = linesByRun(book.lines, runs);
+  const shown = new Set<ReceiptLine>();
   // While the turn runs its steps say what is going on; the receipt comes with its end.
-  for (const run of runs) if (runIsActive(run)) byRun.delete(run.id);
+  for (const run of runs)
+    if (runIsActive(run)) {
+      for (const line of byRun.get(run.id) ?? []) shown.add(line);
+      byRun.delete(run.id);
+    }
   const anchors = blockAnchors(byRun, log.grouped, log.entries);
   // The conversation's last one: the row of the whole day goes under it.
   const order = new Map(log.entries.map((entry) => [entry.id, entry.ordinal]));
   const last = [...anchors.keys()].toSorted((a, b) => order.get(a)! - order.get(b)!).at(-1);
-  const places = { byRun, anchors, last };
+  for (const runId of anchors.values()) for (const line of byRun.get(runId)!) shown.add(line);
+  const places = { byRun, anchors, last, left: linesLeft(book.lines, shown, runs) };
   known.set(log, { book, places });
   return places;
 }
@@ -711,36 +793,103 @@ export function ChatReceipt({
       lines={lines}
       bot={who}
       ask={readOnly ? null : chatAsk(bot.slug, threadId)}
-      extra={places!.last === entryId ? <DayRow bot={who} here={lines.length} threadId={threadId} /> : null}
+      extra={
+        places!.last === entryId && !places!.left.length ? (
+          <DayRow bot={who} here={lines.length} threadId={threadId} />
+        ) : null
+      }
     />
   );
 }
 
-/** In a room: under a bot's answer, what it did for it. Asking is a message of the room's, so the words go in its composer. */
+/** At the end of a chat: what no turn has a place for, and the bot's day when no receipt above has it. */
+export function ChatReceiptEnd({
+  bot,
+  identity,
+  threadId,
+  readOnly,
+}: {
+  bot: Bot;
+  identity: Pick<Bot, "name" | "color">;
+  threadId: string;
+  readOnly?: boolean;
+}) {
+  const log = useWorkLog();
+  const book = useReceipts({ thread: threadId });
+  // Before the conversation is there, everything would seem to have no place in it.
+  const loaded = useApp((state) => state.threadData[threadId]?.loaded === true);
+  if (!loaded || !log || !book || book === "failed") return null;
+  const { left, last } = placesOf(log, book);
+  const who = { slug: bot.slug, name: identity.name || bot.name, color: identity.color };
+  const day = !last || left.length ? <DayRow bot={who} here={left.length} threadId={threadId} /> : null;
+  return (
+    <>
+      <More book={book} />
+      {left.length ? (
+        <ReceiptCard lines={left} bot={who} ask={readOnly ? null : chatAsk(bot.slug, threadId)} extra={day} />
+      ) : (
+        day && <div className="kin-rcp">{day}</div>
+      )}
+    </>
+  );
+}
+
+type Member = { slug: string; name: string; color?: string };
+type Said = { slug: string; at: string };
+/** How asking goes in a room: the words to a bot, sent or put in the composer; null where the person can't write. */
+export type RoomAsk = { now: boolean; send: (text: string, member: Member) => Promise<void> } | null;
+const askOf = (ask: RoomAsk, member: Member): Ask | null =>
+  ask && { now: ask.now, send: (text) => ask.send(text, member) };
+
+/** In a room, or a person's private chat: under a bot's answer, what it did for it. */
 export function RoomReceipt({
   roomId,
   member,
   at,
   replies,
-  fill,
+  ask,
 }: {
   roomId: string;
-  member: { slug: string; name: string; color?: string };
+  member: Member;
   at: string;
-  replies: readonly { slug: string; at: string }[];
-  fill: (text: string) => void;
+  replies: readonly Said[];
+  ask: RoomAsk;
 }) {
   const book = useReceipts({ room: roomId });
   const lines = useMemo(
     () => (book && book !== "failed" ? linesOfReply(book.lines, { slug: member.slug, at }, replies) : []),
     [book, member.slug, at, replies],
   );
+  return <ReceiptCard lines={lines} bot={member} room ask={askOf(ask, member)} />;
+}
+
+/** At a room's end: what a bot did in a turn that stopped before its answer. */
+export function RoomReceiptEnd({
+  roomId,
+  members,
+  replies,
+  busy,
+  ask,
+}: {
+  roomId: string;
+  members: readonly Member[];
+  replies: readonly Said[];
+  /** The bots at work now. */
+  busy: ReadonlySet<string>;
+  ask: RoomAsk;
+}) {
+  const book = useReceipts({ room: roomId });
+  if (!book || book === "failed") return null;
+  const left = linesUnanswered(book.lines, replies, busy);
   return (
-    <ReceiptCard
-      lines={lines}
-      bot={member}
-      room
-      ask={{ now: false, send: async (text) => fill(`@${member.name} ${text}`) }}
-    />
+    <>
+      <More book={book} />
+      {[...new Set(left.map((line) => line.bot.slug))].map((slug) => {
+        const lines = left.filter((line) => line.bot.slug === slug);
+        // One that left the room is known by what the receipt calls it.
+        const member = members.find((one) => one.slug === slug) ?? lines[0]!.bot;
+        return <ReceiptCard key={slug} lines={lines} bot={member} room ask={askOf(ask, member)} />;
+      })}
+    </>
   );
 }

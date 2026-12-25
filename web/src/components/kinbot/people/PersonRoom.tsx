@@ -77,6 +77,7 @@ import {
 } from "../../../lib/kinbot/people/roomRequests";
 import { newSinceIndex } from "../../../lib/kinbot/roomUnread";
 import type { MemberView, RoomTurn, RoomView } from "../../../lib/rooms";
+import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "../AppReceipt";
 import { ensureRoom, sendRoomMessage, useApp, type Attachment } from "../../../store";
 import { Empty } from "../finish";
 import { NewSinceDivider, RoomUserMessage } from "../RoomUserMessage";
@@ -150,6 +151,27 @@ export function personRows(
   return rows.toSorted((a, b) => a.at.localeCompare(b.at));
 }
 
+/** Whose answer came when, and who is still at work: where a bot's receipt goes (AppReceipt.tsx). */
+export const saidIn = (rows: readonly Row[]) =>
+  rows.flatMap((row) =>
+    row.kind === "reply" && row.reply.status !== "working" ? [{ slug: row.reply.slug, at: row.at }] : [],
+  );
+export const busyIn = (rows: readonly Row[]) =>
+  new Set(
+    rows.flatMap((row) =>
+      row.kind === "reply" && row.reply.status === "working"
+        ? [row.reply.slug]
+        : row.kind === "answering"
+          ? row.members.map((member) => member.slug)
+          : [],
+    ),
+  );
+export const receiptMember = (row: Extract<Row, { kind: "reply" }>) => ({
+  slug: row.reply.slug,
+  name: row.name,
+  ...(row.member?.color ? { color: row.member.color } : {}),
+});
+
 const NONE: RoomRequestView[] = [];
 
 export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow: boolean; onBack?: () => void }) {
@@ -194,6 +216,7 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
   };
 
   const rows = useMemo(() => (room ? personRows(room, requests, role) : []), [room, requests, role]);
+  const said = useMemo(() => saidIn(rows), [rows]);
   const newAt = newSinceIndex(rows, since);
   const last = rows.at(-1)?.id;
   useLayoutEffect(() => {
@@ -216,6 +239,12 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
     );
 
   const writer = mayWriteRoom(membership, roomId, room.parentId);
+  const ask: RoomAsk = writer
+    ? {
+        now: true,
+        send: async (text, member) => void (await sendRoomMessage(roomId, `@${member.name} ${text}`, [member.slug])),
+      }
+    : null;
   const owner = membership?.owner?.name ?? null;
   const people = new Set(room.turns.flatMap((turn) => (turn.author ? [turn.author.personId] : []))).size;
   return (
@@ -272,11 +301,15 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
               {newAt === index && since && <NewSinceDivider since={since} />}
               {row.kind === "user" && <RoomUserMessage turn={row.turn} roomId={roomId} />}
               {row.kind === "reply" && <Reply row={row} />}
+              {row.kind === "reply" && row.reply.status !== "working" && (
+                <RoomReceipt roomId={roomId} member={receiptMember(row)} at={row.at} replies={said} ask={ask} />
+              )}
               {row.kind === "answering" && <Answering members={row.members} />}
               {row.kind === "skipped" && <Skipped bots={row.bots} />}
               {row.kind === "request" && <Request card={row.card} owner={owner} onAnswered={reloadRequests} />}
             </Fragment>
           ))}
+          <RoomReceiptEnd roomId={roomId} members={room.members} replies={said} busy={busyIn(rows)} ask={ask} />
         </div>
       </div>
 

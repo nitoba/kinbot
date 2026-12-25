@@ -30,11 +30,14 @@ export function eventWhen(when: ReceiptWhen | null | undefined): string {
   return when.allDay ? day : `${day}, ${fmt.date(at, "time")}`;
 }
 
-const people = (names: readonly string[], more: number) =>
-  fmt.list(more > 0 ? [...names, t("receipt.mail.more", { count: more })] : names);
+/** Each name or address in quotes of its own: a stranger's words, that could read as Kinbot's. */
+const people = (names: readonly string[], more: number) => {
+  const quoted = names.map((text) => t("receipt.quoted", { text }));
+  return fmt.list(more > 0 ? [...quoted, t("receipt.mail.more", { count: more })] : quoted);
+};
 
 /** What was done, as the line's title. */
-export function whatText({ what, toolTitle }: Pick<ReceiptLine, "what" | "toolTitle">): string {
+export function whatText({ what }: Pick<ReceiptLine, "what">): string {
   switch (what.kind) {
     case "event": {
       if (!what.title) return t(`receipt.event.${what.did}No`);
@@ -60,7 +63,7 @@ export function whatText({ what, toolTitle }: Pick<ReceiptLine, "what" | "toolTi
     case "hidden":
       return t(`receipt.hidden.${what.of}`);
     case "tool":
-      return t("receipt.tool", { tool: toolTitle });
+      return t("receipt.tool");
   }
 }
 
@@ -124,19 +127,53 @@ export function untilOf(lines: readonly ReceiptLine[]): { at: string } | "over" 
   return left.length ? { at: left.toSorted()[0]! } : "over";
 }
 
-export type Placed = { id: string; startedAt?: string | null; requestedAt?: string | null };
-/** The lines of each turn: a line is of the last turn that had begun when it was made. */
+export type Placed = {
+  id: string;
+  startedAt?: string | null;
+  requestedAt?: string | null;
+  completedAt?: string | null;
+};
+/** How far T3's clock may be ahead of the gateway's: a turn may seem to begin after what it did first. */
+const AHEAD_MS = 5_000;
+const beganAt = (run: Placed) => Date.parse(run.startedAt ?? run.requestedAt ?? "");
+/** The lines of each turn: a line is of the last turn that had begun when it was made, or of one that begins right after. */
 export function linesByRun(lines: readonly ReceiptLine[], runs: readonly Placed[]): Map<string, ReceiptLine[]> {
   const began = runs
-    .map((run) => ({ id: run.id, at: Date.parse(run.startedAt ?? run.requestedAt ?? "") }))
+    .map((run) => ({ id: run.id, at: beganAt(run), end: Date.parse(run.completedAt ?? "") }))
     .filter(({ at }) => Number.isFinite(at))
     .toSorted((a, b) => a.at - b.at);
   const out = new Map<string, ReceiptLine[]>();
   for (const line of lines) {
-    const run = began.findLast(({ at }) => at <= Date.parse(line.at) + 1_000);
+    const at = Date.parse(line.at);
+    const before = began.findLast((run) => run.at <= at);
+    const next = began.find((run) => run.at > at && run.at <= at + AHEAD_MS);
+    // Between the two it is the next one's, unless the one before was still going.
+    const run = next && (!before || before.end < at) ? next : before;
     if (run) out.set(run.id, [...(out.get(run.id) ?? []), line]);
   }
   return out;
+}
+
+/** What none of the turns on screen shows, of the time the page has loaded: a turn that left nothing to put it under. */
+export function linesLeft(
+  lines: readonly ReceiptLine[],
+  shown: ReadonlySet<ReceiptLine>,
+  runs: readonly Placed[],
+): ReceiptLine[] {
+  const began = runs.map(beganAt).filter(Number.isFinite);
+  const first = began.length ? Math.min(...began) : -Infinity;
+  return lines.filter((line) => !shown.has(line) && !(Date.parse(line.at) + AHEAD_MS < first));
+}
+
+/** In a room, what a bot did after its last answer: its turn stopped before one. Not while it is at work: the answer may come. */
+export function linesUnanswered(
+  lines: readonly ReceiptLine[],
+  replies: readonly { slug: string; at: string }[],
+  busy: ReadonlySet<string>,
+): ReceiptLine[] {
+  return lines.filter(
+    (line) => !busy.has(line.bot.slug) && !replies.some((one) => one.slug === line.bot.slug && one.at >= line.at),
+  );
 }
 
 /** In a room, each bot's lines go under its first answer after them. */

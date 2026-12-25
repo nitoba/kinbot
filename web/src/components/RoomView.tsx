@@ -55,7 +55,7 @@ import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // 
 import { useRoomVisit } from "./kinbot/useRoomVisit";
 import { newSinceIndex } from "../lib/kinbot/roomUnread";
 import { RoomWelcome } from "./kinbot/RoomWelcome";
-import { RoomReceipt } from "./kinbot/AppReceipt";
+import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "./kinbot/AppReceipt";
 import { RoomBlock } from "./kinbot/WhatIDid";
 import { fillRoomComposer, useComposerFill } from "../lib/kinbot/composerFill";
 import {
@@ -256,6 +256,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]);
   /** Whose answer came when: what a bot did in apps goes under its first answer after it. */
   const answered = useMemo(() => replies.map(({ member, at }) => ({ slug: member.slug, at })), [replies]);
+  /** Asking is a message of the room's: the words go in its composer. */
+  const ask = useMemo<RoomAsk>(
+    () => ({ now: false, send: async (text, member) => fillRoomComposer(roomId, `@${member.name} ${text}`) }),
+    [roomId],
+  );
   // (#75) The words of the room's last replies, for dictation in its composer to keep as the bots spelled them
   useEffect(() => {
     rememberReplies(
@@ -554,7 +559,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                     member={row.reply.member}
                     at={row.reply.at}
                     replies={answered}
-                    fill={(text) => fillRoomComposer(roomId, text)}
+                    ask={ask}
                   />
                   <RoomBlock member={row.reply.member} runId={row.reply.runId} />
                   {/* (#64) What this bot did, one block per bot */}
@@ -566,6 +571,21 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             </Fragment>
           ))}
 
+          <RoomReceiptEnd
+            roomId={roomId}
+            members={room.members}
+            replies={answered}
+            // One whose conversation isn't read yet may have answered.
+            busy={
+              new Set([
+                ...answering.map((member) => member.slug),
+                ...room.members.flatMap(({ slug, threadId }) =>
+                  threadId && !threadData[threadId]?.loaded ? [slug] : [],
+                ),
+              ])
+            }
+            ask={ask}
+          />
           {answering.map((member) => (
             <div key={`answering:${member.slug}`} className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={20} />

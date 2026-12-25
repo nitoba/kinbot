@@ -4,7 +4,9 @@
 //   "Depois de desfazer"    what each looks like after: undone, asked, part of it, sent
 //   "Organizar a semana"    a routine's turn: an event moved and a program
 //   "Mudou depois"          somebody changed the event since: pressing Undo says so
-//   "Problemas"             out of time, not known, gone, no answer, an error; and an event whose app fails when pressed
+//   "Problemas"             not known, gone, no answer, an error; and an event whose app fails when pressed
+//   "Outra conta"           made in another account, not found, guests since, a tool Kinbot doesn't know, part of it waiting
+//   "Fora do prazo"         a day over
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ReceiptWhat } from "../shared/receipt.mts";
@@ -80,7 +82,7 @@ export function receiptGoogle() {
     const tool = String(one.path).replace(/^tools\["[^"]+"\]\.|^tools\.[^.]+\./, "");
     // This one's app takes no change.
     if (one.input?.input?.path?.eventId === "broken" && tool.endsWith("Delete"))
-      return { ok: false, error: { kind: "ToolFailure", message: "The app answered 503" } };
+      return { ok: false, error: { kind: "ToolFailure", message: "The app answered 403" } };
     return google.call(tool, one.input);
   };
   const mcp = (message: any): unknown => {
@@ -267,6 +269,20 @@ const TURNS: Turn[] = [
     ],
   },
   {
+    thread: "rcp-account",
+    title: "Outra conta",
+    ago: 90 * MINUTE,
+    task: "Deixa a agenda pronta",
+    answer: "Agenda pronta.",
+    lines: [
+      { ...event("created", "Pilates", next(1, 7)), back: back("pilates", { mark: "another account" }) },
+      { ...event("created", "Aula de inglês", next(2, 18)), undo: undone({ state: "missing" }, 70) },
+      { ...event("changed", "Churrasco", next(6, 13)), undo: undone({ state: "wider", why: "guests" }, 70) },
+      { ...sheet, app: { id: "notas", name: "Notas" }, tool: "notes.create", what: { kind: "tool" } },
+      { ...sheet, outcome: "paused", part: { index: 0, of: 2 }, requestId: "apr_1" },
+    ],
+  },
+  {
     thread: "rcp-late",
     title: "Fora do prazo",
     ago: DAY + HOUR,
@@ -304,6 +320,15 @@ export async function seedReceipts(keys: string) {
     from: [],
   });
   delete lines.at(-1)!.back;
+  // What was done in Ana's private chat: the owner sees how many, by app.
+  for (const [index, id] of ["google-calendar", "google-calendar", "gmail"].entries())
+    lines.push({
+      ...lines[2]!,
+      id: `rcp_${String(index).padStart(24, "e")}`,
+      at: new Date(Date.now() - 20 * MINUTE).toISOString(),
+      app: app(id),
+      from: [{ threadId: "dm", rooms: [], privateChat: true, chat: { id: "dm_ana", personId: "ana" } }],
+    });
   lines.sort((a, b) => a.at.localeCompare(b.at));
   await mkdir(path.join(keys, "receipts"), { recursive: true, mode: 0o700 });
   await writeFile(

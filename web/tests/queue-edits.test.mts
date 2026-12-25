@@ -20,7 +20,7 @@ afterEach(() => {
   return env.unmount();
 });
 const bot = { slug: "atlas", mainThreadId: "main" };
-function Line({ line }: { line: string[] | null }) {
+function Line({ line }: { line: string | null }) {
   m.useEditsOut(bot, "trip", line);
   return null;
 }
@@ -28,17 +28,17 @@ const written = () => m.chatDraft(bot, "trip").getSnapshot().text;
 
 test("the message left the line while it was being edited: the words go to the composer, after what is there", async () => {
   m.keepEdit("r1", { threadId: "trip", was: "Two rooms", draft: "Three rooms, with a view" });
-  await env.mount(env.h(Line, { line: ["r1"] }));
+  await env.mount(env.h(Line, { line: "r1" }));
   await env.render(env.h(Line, { line: null }));
   assert.equal(written(), "", "while the line isn't known nothing moves");
-  await env.render(env.h(Line, { line: [] }));
+  await env.render(env.h(Line, { line: "" }));
   assert.equal(written(), "Three rooms, with a view");
   assert.match(m.useApp.getState().toast, /saiu da fila como estava\. O que você escrevia está no campo abaixo/u);
   m.keepEdit("r2", { threadId: "trip", was: "x", draft: "And breakfast" });
-  await env.render(env.h(Line, { line: [] }));
+  await env.render(env.h(Line, { line: "" }));
   assert.equal(written(), "Three rooms, with a view\n\nAnd breakfast");
   m.keepEdit("r3", { threadId: "trip", was: "same", draft: "same" });
-  await env.render(env.h(Line, { line: [] }));
+  await env.render(env.h(Line, { line: "" }));
   assert.equal(written(), "Three rooms, with a view\n\nAnd breakfast", "nothing was changed: nothing is moved");
 });
 

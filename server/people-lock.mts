@@ -17,6 +17,11 @@ import { replaceFile } from "./safe-write.mts";
 export const OWNER_CONVERSATIONS_NAME = "kinbot-owner-conversations";
 export const EVERY = "*";
 /**
+ * The list's first line, which is no conversation's. A list without it is started over: 0.14 and 0.15 put conversations of people in it.
+ * The owner's come back as they are used.
+ */
+const LIST = "# 2";
+/**
  * The bots whose memory is in two parts (`own-memory.mts`), by folder, one a line: what is in their `AGENTS.md` is what everybody may
  * know. Any other bot's is taken out of it for a conversation with people.
  */
@@ -212,11 +217,12 @@ export function createOwnerConversations(file: string, alone: () => boolean) {
   function tell(whose: ReadonlyMap<string, WhoseConversation> = new Map()): Promise<void> {
     const run = writes.then(async () => {
       const text = await fs.readFile(file, "utf8").catch(() => "");
-      const known = new Set(text.split("\n").filter((line) => line && line !== EVERY));
+      const known = new Set(text.split("\n").filter((line) => line && line !== EVERY && line !== LIST));
+      if (!text.startsWith(`${LIST}\n`)) known.clear();
       for (const [id, answer] of whose)
         if (answer === "people" || !/^[\w%:.-]+$/.test(id)) known.delete(id);
         else if (answer === "owner") known.add(id);
-      const next = [...(alone() ? [EVERY] : []), ...[...known].toSorted()].map((line) => `${line}\n`).join("");
+      const next = [LIST, ...(alone() ? [EVERY] : []), ...[...known].toSorted()].map((line) => `${line}\n`).join("");
       if (next === text) return;
       await fs.mkdir(path.dirname(file), { recursive: true });
       await replaceFile(file, next, 0o644);

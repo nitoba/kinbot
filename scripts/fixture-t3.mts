@@ -1,4 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
+import { windowOf } from "./t3-rules.mts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
@@ -1568,7 +1569,7 @@ export async function startFakeT3(
           // T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId))
             return fail(ws, id, "Unknown fixture thread", "ProjectionStoreThreadNotFoundError");
-          return exit(ws, id, projection(payload.threadId));
+          return exit(ws, id, windowOf(projection(payload.threadId)));
         }
         if (tag === "orchestration.subscribeThread") {
           if (!items.has(payload.threadId)) return fail(ws, id, "Unknown fixture thread");

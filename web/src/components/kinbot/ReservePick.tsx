@@ -257,7 +257,7 @@ export function ReservePick({
               name={current.name}
               limit={limit ?? shownLimit}
               helpers={
-                plans.find((plan) => plan.instanceId === current.choice.model.instanceId)?.driver === "claudeAgent"
+                plans.find((entry) => entry.instanceId === current.choice.model.instanceId)?.driver === "claudeAgent"
               }
               onChange={(next) => {
                 setLimit(next);

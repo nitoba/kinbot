@@ -6,7 +6,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { KinbotDb } from "./db.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
-import { continuedRun, scheduledIn } from "../shared/reserve.mts";
+import { continuedRun } from "../shared/reserve.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 import {
   classifyRuns,
   dispatchedAtOf,

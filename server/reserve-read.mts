@@ -1,4 +1,5 @@
-// A whole conversation from T3, for what the reserve model (#423) has to tell of it. `orchestration.getThreadProjection` answers with a
+// A conversation from T3 for what the reserve model (#423) has to tell of it: all of it, or as much as T3 gives, said to be so (`cut`),
+// where `whole-thread.mts` takes nothing less than all. `orchestration.getThreadProjection` answers with a
 // window of the newest 75 or so items and doesn't say that it cut anything; `orchestration.subscribeThread` opens with all of it, or says
 // it has more (`hasMoreHistory`). Read in T3's server bundle, nightly 0.1.17 of 2026-12-17.
 import type { StoppedProjection } from "./reserve-continue.mts";
@@ -11,7 +12,7 @@ type Client = {
   ) => { done: Promise<unknown>; cancel: () => void };
 };
 
-export async function wholeThread(client: Client, threadId: string, timeoutMs = 20_000): Promise<StoppedProjection> {
+export async function threadToTell(client: Client, threadId: string, timeoutMs = 20_000): Promise<StoppedProjection> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stream: ReturnType<Client["stream"]> | undefined;
   try {

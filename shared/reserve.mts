@@ -195,9 +195,15 @@ export function renewed(reading: PlanReading, at: ReserveAt, renewsAt: number | 
 const withKey = (provider: PlanProvider) => /api.?key/i.test(provider.auth?.type ?? "");
 /** The providers T3 reads a plan of. It says nothing of it until it did, a moment after it starts (`usageLimits` isn't there). */
 const PLANS: ReadonlySet<string> = new Set(["claudeAgent", "codex", "opencode", "cursor", "antigravity"]);
-/** T3 hasn't said yet whether this account has a plan: it isn't paid by use, and nothing goes to it before that is known. */
+/**
+ * T3 hasn't said yet whether this account has a plan, or tried and couldn't (`probeFailed`: also one on Bedrock or at an address of its
+ * own, which has none). It isn't paid by use, and nothing goes to it before that is known.
+ */
 export const planUnread = (provider: PlanProvider) =>
-  !withKey(provider) && !provider.usageLimits && PLANS.has(provider.driver ?? "");
+  !withKey(provider) &&
+  PLANS.has(provider.driver ?? "") &&
+  (!provider.usageLimits ||
+    (!provider.usageLimits.windows?.length && provider.usageLimits.unavailable?.reason === "probeFailed"));
 /** An account paid by use: an API key, or a provider that says it has no plan to report. */
 export function paidByUse(provider: PlanProvider): boolean {
   if (withKey(provider)) return true;
@@ -355,16 +361,9 @@ export const continueId = (runId: string) => `${CONTINUE_PREFIX}${runId}`;
 /** The id of the note that tells a model what another did in apps, when a conversation changes provider after an answer that was cut. */
 export const NOTE_PREFIX = "kinbot-reserve-note:";
 
-const SCHEDULED = "scheduled-task-message:";
-/** The routine T3 names in the id of the message it sent for it: T3 leaves older messages out of what it gives of a conversation. */
-export const scheduledIn = (messageId: unknown): string | null =>
-  typeof messageId === "string" && messageId.startsWith(SCHEDULED)
-    ? messageId.slice(SCHEDULED.length).split(":")[0] || null
-    : null;
-
 type RunRef = { id?: unknown; userMessageId?: unknown };
 /** The run a message of Kinbot's goes on from, or null when it is no such message. */
-const goesOnFrom = (run: RunRef): string | null =>
+export const goesOnFrom = (run: RunRef): string | null =>
   typeof run.userMessageId === "string" && run.userMessageId.startsWith(CONTINUE_PREFIX)
     ? run.userMessageId.slice(CONTINUE_PREFIX.length)
     : null;

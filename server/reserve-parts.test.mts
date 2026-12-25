@@ -318,8 +318,8 @@ const use = (userMessageId: string, messages: object[]) =>
     { bot: "atlas", timeZone: "UTC" },
   )[0]!;
 test("whose an answer is when T3's window lacks its message, and when a note of Kinbot's came first", () => {
-  const routine = use("scheduled-task-message:task:1", []);
-  assert.deepEqual([routine.source, routine.task], ["routine", "task"]);
+  const routine = use("scheduled-task-message:scheduled-task:7f:1766577600000:schedule", []);
+  assert.deepEqual([routine.source, routine.task], ["routine", "scheduled-task:7f"]);
   const note = { id: "kinbot-reserve-note:r0", runId: "r1", createdBy: "agent", creationSource: "server" };
   assert.equal(use(note.id, [note, { id: "m1", runId: "r1", createdBy: "user" }]).source, "you");
   assert.equal(use(note.id, [note]).source, "you");

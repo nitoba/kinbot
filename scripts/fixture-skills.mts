@@ -128,6 +128,15 @@ const CATALOG: CatalogEntry[] = [
     files: {},
     license: "MIT",
   },
+  {
+    // What a list of names doesn't show: a command its text runs as it is opened, and a program with no extension.
+    repo: "vercel-labs/agent-skills",
+    skill: "daily-notes",
+    installs: 5400,
+    description: "Escreve as notas do dia a partir do que mudou no projeto.",
+    files: { "docs/today.md": "Hoje: !`git log --since=yesterday`\n", "bin/notes": "#!/bin/sh\ndate\n" },
+    license: "MIT",
+  },
 ];
 
 export type SkillsFixture = Awaited<ReturnType<typeof startSkillsFixture>>;

@@ -15,6 +15,7 @@ export const PAGE_MODALS = [
   "search-dialog",
   "instructions-editor",
   "skills-page", // (#120) The skills store is a whole page on a phone
+  "kin-learn-sheet", // (section 51) What a bot offers to learn, read before it is learned
 ] as const;
 
 /** "sheet" on a phone is a bottom sheet; "page" stays full height. Desktop shows both as a centered dialog. */

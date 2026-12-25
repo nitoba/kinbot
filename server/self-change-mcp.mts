@@ -46,11 +46,16 @@ export const SELF_CHANGE_TOOLS = [
     name: "self_change_instructions",
     title: "Change your instructions",
     description:
-      "Replace your standing instructions (the part of your instructions the person writes and sees in the Instructions tab) with new text. Use this, never a file edit, when you change how you work: the person sees one line with what changed and can undo it. Send the whole new text, not a part.",
+      "Replace your standing instructions (the part of your instructions the person writes and sees in the Instructions tab) with new text. Use this, never a file edit, when you change how you work: the person sees one line with what changed and can undo it. Send the whole new text, not a part. When other people talk with you, nothing changes yet: the owner sees a card with every line and says yes or no.",
     inputSchema: {
       type: "object",
       properties: {
         text: { type: "string", description: "The whole new text, plain prose." },
+        asked: {
+          type: "boolean",
+          description:
+            "true only when the owner, after saying no to a change of yours, asked you for this one themselves, in this conversation, and it is only theirs.",
+        },
         summary,
         detail,
         threadId,
@@ -62,7 +67,7 @@ export const SELF_CHANGE_TOOLS = [
     name: "self_change_skill",
     title: "Add, change or remove one of your skills",
     description:
-      "Write one of your skills' SKILL.md whole (a new skill, or a fix to one), or remove a skill you made. Use this, never a file edit, so the person sees one line with what changed and can undo it.",
+      "Write one of your skills' SKILL.md whole (a new skill, or a fix to one), or remove a skill you made. Use this, never a file edit, so the person sees one line with what changed and can undo it. When other people talk with you this writes nothing and says what to do instead; removing always works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -137,6 +142,10 @@ export function skillSubject(root: string, name: string): ChangeSubject {
       }
       return null;
     },
+    async holds(value) {
+      for (const file of files) if ((await readPlain(file).catch(() => undefined)) !== value) return false;
+      return true;
+    },
     async write(value) {
       for (const file of files) {
         if (value === null) {
@@ -183,6 +192,19 @@ function settingValue(setting: string, raw: unknown): string {
   return value;
 }
 
+/** The new instructions, for the owner's yes: what the bot is told. */
+export type InstructionsAsk = (
+  slug: string,
+  wanted: { text: string; summary: string; detail: string; threadId: string; asked: boolean },
+  auth: { botSlug: string; conversation?: string | null },
+) => Promise<ToolResult>;
+/** What a skill written by the bot alone is answered with when others would hear it. */
+const SKILL_ASKS = {
+  changed: false,
+  needsYes: true,
+  note: "Nothing was written. Other people talk with you, and a skill of yours is in every conversation, so the owner says yes to it first. If they asked you for it in a chat of theirs alone, call skill_offer with asked: true, and improves when it changes one you have: they see a card with the steps. It carries words only. If it needs commands, files, permissions or a longer text, don't work around it: say so plainly, and that they can add it themselves in your Skills window.",
+};
+
 /** The subject a recorded change was made on, for its Undo. */
 export type SubjectOf = (bot: ChangingBot, change: Pick<SelfChange, "kind" | "target">) => ChangeSubject;
 
@@ -190,6 +212,8 @@ export function createSelfChangeTools({
   changes,
   bot: botOf,
   subjectOf,
+  asksFirst = async () => false,
+  instruct,
   onChange = () => {},
   log = () => {},
 }: {
@@ -197,6 +221,10 @@ export function createSelfChangeTools({
   /** The bot the tool server says is calling, with its folder. */
   bot: (found: { slug: string }) => Promise<ChangingBot | null>;
   subjectOf: SubjectOf;
+  /** Whether what is in the bot's folder reaches somebody besides the owner (skill-offer-parts.mts `heardBy`); in doubt, yes. */
+  asksFirst?: (slug: string) => Promise<boolean>;
+  /** Shows the owner a change to such a bot's instructions, and writes nothing (skill-offer-instructions.mts). */
+  instruct?: InstructionsAsk;
   /** Tell the pages (the bot's name or colour may have changed). */
   onChange?: (slug: string) => void;
   log?: (line: string) => void;
@@ -247,6 +275,15 @@ export function createSelfChangeTools({
             break;
           default:
             return fail(`Unknown tool ${name}`);
+        }
+        if (next !== null && kind !== "setting" && (await asksFirst(bot.slug).catch(() => true))) {
+          if (kind === "skill") return json(SKILL_ASKS);
+          if (!instruct) return fail("The owner changes your instructions in the Instructions tab.");
+          return await instruct(
+            bot.slug,
+            { text: next, ...words, threadId: String(args.threadId), asked: args.asked === true },
+            context.auth as { botSlug: string; conversation?: string | null },
+          );
         }
         const change = await changes.apply(
           bot.slug,

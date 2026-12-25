@@ -2,7 +2,15 @@
 // the budget paused or warned about, a size or memory past its limit, the bots whose apps are approved without asking (once,
 // #197) or whose conversation Kinbot isn't sure of (#237), and a helper bot a bot asked for. Each is a row in
 // the list and its card on the right, like any request. They are derived, never stored; they count with the rest.
-import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, ShieldCheckIcon, type IconComponent } from "../../icons";
+import {
+  BotIcon,
+  GaugeIcon,
+  HeartPulseIcon,
+  PlugIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  type IconComponent,
+} from "../../icons";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 import { fmt, t } from "../../lib/i18n";
@@ -13,6 +21,7 @@ import { loadCallApprovals, useCallApprovals } from "../../lib/kinbot/callApprov
 import { loadHelperRequests, useHelperRequests } from "../../lib/kinbot/helperBots";
 import { extraId, type NeedExtraKind } from "../../lib/kinbot/home";
 import { signInDetail } from "../../lib/kinbot/signInNeeds";
+import { isOpen, loadSkillOffers, useSkillOffers } from "../../lib/kinbot/skillOffers";
 import { pauseText, capStanding } from "../../lib/kinbot/spend";
 import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
 import { useApp } from "../../store";
@@ -22,6 +31,7 @@ import { CallApprovalCard } from "./CallApprovalCard";
 import { BudgetNeedCard, budgetName } from "./BudgetNeeds";
 import { HealthCard } from "./HealthNeeds";
 import { HelperBotCard } from "./HelperBotNeeds";
+import { SkillOfferCard } from "./SkillOfferCard";
 import { SignInNeeds } from "./SignInNeeds";
 import { appName } from "./SignInSheet";
 import { useSignInNeeds } from "./useSignInNeeds";
@@ -46,6 +56,7 @@ export const EXTRA_ICON: Record<NeedExtraKind, IconComponent> = {
   approvals: PlugIcon,
   homes: BotIcon,
   call: ShieldCheckIcon,
+  offer: SparklesIcon,
 };
 
 export const EXTRA_LABEL: Record<NeedExtraKind, () => string> = {
@@ -56,6 +67,7 @@ export const EXTRA_LABEL: Record<NeedExtraKind, () => string> = {
   approvals: () => t("needs.kindLabel.approvals"),
   homes: () => t("needs.kindLabel.homes"),
   call: () => t("call.kind"),
+  offer: () => t("offer.kind"),
 };
 
 export function useNeedsExtras(): NeedsExtra[] {
@@ -65,6 +77,8 @@ export function useNeedsExtras(): NeedsExtra[] {
   const helpers = useHelperRequests((state) => state.requests);
   const calls = useCallApprovals((state) => state.requests);
   useEffect(() => void loadCallApprovals(), []);
+  const offers = useSkillOffers((state) => state.offers);
+  useEffect(() => void loadSkillOffers(), []);
   const automatic = useAutomaticBots();
   const lost = useLostBots();
   useEffect(() => void loadHelperRequests(), []);
@@ -144,6 +158,17 @@ export function useNeedsExtras(): NeedsExtra[] {
         at: null,
         card: <BotHomesCard />,
       });
+    for (const offer of offers) {
+      if (!isOpen(offer)) continue;
+      extras.push({
+        id: extraId("offer", offer.id),
+        kind: "offer",
+        title: t(offer.instructions ? "offer.push.instructions" : "offer.push.title", { bot: offer.bot.name }),
+        subtitle: offer.text.title,
+        at: offer.createdAt,
+        card: <SkillOfferCard offer={offer} />,
+      });
+    }
     for (const request of helpers)
       extras.push({
         id: extraId("helper", request.id),
@@ -158,5 +183,5 @@ export function useNeedsExtras(): NeedsExtra[] {
         ),
       });
     return extras;
-  }, [signIns, budget, health, helpers, automatic, lost, bots, tasks, calls]);
+  }, [signIns, budget, health, helpers, automatic, lost, bots, tasks, calls, offers]);
 }

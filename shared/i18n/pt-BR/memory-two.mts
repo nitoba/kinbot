@@ -51,6 +51,9 @@ export const PT_MEMORY_TWO: Record<keyof typeof EN_MEMORY_TWO, string> = {
     "{count, plural, =0 {Nenhuma ficou só com você} one {# ficou só com você} other {# ficaram só com você}}",
   "memTwo.split.mine.body": "Vieram das suas conversas, ou não dá para saber de onde",
   "memTwo.split.common": "{count, plural, =0 {Nenhuma ficou comum} one {# ficou comum} other {# ficaram comuns}}",
+  "memTwo.split.skills":
+    "{count, plural, one {# habilidade também vale para quem chegou} other {# habilidades também valem para quem chegou}}",
+  "memTwo.split.skills.see": "Ver",
   "memTwo.split.common.body": "Foram guardadas em salas com pessoas",
   "memTwo.split.mine.short": "{count} só com você",
   "memTwo.split.common.short": "{count, plural, one {# comum} other {# comuns}}",

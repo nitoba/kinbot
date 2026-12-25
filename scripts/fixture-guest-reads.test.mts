@@ -144,6 +144,7 @@ test("a bot reads for a person only what that person may read", { timeout: 240_0
     };
     /** The gateway again, with the shared thread as `as` and the run going on in T3 this person's (null: the server owner's). */
     const world = async (as: "room" | { privateOf: string }, personId: string | null) => {
+      await fixture.stop(); // a running one holds the database, and may save its own over what is written here
       const db = new DatabaseSync(path.join(appDir, "kinbot.db"));
       const { data } = db.prepare("SELECT data FROM rooms WHERE id = ?").get(room) as { data: string };
       const kept = JSON.parse(data);

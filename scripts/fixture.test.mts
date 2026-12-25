@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  ask,
   createFixture,
   FIXTURE_ISOLATION,
   FIXTURE_ISOLATION_NOTE,
@@ -30,6 +31,18 @@ import {
 import { T3Client } from "../server/t3rpc.mts";
 import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from "./fixture-executor.mts";
 import { type Json, gitDenied, bounded, watchThread } from "./fixture-test-support.mts";
+
+test("a request the gateway doesn't answer in time is named", async () => {
+  const server = http.createServer(() => {});
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await assert.rejects(ask(url, "/api/system", "PUT", {}, 50), /didn't answer PUT \/api\/system in 0\.05 s/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
 
 test(
   "real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up",

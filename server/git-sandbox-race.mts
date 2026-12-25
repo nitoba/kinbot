@@ -4,21 +4,27 @@
 // reviewer's probes, bounded: a `logs/HEAD` link (or hard link) had the reflog append to one of the owner's files, a `refs/heads` link
 // moved the owner's branch, an `objects` link left a blob in the owner's repository. With bots isolated, git runs in the bot's own
 // bubblewrap sandbox, where the owner's files aren't there: none of them may change in `ROUNDS` commits. `KINBOT_RACE_CONTROL=1` runs
-// the same swaps against the gateway's own process instead (what isolation off still does), to show they hit there.
+// the same swaps against the gateway's own process instead (what isolation off still does), to show they hit there. The two of
+// `logs/HEAD` don't, in or out of the sandbox, since Kinbot writes the ref itself and no reflog (safe-git.mts, `moveHead`): they are there
+// for the day git's `update-ref` does it again.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
-import { commitBotState, ensureBotGitRepo } from "./bot-git.mts";
-import { useBotGitSandbox } from "./git-sandbox.mts";
+import { fileURLToPath } from "node:url";
+import { ensureBotGitRepo } from "./bot-git.mts";
+import { commitRounds } from "./git-sandbox-race-run.mts";
+import { runInGitSandbox, useBotGitSandbox } from "./git-sandbox.mts";
 import { bwrapStatus } from "./isolation.mts";
 
 const status = bwrapStatus();
 const bwrap = status.ok ? status.bwrap : null;
 const control = process.env.KINBOT_RACE_CONTROL === "1";
 const ROUNDS = Number(process.env.KINBOT_RACE_ROUNDS ?? 150);
+/** The commits with a sandbox of their own, as the gateway makes them. */
+const OWN_STARTS = 5;
 
 export function git(cwd: string, ...args: string[]) {
   const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
@@ -46,7 +52,7 @@ export async function setup(t: TestContext) {
   git(ownerRepo, "commit", "-q", "-m", "owner's");
   useBotGitSandbox(null);
   await ensureBotGitRepo(bot);
-  if (!control) useBotGitSandbox({ isolated: () => true, bwrap: () => bwrap });
+  if (!control) sandboxed();
   t.after(() => useBotGitSandbox(null));
   return { root, bot, ownerFile, ownerRepo, ownerHead: git(ownerRepo, "rev-parse", "main") };
 }
@@ -77,32 +83,44 @@ export function swapper(target: string, aim: string, how: "link" | "hardlink") {
   };
 }
 
-/** `ROUNDS` commits while `hit` is watched: the rounds it returned true. */
+/** The sandbox as the gateway has it; `helper`: what runs in it in place of the gateway's own. */
+const sandboxed = (helper?: string) =>
+  useBotGitSandbox({ isolated: () => true, bwrap: () => bwrap, ...(helper ? { helper } : {}) });
+
+/**
+ * `ROUNDS` commits while the swaps go on, and the round `hit` was true at. What was changed of the owner's stays changed. In the sandbox a few
+ * go through the gateway's own way, a sandbox for each commit, and the rest are made in one: the same code in the same sandbox, and nearly
+ * all the time was its start.
+ */
 export async function race(bot: string, stop: () => Promise<void>, hit: () => boolean) {
-  let first: number | null = null;
-  let committed = 0;
   try {
-    for (let round = 0; round < ROUNDS && first === null; round++) {
-      writeFileSync(path.join(bot, "work.txt"), `round ${round}\n`);
-      if (await commitBotState(bot, `round ${round}`).catch(() => false)) committed++;
-      if (hit()) first = round;
-    }
+    if (control) return await commitRounds(bot, ROUNDS, hit);
+    const own = await commitRounds(bot, Math.min(ROUNDS, OWN_STARTS), hit);
+    if (own.first !== null || ROUNDS <= OWN_STARTS) return own;
+    sandboxed(fileURLToPath(new URL("./git-sandbox-race-run.mts", import.meta.url)));
+    const left = await runInGitSandbox<number>({ op: "rounds", dir: bot, args: [ROUNDS - OWN_STARTS] });
+    return { first: hit() ? ROUNDS : null, committed: own.committed + left };
   } finally {
     await stop();
   }
-  return { first, committed };
 }
 
 export const objectsOf = (repo: string) =>
   readdirSync(path.join(repo, ".git", "objects"), { recursive: true }).filter((name) => String(name).length > 3).length;
 
-export const check = (name: string, { first, committed }: { first: number | null; committed: number }) => {
+/** `commits`: the swaps let some commits through, so with none nothing was raced. */
+export const check = (
+  name: string,
+  { first, committed }: { first: number | null; committed: number },
+  { commits = false }: { commits?: boolean } = {},
+) => {
   const where = control ? "in-process" : "sandbox";
   console.log(
     `[race] ${where} ${name}: ${first === null ? `no hit in ${ROUNDS} rounds` : `hit at round ${first}`}, ${committed} commit(s)`,
   );
   if (control) assert.notEqual(first, null, `${name}: the swaps should hit outside the sandbox`);
   else assert.equal(first, null, `${name}: the owner's files changed`);
+  if (commits) assert.ok(committed > OWN_STARTS, `${name}: only ${committed} commits were made in ${ROUNDS} rounds`);
 };
 
 /** The options of a race: skipped where there is no bubblewrap to run it in. */

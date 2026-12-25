@@ -94,6 +94,26 @@ test("an answer that never came: the same id again, one delivery", async () => {
   assert.equal(other.world.delivered, 1);
 });
 
+test("back to a change whose answer was lost, after another one was saved: it is a new change", async () => {
+  const { world, actions } = fakeT3({ a: "running", b: "queued" });
+  world.lose = true;
+  assert.equal(await actions.edit("t", "b", "A"), "unknown");
+  assert.equal(await actions.edit("t", "b", "A"), "unknown");
+  world.lose = false;
+  assert.equal(await actions.edit("t", "b", "B"), "done");
+  assert.equal(await actions.edit("t", "b", "A"), "done");
+  assert.deepEqual(
+    world.sent.map(({ text, commandId }) => [text, commandId]),
+    [
+      ["A", "id-1"],
+      ["A", "id-1"],
+      ["B", world.sent[2]!.commandId],
+      ["A", world.sent[3]!.commandId],
+    ],
+  );
+  assert.equal(new Set(world.sent.map(({ commandId }) => commandId)).size, 3);
+});
+
 test("refused while still in line: it stays there, and the next press has a new id", async () => {
   const { world, actions } = fakeT3({ a: "running", b: "queued" });
   world.steers = false;

@@ -68,8 +68,14 @@ export function createQueueActions(port: QueuePort) {
           ? { type: "queued-message.promote-to-steer", queuedRunId: runId, targetRunId: active.id }
           : { type: "queued-run.start", runId };
       }),
-    edit: (threadId: string, runId: string, text: string): Promise<QueueResult> =>
-      act(threadId, runId, `edit ${text}`, async () => ({ type: "queued-run.edit", runId, text })),
+    edit: (threadId: string, runId: string, text: string): Promise<QueueResult> => {
+      const what = `edit ${text}`;
+      // Another change came in between: going back to one whose answer was lost is a new change, not the same one again.
+      for (const key of unanswered.keys())
+        if (key.startsWith(`${threadId} ${runId} edit `) && key !== `${threadId} ${runId} ${what}`)
+          unanswered.delete(key);
+      return act(threadId, runId, what, async () => ({ type: "queued-run.edit", runId, text }));
+    },
     remove: (threadId: string, runId: string): Promise<QueueResult> =>
       act(threadId, runId, "remove", async () => ({ type: "queued-run.cancel", runId })),
   };

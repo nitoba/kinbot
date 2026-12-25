@@ -1,6 +1,8 @@
 // Whose work something would be, for a bot's pause: a conversation, a new one in a project, or a routine. Null when it is no bot's (the
 // person's own). An answer that didn't come is not "nobody's": it throws, and what asked doesn't start.
+import { promises as fs } from "node:fs";
 import { isTaggedBotChat } from "../shared/bot-chat.mts";
+import { adoptedRegistryFile } from "./adopted-bots.mts";
 import { botThreadOwner, type BotThread } from "./auto-update.mts";
 import type { Start } from "./bot-pause-gate.mts";
 import type { PauseTask, PauseThread } from "./bot-pause-types.mts";
@@ -26,6 +28,20 @@ type PauseRoom = {
 type Thread = Pick<BotThread, "id" | "projectId" | "lineage"> & { tags?: string[] | null };
 
 const FRESH_MS = 60_000;
+
+/** Whether a bot's folder is gone, or its project let go: a file that can't be read now, or a disk that isn't there, is no answer. */
+export async function botGone(botsRoot: string, slug: string): Promise<boolean> {
+  const adopted = await fs.readFile(adoptedRegistryFile(botsRoot), "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (adopted !== null) {
+    const list = JSON.parse(adopted)?.bots;
+    if (!Array.isArray(list)) throw new Error("the adopted bots can't be read");
+    if (list.some((one: { slug?: unknown } | null) => one?.slug === slug)) return false;
+  }
+  return !(await fs.readdir(botsRoot)).includes(slug);
+}
 
 export function createPauseOwner<B extends OwnedBot, T extends PauseTask>({
   bots,
@@ -111,12 +127,17 @@ export function createPauseOwner<B extends OwnedBot, T extends PauseTask>({
       }
       return mine;
     },
-    /** The room's turn a message in a member's conversation belongs to. */
-    async roomTurn(threadId: string, messageId: string) {
+    /** The room's turn a message in a member's conversation belongs to. Throws rather than take a room's for anybody's own. */
+    async roomTurn({ id, lineage }: Pick<PauseThread, "id" | "lineage">, messageId: string) {
+      const above = [lineage?.parentThreadId, lineage?.rootThreadId].filter(Boolean);
       for (const room of await rooms()) {
-        if (!room.members.some((member) => member.threadId === threadId)) continue;
+        const threads = [...room.members, ...room.formerMembers].map((member) => member.threadId).filter(Boolean);
+        if (!threads.includes(id)) {
+          if (above.some((one) => threads.includes(one))) return "helper" as const;
+          continue;
+        }
         const turn = room.turns.find((one) => one.runs.some((run) => run.messageId === messageId));
-        if (!turn) return null;
+        if (!turn) throw new Error("the room's turn of a message isn't there");
         return {
           id: room.id,
           name: room.name,

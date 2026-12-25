@@ -1,10 +1,10 @@
 // When a routine ends: what counts, once each, over restarts, and that it is off in T3 before another run can begin.
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { endOfDay, lastRun, parseEndRule, type RoutineEndRule } from "../shared/routine-end.mts";
+import { endOfDay, lastRun, parseEndRule, taken, type RoutineEndRule } from "../shared/routine-end.mts";
 import { createRoutineEnds, type EndTask, type SeenRun } from "./routine-end.mts";
 
 const START = Date.parse("2026-12-10T10:00:00Z");
@@ -86,6 +86,67 @@ test("only what the clock started and worked counts, each once", async () => {
   const again = boot();
   for (const id of ["a", "quiet", "mail"]) await again.noticeRun(run(id));
   assert.equal((await view(again))!.done, 3);
+});
+
+test("the last date doesn't move while a run is under way", async () => {
+  const ends = boot();
+  await ends.set("pill", times(3));
+  const daily = { schedule: { type: "fixed_time", timeOfDay: "08:00" }, enabled: true };
+  const last = async (next: string) => {
+    const { rule, ...end } = (await view(ends))!;
+    return new Date(lastRun(rule, taken(end), { ...daily, nextRunAt: next }, "America/Sao_Paulo")!.at).toISOString();
+  };
+  await ends.noticeRun(run("a"));
+  assert.equal(await last("2026-12-11T11:00:00Z"), "2026-12-12T11:00:00.000Z");
+  now += MIN;
+  await go(ends, "b");
+  assert.equal(await last("2026-12-12T11:00:00Z"), "2026-12-12T11:00:00.000Z");
+  await ends.noticeRun(run("b"));
+  assert.equal(await last("2026-12-12T11:00:00Z"), "2026-12-12T11:00:00.000Z");
+});
+
+test("two that overlap at the end: enough worked, so it is over, whichever ended last", async () => {
+  const ends = boot();
+  await ends.set("pill", times(1));
+  now += MIN;
+  await go(ends, "a");
+  now += 5_000;
+  await ends.noticeRun(run("b", { status: "running", over: false }));
+  await ends.noticeRun(run("b"));
+  await ends.noticeRun(run("a", { status: "failed", at: new Date(now - 5_000).toISOString() }));
+  assert.equal((await view(ends))!.phase, "over");
+  assert.deepEqual(told, ["Pill:over"]);
+});
+
+test("a damaged file: the copy of the last save, or none; a routine with no end is never held by it", async () => {
+  const first = boot();
+  await first.set("pill", times(2));
+  await first.noticeRun(run("a"));
+  await writeFile(path.join(dir, "ends.json"), "{ half");
+  const again = boot();
+  assert.equal((await view(again))!.done, 1);
+  assert.equal(await again.holds("other"), false);
+  await writeFile(path.join(dir, "ends.json"), "[]");
+  await writeFile(path.join(dir, "ends.json.last"), "nor this");
+  const none = boot();
+  assert.deepEqual(await none.views(), {});
+  assert.equal(await none.holds("pill"), false);
+  await none.set("pill", times(3));
+  assert.equal((await view(boot()))!.rule.type, "times", "and a new end is saved");
+});
+
+test("a file that can't be read now holds what its copy says, and nothing else", async () => {
+  const first = boot();
+  await first.set("pill", times(1));
+  now += MIN;
+  await go(first, "a");
+  await first.noticeRun(run("a"));
+  await rm(path.join(dir, "ends.json"));
+  await mkdir(path.join(dir, "ends.json"));
+  const blind = boot();
+  assert.equal(await blind.holds("pill"), true, "it ended");
+  assert.equal(await blind.holds("other"), false);
+  await assert.rejects(blind.set("other", times(2)), "and nothing is saved over it");
 });
 
 test("the last run switches it off as it begins, and it is over when that one worked", async () => {
@@ -203,13 +264,6 @@ test("more times, or no end: it goes on only when nothing else holds it", async 
   await ends.set("pill", null);
   assert.equal(await view(ends), undefined);
   assert.equal(await ends.holds("pill"), false);
-});
-
-test("a file that can't be read lets go of nothing", async () => {
-  await writeFile(path.join(dir, "ends.json"), "{ half");
-  const ends = boot();
-  assert.equal(await ends.holds("pill"), true);
-  await assert.rejects(ends.views());
 });
 
 test("the last date, over a change of the clocks and in the routine's own zone", () => {

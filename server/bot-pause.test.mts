@@ -9,6 +9,7 @@ import path from "node:path";
 import { createBotPause } from "./bot-pause.mts";
 import type { PauseTask, PauseThread } from "./bot-pause-types.mts";
 import { createPageGate } from "./bot-pause-gate.mts";
+import { botGone, createPauseOwner } from "./bot-pause-owner.mts";
 
 const START = Date.parse("2026-12-24T17:20:00Z");
 const refused = (message: string, name = "OrchestratorDispatchError") =>
@@ -17,7 +18,10 @@ const timeout = () => Object.assign(new Error("T3 did not answer"), { name: "T3T
 
 type Run = { id: string; status: string; userMessageId: string; requestedAt: string };
 function fakeT3(clock: () => number) {
-  const threads = new Map<string, { runs: Run[]; messages: any[]; owner: string; parent?: string }>();
+  const threads = new Map<
+    string,
+    { runs: Run[]; messages: any[]; owner: string; parent?: string; archivedAt?: string }
+  >();
   const receipts = new Map<string, "taken" | "refused">();
   const tasks: PauseTask[] = [];
   const world = {
@@ -66,6 +70,7 @@ function fakeT3(clock: () => number) {
     if (world.fail === "refuse" && command.type === "message.dispatch") no("refused by a test");
     const thread = threads.get(command.threadId);
     if (!thread) return no("no such thread");
+    if (thread.archivedAt && command.type === "message.dispatch") return no("the thread is archived");
     if (command.type === "message.dispatch") {
       const busy = thread.runs.some((run) => run.status === "running");
       start(command.threadId, { ...command, id: command.messageId }, busy ? "queued" : "running");
@@ -111,10 +116,7 @@ function boot(over: Partial<Parameters<typeof createBotPause>[0]> = {}) {
   const { world } = t3;
   const pause = createBotPause({
     file: path.join(dir, "bot-pauses.json"),
-    bots: async () => [
-      { slug: "atlas", name: "Atlas" },
-      { slug: "bia", name: "Bia" },
-    ],
+    gone: async () => false,
     ownerOf: async (_env, { threadId, taskId }) => {
       if (world.away) throw new Error("away");
       return taskId ? "atlas" : (t3.world.threads.get(threadId ?? "")?.owner ?? null);
@@ -128,10 +130,17 @@ function boot(over: Partial<Parameters<typeof createBotPause>[0]> = {}) {
       if (world.away) throw new Error("away");
       return slug === "atlas" ? world.tasks.map((task) => ({ ...task })) : [];
     },
+    tasksOn: async () => world.tasks.map((task) => ({ ...task })),
     projection: async (_env, id) => {
       if (world.away) throw new Error("away");
       const thread = world.threads.get(id);
-      return thread ? structuredClone({ runs: thread.runs, messages: thread.messages }) : null;
+      return thread
+        ? structuredClone({
+            thread: { id, archivedAt: thread.archivedAt },
+            runs: thread.runs,
+            messages: thread.messages,
+          })
+        : null;
     },
     dispatch: t3.dispatch,
     setTaskEnabled: async (_env, id, enabled) => {
@@ -593,4 +602,280 @@ test("a helper of work left to finish may start; one after the work was stopped 
   assert.equal(helper.status, "running");
   await pause.pause("atlas", { until: null, running: "stop" });
   assert.equal(helper.status, "interrupted");
+});
+
+const runsOf = (id = "main") => t3.world.threads.get(id)!.runs.map((run) => [run.userMessageId, run.status]);
+/** The runs of a conversation end, one after another. */
+const ends = (id = "main") => {
+  for (const run of t3.world.threads.get(id)!.runs)
+    if (run.status === "running" || run.status === "queued") run.status = "completed";
+};
+
+test("paused again with a message already back in T3's queue: it is kept again, and sent once", async () => {
+  const pause = boot();
+  const long = t3.start("main", { id: "long" });
+  await pause.pause("atlas", forever);
+  await fromPage(pause, message("m1"));
+  await pause.resume("atlas");
+  await pause.pump("atlas");
+  assert.deepEqual(runsOf(), [
+    ["long", "running"],
+    ["m1", "queued"],
+  ]);
+  now += 1_000;
+  await pause.pause("atlas", forever);
+  assert.deepEqual(runsOf(), [["long", "running"]]);
+  assert.deepEqual(
+    (await pause.view("atlas"))!.kept.map(({ id }) => id),
+    ["m1"],
+    "not lost: it waits again",
+  );
+  long.status = "completed";
+  await pause.resume("atlas");
+  now += 11_000;
+  await pause.pump("atlas");
+  assert.deepEqual(runsOf().at(-1), ["m1", "running"], "by a command T3 hadn't seen");
+});
+
+test("paused with a send whose answer was lost: T3 lets it go, and it comes back by a new command", async () => {
+  const pause = boot();
+  const long = t3.start("main", { id: "long" });
+  await pause.pause("atlas", forever);
+  await fromPage(pause, message("m1"));
+  t3.world.fail = "lost";
+  await pause.resume("atlas");
+  await pause.pump("atlas");
+  t3.world.fail = null;
+  now += 1_000;
+  await pause.pause("atlas", forever);
+  assert.deepEqual(runsOf(), [["long", "running"]]);
+  long.status = "completed";
+  await pause.resume("atlas");
+  now += 11_000;
+  await pause.pump("atlas");
+  assert.deepEqual(runsOf(), [
+    ["long", "completed"],
+    ["m1", "running"],
+  ]);
+});
+
+test("back while T3 hadn't said whether it let a message go: it is there once", async () => {
+  for (const does of [false, true]) {
+    t3 = fakeT3(() => now);
+    t3.add("main");
+    await rm(path.join(dir, "bot-pauses.json"), { force: true });
+    let silent = true;
+    const pause = boot({
+      dispatch: async (env, command: any) => {
+        if (command.type !== "queued-run.cancel" || !silent) return t3.dispatch(env, command);
+        if (does) await t3.dispatch(env, command);
+        throw timeout();
+      },
+    });
+    t3.start("main", { id: "long" });
+    now += 10;
+    await t3.dispatch(null, message("m1"));
+    now += 10;
+    assert.equal((await pause.pause("atlas", forever))!.trouble!.work, 1);
+    silent = false;
+    await pause.resume("atlas");
+    await pause.pump("atlas");
+    for (const kept of (await pause.view("atlas"))?.kept ?? []) await pause.answer("atlas", kept.id);
+    now += 11_000;
+    await pause.pump("atlas");
+    assert.equal(runsOf().filter(([id]) => id === "m1").length, 1, `T3 ${does ? "had" : "hadn't"} let it go`);
+  }
+});
+
+test("a message that was answered as its bot was being stopped isn't answered again", async () => {
+  const pause = boot({
+    dispatch: async (env, command: any) => {
+      if (command.type === "thread.stop") ends(); // it got to its end first
+      return t3.dispatch(env, command);
+    },
+  });
+  await pause.pause("atlas", forever);
+  now += 1_000;
+  t3.start("main", { id: "outside", text: "hello" });
+  await pause.settle("atlas");
+  await pause.resume("atlas");
+  await pause.pump("atlas");
+  assert.deepEqual(runsOf(), [["outside", "completed"]]);
+  assert.deepEqual((await pause.view("atlas"))?.kept ?? [], []);
+});
+
+test("a bot whose files can't be read now keeps its pause; one that is gone gives its routines back", async () => {
+  t3.world.tasks.push({ id: "daily", title: "Daily", enabled: true, schedule: null });
+  let gone: boolean | null = null;
+  const pause = boot({
+    gone: async () => {
+      if (gone === null) throw new Error("the disk isn't there");
+      return gone;
+    },
+  });
+  await pause.pause("atlas", forever);
+  await fromPage(pause, message("m1"));
+  await pause.tick();
+  gone = false;
+  await pause.tick();
+  assert.ok(await pause.paused("atlas"));
+  assert.equal((await pause.view("atlas"))!.kept.length, 1);
+  gone = true;
+  await pause.tick();
+  await pause.settle("atlas");
+  assert.deepEqual(t3.world.enables, ["daily"], "what the pause switched off isn't left off for ever");
+  assert.equal(await pause.view("atlas"), null);
+});
+
+test("which bots are gone, by their folders", async () => {
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir(path.join(dir, "atlas"));
+  await writeFile(path.join(dir, "atlas", "bot.json"), "{ half");
+  await mkdir(path.join(dir, ".botapp"));
+  await writeFile(path.join(dir, ".botapp", "adopted.json"), JSON.stringify({ bots: [{ slug: "site", path: "/x" }] }));
+  assert.equal(await botGone(dir, "atlas"), false, "a file nobody can read is still a bot");
+  assert.equal(await botGone(dir, "site"), false);
+  assert.equal(await botGone(dir, "nina"), true);
+  await assert.rejects(botGone(path.join(dir, "not-mounted"), "atlas"));
+});
+
+test("a chat app's message that comes while the kept ones go out goes after them, and nobody is told it is paused", async () => {
+  const pause = boot();
+  await pause.pause("atlas", forever);
+  await fromPage(pause, message("m1"));
+  await fromPage(pause, message("m2"));
+  await pause.resume("atlas");
+  await pause.pump("atlas");
+  await pause.leave("atlas").catch(() => {});
+  now += 1_000;
+  await assert.rejects(
+    pause.guard(null, "orchestration.dispatchCommand", { ...message("t1"), createdBy: "user" }),
+    { code: "bot-paused" },
+    "it can't go before them",
+  );
+  await pause.keepCommand("atlas", "telegram", null, message("t1"));
+  assert.equal(await pause.paused("atlas"), null);
+  for (let i = 0; i < 4; i += 1) {
+    ends();
+    now += 11_000;
+    await pause.pump("atlas");
+  }
+  assert.deepEqual(t3.world.sent, ["m1", "m2", "t1"]);
+});
+
+test("one that fails after Leave it is seen again", async () => {
+  const pause = boot();
+  await pause.pause("atlas", { until: new Date(START + 1_000).toISOString(), running: "finish" });
+  await fromPage(pause, message("m1"));
+  t3.world.fail = "refuse";
+  now += 5 * 60_000;
+  await pause.tick();
+  await pause.pump("atlas");
+  await pause.leave("atlas");
+  for (let i = 0; i < 4; i += 1) {
+    now += 10 * 60_000;
+    await pause.pump("atlas");
+  }
+  assert.equal((await pause.view("atlas"))!.kept[0]!.state, "failed");
+});
+
+test("a conversation that is gone or put away doesn't hold the others", async () => {
+  t3.add("trip");
+  const pause = boot({
+    withAccess: async (_slug, thread, send) => {
+      if (!t3.world.threads.has(thread)) throw new Error("no such thread");
+      return send();
+    },
+  });
+  t3.add("old");
+  await pause.pause("atlas", forever);
+  await fromPage(pause, message("m1"));
+  await fromPage(pause, message("m2", "two", "old"));
+  await fromPage(pause, message("m3", "three", "trip"));
+  t3.world.threads.delete("main");
+  t3.world.threads.get("old")!.archivedAt = "2026-12-24T00:00:00Z";
+  await pause.resume("atlas");
+  await pause.pump("atlas");
+  await pause.pump("atlas");
+  assert.deepEqual(t3.world.sent, ["m3"]);
+  assert.deepEqual(
+    (await pause.view("atlas"))!.kept.map(({ id, state }) => [id, state]),
+    [
+      ["m1", "failed"],
+      ["m2", "failed"],
+    ],
+  );
+});
+
+test("whose words they are can't be told: they are neither kept nor shown, until it can", async () => {
+  let rooms = false;
+  const pause = boot({
+    roomTurn: async () => {
+      if (!rooms) throw new Error("the rooms can't be read");
+      return null;
+    },
+  });
+  await pause.pause("atlas", forever);
+  now += 1_000;
+  const run = t3.start("main", { id: "x", text: "secret words" });
+  await pause.settle("atlas");
+  assert.equal(run.status, "interrupted");
+  const all = async () =>
+    JSON.stringify(await pause.views()) + (await readFile(path.join(dir, "bot-pauses.json"), "utf8"));
+  assert.doesNotMatch(await all(), /secret/u);
+  assert.equal((await pause.view("atlas"))!.kept[0]!.kind, "private");
+  await pause.resume("atlas");
+  await assert.rejects(pause.answer("atlas", "x:again"), { status: 409 });
+  assert.deepEqual(t3.world.sent, []);
+  rooms = true;
+  await pause.tick();
+  await pause.pump("atlas");
+  assert.deepEqual(t3.world.sent, ["x:again"], "it was the owner's own, and goes");
+});
+
+test("a room's turn is found by its message, a helper's is its room's, and one that isn't there is no answer", async () => {
+  const room = {
+    id: "dm_1",
+    name: "Ana's",
+    privateChat: {},
+    members: [{ slug: "atlas", threadId: "t-room" }],
+    formerMembers: [],
+    turns: [{ id: "turn", text: "secret", runs: [{ slug: "atlas", messageId: "m" }] }],
+  };
+  const { roomTurn } = createPauseOwner({
+    ...({} as Parameters<typeof createPauseOwner>[0]),
+    rooms: async () => [room],
+  });
+  assert.equal(await roomTurn({ id: "main" }, "m"), null);
+  const found = await roomTurn({ id: "t-room" }, "m");
+  assert.ok(found && found !== "helper" && found.private && found.turnId === "turn");
+  assert.equal(await roomTurn({ id: "h", lineage: { parentThreadId: "t-room" } }, "x"), "helper");
+  await assert.rejects(roomTurn({ id: "t-room" }, "another"));
+});
+
+test("a room's message taken back from T3 tells its turn that it waits", async () => {
+  const held: string[] = [];
+  const pause = boot({
+    roomTurn: async (thread) =>
+      thread.id === "room" ? { id: "home", name: "home", turnId: "turn", text: "wifi?" } : null,
+    heldInRoom: async (room, turn, slug) => void held.push([room, turn, slug].join()),
+  });
+  t3.add("room");
+  t3.start("room", { id: "first" });
+  now += 10;
+  await t3.dispatch(null, { ...message("second", "wifi?", "room"), createdBy: "agent" });
+  now += 10;
+  await pause.pause("atlas", forever);
+  assert.deepEqual(held, ["home,turn,atlas"]);
+  assert.equal((await pause.view("atlas"))!.kept[0]!.kind, "room");
+});
+
+test("a routine that ended during the pause isn't switched on, nor asked about for ever", async () => {
+  t3.world.tasks.push({ id: "daily", title: "Daily", enabled: true, schedule: null });
+  const pause = boot({ mayResume: async () => "never" });
+  await pause.pause("atlas", forever);
+  await pause.resume("atlas");
+  await pause.settle("atlas");
+  assert.deepEqual(t3.world.enables, []);
+  assert.equal(await pause.view("atlas"), null);
 });

@@ -38,11 +38,19 @@ export type Message = {
   delegatedCompletion?: unknown;
   notification?: unknown;
 };
-export type PauseProjection = { runs?: Run[] | null; messages?: Message[] | null } | null;
+/** Null: there is no such conversation. */
+export type PauseProjection = {
+  thread?: (Pick<PauseThread, "id" | "lineage" | "archivedAt"> & { deletedAt?: string | null }) | null;
+  runs?: Run[] | null;
+  messages?: Message[] | null;
+} | null;
 export type BotPauseDeps = {
   file: string;
-  /** The bots there are. One that isn't in a list that was read is gone, with its pause. */
-  bots: () => Promise<{ slug: string; name: string }[]>;
+  /**
+   * Whether a bot was deleted or let go, for sure: one whose files can't be read now isn't. Its pause and what waited for it go,
+   * and its routines are given back.
+   */
+  gone: (slug: string) => Promise<boolean>;
   /** Whose work this would be; null when it is no bot's. Throws when that can't be told. */
   ownerOf: (environmentId: string | null, start: Start) => Promise<string | null>;
   /** The machine a bot runs on (null: this one). */
@@ -51,22 +59,28 @@ export type BotPauseDeps = {
   threads: (slug: string) => Promise<PauseThread[]>;
   /** The bot's routines on its machine, asked now. Throws when it doesn't answer. */
   tasks: (slug: string) => Promise<PauseTask[]>;
+  /** Every routine on a machine, whoever's. */
+  tasksOn: (environmentId: string | null) => Promise<PauseTask[]>;
   projection: (environmentId: string | null, threadId: string) => Promise<PauseProjection>;
   dispatch: (environmentId: string | null, command: Command) => Promise<unknown>;
   setTaskEnabled: (environmentId: string | null, id: string, enabled: boolean) => Promise<unknown>;
   /** "Run now", of T3's or of Kinbot's own trigger. */
   runTask: (slug: string, id: string) => Promise<unknown>;
-  /** Whether nothing else holds the routine off (a spend limit, its author's access). */
-  mayResume: (id: string) => Promise<boolean>;
+  /** Whether nothing else holds the routine off (a spend limit, its author's access). "never": it ended, and stays off. */
+  mayResume: (id: string) => Promise<boolean | "never">;
   /** Sends inside the bot's access queue, its level acknowledged first. */
   withAccess: (slug: string, threadId: string, send: () => Promise<unknown>) => Promise<unknown>;
   /** A room's turn, answered by this bot now. True when it already was. Throws when the room or the turn is gone. */
   answerInRoom: (roomId: string, turnId: string, slug: string) => Promise<unknown>;
-  /** The room's turn a message of a member's conversation belongs to, or null. */
+  /** The room's turn a message of a member's conversation belongs to; "helper" in one a member of it opened, null when it is no room's. Throws when that can't be told. */
   roomTurn?: (
-    threadId: string,
+    thread: Pick<PauseThread, "id" | "lineage">,
     messageId: string,
-  ) => Promise<{ id: string; name: string; turnId: string; text: string; who?: string; private?: boolean } | null>;
+  ) => Promise<
+    { id: string; name: string; turnId: string; text: string; who?: string; private?: boolean } | "helper" | null
+  >;
+  /** The message of a room's turn came back from the bot without an answer, and waits: the turn says so and stops waiting. */
+  heldInRoom?: (roomId: string, turnId: string, slug: string) => Promise<unknown>;
   /** A conversation's bot, for who asked. */
   botOfThread?: (threadId: string) => Promise<string | null>;
   /** The zone T3 runs the routines in. */

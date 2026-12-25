@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import {
   lastRun,
+  taken,
   MAX_TIMES,
   type EndingTask,
   type RoutineEndRule,
@@ -111,7 +112,7 @@ export function RoutineEndDialog({
   const byClock = task.schedule?.type === "fixed_time" || task.schedule?.type === "interval";
   // Set anew it counts from now; left as it is, it goes on from what was done.
   const same = end && end.phase === "on" && JSON.stringify(end.rule) === JSON.stringify(rule);
-  const last = rule && valid ? lastRun(rule, same ? end.done : 0, task, zone) : null;
+  const last = rule && valid ? lastRun(rule, same ? taken(end) : 0, task, zone) : null;
   const words =
     !rule || !valid
       ? null

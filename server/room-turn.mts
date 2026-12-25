@@ -199,6 +199,8 @@ type ActiveTurn = {
   threads: Map<string, string | null>;
   /** Members taken out of the room during the turn (an Undo): their part stops like the whole turn's on Stop. */
   left: Set<string>;
+  /** (section 54) Those of them that were paused with their message unanswered: it waits. */
+  held?: Set<string>;
 };
 
 /**
@@ -1005,6 +1007,11 @@ export function createRoomEngine({
           log(`[rooms] ${room.name}: ${member.slug} stopped at a spend limit (${result.limit})`);
         }
         part.runId = result.runId;
+        if (state.held?.has(member.slug)) {
+          await noteSkipped(member.slug, [SKIPPED_PAUSED]);
+          Object.assign(part, { status: "stopped", at: at() });
+          return;
+        }
         if (result.reply) {
           if (result.reply.runId !== result.runId) part.replyRunId = result.reply.runId;
           if (result.reply.id) part.replyItemId = result.reply.id;
@@ -1319,8 +1326,17 @@ export function createRoomEngine({
       const room = await rooms.get(roomId);
       const turn = room?.turns.find((one) => one.id === turnId);
       if (!room || !turn) throw new RoomsError("that message is gone", 404);
-      const kept = turn.skipped?.find((one) => one.slug === slug);
-      if (!kept?.reasons.includes(SKIPPED_PAUSED)) return; // it was answered
+      const kept = turn.skipped?.find((one) => one.slug === slug && one.reasons.includes(SKIPPED_PAUSED));
+      if (!kept) {
+        // It was answered, or a stop came between taking the note off and sending: its part says which, and else T3 does.
+        const part = turn.runs.findLast((run) => run.slug === slug);
+        if (part?.status) return;
+        const threadId = room.members.find((member) => member.slug === slug)?.threadId;
+        if (part?.messageId && threadId) {
+          const seen = (await rpc.call("orchestration.getThreadProjection", { threadId })) as Projection;
+          if (seen?.runs?.some((run) => run.userMessageId === part.messageId)) return;
+        }
+      }
       if (!room.members.some((member) => member.slug === slug && member.status !== "unavailable"))
         throw new RoomsError("the bot isn't in that room any more", 409);
       const refused = mayRun?.(room) ?? (await mayStart?.(room, turn))?.why;
@@ -1337,6 +1353,23 @@ export function createRoomEngine({
         if (active.get(roomId)?.turnId === turnId) active.delete(roomId);
         throw error;
       }
+    },
+
+    /**
+     * (section 54) `slug`'s message came back from T3 unanswered, because it was paused: the turn says it waits, and stops waiting for
+     * it. `answerLate` answers it when the bot is back.
+     */
+    async heldBack(roomId: string, turnId: string, slug: string): Promise<void> {
+      const state = active.get(roomId);
+      if (state?.turnId === turnId) {
+        (state.held ??= new Set()).add(slug);
+        state.left.add(slug);
+      }
+      const turn = (await rooms.get(roomId))?.turns.find((one) => one.id === turnId);
+      if (!turn || turn.skipped?.some((one) => one.slug === slug && one.reasons.includes(SKIPPED_PAUSED))) return;
+      await rooms.patchTurn(roomId, turnId, {
+        skipped: [...(turn.skipped ?? []).filter((one) => one.slug !== slug), { slug, reasons: [SKIPPED_PAUSED] }],
+      });
     },
 
     /**

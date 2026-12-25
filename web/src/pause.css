@@ -223,7 +223,7 @@
   }
   .kin-pause-date {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
     gap: 8px;
   }
   .kin-pause-date :is(.kin-select, .kin-time-field) {

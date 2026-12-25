@@ -73,6 +73,7 @@
   @media (max-width: 767px) {
     .kin-pause-card {
       grid-template-columns: auto minmax(0, 1fr);
+      align-items: start;
       gap: 16px;
       padding: 18px;
     }
@@ -82,8 +83,10 @@
       flex-direction: row;
       flex-wrap: wrap;
     }
+    /* They share the line, each at least as wide as its words; one that doesn't fit goes below, whole. */
     .kin-pause-actions > .kf-btn {
-      flex: 1 1 0;
+      flex: 1 1 calc(50% - 4px);
+      min-width: max-content;
       min-height: 46px;
       font-size: 14.5px;
       border-radius: 13px;
@@ -152,6 +155,7 @@
     margin-top: 6px;
   }
   .kin-pause-choices {
+    container: kin-pause-choices / inline-size;
     display: grid;
     gap: 8px;
   }
@@ -159,9 +163,9 @@
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
+    gap: 2px 12px;
     min-height: 54px;
-    padding: 0 16px;
+    padding: 8px 16px;
     text-align: left;
     border-radius: 14px;
     border: 1px solid var(--edge);
@@ -179,9 +183,32 @@
   .kin-pause-choice small {
     font-size: 13px;
     text-align: right;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .kin-pause-choice > :first-child {
+    grid-column: 1;
+  }
+  .kin-pause-choice > :last-child {
+    grid-column: 4;
+  }
+  /* With the largest text on a narrow phone the hour goes under the words. */
+  @container kin-pause-choices (max-width: 280px) {
+    .kin-pause-choice {
+      padding-inline: 14px;
+    }
+    .kin-pause-choice > :is(:first-child, :last-child) {
+      grid-row: 1 / span 2;
+    }
+    .kin-pause-choice > small {
+      grid-column: 2 / 4;
+      text-align: left;
+    }
+    .kin-pause-choice > small:empty {
+      display: none;
+    }
+    .kin-pause-choice > span:nth-child(2) {
+      grid-column: 2 / 4;
+    }
   }
   .kin-pause-choice:hover {
     border-color: var(--edge-hover);
@@ -195,8 +222,12 @@
   }
   .kin-pause-date {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
     gap: 8px;
+  }
+  .kin-pause-date :is(.kin-select, .kin-time-field) {
+    width: 100%;
+    height: 46px;
   }
   .kin-pause-date > p {
     grid-column: 1 / -1;
@@ -222,13 +253,15 @@
     color: var(--warn);
   }
   .kin-pause-working > div {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-top: 10px;
   }
   .kin-pause-working button {
-    min-height: 42px;
+    flex: 1 1 calc(50% - 3px);
+    min-width: max-content;
+    min-height: 44px;
     padding: 0 10px;
     border-radius: 12px;
     border: 1px solid var(--edge);
@@ -243,10 +276,19 @@
     color: var(--fg);
   }
   /* "When it ends": the number, the day, the last date. */
+  .kin-end-of {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
   .kin-end-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 10px 14px;
     margin-top: 14px;
     padding: 14px 16px;
     border-radius: 16px;
@@ -257,8 +299,16 @@
     margin-top: 0;
   }
   .kin-end-row > span:first-child {
-    flex: 1;
+    flex: 1 1 130px;
     min-width: 0;
+  }
+  /* The switch stays beside its words. */
+  .kin-end-row:has(> .switch) {
+    flex-wrap: nowrap;
+  }
+  .kin-end-row > .kin-select {
+    flex: 0 1 auto;
+    height: 46px;
   }
   .kin-end-row b {
     display: block;
@@ -295,6 +345,7 @@
   }
   .kin-end-stepper input {
     width: 48px;
+    height: 44px;
     text-align: center;
     font-size: 16px;
     font-weight: 600;
@@ -356,8 +407,9 @@
   }
   .kin-pause-item {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 10px 12px;
     min-height: 66px;
     padding: 10px 14px;
     border-radius: 16px;
@@ -385,23 +437,26 @@
   .kin-pause-item div > span[data-tone="danger"] {
     color: var(--danger-text);
   }
-  @media (max-width: 639px) {
-    .kin-pause-sheet {
-      height: 100dvh;
-      max-height: 100dvh !important;
-      border: 0;
-      border-radius: 0;
-    }
-    .kin-modal-backdrop:has(> .kin-pause-sheet) {
-      padding: 0;
-    }
-    .kin-pause-page {
-      height: 100%;
-      padding-top: env(safe-area-inset-top);
-    }
+  /* A sheet on a phone, as the other windows (foundations.css): as tall as what it holds, its buttons at its foot. */
+  @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
     .kin-pause-foot {
       flex-direction: column;
-      padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    }
+    /* What a row does goes under its words when they are long. */
+    .kin-pause-item {
+      align-items: flex-start;
+    }
+    .kin-pause-item > div {
+      flex: 999 1 150px;
+      flex-basis: calc-size(max-content, min(size, 210px));
+      align-self: center;
+    }
+    .kin-pause-item > .kf-btn {
+      flex: 1 1 auto;
+    }
+    .kin-pause-label,
+    .kin-pause-choice > span {
+      text-wrap: balance;
     }
     .kin-pause-foot > .kf-btn,
     .kin-pause-item > .kf-btn {
@@ -409,6 +464,7 @@
     }
     .kin-pause-foot > .kf-btn {
       min-height: 50px;
+      padding-inline: 10px;
       font-size: 15px;
       border-radius: 14px;
     }

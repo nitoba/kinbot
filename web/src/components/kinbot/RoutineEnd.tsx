@@ -20,7 +20,7 @@ import {
 } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
-import { whenText } from "../../lib/kinbot/pause";
+import { clipText, whenText } from "../../lib/kinbot/pause";
 import { dayText, endLines, lastText, shortDay } from "../../lib/kinbot/routineEnds";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
@@ -151,7 +151,7 @@ export function RoutineEndDialog({
           />
           <div className="min-w-0">
             <h2>{t("end.title")}</h2>
-            <p className="truncate">{[title, when].filter(Boolean).join(" · ")}</p>
+            <p className="kin-end-of">{[title, when].filter(Boolean).join(" · ")}</p>
           </div>
         </header>
         <div className="kin-pause-scroll scroll-thin">
@@ -185,7 +185,14 @@ export function RoutineEndDialog({
                 <b>{t("end.day")}</b>
                 {past && <small role="alert">{t("end.past")}</small>}
               </span>
-              <DatePicker value={day} onChange={setDay} clearable={false} aria-label={t("end.day")} invalid={past} />
+              <DatePicker
+                className="settings-input"
+                value={day}
+                onChange={setDay}
+                clearable={false}
+                aria-label={t("end.day")}
+                invalid={past}
+              />
             </div>
           )}
           {kind === "times" && (
@@ -296,7 +303,13 @@ export function RoutineEndBanner({
         {phase === "last" ? <CalendarClockIcon size={20} /> : <CalendarXIcon size={20} />}
       </span>
       <div className="kin-pause-copy">
-        <h3>{over ? t("end.over", { title }) : phase === "failed" ? t("end.failed") : t("end.lastRunning")}</h3>
+        <h3>
+          {over
+            ? t("end.over", { title: clipText(title, 40) })
+            : phase === "failed"
+              ? t("end.failed")
+              : t("end.lastRunning")}
+        </h3>
         <p>
           {over
             ? rule.type === "times"

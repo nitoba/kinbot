@@ -67,7 +67,7 @@ function Shell({
             size={40}
             state={asleep ? "sleeping" : "idle"}
           />
-          <div>
+          <div className="min-w-0">
             <h2>{title}</h2>
             <p>{sub}</p>
           </div>
@@ -173,8 +173,21 @@ function PauseForm({ bot, onClose }: { bot: Bot; onClose: () => void }) {
         })}
         {choice === "date" && (
           <div className="kin-pause-date fade-up">
-            <DatePicker value={date} onChange={setDate} clearable={false} aria-label={t("pause.day")} invalid={past} />
-            <TimeField value={time} onChange={setTime} aria-label={t("pause.time")} invalid={past} />
+            <DatePicker
+              className="settings-input"
+              value={date}
+              onChange={setDate}
+              clearable={false}
+              aria-label={t("pause.day")}
+              invalid={past}
+            />
+            <TimeField
+              className="settings-input"
+              value={time}
+              onChange={setTime}
+              aria-label={t("pause.time")}
+              invalid={past}
+            />
             {past && <p role="alert">{t("pause.past")}</p>}
           </div>
         )}

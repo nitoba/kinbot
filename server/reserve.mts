@@ -1684,16 +1684,26 @@ export function createReserve(deps: ReserveDeps) {
     /** (section 54) What the newest answer of a conversation of the owner's had done; null while one is going, or when this has it. */
     async cutWork(
       threadId: string,
+      /** Asked of T3's window, which is quick, before all of a long conversation is read. */
+      worth: (window: StoppedProjection, runId: string) => boolean,
     ): Promise<{ projection: StoppedProjection; work: StoppedWork; runId: string } | null> {
       const { thread } = await threadOrThrow(threadId);
       const state = await store.state();
       const runId = thread.latestRunId;
       if (!runId || busy(thread) || state.kept[threadId] || state.took[threadId] === runId) return null;
       if (await deps.inRoom(threadId)) return null; // the room's turn is the room's
+      const window = await deps.projection(threadId);
+      if (!window || !worth(window, runId)) return null;
       const projection = await deps.whole(threadId);
       if (!projection) return null;
       const work = await workOf(threadId, projection, runId, runsToTell(projection, runId, state.told[threadId]));
       return { projection, work, runId };
+    },
+    /** (section 54) What a person said of an answer that is on its way already, sent or still to be taken by T3; null for none. */
+    async cutGoing(threadId: string, runId: string): Promise<CutNote | null> {
+      await threadOrThrow(threadId);
+      const kept = (await store.state()).kept[threadId];
+      return kept?.runId === runId && kept.going ? (kept.cut ?? null) : null;
     },
     /** (section 54) Sends on an answer that was cut, because a person said so: once, like one a plan stopped. */
     goOnCut: (threadId: string, runId: string, cut: CutNote) =>

@@ -24,7 +24,7 @@ export function maybeCut(runs: readonly Run[], items: readonly TurnItem[]): stri
 }
 
 /** The gateway hears of an answer's end a moment after the page may: a "no" is asked again. */
-const AGAIN_MS = [0, 1_500, 6_000];
+const AGAIN_MS = [0, 1_500, 6_000, 25_000];
 
 /** Keeps what is known of a conversation's newest answer. `runId`: from `maybeCut`; null while nothing was cut. */
 export function useWatchCut(threadId: string | null, runId: string | null) {

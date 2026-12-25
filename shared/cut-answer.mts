@@ -8,15 +8,31 @@ export type CutWhy = "you" | "restart" | "connection" | "too-long";
 /** What the person answered about the one call nobody knows the end of. */
 export type CutSaid = "went" | "not" | null;
 
+/** Something the answer had begun that nobody knows the end of, as the card says it (server/cut-calls.mts). */
+export type CutCall = {
+  /** "gmail", when an app is named. */
+  app?: string;
+  /** "send_email"; the command, for one on the computer. */
+  action: string;
+  kind: "mail" | "tool" | "program" | "command";
+  /** Who an e-mail goes to, copies too: the first few, and how many more. */
+  to?: string[];
+  more?: number;
+  /** A helper of the bot's had begun it. */
+  helper?: true;
+};
+
 export type CutAnswer = {
   runId: string;
   why: CutWhy;
   /** When it stopped. */
   at: string | null;
-  /** The calls to apps nobody knows the end of, by name. */
-  unsure: string[];
-  /** The one there is, when a person can go and look: whether it went through is asked. */
-  open?: { tool: string; to?: string };
+  /** The only thing left open, when it is one a person can go and see about: whether it went through is asked. */
+  open?: CutCall;
+  /** Else, all that was left open: going on repeats none of it. */
+  calls: CutCall[];
+  /** There may be more that isn't listed. */
+  gap?: true;
 };
 
 const APPS: [RegExp, string, string][] = [
@@ -27,9 +43,7 @@ const APPS: [RegExp, string, string][] = [
   [/notion/iu, "Notion", "https://www.notion.so/"],
 ];
 /** Where a person looks whether a call went through. */
-export function appOf(tool: string): { name: string; url: string } | null {
-  const found = APPS.find(([is]) => is.test(tool));
+export function appOf(app: string | undefined): { name: string; url: string } | null {
+  const found = app ? APPS.find(([is]) => is.test(app)) : undefined;
   return found ? { name: found[1], url: found[2] } : null;
 }
-/** Whether a call sends an e-mail. */
-export const sendsMail = (tool: string) => /(gmail|outlook|e?mail)/iu.test(tool) && /send|reply|forward/iu.test(tool);

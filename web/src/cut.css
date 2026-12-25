@@ -45,7 +45,12 @@
   margin-top: 1px;
   color: var(--warn);
 }
-.kin-cut-open > span {
+.kin-cut-open li {
+  margin: 6px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--edge-hover);
+}
+.kin-cut-open > :is(span, div) {
   min-width: 0;
   overflow-wrap: anywhere;
   text-wrap: pretty;

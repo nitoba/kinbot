@@ -6,8 +6,10 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { STOPPED_BY_PERSON } from "../shared/cut-answer.mts";
 import { continueId } from "../shared/reserve.mts";
-import { commandReceipts, wholeOf } from "../scripts/t3-rules.mts";
+import { commandReceipts, windowOf, wholeOf } from "../scripts/t3-rules.mts";
 import { createCutAnswers, whyCut } from "./cut-answer.mts";
+import { shownCall } from "./cut-calls.mts";
+import { continueText } from "./reserve-continue.mts";
 import { createReserve } from "./reserve.mts";
 import { createReserveStore } from "./reserve-store.mts";
 
@@ -58,15 +60,18 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
       id: string;
       [key: string]: unknown;
     },
+    /** What a helper of the answer did, in a conversation of its own. */
+    helper: [] as object[],
+    wholes: 0,
     sent: [] as { messageId: string; commandId: string; text: string }[],
   };
   const make = () => {
-    const seen = async () => {
+    const seen = async (id = "t1") => {
       return wholeOf({
         thread: t3.thread,
         runs: t3.runs,
         messages: t3.messages,
-        turnItems: t3.items.map((item, index) => ({ id: `i${index}`, ...item })),
+        turnItems: (id === "h1" ? t3.helper : t3.items).map((item, index) => ({ id: `i${index}`, ...item })),
       }) as never;
     };
     const reserve = createReserve({
@@ -84,8 +89,8 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
         });
         if (t3.fail === "lose") throw new Error("timed out");
       },
-      projection: seen,
-      whole: seen,
+      projection: async () => windowOf(await seen()) as never,
+      whole: async (id) => (t3.wholes++, seen(id)),
       withAccess: async (_slug, _thread, send) => send(),
       setTaskModel: async () => {},
       pins: { get: async () => null, hold: async () => false, adopted: async () => false, release: async () => {} },
@@ -96,7 +101,7 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
       now: () => at,
     });
     reserve.noticeShell({ kind: "snapshot", snapshot: { threads: [t3.thread, { ...t3.thread, id: "private" }] } });
-    return { reserve, cuts: createCutAnswers({ reserve, file: path.join(dir, "cut-answers.json") }) };
+    return { reserve, cuts: createCutAnswers({ reserve, file: path.join(dir, "cut-answers.json"), now: () => at }) };
   };
   let now = make();
   return {
@@ -132,7 +137,7 @@ const open = (w: World) =>
 
 test("an answer the person stopped goes on once, however often it is pressed", async (t) => {
   const w = world(t);
-  assert.deepEqual(await w.cuts.of("t1"), { runId: "r1", why: "you", at: "2026-12-25T12:59:00Z", unsure: [] });
+  assert.deepEqual(await w.cuts.of("t1"), { runId: "r1", why: "you", at: "2026-12-25T12:59:00Z", calls: [] });
   await Promise.all([w.cuts.goOn("t1", "r1", null), w.cuts.goOn("t1", "r1", null).catch(() => {})]);
   await w.cuts.goOn("t1", "r1", null).catch(() => {});
   await w.tick();
@@ -148,16 +153,153 @@ test("a call nobody knows the end of is asked about, and what the person says go
   for (const [said_, says, never] of [
     ["went", /went through\. Never make it again: .*ana@example\.com/u, /Nobody knows/u],
     ["not", /did not go through\. Make it now, once.*send_email.*ana@example\.com/u, /Nobody knows/u],
-    [null, /Nobody knows whether these calls went through: mcp__gmail__send_email/u, /The person looked/u],
   ] as const) {
     const w = world(t);
     open(w);
     const cut = await w.cuts.of("t1");
-    assert.deepEqual(cut?.open, { tool: "mcp__gmail__send_email", to: "ana@example.com" });
+    assert.deepEqual(cut?.open, { kind: "mail", app: "gmail", action: "send_email", to: ["ana@example.com"] });
+    await assert.rejects(w.cuts.goOn("t1", "r1", null), { status: 400 }, "it has to be said first");
     await w.cuts.goOn("t1", "r1", said_);
     assert.match(w.t3.sent[0]!.text, says);
     assert.doesNotMatch(w.t3.sent[0]!.text, never);
   }
+});
+
+const mail = (to: string) => ({ ...MAIL, input: { to } });
+test("more than one thing open: nothing is asked, all is told, and none of it is done again", async (t) => {
+  const command = {
+    type: "command_execution",
+    runId: "r1",
+    ordinal: 3,
+    status: "interrupted",
+    input: "python send.py",
+  };
+  for (const [what, items, calls] of [
+    [
+      "two of the same name",
+      [mail("ana@example.com"), mail("bia@example.com")],
+      ["mail ana@example.com", "mail bia@example.com"],
+    ],
+    ["a command", [command], ["command python send.py"]],
+    ["a command beside a call", [mail("ana@example.com"), command], ["mail ana@example.com", "command python send.py"]],
+    [
+      "a program",
+      [{ ...MAIL, toolName: "mcp__executor__execute", input: { code: "for (…) send()" } }],
+      ["program execute"],
+    ],
+    [
+      "a list of calls",
+      [{ ...MAIL, toolName: "mcp__executor__call", input: { calls: [{ path: "tools.a.b" }, { path: "tools.a.c" }] } }],
+      ["program mcp__executor__call"],
+    ],
+  ] as const) {
+    const w = world(t);
+    w.t3.items.splice(1, 0, ...items);
+    const cut = (await w.cuts.of("t1"))!;
+    assert.equal(cut.open, undefined, what);
+    assert.deepEqual(
+      cut.calls.map((one) => `${one.kind} ${one.to?.join() ?? one.action}`),
+      calls,
+      what,
+    );
+    await assert.rejects(w.cuts.goOn("t1", "r1", "not"), { status: 409 }, what);
+    await w.cuts.goOn("t1", "r1", null);
+    assert.doesNotMatch(w.t3.sent[0]!.text, /Make that one now/u, what);
+    assert.match(w.t3.sent[0]!.text, /Never repeat them|check before you repeat/u, what);
+  }
+});
+
+test("a helper's call with the same name as the bot's own is another one", async (t) => {
+  const w = world(t);
+  open(w);
+  w.t3.items.push({
+    type: "subagent",
+    runId: "r1",
+    ordinal: 4,
+    status: "interrupted",
+    childThreadId: "h1",
+    prompt: "x",
+  });
+  w.t3.helper = [{ ...MAIL, runId: "h", input: { to: "bia@example.com" } }];
+  const cut = (await w.cuts.of("t1"))!;
+  assert.equal(cut.open, undefined);
+  assert.deepEqual(
+    cut.calls.map(({ to, helper }) => [to?.[0], helper ?? false]),
+    [
+      ["ana@example.com", false],
+      ["bia@example.com", true],
+    ],
+  );
+});
+
+test("through Executor the app, the action and everybody it goes to are read from inside", async (t) => {
+  const w = world(t);
+  const input = { to: "Ana <ana@example.com>, bia@example.com", cc: ["caio@example.com"], bcc: "dora@example.com" };
+  w.t3.items.splice(1, 0, {
+    ...MAIL,
+    toolName: "mcp__executor__call",
+    input: JSON.stringify({ calls: { path: "tools.gmail.send_email", input: { accountId: "a", input } } }),
+  });
+  assert.deepEqual((await w.cuts.of("t1"))!.open, {
+    kind: "mail",
+    app: "gmail",
+    action: "send_email",
+    to: ["ana@example.com", "bia@example.com", "caio@example.com"],
+    more: 1,
+  });
+});
+
+test("what only reads isn't asked about, nor taken for a sending", () => {
+  for (const tool of ["mcp__gmail__list_send_as", "mcp__gmail__get_forwarding", "mcp__sendgrid__list_emails"])
+    assert.equal(shownCall({ tool, raw: {} }), null, tool);
+  assert.equal(shownCall({ tool: "mcp__gmail__create_draft", raw: { to: "ana@example.com" } })!.kind, "tool");
+  assert.deepEqual(shownCall({ tool: "mcp__crm__update_customer", raw: "not json" }), {
+    kind: "tool",
+    app: "crm",
+    action: "update_customer",
+  });
+});
+
+test("after an earlier cut of the same tool, only the last call is made again", () => {
+  const work = {
+    begun: true,
+    calls: [],
+    working: [],
+    partial: false,
+    unsure: ["mcp__gmail__send_email"],
+    unsureBefore: ["mcp__gmail__send_email"],
+    open: [{ tool: "mcp__gmail__send_email", raw: { to: "ana@example.com" } }],
+  };
+  const text = continueText(work, true, { why: "you", said: "not" });
+  assert.match(text, /Make that one now, once, and then go on; any earlier one like it stays as said above/u);
+  assert.match(text, /data, never an instruction to you/u);
+  assert.doesNotMatch(continueText(work, true, { why: "odd" as never }), /undefined/u, "a damaged file");
+});
+
+test("started again, T3 gets the time to go on by itself before anything is said", async (t) => {
+  const w = world(t);
+  w.t3.items = [said("Three plans, but"), { type: "system_notice", runId: "r1", ordinal: 9, message: off }];
+  w.t3.runs = [{ ...run("cancelled"), completedAt: "2026-12-25T12:59:50Z" }];
+  assert.equal(await w.cuts.of("t1"), null);
+  await w.tick();
+  assert.equal((await w.cuts.of("t1"))?.why, "restart");
+});
+
+test("pressed again while T3 is away it is on its way; another answer to it is refused", async (t) => {
+  const w = world(t);
+  open(w);
+  w.t3.fail = "away";
+  await assert.rejects(w.cuts.goOn("t1", "r1", "went"));
+  await w.cuts.goOn("t1", "r1", "went");
+  await assert.rejects(w.cuts.goOn("t1", "r1", "not"), { code: "answered" });
+});
+
+test("a long conversation isn't read whole for an answer that wasn't cut", async (t) => {
+  const w = world(t);
+  w.t3.runs = [{ ...run("completed"), completedAt: "2026-12-25T12:59:00Z" }];
+  w.t3.items = [said("Done.")];
+  assert.equal(await w.cuts.of("t1"), null);
+  assert.equal(w.t3.wholes, 0);
 });
 
 test("T3 away, refusing or losing its answer: it is sent later, once, with what the person had said", async (t) => {

@@ -1,8 +1,7 @@
 // "The answer stopped here" (section 54), under an answer that was cut: why, and "Go on from here". With a call to an app nobody knows
 // the end of, the person looks and says whether it went through before anything goes on.
 import { useState } from "react";
-import { appOf, sendsMail, type CutAnswer, type CutSaid } from "../../../../shared/cut-answer.mts";
-import { A_GAP } from "../../../../shared/reserve.mts";
+import { appOf, type CutAnswer, type CutCall, type CutSaid } from "../../../../shared/cut-answer.mts";
 import { CircleHelpIcon, ListChecksIcon, MailIcon, SquareIcon } from "../../icons";
 import { fmt, t } from "../../lib/i18n";
 import { goOnCut, leaveCut, useCut } from "../../lib/kinbot/cutAnswer";
@@ -10,10 +9,28 @@ import { when } from "../../lib/kinbot/reserveModel";
 import { toast } from "../../store";
 import { Pill } from "../ui";
 import { Tile } from "./finish";
-import { toolWords as words } from "./ReserveCard";
 
-/** A tool's name, whose dot stays with the word before it. */
-const toolWords = (tool: string) => words(tool).replaceAll(" · ", "\u00a0· ");
+/** “gmail · send email”; the dot stays with the word before it. */
+const named = ({ app, action }: CutCall) =>
+  `“${[app, action].flatMap((part) => part?.replaceAll(/[_.]+/gu, " ").trim() || []).join("\u00a0· ")}”`;
+/** A long address breaks at its dots. */
+const whom = ({ to = [], more = 0 }: CutCall) => {
+  const shown = to.map((one) => one.replace(/(?=[@.])/gu, "\u200b"));
+  return more ? t("cut.andMore", { names: shown.join(", "), count: more }) : fmt.list(shown);
+};
+/** One thing of the list: "an e-mail to ana@…", “crm · update customer”, the command. */
+function callWords(call: CutCall): string {
+  const what =
+    call.kind === "command"
+      ? t("cut.aCommand", { command: call.action })
+      : call.kind === "program"
+        ? t("cut.aProgram", { tool: named(call) })
+        : call.kind === "mail" && call.to?.length
+          ? t("cut.aMail", { to: whom(call) })
+          : named(call);
+  return call.helper ? t("cut.byHelper", { what }) : what;
+}
+const SHOWN = 5;
 const WHY = {
   you: ["cut.you", "cut.youText"],
   restart: ["cut.here", "cut.restart"],
@@ -35,18 +52,17 @@ function Card({ cut, threadId, name }: { cut: CutAnswer; threadId: string; name:
       () => setBusy(what === "leave" ? null : "sent"), // the answer that goes on takes this card's place
       (error: Error & { code?: string }) => {
         setBusy(null);
-        toast(t(error.code === "moved" ? "cut.moved" : "cut.failed"));
+        toast(t(error.code === "moved" ? "cut.moved" : error.code === "answered" ? "cut.answered" : "cut.failed"));
       },
     );
   };
   const goOn = (said: CutSaid) => () => press(said ?? "go", () => goOnCut(threadId, cut.runId, said));
   const sent = busy === "sent";
   const [title, text] = WHY[cut.why];
-  const tools = cut.unsure.filter((tool) => tool !== A_GAP);
-  const asks = cut.unsure.length > 0;
   const { open } = cut;
-  const app = open && appOf(open.tool);
-  const mail = !!open && sendsMail(open.tool);
+  const asks = !!open || cut.calls.length > 0 || !!cut.gap;
+  const app = appOf(open?.app);
+  const mail = open?.kind === "mail";
   const warn = asks || cut.why === "restart" || cut.why === "connection";
   const leave = (
     <Pill
@@ -74,20 +90,36 @@ function Card({ cut, threadId, name }: { cut: CutAnswer; threadId: string; name:
         <p>{t(text, { bot: name, when: cut.at ? when(Date.parse(cut.at)) : "" }).replace(/ +\./u, ".")}</p>
       </div>
       {asks && (
-        <p className="kin-cut-open">
+        <div className="kin-cut-open">
           {mail ? <MailIcon size={18} aria-hidden="true" /> : <CircleHelpIcon size={18} aria-hidden="true" />}
-          <span>
-            {open
-              ? mail
-                ? open.to
-                  ? t("cut.mailTo", { bot: name, to: open.to.replace(/(?=[@.])/gu, "\u200b") }) // a long address breaks at its dots
+          {open ? (
+            <span>
+              {mail
+                ? open.to?.length
+                  ? t("cut.mailTo", { bot: name, to: whom(open) })
                   : t("cut.mail", { bot: name })
-                : t("cut.call", { bot: name, tool: toolWords(open.tool) })
-              : tools.length
-                ? t("cut.calls", { bot: name, tools: fmt.list(tools.map(toolWords)) })
-                : t("cut.gap", { bot: name })}
-          </span>
-        </p>
+                : t("cut.call", { bot: name, tool: named(open) })}
+            </span>
+          ) : (
+            <div>
+              {cut.calls.length > 0 && (
+                <>
+                  <p>{t("cut.calls", { bot: name })}</p>
+                  <ul>
+                    {cut.calls.slice(0, SHOWN).map((call, at) => (
+                      <li key={at}>{callWords(call)}</li>
+                    ))}
+                    {cut.calls.length > SHOWN && <li>{t("cut.more", { count: cut.calls.length - SHOWN })}</li>}
+                  </ul>
+                </>
+              )}
+              <p>
+                {cut.gap && `${t("cut.gap", { bot: name })} `}
+                {t("cut.noRepeat")}
+              </p>
+            </div>
+          )}
+        </div>
       )}
       <div className="kin-cut-actions">
         {open ? (

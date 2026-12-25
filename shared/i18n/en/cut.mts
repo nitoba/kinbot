@@ -10,10 +10,15 @@ export const EN_CUT = {
   "cut.mailTo": "{bot} was sending an e-mail to {to}, and there is no way to know whether it went.",
   "cut.mail": "{bot} was sending an e-mail, and there is no way to know whether it went.",
   "cut.call": "{bot} was using {tool}, and there is no way to know whether it worked.",
-  "cut.calls":
-    "{bot} was using {tools}, and there is no way to know whether it worked. Going on won't do any of it again.",
-  "cut.gap":
-    "There may be something {bot} started and there is no way to know whether it worked. Going on won't do it again.",
+  "cut.calls": "{bot} was in the middle of this, and there is no way to know what worked:",
+  "cut.aMail": "an e-mail to {to}",
+  "cut.aProgram": "{tool}, which may have done several things",
+  "cut.aCommand": "the command {command}",
+  "cut.byHelper": "{what} (a helper's)",
+  "cut.andMore": "{names} and {count, plural, one {# more} other {# more}}",
+  "cut.more": "{count, plural, one {and # more} other {and # more}}",
+  "cut.gap": "There may be more than this.",
+  "cut.noRepeat": "Going on repeats none of it. Check first what matters to you.",
   "cut.look": "Look in {app}",
   "cut.mailNot": "It didn't, send",
   "cut.mailWent": "It went, go on",
@@ -24,6 +29,7 @@ export const EN_CUT = {
   "cut.going": "Going on…",
   "cut.leave": "Leave it",
   "cut.moved": "This answer already went on, or something came after it.",
+  "cut.answered": "It was already answered, on another device.",
   "cut.failed": "No answer yet. Try again: it won't go twice.",
   "cut.phoneLine": "stopped half way",
 } as const;

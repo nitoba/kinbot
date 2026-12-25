@@ -7,10 +7,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { originRun } from "../shared/reserve.mts";
-import { STOPPED_BY_PERSON, sendsMail, type CutAnswer, type CutSaid, type CutWhy } from "../shared/cut-answer.mts";
+import { A_GAP, A_HELPER, originRun } from "../shared/reserve.mts";
+import { STOPPED_BY_PERSON, type CutAnswer, type CutSaid, type CutWhy } from "../shared/cut-answer.mts";
 import { firstRead, readObject } from "./first-read.mts";
-import { openCalls, type StoppedProjection } from "./reserve-continue.mts";
+import { askable, shownCall } from "./cut-calls.mts";
+import type { StoppedProjection } from "./reserve-continue.mts";
 import type { Reserve } from "./reserve.mts";
 import { replaceFile } from "./safe-write.mts";
 
@@ -53,24 +54,20 @@ export function whyCut(run: Run, items: readonly Item[]): CutWhy | null {
   return /^API Error: [^\n]{1,400}$/u.test(last) ? ofError(last) : null;
 }
 
-/** An address as it is shown: one plain address, or nothing. */
-const address = (input: unknown): string | undefined => {
-  let value = input;
-  if (typeof value === "string")
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return undefined;
-    }
-  const to = (value as { to?: unknown } | null)?.to;
-  const one = Array.isArray(to) ? (to.length === 1 ? to[0] : undefined) : to;
-  return typeof one === "string" && /^[\w.+-]{1,64}@[\w.-]{3,120}$/u.test(one) ? one : undefined;
-};
-
 const MAX_LEFT = 500;
+/** How long T3 gets to go on by itself after it was started again. */
+const T3_GOES_ON_MS = 20_000;
 const fail = (message: string, status: number, code?: string) => Object.assign(new Error(message), { status, code });
 
-export function createCutAnswers({ reserve, file }: { reserve: Pick<Reserve, "cutWork" | "goOnCut">; file: string }) {
+export function createCutAnswers({
+  reserve,
+  file,
+  now = Date.now,
+}: {
+  reserve: Pick<Reserve, "cutWork" | "cutGoing" | "goOnCut">;
+  file: string;
+  now?: () => number;
+}) {
   /** The answers a person left as they are. */
   let left: string[] | null = null;
   const load = firstRead(
@@ -81,8 +78,12 @@ export function createCutAnswers({ reserve, file }: { reserve: Pick<Reserve, "cu
     },
   );
 
-  async function look(threadId: string) {
-    const found = await reserve.cutWork(threadId);
+  async function look(threadId: string): Promise<CutAnswer | null> {
+    const cause = (seen: StoppedProjection, id: string) => {
+      const run = ((seen.runs ?? []) as Run[]).find((one) => one.id === id);
+      return run ? whyCut(run, (seen.turnItems ?? []) as Item[]) : null;
+    };
+    const found = await reserve.cutWork(threadId, (window, id) => cause(window, id) !== null);
     if (!found) return null; // answering, or the reserve model has it
     const { projection, work, runId } = found;
     const runs = (projection.runs ?? []) as Run[];
@@ -93,44 +94,49 @@ export function createCutAnswers({ reserve, file }: { reserve: Pick<Reserve, "cu
     );
     // One whose message can't be read isn't taken for the owner's.
     if (asked?.createdBy !== "user" || asked.scheduledTaskId || asked.senderThreadId) return null;
-    const why = whyCut(run, (projection.turnItems ?? []) as Item[]);
+    const why = cause(projection, runId);
     if (!why) return null;
-    const open = openCalls(projection, runId);
-    // A person can go and see about one call of the bot's own; not about several, nor a helper's.
-    const [one] = work.unsure.length === 1 && open.length === 1 ? open : [];
-    const to = one && sendsMail(one.tool) ? address(one.raw) : undefined;
-    const cut: CutAnswer = {
+    // Started again, T3 goes on by itself with most of what it cut: it gets the time to.
+    if (why === "restart" && now() - Date.parse(run.completedAt ?? "") < T3_GOES_ON_MS) return null;
+    const calls = work.open.flatMap((call) => shownCall(call) ?? []);
+    const gap = work.unsure.some((name) => name === A_GAP || name === A_HELPER);
+    // A person can go and see about one thing in an app, of the bot's own, when it is all that was left open.
+    const one = work.open.length === 1 && !gap && calls[0] && askable(calls[0]) ? calls[0] : undefined;
+    return {
       runId,
       why,
       at: run.completedAt ?? null,
-      unsure: work.unsure,
-      ...(one ? { open: { tool: one.tool, ...(to ? { to } : {}) } } : {}),
+      ...(one ? { open: one } : {}),
+      calls: one ? [] : calls,
+      ...(gap ? { gap: true } : {}),
     };
-    return { cut, call: one ? { tool: one.tool, input: one.input } : null };
   }
 
   return {
     async of(threadId: string): Promise<CutAnswer | null> {
-      const cut = (await look(threadId))?.cut ?? null;
+      const cut = await look(threadId);
       return cut && !(await load()).includes(cut.runId) ? cut : null;
     },
     async leave(runId: string): Promise<void> {
-      const now = await load();
-      if (now.includes(runId)) return;
-      left = [...now, runId].slice(-MAX_LEFT);
+      const before = await load();
+      if (before.includes(runId)) return;
+      left = [...before, runId].slice(-MAX_LEFT);
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
       await replaceFile(file, `${JSON.stringify({ version: 1, left })}\n`, 0o600);
     },
     /** Goes on from it. `said`: what the person answered about the one call nobody knows the end of. */
     async goOn(threadId: string, runId: string, said: CutSaid): Promise<void> {
+      const going = await reserve.cutGoing(threadId, runId);
+      if (going) {
+        // Pressed again, or on another device: it is on its way, with what was said first.
+        if ((going.said ?? null) === said) return;
+        throw fail("Something else was already answered about it.", 409, "answered");
+      }
       const found = await look(threadId);
-      if (found?.cut.runId !== runId)
-        throw fail("This answer already went on, or something came after it.", 409, "moved");
-      if (said && !found.call) throw fail("There is no such call.", 409, "moved");
-      await reserve.goOnCut(threadId, runId, {
-        why: found.cut.why,
-        ...(said && found.call ? { said, ...found.call } : {}),
-      });
+      if (found?.runId !== runId) throw fail("This answer already went on, or something came after it.", 409, "moved");
+      if (said && !found.open) throw fail("There is no such call.", 409, "moved");
+      if (!said && found.open) throw fail("Say whether it went through first.", 400);
+      await reserve.goOnCut(threadId, runId, { why: found.why, ...(said ? { said } : {}) });
     },
   };
 }

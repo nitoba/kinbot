@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 const show = async (cut: Partial<CutAnswer>) => {
-  m.useCuts.setState({ cuts: { t1: { runId: "r1", why: "you", at: null, unsure: [], ...cut } } });
+  m.useCuts.setState({ cuts: { t1: { runId: "r1", why: "you", at: null, calls: [], ...cut } } });
   await env.mount(h(m.CutAnswerCard, { threadId: "t1", name: "Atlas" }));
 };
 const text = () => document.querySelector("main")?.textContent ?? "";
@@ -59,8 +59,7 @@ test("one that was simply stopped has one way on", async () => {
 test("an e-mail nobody knows the end of is looked for first, and the answer says what the person found", async () => {
   await show({
     why: "restart",
-    unsure: ["mcp__gmail__send_email"],
-    open: { tool: "mcp__gmail__send_email", to: "ana@example.com" },
+    open: { kind: "mail", app: "gmail", action: "send_email", to: ["ana@example.com"] },
   });
   assert.match(
     text(),
@@ -72,8 +71,23 @@ test("an e-mail nobody knows the end of is looked for first, and the answer says
 });
 
 test("several calls: they are named, and going on repeats none", async () => {
-  await show({ why: "connection", unsure: ["mcp__gmail__send_email", "mcp__crm__save"] });
-  assert.match(text(), /“gmail\u00a0· send email” e “crm\u00a0· save”.*nada disso é repetido/u);
+  await show({
+    why: "connection",
+    calls: [
+      { kind: "mail", app: "gmail", action: "send_email", to: ["ana@example.com"], more: 2 },
+      { kind: "program", app: "executor", action: "execute" },
+      { kind: "command", action: "python send.py" },
+      { kind: "tool", app: "crm", action: "update_customer", helper: true },
+    ],
+  });
+  const lines = [...document.querySelectorAll("li")].map((one) => one.textContent!.replace(/[\u200b\u00a0]/gu, " "));
+  assert.deepEqual(lines, [
+    "um e-mail para ana @example .com e mais 2",
+    "“executor · execute”, que pode ter feito várias coisas",
+    "o comando python send.py",
+    "“crm · update customer” (de um ajudante)",
+  ]);
+  assert.match(text(), /nada disso é repetido\. Confira antes/u);
   assert.deepEqual(labels(), ["Continuar sem repetir", "Deixar assim"]);
   await press("Deixar assim");
   assert.equal(posted[0]?.url, "/api/cut-answers/t1/leave");

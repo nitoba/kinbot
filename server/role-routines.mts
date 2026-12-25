@@ -36,7 +36,7 @@ import {
   type RoleRunAnswers,
   type RoleSchedule,
 } from "../shared/role-routines.mts";
-import { continuedRun } from "../shared/reserve.mts";
+import { continuedRun, scheduledIn } from "../shared/reserve.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const MAX_ANSWER = 6_000;
@@ -485,7 +485,11 @@ export function createRoleRoutines(deps: RoleRoutinesDeps) {
     for (const threadId of readable.slice(0, 8)) {
       const read = await deps.projection(threadId).catch(() => null);
       for (const run of read?.runs ?? []) {
-        const sent = (read?.messages ?? []).find((one) => one.id === run.userMessageId);
+        // T3 leaves older messages out: the id says whose it is.
+        const sent = (read?.messages ?? []).find((one) => one.id === run.userMessageId) ?? {
+          id: run.userMessageId,
+          scheduledTaskId: scheduledIn(run.userMessageId),
+        };
         const last = continuedRun(read?.runs ?? [], String(run.id)); // (#423)
         if (typeof run.id !== "string" || sent?.scheduledTaskId !== task.id) continue;
         const inThatRoom = room?.members.some((member) => member.threadId === threadId) ?? false;

@@ -120,7 +120,7 @@ test("the ledger writes down the account a turn ran on", () => {
   assert.equal(billed?.instance, "codex");
 });
 
-const chain = {
+const routineChain = {
   thread: { id: "t" },
   messages: [{ id: "scheduled-task-message:task-1:1:manual", scheduledTaskId: "task-1" }],
   runs: [
@@ -145,30 +145,34 @@ const chain = {
   attempts: [{ id: "a2", runId: "r2" }],
 };
 
-test("a routine that goes on in its reserve is still the routine: its spend, its limit, its history and what is to read", async (t) => {
-  const used = { inputTokens: 10, outputTokens: 1 };
-  const [spent] = turnsFromProjection(
-    { ...chain, providerTurns: [{ id: "p", runAttemptId: "a2", completedAt: at(0), turnTokenUsage: used }] },
-    { bot: "atlas" },
-  );
-  assert.deepEqual([spent?.source, spent?.task], ["routine", "task-1"]);
-  const live = { ...chain, providerTurns: [{ id: "p", runAttemptId: "a2", status: "running", tokenUsage: used }] };
-  assert.equal(liveRunFromProjection(live, "r2")?.task, "task-1");
-  const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-reserve-history-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const read: { text: string }[] = [];
-  const history = createRoutineHistory({ file: path.join(dir, "h.json"), onResult: (result) => read.push(result) });
-  const turnItems = [{ type: "assistant_message", runId: "r2", text: "Tudo pago." }];
-  await history.consumeProjection({ ...chain, turnItems } as never, new Set(["task-1"]));
-  assert.deepEqual(
-    (await history.get("task-1")).rows.map((row) => [row.runId, row.status]),
-    [["r1", "completed"]],
-  );
-  assert.deepEqual(
-    read.map((result) => result.text),
-    ["Tudo pago."],
-  );
-});
+for (const [when, chain] of [
+  ["", routineChain],
+  [", with its message out of T3's window", { ...routineChain, messages: [] }],
+] as const)
+  test(`a routine that goes on in its reserve is still the routine: its spend, its limit, its history and what is to read${when}`, async (t) => {
+    const used = { inputTokens: 10, outputTokens: 1 };
+    const [spent] = turnsFromProjection(
+      { ...chain, providerTurns: [{ id: "p", runAttemptId: "a2", completedAt: at(0), turnTokenUsage: used }] },
+      { bot: "atlas" },
+    );
+    assert.deepEqual([spent?.source, spent?.task], ["routine", "task-1"]);
+    const live = { ...chain, providerTurns: [{ id: "p", runAttemptId: "a2", status: "running", tokenUsage: used }] };
+    assert.equal(liveRunFromProjection(live, "r2")?.task, "task-1");
+    const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-reserve-history-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const read: { text: string }[] = [];
+    const history = createRoutineHistory({ file: path.join(dir, "h.json"), onResult: (result) => read.push(result) });
+    const turnItems = [{ type: "assistant_message", runId: "r2", text: "Tudo pago." }];
+    await history.consumeProjection({ ...chain, turnItems } as never, new Set(["task-1"]));
+    assert.deepEqual(
+      (await history.get("task-1")).rows.map((row) => [row.runId, row.status]),
+      [["r1", "completed"]],
+    );
+    assert.deepEqual(
+      read.map((result) => result.text),
+      ["Tudo pago."],
+    );
+  });
 
 const item = (toolName: string, status: string, output?: unknown) => ({
   type: "dynamic_tool",

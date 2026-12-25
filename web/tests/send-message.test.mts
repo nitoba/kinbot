@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const storeUrl = fileURLToPath(new URL("../src/store.ts", import.meta.url));
 const threadsUrl = fileURLToPath(new URL("../src/store/threadsSlice.ts", import.meta.url));
 const t3Url = fileURLToPath(new URL("../src/lib/t3.ts", import.meta.url));
+const reserveUrl = fileURLToPath(new URL("../src/lib/kinbot/reserve.ts", import.meta.url));
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
@@ -16,7 +17,7 @@ const bundle = await buildOnce({
       resolveId: (id) => (id.endsWith("virtual:send-message-test") ? "\0send-message-test" : undefined),
       load: (id) =>
         id === "\0send-message-test"
-          ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { t3 } from ${JSON.stringify(t3Url)};`
+          ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { t3 } from ${JSON.stringify(t3Url)}; export { useReserve } from ${JSON.stringify(reserveUrl)};`
           : undefined,
     },
   ],
@@ -26,7 +27,7 @@ const bundle = await buildOnce({
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} } as unknown as Storage;
-const { sendMessage, flushPendingOutbox, useApp, t3 } = await import(
+const { sendMessage, flushPendingOutbox, useApp, useReserve, t3 } = await import(
   `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
 );
 
@@ -157,4 +158,37 @@ test("a reconnect delivers queued messages once, including messages queued durin
   );
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
+});
+
+const answer = (status: number, code?: string) =>
+  mock.method(globalThis, "fetch", async () => Response.json({ error: "no", code }, { status }));
+test("(#423) a message the gateway holds isn't sent; one it can't be asked about is, unless it would spend money", async () => {
+  const google = { instanceId: "google", model: "pro" };
+  const view = (limit?: object, on = true) => ({
+    settings: { on, at: 90, plans: { claude: { model: google, ...(limit ? { limit } : {}) } }, bots: {} },
+    threads: { main: { bot: "roka", events: [], on: { from: { instanceId: "claude", model: "opus" }, to: google } } },
+    runs: [],
+  });
+  const dispatch = captureDispatch();
+  useReserve.setState({ view: view() });
+  answer(409, "reserve-hold");
+  await assert.rejects(sendMessage("roka", "Continue"), { name: "AccessNotApplied" });
+  answer(500);
+  await sendMessage("roka", "Continue");
+  assert.equal(dispatch.mock.callCount(), 1);
+  useReserve.setState({ view: view({ amount: 50, currency: "BRL" }) });
+  await assert.rejects(sendMessage("roka", "Continue"));
+  assert.equal(dispatch.mock.callCount(), 1);
+  // Turned off, with the note of what was done still owed: the gateway is asked first all the same.
+  const asked = answer(200);
+  useReserve.setState({
+    view: { ...view(undefined, false), threads: { main: { bot: "roka", events: [], owes: true } } },
+  });
+  await sendMessage("roka", "Continue");
+  assert.equal(asked.mock.callCount(), 1);
+  const sent = dispatch.mock.callCount();
+  answer(500);
+  await assert.rejects(sendMessage("roka", "Continue"), { name: "AccessNotApplied" }, "not without that note");
+  assert.equal(dispatch.mock.callCount(), sent);
+  useReserve.setState({ view: null });
 });

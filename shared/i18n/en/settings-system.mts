@@ -3,7 +3,7 @@ export const EN_SETTINGS_SYSTEM = {
   "updates.wentWrong": "Something went wrong",
   "updates.checkingLabel": "Checking for updates",
   "updates.loading": "Loading…",
-  "updates.server": "Server {version} · protocol {protocol}",
+  "updates.server": "Version {version} · protocol {protocol}",
   "updates.unavailable": "Unavailable",
   "updates.checking": "Checking…",
   "updates.checkNow": "Check now",

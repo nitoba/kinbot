@@ -194,8 +194,8 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.updates.auto": "Install automatically",
   "settings.row.updates.auto.help":
     "Installs new releases when no Bot is working or waiting on you, and restarts Kinbot.",
-  "settings.row.updates.t3": "T3 Code",
-  "settings.row.updates.t3.help": "The T3 Code server this app talks to.",
+  "settings.row.updates.t3": "Kinbot's engine",
+  "settings.row.updates.t3.help": "What your bots run on.",
   "settings.row.usage-stats.share": "Share anonymous usage stats",
   "settings.row.usage-stats.share.help": "Once a day. No messages, names, files or logins, ever.",
   "settings.row.beta.projects": "Projects board",

@@ -391,24 +391,52 @@
     container: kf-narrow / inline-size;
   }
   @media (max-width: 640px) {
-    .kf-row {
-      padding-block: 13px;
-    }
     .kf-row,
     .kf-rows > .kf-row {
-      grid-template-columns: minmax(44%, 1fr) auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 14px;
+      padding-block: 13px;
+    }
+    /* The words keep their line, or a readable width when they are long, and what is beside them goes under when that leaves it
+     * no room. A switch, a chevron or an icon stays: it is small, and its place is known. */
+    .kf-row > .kf-row-main {
+      flex: 999 1 200px;
+      flex-basis: calc-size(max-content, min(size, 250px));
+    }
+    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn):only-child) > .kf-row-main {
+      flex-basis: 160px;
+    }
+    .kf-row > .kf-row-end {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+    /* A row of several lines has its icon by the first, not adrift in the middle. */
+    .kf-row-main {
+      align-items: flex-start;
+    }
+    /* A name takes a second line before it loses its end. */
+    .kf-row-copy :is(.truncate, .kin-open-row-go) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .kf-row-copy {
+      display: flex;
+      min-height: 38px;
+      flex-direction: column;
+      justify-content: center;
     }
     .kf-row:has(
-      > .kf-row-end
-        :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
-    ),
-    .kf-rows
-      > .kf-row:has(
         > .kf-row-end
           :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
-      ) {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 12px;
+      )
+      > .kf-row-main {
+      flex-basis: 100%;
     }
     .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end > * {
       flex: 1 1 auto;
@@ -422,24 +450,52 @@
     }
   }
   @container kf-narrow (max-width: 520px) {
-    .kf-row {
-      padding-block: 13px;
-    }
     .kf-row,
     .kf-rows > .kf-row {
-      grid-template-columns: minmax(44%, 1fr) auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 14px;
+      padding-block: 13px;
+    }
+    /* The words keep their line, or a readable width when they are long, and what is beside them goes under when that leaves it
+     * no room. A switch, a chevron or an icon stays: it is small, and its place is known. */
+    .kf-row > .kf-row-main {
+      flex: 999 1 200px;
+      flex-basis: calc-size(max-content, min(size, 250px));
+    }
+    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn):only-child) > .kf-row-main {
+      flex-basis: 160px;
+    }
+    .kf-row > .kf-row-end {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+    /* A row of several lines has its icon by the first, not adrift in the middle. */
+    .kf-row-main {
+      align-items: flex-start;
+    }
+    /* A name takes a second line before it loses its end. */
+    .kf-row-copy :is(.truncate, .kin-open-row-go) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .kf-row-copy {
+      display: flex;
+      min-height: 38px;
+      flex-direction: column;
+      justify-content: center;
     }
     .kf-row:has(
-      > .kf-row-end
-        :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
-    ),
-    .kf-rows
-      > .kf-row:has(
         > .kf-row-end
           :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
-      ) {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 12px;
+      )
+      > .kf-row-main {
+      flex-basis: 100%;
     }
     .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end > * {
       flex: 1 1 auto;
@@ -450,6 +506,33 @@
       bottom: calc(100% + 4px);
       padding-right: 0;
       transform: none;
+    }
+  }
+
+  /* A pane that scrolls under a head or over a foot fades at the edge that hides something, and only there. Its first and
+   * last pixels are whole at either end. Where a browser has no scroll timelines the edge is plain, as it was. */
+  @supports (animation-timeline: scroll(self)) {
+    @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+      :is(
+        .kf-fade,
+        .kin-settings > .scroll-thin,
+        .mobile-home > .bot-list,
+        [data-bot-modal] :is(.dialog-body, .scroll-thin, .overflow-y-auto):not(.kin-modal, textarea, pre)
+      ) {
+        animation:
+          kf-edge-above linear both,
+          kf-edge-below linear both;
+        animation-timeline: scroll(self), scroll(self);
+        animation-range:
+          0 28px,
+          calc(100% - 28px) 100%;
+        mask-image: linear-gradient(
+          transparent,
+          #000 var(--edge-above),
+          #000 calc(100% - var(--edge-below)),
+          transparent
+        );
+      }
     }
   }
 
@@ -675,6 +758,21 @@
     font-size: 11px;
     font-weight: 500;
     line-height: 16px;
+  }
+
+  /* A finger's 44 px. A button of words is as tall; a small round thing (a switch, an icon) keeps its size and answers around it. */
+  @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+    .kf-btn {
+      height: 44px;
+    }
+    .kf-hit:not(.absolute, .fixed, .sticky) {
+      position: relative;
+    }
+    .kf-hit::after {
+      position: absolute;
+      inset: min(0px, calc((100% - 44px) / 2));
+      content: "";
+    }
   }
 
   /* ---- 7. Fields and lists ---- */
@@ -1252,6 +1350,34 @@
   }
   .kf-tape > i[data-lit]::after {
     opacity: 1;
+  }
+}
+
+/* How much of a pane fades at its top and at its bottom (section 4). A pane with nothing to scroll has no timeline: both stay 0. */
+@property --edge-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --edge-below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes kf-edge-above {
+  from {
+    --edge-above: 0px;
+  }
+  to {
+    --edge-above: 28px;
+  }
+}
+@keyframes kf-edge-below {
+  from {
+    --edge-below: 28px;
+  }
+  to {
+    --edge-below: 0px;
   }
 }
 

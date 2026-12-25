@@ -146,12 +146,18 @@ export function TemplatesBody({
   );
 }
 
-/** The foot's note: what comes with the template. */
+/** The foot's note: the template that is picked, by its own face and name (its card may be scrolled away), and what comes with it. */
 export function TemplatesNote({ entry }: { entry: BotTemplate }) {
+  const Icon = ICONS[entry.id] ?? SparklesIcon;
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2 text-[12.5px] text-muted max-md:basis-full">
-      <CalendarClockIcon size={15} aria-hidden="true" className="shrink-0 text-bot-text" />
-      <span className="min-w-0">{t("newBotUi.templates.routines", { count: entry.routines.length })}</span>
+    <span className="flex min-w-0 flex-1 items-center gap-2.5 text-[12.5px] text-muted max-md:basis-full">
+      <Tile size={32} tint={botColor(entry.color)}>
+        <Icon size={15} aria-hidden="true" />
+      </Tile>
+      <span className="min-w-0">
+        <b className="block font-semibold text-fg">{entry.name}</b>
+        {t("newBotUi.templates.routines", { count: entry.routines.length })}
+      </span>
     </span>
   );
 }

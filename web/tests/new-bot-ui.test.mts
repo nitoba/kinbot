@@ -931,11 +931,11 @@ test("the dialog opens on the everyday templates, Home picked; the technical one
   assert.equal(created().length, 0, "looking makes nothing");
 });
 
-test("Create Home makes the bot from the template at once: its name, job, instructions and face", async () => {
+test("Create makes the bot from the template at once: its name, job, instructions and face", async () => {
   await templatesOpen();
   await click(document.querySelector('[data-template="money"]'));
   await click(document.querySelector('[data-template="home"]'));
-  await clickText(/Create Home/);
+  await clickText(/Create the Home bot/);
   assert.equal(created().length, 1);
   const body = created()[0].body;
   assert.equal(body.name, "Home");

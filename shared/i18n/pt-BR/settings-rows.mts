@@ -190,8 +190,8 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.updates.auto": "Instalar sozinho",
   "settings.row.updates.auto.help":
     "Instala as versões novas quando nenhum bot está trabalhando nem esperando por você, e reinicia o Kinbot.",
-  "settings.row.updates.t3": "T3 Code",
-  "settings.row.updates.t3.help": "O servidor T3 Code com que este aplicativo conversa.",
+  "settings.row.updates.t3": "Motor do Kinbot",
+  "settings.row.updates.t3.help": "O que faz os seus bots trabalharem.",
   "settings.row.usage-stats.share": "Compartilhar estatísticas de uso anônimas",
   "settings.row.usage-stats.share.help": "Uma vez por dia. Nunca vão mensagens, nomes, arquivos nem logins.",
   "settings.row.beta.projects": "Quadro de projetos",

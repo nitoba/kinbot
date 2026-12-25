@@ -546,6 +546,7 @@ export const EN_BOTS = {
   "newBotUi.templates.coders": "For coders",
   "newBotUi.templates.scratch": "From scratch",
   "newBotUi.templates.routines": "Comes with {count} routines, off until you turn them on.",
+  "newBotUi.templates.create": "Create the {name} bot",
   "newBotUi.templates.routinesFailed":
     "{name} is ready, but its routines couldn't be made now. Add them from Routines.",
 } as const;

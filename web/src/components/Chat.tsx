@@ -667,7 +667,11 @@ export function Chat({
                 <MonitorIcon size={16} />
               </IconButton>
               {!detailsOpen && (
-                <IconButton title={tr("convo.showDetails")} onClick={() => setDetailsOpen(true)}>
+                <IconButton
+                  className="chat-show-details"
+                  title={tr("convo.showDetails")}
+                  onClick={() => setDetailsOpen(true)}
+                >
                   <PanelRightIcon size={16} />
                 </IconButton>
               )}

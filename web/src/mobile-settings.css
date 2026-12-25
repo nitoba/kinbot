@@ -189,14 +189,22 @@
   .bot-modal-dismiss {
     order: -1;
   }
-  .bot-modal-header:has(> button[aria-label="Back"]) .bot-modal-dismiss {
+  .bot-modal-header:has(> .bot-modal-back) .bot-modal-dismiss {
     display: none;
   }
   .bot-modal-title {
     font-size: 17px;
     font-weight: 500;
   }
-  .bot-modal-header > button[aria-label="Back"] {
+  .bot-modal-title .truncate {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 22px;
+    white-space: normal;
+  }
+  .bot-modal-header > .bot-modal-back {
     order: -2;
   }
   .settings-modal .settings-content {

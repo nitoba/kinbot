@@ -108,11 +108,18 @@ test("reading what was there never holds the call past its limit, and what comes
   kit.executor.google.addEvent("ev", EVENT);
   let letGo!: () => void;
   const held = new Promise<void>((resolve) => (letGo = resolve));
-  kit.executor.state.on = async () => void (kit.executor.state.client === "kinbot-undo" && (await held));
+  // Its answer is late, whatever it holds: with nothing to tell when it was read, it isn't what was there before.
+  const old = structuredClone(kit.executor.google.events.get("ev"));
+  kit.executor.state.on = async (message) => {
+    if (kit.executor.state.client !== "kinbot-undo" || !message.params?.arguments) return null;
+    await held;
+    return { structuredContent: { status: "completed", execution: { ok: true, value: [{ ok: true, value: old }] } } };
+  };
   const began = Date.now();
   await kit.call(calendar("Patch"), { path: at("ev"), body: LATER });
   assert.ok(Date.now() - began < 1_500, `${Date.now() - began} ms`);
   letGo();
+  await new Promise((resolve) => setTimeout(resolve, 100));
   const [line] = await kit.settled();
   assert.equal(line!.outcome, "done");
   await new Promise((resolve) => setTimeout(resolve, 200));

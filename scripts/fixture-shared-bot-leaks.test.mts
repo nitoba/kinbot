@@ -10,7 +10,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ANA, browser } from "../server/account-testkit.mts";
+import { ANA, browser, organizationsOf } from "../server/account-testkit.mts";
 import { tokenForBot } from "../server/bot-token.mts";
 import { OUTSIDE_METHOD } from "../server/isolation-guard.mts";
 import { testBinary } from "../server/memory-testbin.mts";
@@ -95,7 +95,7 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const owner = browser(fixture.url);
     const token = new URL(link.stdout.trim().split("\n")[0]!).hash.split("=")[1];
     assert.equal((await owner.post("/api/account", { ...ANA, token })).status, 201);
-    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const org = (await organizationsOf(owner))[0]!.id;
     const roles = `/api/organizations/${org}/roles`;
     await until(async () => (await owner.get(roles)).status === 200, "the organizations");
     const made = await owner.post("/api/rooms", { name: "obra", members: ["alpha", "dev"] });
@@ -126,6 +126,14 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const rita = await join("Rita", { roleId: role.body.role.id });
     const ada = await join("Ada", { role: "admin" });
 
+    const keyFile = (name: string) =>
+      path.join(
+        home,
+        readdirSync(home, { recursive: true, encoding: "utf8" }).find((one) => one.endsWith(name))!,
+      );
+    const ledgers = path.join(path.dirname(keyFile("t3-tools.json")), "memory-ledger");
+    // What follows is what a gateway keeps: a running one would save its own over it.
+    await fixture.stop();
     // The room is where one memory came from, the owner's chat where the other did; the work log says things of nobody's.
     const db = new DatabaseSync(path.join(appDir, "kinbot.db"));
     const kept = JSON.parse((db.prepare("SELECT data FROM rooms WHERE id = ?").get(room) as { data: string }).data);
@@ -155,12 +163,6 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
       entry("mem_3", guessed, SHARED),
       entry("mem_4", before, SHARED),
     ];
-    const keyFile = (name: string) =>
-      path.join(
-        home,
-        readdirSync(home, { recursive: true, encoding: "utf8" }).find((one) => one.endsWith(name))!,
-      );
-    const ledgers = path.join(path.dirname(keyFile("t3-tools.json")), "memory-ledger");
     mkdirSync(ledgers, { recursive: true });
     writeFileSync(
       path.join(ledgers, "alpha.json"),
@@ -216,8 +218,6 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
       );
 
     await turnOf(rita);
-    // Written under a gateway that was running: if that one had saved over it, this is why nothing would be found below.
-    assert.match(readFileSync(path.join(ledgers, "alpha.json"), "utf8"), /mem_1/);
     assert.match(await notes(), /only an admin/);
     assert.deepEqual(reached, [], "the server never got the call");
     assert.match(await outside("claude_ai_Gmail"), /only the server's owner/);

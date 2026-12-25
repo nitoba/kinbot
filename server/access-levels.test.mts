@@ -663,36 +663,36 @@ test("the reconnector retries until T3 answers and again after a drop", async ()
 });
 
 test("the reconnector has one attempt in flight, and backs off up to a bound while T3 stays down", async () => {
-  const times: number[] = [];
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  let inFlight = 0;
-  let overlap = 0;
+  const waits: number[] = [];
+  let due: (() => void) | null = null;
+  const release: (() => void)[] = [];
   const reconnector = createReconnector(
-    async () => {
-      times.push(Date.now());
-      inFlight += 1;
-      overlap = Math.max(overlap, inFlight);
-      await gate;
-      inFlight -= 1;
-      throw new Error("T3 down");
-    },
+    () => new Promise((_resolve, reject) => release.push(() => reject(new Error("T3 down")))),
     10,
     40,
+    (job, ms) => {
+      assert.equal(due, null, "one wait at a time");
+      waits.push(ms);
+      due = job;
+    },
   );
+  const run = () => {
+    const job = due!;
+    due = null;
+    job();
+  };
   reconnector.soon(0);
-  await waitFor(() => times.length === 1, "the first attempt");
+  run();
   reconnector.soon(0); // a drop reported while an attempt is still pending
   reconnector.soon(0);
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.equal(times.length, 1, "no second attempt while one is pending");
-  release();
-  await waitFor(() => times.length >= 6, "failing attempts keep coming");
-  const gaps = times.slice(1).map((at, index) => at - times[index]);
-  assert.equal(overlap, 1);
-  const waits = gaps.slice(1); // the first gap includes the time the first attempt was held
-  assert.ok(waits.at(-1)! >= 30 && waits.at(-1)! < 200, `backed off to the bound, not beyond: ${waits}`);
-  assert.ok(waits[1] > waits[0] + 5, `the wait grows while T3 stays down: ${waits}`);
+  assert.deepEqual([release.length, due], [1, null], "no second attempt while one is pending");
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    release[attempt]!();
+    await new Promise((resolve) => setImmediate(resolve));
+    run();
+  }
+  assert.equal(release.length, 6, "failing attempts keep coming");
+  assert.deepEqual(waits, [0, 10, 20, 40, 40, 40], "the wait grows up to the bound");
 });
 
 test("callers that arrive while T3 connects share one connection, and a replaced socket's close is ignored", async () => {
@@ -960,13 +960,16 @@ test("a send is not made at a mode a settings save replaced while T3 was acknowl
 test("a slow send is not cut off, and past the access limit the bot's other work goes on, its own thread included", async (t) => {
   const w = await world(t, { callTimeoutMs: 20 });
   const order: string[] = [];
+  let sent!: () => void;
+  const sending = new Promise<void>((resolve) => (sent = resolve));
   const slow = w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
-    await new Promise((resolve) => setTimeout(resolve, 120)); // several times the access call limit
+    await sending; // past the access call limit: until the others are done
     order.push("slow send done");
     return mode;
   });
   await w.reconciler.withThreadAccess("alpha", "chat-alpha", async (mode) => (order.push("other thread"), mode));
   await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => (order.push("same thread"), mode));
+  sent();
   assert.equal(await slow, "auto", "the slow send's own answer, not a timeout");
   assert.deepEqual(order, ["other thread", "same thread", "slow send done"], "nothing waited for it past the limit");
   const failing = w.reconciler.withThreadAccess("alpha", "main-alpha", async () => {

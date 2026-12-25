@@ -120,7 +120,13 @@ export function RoomsSection() {
       />
       <Fold open={open}>
         {list.map((room) => (
-          <div key={room.id} ref={enterOnce} className="kin-room-row relative" data-running={room.running || undefined}>
+          <div
+            key={room.id}
+            ref={enterOnce}
+            data-unread-room={room.id}
+            className="kin-room-row relative"
+            data-running={room.running || undefined}
+          >
             <HoldButton
               onMenu={(point) => openRoomMenu(point, room)}
               onClick={() => selectRoom(room.id)}

@@ -576,11 +576,11 @@ test("the menu's Pin to top and Archive do what the column's do", async () => {
   assert.ok(sheet(), "the sheet stays open: you may want to tidy more than one chat");
 });
 
-test("a pinned chat offers Unpin, an archived one Reopen and Delete, and Main has no menu", async () => {
+test("a pinned chat offers Unpin, an archived one Reopen and Delete, and Main only its read state", async () => {
   archivedSnapshot = [archivedChat];
   await open();
   await rightClick(byText("Kitchen budget", sheet()));
-  assert.deepEqual(menuItems(), ["Rename", "Unpin", "Copy link", "Mark as read", "Archive", "Delete…"]);
+  assert.deepEqual(menuItems(), ["Rename", "Unpin", "Copy link", "Mark as unread", "Archive", "Delete…"]);
   await click(menuItem("Unpin"));
   await click(byText("Archived", sheet()));
   await rightClick(byText("Gift ideas for Ana", sheet()));
@@ -592,7 +592,7 @@ test("a pinned chat offers Unpin, an archived one Reopen and Delete, and Main ha
   assert.equal(document.querySelector("[data-bot-modal]"), null, "Esc closes the dialog");
   assert.ok(sheet(), "and only the dialog");
   await rightClick(byText("Main", sheet()));
-  assert.deepEqual(menuItems(), [], "the main conversation can't be renamed, archived or pinned away");
+  assert.deepEqual(menuItems(), ["Mark as unread"], "the main conversation can't be renamed, archived or pinned away");
 });
 
 test("Rename edits the title in its row; Esc cancels it without closing the sheet", async () => {

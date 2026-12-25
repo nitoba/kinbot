@@ -7,6 +7,7 @@
 //   POST /api/rooms/:id/requests/:requestId/answer        { threadId, answers } or { threadId, dismiss: true } -> answer a question (members and above)
 //   GET  /api/home                                        -> { needs, rooms }: this person's Needs you and unread
 //   POST /api/home/seen                                   { roomId } -> the person looked at the room just now
+//                                                         { roomId, unread: true } -> its last news is to read again, for them
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PersonSeen } from "./person-seen.mts";
 import { cleanAnswers, type AnswerInput, type Viewer } from "./room-requests.mts";
@@ -70,9 +71,12 @@ export function createRequestRoutes({
       }
       if (path === "/api/home/seen") {
         if (method !== "POST") return (send(res, 405, { error: "method not allowed" }), true);
-        const roomId = (await readBody(req, 4 << 10))?.roomId;
+        const { roomId, unread } = (await readBody(req, 4 << 10)) ?? {};
         if (typeof roomId !== "string" || !(await requests.canOpen(viewer, roomId))) return (nothing(res), true);
-        return (send(res, 200, { seenAt: await seen.mark(viewer.personId, roomId) }, NO_STORE), true);
+        // Marked unread: from its last news on, by the gateway's clock and for this person alone. A room with none has nothing to read.
+        const from = unread === true ? await requests.unreadFrom(viewer, roomId) : undefined;
+        if (from === null) return (send(res, 409, { error: "There is nothing to read in that room." }, NO_STORE), true);
+        return (send(res, 200, { seenAt: await seen.mark(viewer.personId, roomId, from) }, NO_STORE), true);
       }
 
       const [, roomId = "", requestId, action] = room!;

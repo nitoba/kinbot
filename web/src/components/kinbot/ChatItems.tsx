@@ -46,7 +46,7 @@ export function ChatItems({
 }: ChatItemsProps) {
   const { groups, open, archived, selected, lives, showArchived, toggleArchived } = chats;
   const item = (chat: ChatRow, isRenaming: boolean) => (
-    <li key={chat.threadId} data-key={chat.threadId}>
+    <li key={chat.threadId} data-key={chat.threadId} data-unread-chat={chat.archived ? undefined : chat.threadId}>
       <ChatItem
         chat={chat}
         live={lives[chat.threadId]}

@@ -2,6 +2,7 @@
 // Archived): the welcome of a chat with nothing in it, the skeleton while T3 answers, the failure with Retry, the strip
 // that says T3 can't be reached, the bar of an archived chat, and what waits in line under your own bubble.
 // Each comes in with a short motion and goes with the state; reduced motion stops them (conversation.css).
+import { QueuedMessage } from "./QueuedButtons";
 import {
   ArchiveIcon,
   ArrowUpRightIcon,
@@ -263,19 +264,25 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
         const from = sender
           ? `${sender.kind === "routine" ? t("words.routine") : t("words.from")} · ${sender.label} · `
           : "";
-        return (
-          <WaitingBubble
-            key={run.id}
-            kind="queued"
-            text={shownText}
-            label={
-              <>
-                <ClockIcon size={12} aria-hidden="true" />
-                {t("convStates.inLine", { from, name: bot.name })}
-              </>
-            }
-          />
+        const label = (
+          <>
+            <ClockIcon size={12} aria-hidden="true" />
+            {t("convStates.inLine", { from, name: bot.name })}
+          </>
         );
+        // The person's own message: sent now, changed or taken out. What a routine or another bot sent isn't theirs to change.
+        if (!sender && message)
+          return (
+            <QueuedMessage
+              key={run.id}
+              threadId={threadId}
+              runId={run.id}
+              text={shownText}
+              label={label}
+              editable={!redo?.redo && !!message.text}
+            />
+          );
+        return <WaitingBubble key={run.id} kind="queued" text={shownText} label={label} />;
       })}
     </>
   );

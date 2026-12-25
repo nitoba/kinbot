@@ -57,6 +57,7 @@ import {
   untoldRuns,
   type HelperWork,
   type StoppedProjection,
+  type CutNote,
   type StoppedWork,
 } from "./reserve-continue.mts";
 import type { StandIn } from "./model-guard.mts";
@@ -193,6 +194,8 @@ const hold = (why: string) => Object.assign(new Error(why), { status: 409, code:
 const UNREAD_LOOKS = 2;
 /** An answer goes on by itself this many times; stopped again, a person says. */
 const TIMES_ALONE = 2;
+/** The runs of a conversation whose answer about a cut call is remembered. */
+const SAID_KEPT = 20;
 /** After this many sends T3 didn't take, over at least this long (T3 may only be restarting), a kept message waits for a person instead of being on its way for ever. */
 const FAILED_SENDS = 6;
 const STUCK_MS = 10 * 60_000;
@@ -681,10 +684,14 @@ export function createReserve(deps: ReserveDeps) {
   /** A message to send once the conversation's queue is free: the bot's own queue may be waiting for it (`beforeAnswer`). */
   type Send = { threadId: string; bot: string; runId: string; confirmed: boolean };
   /** Under the queue: the message is on disk before it is sent, so one T3 didn't take is sent again (`tick`), under the same id. */
-  async function toSend(threadId: string, bot: string, runId: string, confirmed = false): Promise<Send> {
+  async function toSend(threadId: string, bot: string, runId: string, confirmed = false, cut?: CutNote): Promise<Send> {
     await store.change((state) => {
       state.stopped.push(runId);
       state.took[threadId] = runId;
+      if (cut?.said)
+        state.said[threadId] = Object.fromEntries(
+          [...Object.entries(state.said[threadId] ?? {}), [cut.of ?? runId, cut.said] as const].slice(-SAID_KEPT),
+        );
       const before = state.kept[threadId];
       const again = before?.runId === runId && before.going ? before : null;
       state.kept[threadId] = {
@@ -694,6 +701,7 @@ export function createReserve(deps: ReserveDeps) {
         until: null,
         going: true,
         ...(again?.fails ? { fails: again.fails } : {}),
+        ...((cut ?? again?.cut) ? { cut: cut ?? again!.cut } : {}),
       };
     });
     return { threadId, bot, runId, confirmed };
@@ -703,9 +711,10 @@ export function createReserve(deps: ReserveDeps) {
       await missed(send.threadId, send.runId);
       throw error;
     });
-  async function sendIt({ threadId, bot, runId, confirmed }: Send) {
+  /** False when it isn't sent after all: something came first. */
+  async function sendIt({ threadId, bot, runId, confirmed }: Send): Promise<boolean> {
     const thread = threads.get(threadId);
-    if (!thread) return;
+    if (!thread) return false;
     const projection = await deps.whole(thread.id);
     const work = await workOf(
       thread.id,
@@ -713,15 +722,25 @@ export function createReserve(deps: ReserveDeps) {
       runId,
       runsToTell(projection, runId, (await store.state()).told[threadId]),
     );
-    const text = continueText(await withOutputs(work), confirmed);
+    const cut = (await store.state()).kept[threadId]?.cut;
+    const text = continueText(await withOutputs(work), confirmed || !!cut, cut);
     const id = continueId(runId);
+    // Somebody wrote again, or took it back, while it waited for the bot's queue: it isn't sent after that.
+    const overtaken = async () => {
+      if ((await store.state()).kept[threadId]?.runId !== runId) return (await stayed(threadId), true);
+      const latest = threads.get(threadId)?.latestRunId;
+      if (!latest || latest === runId) return false;
+      await stayed(threadId);
+      await forget(threadId, runId);
+      return true;
+    };
+    // Also before the conversation's access is changed, which would break the answer that has just begun.
+    if (await overtaken()) return false;
+    let sent = false;
     sending.add(thread.id);
     try {
       await deps.withAccess(bot, thread.id, async () => {
-        // Somebody wrote again, or took it back, while it waited for the bot's queue: it isn't sent after that.
-        if ((await store.state()).kept[threadId]?.runId !== runId) return stayed(threadId);
-        const latest = threads.get(threadId)?.latestRunId;
-        if (latest && latest !== runId) return (await stayed(threadId), forget(threadId, runId));
+        if (await overtaken()) return;
         // Kept for hours, it may be read by people who weren't there: what it would go on from isn't theirs to hear.
         if (await mustStartOver(bot, threadId)) return (await stayed(threadId), forget(threadId, runId));
         await say(thread.id, id, text);
@@ -729,6 +748,7 @@ export function createReserve(deps: ReserveDeps) {
           delete state.owed[threadId];
           state.told[threadId] = runId;
         });
+        sent = true;
       });
     } finally {
       sending.delete(thread.id);
@@ -737,6 +757,7 @@ export function createReserve(deps: ReserveDeps) {
       if (state.kept[threadId]?.runId === runId) delete state.kept[threadId];
     });
     changed();
+    return sent;
   }
   /** T3 didn't take a message that was on its way: tried again a few times, and then a person is told and asked. */
   const missed = (threadId: string, runId: string) =>
@@ -787,7 +808,7 @@ export function createReserve(deps: ReserveDeps) {
       });
       left.push(...helpersIn(seen));
     }
-    return stoppedWork(projection, runId, helpers, runIds, threadId);
+    return stoppedWork(projection, runId, helpers, runIds, threadId, (await store.state()).said[threadId]);
   }
   /** The calls told whole, with what they returned: T3 leaves nearly every output out of a conversation, and gives it one by one. */
   async function withOutputs(work: StoppedWork): Promise<StoppedWork> {
@@ -807,7 +828,7 @@ export function createReserve(deps: ReserveDeps) {
   /** `work` under the conversation's queue, then what it says to send. */
   const thenSend = async (threadId: string, work: () => Promise<Send | null | undefined | void>) => {
     const send = await serial(threadId, work);
-    if (send) await sendOn(send);
+    return send ? sendOn(send) : true;
   };
 
   async function keep(thread: Shell, kept: Kept, from: ModelSelection, to: ModelSelection, stopped: ModelSelection) {
@@ -1442,6 +1463,7 @@ export function createReserve(deps: ReserveDeps) {
                 state.took,
                 state.owed,
                 state.told,
+                state.said,
               ])
                 delete map[id];
             });
@@ -1678,6 +1700,56 @@ export function createReserve(deps: ReserveDeps) {
         const send = await release(threadId); // with neither plan able to answer it waits, as any other
         return send && { ...send, confirmed: true };
       }),
+    /** (section 54) What the newest answer of a conversation of the owner's had done; null while one is going, or when this has it. */
+    async cutWork(
+      threadId: string,
+      /** Asked of T3's window, which is quick, before all of a long conversation is read. */
+      worth: (window: StoppedProjection, runId: string) => boolean,
+    ): Promise<{ projection: StoppedProjection; work: StoppedWork; runId: string } | null> {
+      const { thread } = await threadOrThrow(threadId);
+      const state = await store.state();
+      const runId = thread.latestRunId;
+      if (!runId || busy(thread) || state.kept[threadId] || state.took[threadId] === runId) return null;
+      if (await deps.inRoom(threadId)) return null; // the room's turn is the room's
+      const window = await deps.projection(threadId);
+      if (!window || !worth(window, runId)) return null;
+      const projection = await deps.whole(threadId);
+      if (!projection) return null;
+      const work = await workOf(threadId, projection, runId, runsToTell(projection, runId, state.told[threadId]));
+      return { projection, work, runId };
+    },
+    /** (section 54) What a person said of an answer that is on its way already, sent or still to be taken by T3; null for none. */
+    async cutGoing(threadId: string, runId: string): Promise<CutNote | null> {
+      await threadOrThrow(threadId);
+      const kept = (await store.state()).kept[threadId];
+      return kept?.runId === runId && kept.going ? (kept.cut ?? null) : null;
+    },
+    /** (section 54) Sends on an answer that was cut, because a person said so: once, like one a plan stopped. */
+    goOnCut: async (threadId: string, runId: string, cut: CutNote) => {
+      const sent = await thenSend(threadId, async () => {
+        const { thread, owner } = await threadOrThrow(threadId);
+        const { kept: all, took } = await store.state();
+        const kept = all[threadId];
+        if (kept?.runId === runId && kept.going) return; // pressed twice
+        if (kept || took[threadId] === runId || busy(thread) || thread.latestRunId !== runId)
+          throw Object.assign(new Error("Something came after this answer."), { status: 409, code: "moved" });
+        if (await mustStartOver(owner.slug, threadId))
+          throw Object.assign(new Error("This conversation starts over at its next message."), { status: 409 });
+        return toSend(threadId, owner.slug, runId, true, cut);
+      });
+      // The clock may have sent it while this one was still reading (`tick`): then it went, with what the person said.
+      const taken = async () => {
+        const seen = await deps.projection(threadId);
+        if (!seen) throw new Error("whether it went can't be read");
+        return !!seen.runs?.some((run) => run.userMessageId === continueId(runId));
+      };
+      // Else a message in line went first: what the person said was about an answer that isn't the last one any more.
+      if (!sent && !(await taken()))
+        throw Object.assign(new Error("Another message went first, so this wasn't sent."), {
+          status: 409,
+          code: "overtaken",
+        });
+    },
     /** Whether a model can be chosen as `bot`'s or a plan's reserve now, apart from what the owner has to accept. */
     async problemOf(fromInstance: string | null, choice: ReserveChoice): Promise<ReserveProblem | null> {
       const all = await providers();

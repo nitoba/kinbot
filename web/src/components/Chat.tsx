@@ -123,6 +123,8 @@ import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, thread
 import { ChangeCard } from "./kinbot/ChangeCard";
 import { ReserveCard } from "./kinbot/ReserveCard";
 import { useReserveEvents } from "../lib/kinbot/reserve";
+import { CutAnswerCard } from "./kinbot/CutAnswerCard";
+import { maybeCut, useCut, useWatchCut } from "../lib/kinbot/cutAnswer";
 import { SkillOfferSlot } from "./kinbot/SkillOfferCard";
 import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
@@ -369,6 +371,8 @@ export function Chat({
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
   const reserveEvents = useReserveEvents(threadId); // (#423)
+  useWatchCut(threadId, embedded || archived || !data || data.stale === true ? null : maybeCut(runs, items)); // (section 54)
+  const cut = useCut(threadId)?.runId;
   const timeZone = useLocalCalendar();
   const calendar = localCalendarKey();
   const entries = useMemo(
@@ -383,6 +387,7 @@ export function Chat({
         modelSwitches: switches,
         routineReports,
         reserve: reserveEvents,
+        cut,
         threadTitle,
       }),
     [
@@ -397,6 +402,7 @@ export function Chat({
       switches,
       routineReports,
       reserveEvents,
+      cut,
       timeZone,
     ],
   );
@@ -805,6 +811,9 @@ export function Chat({
                   )}
                   {threadId && !embedded && !archived && <LimitNotice bot={bot} threadId={threadId} />}
                   {/* (#291) the plan's limit, and when it is back */}
+                  {threadId && !embedded && !working && !archived && (
+                    <CutAnswerCard threadId={threadId} name={bot.name} />
+                  )}
                   {threadId && frame.frame && !working && !archived && (
                     <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
                   )}

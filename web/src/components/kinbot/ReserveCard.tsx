@@ -353,7 +353,7 @@ export function ReserveCard({
 }
 
 /** `gmail.send_email`, as people read it: “gmail · send email”. */
-const toolWords = (tool: string) => {
+export const toolWords = (tool: string) => {
   if (tool === A_HELPER) return t("reserve.card.helper");
   if (tool === A_TOOL) return t("reserve.card.tool");
   return `“${tool

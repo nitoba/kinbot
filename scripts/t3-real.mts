@@ -466,7 +466,7 @@ const scenarios: Record<string, (w: World) => Promise<void>> = {
         ["kinbot", "claude_two"],
       ]);
       assert.ok(order(read).every(([, by], at) => at === 0 || by === "claude_two"));
-      assert.match(read[1]!.text, /Nobody knows whether these calls went through: mcp__gmail__send_email/u);
+      assert.match(read[1]!.text, /"app":"gmail","action":"send_email".*Nobody knows whether it went through/u);
     } finally {
       await w.uses("claudeAgent", 20);
     }

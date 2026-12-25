@@ -121,6 +121,8 @@ export type FixtureRun = {
   startedAt: string;
   completedAt: string | null;
   modelSelection: FixtureModel;
+  /** Queued, and it doesn't go by itself: T3 holds the line after a stop. */
+  queueHeld?: boolean;
 };
 export type FixtureProject = {
   id: string;
@@ -212,6 +214,7 @@ export function validateScenario(scenario: string) {
       "connectors",
       "bot-map",
       "conversation",
+      "cut-answer",
       "helpers",
       "access",
       "never-silent",

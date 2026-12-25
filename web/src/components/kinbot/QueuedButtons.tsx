@@ -1,11 +1,12 @@
 // The three buttons under a message of the person's own that waits in line: send it now, change it, or take it out (section 54).
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { PencilIcon, SendIcon, XIcon } from "../../icons";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
 import type { QueueResult } from "../../lib/kinbot/queueActions";
 import { queueActions } from "../../lib/kinbot/queueT3";
 import { keepEdit, useQueueEdits } from "../../lib/kinbot/queueEdits";
+import { oneAtATime, usePressing } from "../../lib/kinbot/oneAtATime";
 import { toast } from "../../store";
 import { Pill } from "../ui";
 
@@ -37,13 +38,14 @@ export function QueuedMessage({
   const draft = useQueueEdits((state) => state.edits[runId]?.draft ?? null);
   const setDraft = (words: string | null) =>
     keepEdit(runId, words === null ? null : { threadId, messageId, was: text, draft: words });
-  const pressing = useRef(false);
+  const other = usePressing(threadId) && !busy; // "Go on" of an answer that was cut, just above, or another one in line
   const run = async (what: NonNullable<typeof busy>, work: () => Promise<QueueResult>, done: MessageKey) => {
-    if (pressing.current) return;
-    pressing.current = true;
-    setBusy(what);
-    const result = await work();
-    pressing.current = false;
+    let result: QueueResult | undefined;
+    await oneAtATime(threadId, async () => {
+      setBusy(what);
+      result = await work();
+    });
+    if (!result) return;
     setBusy(null);
     toast(t(result === "done" ? done : what === "save" && result === "gone" ? "queue.goneEdit" : SAYS[result]!));
     if (what === "save" && result === "done") setDraft(null);
@@ -86,7 +88,7 @@ export function QueuedMessage({
             <Pill variant="ghost" disabled={busy !== null} onClick={() => setDraft(null)}>
               {t("queue.cancel")}
             </Pill>
-            <Pill loading={busy === "save"} disabled={!draft.trim()} onClick={save}>
+            <Pill loading={busy === "save"} disabled={other || !draft.trim()} onClick={save}>
               {busy === "save" ? t("queue.saving") : t("queue.save")}
             </Pill>
           </div>
@@ -98,7 +100,7 @@ export function QueuedMessage({
           <Pill
             variant="tonal"
             loading={busy === "now"}
-            disabled={busy !== null && busy !== "now"}
+            disabled={other || (busy !== null && busy !== "now")}
             onClick={() => void run("now", () => queueActions.sendNow(threadId, runId), "queue.sent")}
           >
             <SendIcon size={14} aria-hidden="true" />
@@ -113,7 +115,7 @@ export function QueuedMessage({
           <Pill
             variant="soft"
             loading={busy === "remove"}
-            disabled={busy !== null && busy !== "remove"}
+            disabled={other || (busy !== null && busy !== "remove")}
             onClick={() => void run("remove", () => queueActions.remove(threadId, runId), "queue.removed")}
           >
             <XIcon size={14} aria-hidden="true" />

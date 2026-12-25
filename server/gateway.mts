@@ -635,6 +635,7 @@ import { createReserveMeter } from "./reserve-meter.mts";
 import { withOrigins } from "./reserve-origins.mts";
 import { threadToTell } from "./reserve-read.mts";
 import { createReserveRoutes } from "./reserve-routes.mts";
+import { createCutAnswerRoutes, createCutAnswers } from "./cut-answer.mts"; // "The answer stopped here" (section 54)
 import { paidUseOf, reserveLiveTurns } from "./reserve-spend.mts";
 import { reserveWhen } from "../shared/reserve-words.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -6741,6 +6742,16 @@ const planUsageRoutes = createPlanUsageRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
+const cutAnswerRoutes = createCutAnswerRoutes({
+  cuts: createCutAnswers({
+    reserve,
+    file: path.join(appDir, "cut-answers.json"),
+  }),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const reserveRoutes = createReserveRoutes({
   reserve,
   store: reserveStore,
@@ -9613,6 +9624,7 @@ const server = http.createServer(async (req, res) => {
     if (await spendRoutes.handle(req, res, url)) return;
     if (await planUsageRoutes.handle(req, res, url)) return;
     if (await reserveRoutes.handle(req, res, url)) return;
+    if (await cutAnswerRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
     if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files

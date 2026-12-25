@@ -24,6 +24,7 @@ export const APP_TOOLS: Record<string, ToolFacts[]> = {
     { name: "api.users.gmailUsersMessagesModify" },
     { name: "api.users.gmailUsersMessagesBatchModify" },
     { name: "api.users.gmailUsersMessagesTrash" },
+    { name: "api.users.gmailUsersMessagesUntrash" },
     { name: "api.users.gmailUsersThreadsModify" },
     { name: "api.users.gmailUsersMessagesSend", title: "Send e-mail" },
   ],
@@ -146,6 +147,7 @@ const TAKES: Record<string, Takes> = {
   gmailUsersThreadsModify: { path: ONE, body: LABELS },
   gmailUsersMessagesBatchModify: { path: USER, body: { ids: ["string"], ...LABELS } },
   gmailUsersMessagesTrash: { path: ONE },
+  gmailUsersMessagesUntrash: { path: ONE },
 };
 
 /** What is wrong with a value, as Executor's own check of a schema says it. No type here takes `null`: Google's don't. */
@@ -181,7 +183,7 @@ const done = (value: unknown) => ({ ok: true, value });
 const UNSAID: Json = { summary: "", location: "", description: "", transparency: "opaque", visibility: "default" };
 
 export function fakeGoogle() {
-  let serial = 0;
+  let serial = 100;
   const stamp = () => ({ etag: `"e${++serial}"`, updated: new Date(1_800_000_000_000 + serial * 1000).toISOString() });
   const events = new Map<string, Json>();
   const mails = new Map<
@@ -217,7 +219,7 @@ export function fakeGoogle() {
     // What goes to the trash leaves the inbox, by whichever way it is sent there.
     const out = add.includes("TRASH") ? [...remove, "INBOX"] : remove;
     mail.labelIds = [...new Set([...mail.labelIds.filter((one) => !out.includes(one)), ...add])];
-    mail.historyId = String(++serial);
+    if (!state.still) mail.historyId = String(++serial);
     return { id, threadId: mail.threadId, labelIds: [...mail.labelIds] };
   };
   const view = (id: string) => {
@@ -226,7 +228,7 @@ export function fakeGoogle() {
       { name: "From", value: mail.from },
       { name: "Subject", value: mail.subject },
     ];
-    const { threadId, historyId = "1" } = mail;
+    const { threadId, historyId = "0" } = mail;
     return { id, threadId, historyId, labelIds: [...mail.labelIds], payload: { headers } };
   };
   /**
@@ -238,6 +240,8 @@ export function fakeGoogle() {
     omit: false,
     slow: 0 as number | ((id: string) => number),
     quota: Infinity,
+    /** A Gmail whose `historyId` doesn't move. */
+    still: false,
   };
   /** Changes that don't show yet: what an event was, for as many reads as `slow` says. */
   const unseen = new Map<string, { was: Json; reads: number }>();
@@ -302,6 +306,7 @@ export function fakeGoogle() {
       );
     for (const one of inside)
       if (verb === "Trash") relabel(one!.id, { addLabelIds: ["TRASH"] });
+      else if (verb === "Untrash") relabel(one!.id, { removeLabelIds: ["TRASH"] });
       else if (verb === "Modify") relabel(one!.id, body);
     if (whole) return done({ id, messages: inside.map((one) => seen(one!.id, view(one!.id))) });
     return done(
@@ -343,7 +348,10 @@ export function fakeGoogle() {
       const refused = refusedInput(name, input);
       if (refused.length) return fails.input(refused);
       if (name === "gmailUsersGetProfile") return done({ emailAddress: state.account });
-      if (name === "calendarCalendarsGet") return done({ id: state.account });
+      if (name === "calendarCalendarsGet") {
+        const { calendarId } = input.path;
+        return done(calendarId === "primary" ? { id: state.account } : { id: calendarId, summary: calendarId });
+      }
       if (name === "gmailUsersMessagesSend") return done({ id: "sent-1", labelIds: ["SENT"] });
       if (name === "gmailUsersMessagesList")
         return done({ messages: [...mails.values()].map(({ id, threadId }) => ({ id, threadId })) });

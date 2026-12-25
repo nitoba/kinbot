@@ -27,7 +27,7 @@ import {
   type MailCard,
   type SeenCall,
 } from "./receipt-calls.mts";
-import type { Before } from "./receipt-ways.mts";
+import { alters, type Before } from "./receipt-ways.mts";
 import type { ReceiptUndoer } from "./receipt-undo.mts";
 import { RECEIPT_LIMITS, type ReceiptStore, type StoredLine } from "./receipt-store.mts";
 import { withTimeout } from "./timeout.mts";
@@ -61,7 +61,7 @@ export type ReceiptDeps = {
   /** The conversations a call may come from (call-origin.mts); none when it can't be told, null when it may be a private chat. */
   origin: (slug: string, threadId?: string | null) => Promise<CallPlace[] | null>;
   /** Kinbot's own way back (receipt-undo.mts). */
-  undo?: Pick<ReceiptUndoer, "before" | "saw" | "after" | "warm" | "limited">;
+  undo?: Pick<ReceiptUndoer, "before" | "saw" | "sawProgram" | "after" | "warm" | "limited">;
   mailCard?: (slug: string, call: SeenCall) => ReturnType<MailCard>;
   mask?: (text: string) => string;
   now?: () => number;
@@ -124,7 +124,50 @@ type Draft = {
   line: StoredLine;
   call: SeenCall | null;
   end: (message: Json) => { end: CallEnd; tools?: string[] | null };
+  /** One a person approved, or that nothing is known of: it has no line, and only what it may have changed counts. */
+  quiet?: true;
+  /** A call that was paused, with what it was asked with. */
+  asked?: SeenCall;
 };
+/** Paused calls whose arguments are kept in mind, never written, until they go on. */
+const MAX_PAUSED = 300;
+
+/** How a paused call went on; a no to the only one there was: it never ran, however that is worded. */
+const endOfPaused = ({ part, midway }: StoredLine, accepts: boolean) => {
+  const { index, of } = part ?? { index: 0, of: 1 };
+  return (message: Json) => ({
+    end: accepts || of > 1 || midway ? endsOfCalls(message, of)[index]! : ({ state: "not-run" } as const),
+  });
+};
+
+/** An action a person took back, or may have, by what the bot itself knows of it: nothing of what the app holds. */
+export type Undone = { tool: string; ids: string[]; result: "undone" | "partly undone" | "maybe undone, check it" };
+const UNDONE: Partial<Record<string, Undone["result"]>> = {
+  done: "undone",
+  gone: "undone",
+  partial: "partly undone",
+  doing: "maybe undone, check it",
+  unknown: "maybe undone, check it",
+};
+/**
+ * What was undone of what was done since `since` in some conversations. One that may be of a person's private chat (`from` null) counts
+ * only when `known` says that what it changed is in these.
+ */
+export function undoneIn(
+  lines: readonly StoredLine[],
+  threadIds: readonly string[],
+  since: number,
+  known: (id: string) => boolean,
+): Undone[] {
+  return lines.flatMap(({ at, from, undo, back, app, tool }) => {
+    let result = UNDONE[undo?.state ?? ""];
+    if (undo?.state === "partial" && !undo.back) result = undefined;
+    if (!result || Date.parse(at) < since) return [];
+    const ids = !back ? [] : back.kind === "labels" ? back.mails.map(({ id }) => id) : [back.eventId];
+    const here = from?.length ? from.some((one) => threadIds.includes(one.threadId)) : from !== null || ids.some(known);
+    return here ? [{ tool: `${app.id}.${tool}`, ids: ids.slice(0, 20), result }] : [];
+  });
+}
 
 export function createReceipts({
   store,
@@ -225,8 +268,28 @@ export function createReceipts({
     return true;
   }
 
-  /** The calls of one message, but for those a person approved. */
-  async function drafts(slug: string, server: string | null, params: unknown, approved?: ReadonlySet<string>) {
+  /** What waits in Executor, by its number: the calls that change something there is a way back of. */
+  const paused = new Map<string, Pick<Draft, "line" | "call" | "quiet">[]>();
+  /** How a call ended, for what Kinbot reads next (receipt-undo.mts `saw`): of every call and program, in the receipt or not. */
+  function tell(slug: string, one: Draft, end: CallEnd, tools: string[] | null | undefined, before: Before | null) {
+    const call = one.asked ?? one.call;
+    if (end.state === "paused") {
+      const others = paused.get(end.requestId) ?? [];
+      if (!paused.has(end.requestId) && paused.size >= MAX_PAUSED) paused.delete(paused.keys().next().value!);
+      paused.set(end.requestId, call && alters(call.tool) ? [...others, { ...one, call }] : others);
+    }
+    if (call) return undo?.saw(slug, call, end, before) ?? null;
+    if (end.state !== "not-run") undo?.sawProgram(slug, tools ?? null);
+    return null;
+  }
+
+  /** The calls of one message; `quiet` those a person approved. */
+  async function drafts(
+    slug: string,
+    server: string | null,
+    params: unknown,
+    approved?: ReadonlySet<string>,
+  ): Promise<Draft[]> {
     const out: Draft[] = [];
     if (server !== null) {
       const given = object(params) ? params : {};
@@ -239,29 +302,31 @@ export function createReceipts({
     if (asked.kind === "program") out.push({ line: program(asked.code), call: null, end: endOfProgram });
     if (asked.kind === "calls")
       for (const [index, call] of asked.calls.entries())
-        if (!approved?.size || !approved.has(callKey(call)))
-          out.push({
-            line: draft(call),
-            call,
-            end: (one) => ({ end: endsOfCalls(one, asked.calls.length)[index]! }),
-          });
+        out.push({
+          line: draft(call),
+          call,
+          end: (one) => ({ end: endsOfCalls(one, asked.calls.length)[index]! }),
+          ...(approved?.has(callKey(call)) ? { quiet: true as const } : {}),
+        });
     if (asked.kind === "calls" && asked.calls.length > 1)
       for (const one of out)
         one.line.part = { index: asked.calls.findIndex((call) => call === one.call), of: asked.calls.length };
     if (asked.kind === "resume") {
       const { lines } = await store.read(slug);
       for (const line of lines.filter((one) => asked.ids.includes(one.requestId ?? "") && one.outcome === "paused")) {
-        const { index, of } = line.part ?? { index: 0, of: 1 };
+        const { index } = line.part ?? { index: 0 };
+        const kept = paused.get(line.requestId!)?.find((one) => !one.quiet && (one.line.part?.index ?? 0) === index);
         // Its arguments were never kept, so what is known of it is what its app answers.
         const call = line.what.kind === "program" ? null : { app: line.app.id, tool: line.tool, input: null };
-        const end = !call
-          ? endOfProgram
-          : (one: Json) => ({
-              // A no to the only call there was: it never ran, however that is worded.
-              end:
-                asked.accepts || of > 1 || line.midway ? endsOfCalls(one, of)[index]! : ({ state: "not-run" } as const),
-            });
-        out.push({ line, call, end });
+        const end = call ? endOfPaused(line, asked.accepts) : endOfProgram;
+        out.push({ line, call, end, ...(kept?.call ? { asked: kept.call } : {}) });
+      }
+      for (const id of asked.ids) {
+        for (const { line, call } of paused.get(id)?.filter((one) => one.quiet) ?? [])
+          out.push({ line, call, end: endOfPaused(line, asked.accepts), quiet: true });
+        // From before a restart, and nobody's line: it may have been anything.
+        if (!paused.has(id) && !lines.some((one) => one.requestId === id))
+          out.push({ line: program(""), call: null, end: endOfProgram, quiet: true });
       }
     }
     return out;
@@ -269,7 +334,7 @@ export function createReceipts({
 
   /**
    * A message about to leave for Executor (or for one of the owner's servers): its lines are written, and what comes back is read.
-   * Null when nothing in it is to be taken down. `approved`: the calls in it a person said yes to (`callKey`).
+   * Null when nothing in it matters. `approved`: the calls in it a person said yes to (`callKey`), which have no line.
    */
   async function begin(
     slug: string,
@@ -303,9 +368,9 @@ export function createReceipts({
       const found = await drafts(slug, server, message.params, approved);
       if (!found.length) continue;
       open.set(key, [...(open.get(key) ?? []), ...found]);
-      fresh.push(...found);
+      fresh.push(...found.filter((one) => !one.quiet));
     }
-    if (!fresh.length) return null;
+    if (!open.size) return null;
     const resumed = fresh.filter(({ line }) => line.requestId !== undefined);
     const made = fresh.filter(({ line }) => line.requestId === undefined);
     /** By its name it only reads: it is taken down only if the app says otherwise. */
@@ -352,9 +417,8 @@ export function createReceipts({
       );
     const finish = (one: Draft, end: CallEnd, tools?: string[] | null) => {
       // At once: the bot's next change may be read ahead as soon as it has this answer.
-      const was =
-        (end.state === "done" && one.call && undo?.saw(slug, one.call, end.value, before?.get(one.call) ?? null)) ||
-        null;
+      const was = tell(slug, one, end, tools, (one.call && before?.get(one.call)) ?? null);
+      if (one.quiet) return;
       void (async () => {
         if ((await filled.get(one)) === false) return;
         await settle(slug, one, end, tools, was);
@@ -384,7 +448,7 @@ export function createReceipts({
         for (const list of open.values())
           for (const one of list) {
             // One that was paused goes on waiting.
-            if (end.state === "not-run" && one.line.requestId !== undefined)
+            if (end.state === "not-run" && !one.quiet && one.line.requestId !== undefined)
               void store
                 .change(slug, one.line.id, (found) => ({ ...found, outcome: "paused" }))
                 .catch(failed(`${slug}'s line`));

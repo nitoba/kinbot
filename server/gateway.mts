@@ -2066,6 +2066,7 @@ const reserve = createReserve({
     const seen = await (await t3rpc()).call("orchestration.getTurnItem", { threadId, itemId }, { timeoutMs: 10_000 });
     return seen?.item ?? null;
   },
+  undone: (slug, ...what) => fineAccess.undone(slug, ...what),
   modelNow: async (threadId) =>
     parseModelSelection(
       (

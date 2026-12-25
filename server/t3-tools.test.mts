@@ -829,7 +829,8 @@ test("a server's list in pages is read whole for the bot's levels, and each page
 
 test("what a bot does in one of the owner's servers is taken down, from the conversation T3 says, and what a person approved isn't", async (t) => {
   const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-up-receipt-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  // A line may still be on its way to the disk.
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const store = createReceiptStore({ dir });
   const asked: unknown[] = [];
   let yes = new Set<string>();

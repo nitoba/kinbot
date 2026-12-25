@@ -338,11 +338,16 @@ test("(#279) the import looks at a bot's repository before it repairs its worktr
   const said: string[] = [];
   const old = "gitdir: /old/bot/.git/worktrees/tree\n"; // as a move leaves it
   const link = path.join(tree, ".git");
-  writeFileSync(link, old);
+  // Git hides the file on Windows, where a hidden one can't be written over.
+  const leave = () => {
+    rmSync(link);
+    writeFileSync(link, old);
+  };
+  leave();
   await repairWorktrees(root, (line) => said.push(line));
   assert.equal(said.join("\n"), "");
   assert.notEqual(readFileSync(link, "utf8"), old, "one that is plain is repaired");
-  writeFileSync(link, old);
+  leave();
   writeFileSync(path.join(bot, ".git", "commondir"), `${root}/owner\n`);
   await repairWorktrees(root, (line) => said.push(line));
   assert.match(said.join("\n"), /^Left the git worktrees of bot as they were: .*commondir/);

@@ -304,7 +304,7 @@ test("queued messages say who sent them, and yours stay plain", () => {
   assert.equal(queuedSender(message({ senderThreadId: "x" }), names).label, "Another thread");
   assert.deepEqual(queuedSender(message({ createdBy: "agent", creationSource: "server" }), names), {
     kind: "server",
-    label: "T3 Code",
+    label: "Kinbot's engine",
     text: "hello",
   });
 });

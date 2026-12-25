@@ -66,7 +66,7 @@ function ConnectionsDialog({
       .finally(() => setBusy(false));
   };
   return (
-    <Modal onClose={onClose} label={title} title={title} className="w-[min(94vw,470px)]">
+    <Modal onClose={onClose} label={title} title={title} className="w-[min(calc(var(--screen-w)*0.94),470px)]">
       <div className="org-form">
         <p className="org-hint">{lead}</p>
         <ul className="kin-cx-botlist" aria-label={title}>

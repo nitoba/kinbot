@@ -47,7 +47,7 @@
   .uic-segments {
     display: flex;
     width: 150px;
-    max-width: 28vw;
+    max-width: calc(var(--screen-w) * 0.28);
     gap: 4px;
   }
   .uic-segments > i {
@@ -592,7 +592,6 @@
     position: absolute;
     top: 0;
     display: inline-flex;
-    translate: -108% 0;
     padding: 4px 9px;
     border-radius: 8px;
     background: var(--rich-fill);
@@ -602,11 +601,19 @@
     line-height: 16px;
     white-space: nowrap;
   }
+  @media (max-width: 639px) {
+    .uic-marker {
+      width: max-content;
+      max-width: 45%;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+  }
   .uic-marker[data-flip] {
-    translate: 8% 0;
+    translate: calc(-100% - 6px) 0;
   }
   .uic-marker:not([data-flip]) {
-    translate: -108% 0;
+    translate: 6px 0;
   }
   .uic-ticks {
     display: flex;
@@ -1617,4 +1624,17 @@
 }
 .uic-skeleton .kin-skeleton {
   background-color: color-mix(in srgb, var(--fg) 9%, transparent);
+}
+
+/* The largest text on a narrow phone: the price and the mark go under, so what is offered is read in lines, not letters. */
+.uic-choice {
+  container: uic-choice / inline-size;
+}
+@container uic-choice (max-width: 230px) {
+  .uic-option[data-layout="rows"] {
+    flex-wrap: wrap;
+  }
+  .uic-option[data-layout="rows"] > .uic-option-copy {
+    flex: 1 1 calc(100% - 44px);
+  }
 }

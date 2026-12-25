@@ -88,7 +88,7 @@ function Card({
       >
         {thumb}
         <span className="kin-gcard-foot">
-          <span className="min-w-0 flex-1">
+          <span className="min-w-[min(60px,100%)] flex-1">
             <span className="kin-gcard-label">{label}</span>
             {note && <span className="kin-gcard-note">{note}</span>}
           </span>

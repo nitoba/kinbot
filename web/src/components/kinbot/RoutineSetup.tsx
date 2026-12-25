@@ -352,7 +352,7 @@ export function RoutineSetup({
             ) : (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[13.5px] text-muted">{t("routines.every")}</span>
+                  <span className="shrink-0 text-[13.5px] text-muted">{t("routines.every")}</span>
                   <input
                     inputMode="numeric"
                     aria-label={t("routines.howMany")}
@@ -497,7 +497,7 @@ export function RoutineSetup({
             <button
               type="button"
               onClick={where.open}
-              className="shrink-0 text-[12.5px] text-fg underline-offset-2 hover:underline"
+              className="kf-hit shrink-0 text-[12.5px] text-fg underline-offset-2 hover:underline"
             >
               {t("routines.open")}
             </button>

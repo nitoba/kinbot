@@ -100,7 +100,7 @@ export const EN_APP = {
   "healthPage.address": "Kinbot's address",
   "words.notifications": "Notifications",
   "healthPage.remote": "Using it away from this computer",
-  "healthPage.dataT3": "T3 Code's data",
+  "healthPage.dataT3": "The engine's data",
   "healthPage.dataKinbot": "Kinbot's data",
   "healthPage.memory": "Kinbot's memory",
   "healthPage.memorySearch": "Memory search",
@@ -258,7 +258,7 @@ export const EN_APP = {
   "oldSettings.yourNameHint": "Your Bots use it when they talk to you.",
   "oldSettings.enterName": "Enter your name",
   "oldSettings.timezone": "Timezone",
-  "oldSettings.timezoneHint": "Display preference. T3 routines use the server’s time zone.",
+  "oldSettings.timezoneHint": "Display preference. Routines use the server’s time zone.",
   "oldSettings.computerDefault": "Computer default",
   "oldSettings.defaultModel": "Default model",
   "oldSettings.defaultModelHint": "Used for new Bots. Each Bot can switch in its details.",
@@ -267,7 +267,7 @@ export const EN_APP = {
   "oldSettings.cloudFailed": "Couldn't load this setting from the gateway.",
   "oldSettings.cloudRow": "Transcribe with OpenAI or Gemini",
   "oldSettings.cloudText":
-    "Dictation records here and the gateway sends the audio to the provider you pick. Better with mixed languages (it expects your voice language and English). Off keeps the browser or T3 Code.",
+    "Dictation records here and the gateway sends the audio to the provider you pick. Better with mixed languages (it expects your voice language and English). Off keeps the browser or Kinbot's engine.",
   "words.off": "Off",
   "oldSettings.apiKey": "{provider} API key",
   "oldSettings.keySaved": "Saved and encrypted on the gateway. Paste a new one to replace it.",
@@ -278,13 +278,13 @@ export const EN_APP = {
   "oldSettings.openaiModelText":
     "Text appears while you speak: gpt-live-transcribe writes word by word and handles mixed languages best; the others write each phrase when you pause. gpt-4o-transcribe and gpt-4o-mini-transcribe stop working on 26 February 2027.",
   "oldSettings.geminiModelText": "Gemini writes the text when you stop recording.",
-  "oldSettings.t3Transcribe": "Transcribe on T3 Code",
+  "oldSettings.t3Transcribe": "Transcribe on Kinbot's computer",
   "oldSettings.t3TranscribeText":
-    "Dictation records here and your T3 Code server transcribes it, then discards the audio. Used automatically when this browser has no voice input.",
+    "Dictation records here and Kinbot's engine transcribes it, then discards the audio. Used automatically when this browser has no voice input.",
   "oldSettings.backupFailed": "Couldn't save the backup model",
   "oldSettings.backupModel": "Backup model",
   "oldSettings.backupText":
-    "T3 uses it for new threads when the default model is out of usage. Routines in their own conversation keep their model.",
+    "Kinbot's engine uses it for new threads when the default model is out of usage. Routines in their own conversation keep their model.",
   "words.turnOff": "Turn off",
   "oldSettings.avatarWhat": "Draws the avatars you describe in a Bot's avatar editor, under Drawn by your Bots.",
   "oldSettings.avatarModel": "Avatar drawing model",
@@ -381,15 +381,15 @@ export const EN_APP = {
   "words.unavailable": "Unavailable",
   "oldSettings.remoteDesktop": "Remote desktop",
   "oldSettings.remoteDesktopText":
-    "Show a desktop your Bots share, such as noVNC on a virtual screen, in the Computer view instead of T3's browser. The note goes into every Bot's instructions.",
+    "Show a desktop your Bots share, such as noVNC on a virtual screen, in the Computer view instead of Kinbot's browser. The note goes into every Bot's instructions.",
   "oldSettings.remoteAddress": "Remote desktop address",
   "oldSettings.remoteHow": "How Bots drive the remote desktop",
   "oldSettings.remoteHowExample":
     "How Bots drive it, e.g. Chrome over CDP at http://127.0.0.1:9333; other apps with DISPLAY=:20 xdotool and scrot.",
-  "oldSettings.useT3Browser": "Use T3's browser",
+  "oldSettings.useT3Browser": "Use Kinbot's browser",
   "oldSettings.fromProject": "Make a Bot from a project",
   "oldSettings.fromProjectText":
-    "Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.",
+    "Pick one of this computer's projects. The Bot works in its folder, and git never sees its files.",
   "oldSettings.importZip": "Import Bot from ZIP file",
   "oldSettings.importBot": "Import Bot…",
   "oldSettings.importText":

@@ -18,6 +18,7 @@ import { modalShape } from "../lib/kinbot/modalShape"; // a phone shows most mod
 import { modalPanels } from "../lib/kinbot/overlayExit"; // a dialog fading out is not the top dialog
 import { usePillLoading } from "../lib/kinbot/pillLoading"; // Pill's `loading`
 import { t } from "../lib/i18n";
+import { pagePoint, pageWindow, pageZoom } from "../lib/kinbot/pageUnits";
 import { useTopLayer } from "../lib/kinbot/useTopLayer"; // Menu
 import { openingFocus } from "../lib/kinbot/modalFocus"; // Where a dialog puts focus when it opens
 
@@ -33,7 +34,7 @@ export function IconButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
+        "kf-hit grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
         className,
       )}
     >
@@ -52,7 +53,7 @@ export function RoundButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-[30px] shrink-0 place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
+        "kf-hit grid size-[30px] shrink-0 place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
         className,
       )} // a disabled piece has no hover
     >
@@ -124,7 +125,7 @@ export function Switch({
         onChange(!checked);
       }}
       className={clsx(
-        "switch relative h-[22px] w-[38px] shrink-0 rounded-full", // its colours and its spring are in finish.css
+        "switch kf-hit relative h-[22px] w-[38px] shrink-0 rounded-full", // its colours and its spring are in finish.css
       )}
     >
       <span
@@ -242,7 +243,7 @@ export function Modal({
         aria-label={title === undefined ? label : undefined}
         tabIndex={-1}
         className={clsx(
-          "pop-in kin-modal flex max-h-[90vh] min-w-0 flex-col overflow-y-auto rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]",
+          "pop-in kin-modal flex max-h-[calc(var(--screen-h)*0.9)] min-w-0 flex-col overflow-y-auto rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]",
           `kin-modal-${modalShape(className)}`,
           className,
         )}
@@ -250,7 +251,7 @@ export function Modal({
         {title !== undefined && (
           <div className="bot-modal-header flex min-h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
             {onBack && (
-              <IconButton onClick={onBack} aria-label={t("modal.back")}>
+              <IconButton onClick={onBack} className="bot-modal-back" aria-label={t("modal.back")}>
                 {backIcon ?? <ChevronLeftIcon size={20} />}
               </IconButton>
             )}
@@ -349,9 +350,9 @@ export function HoldButton({
 export function Menu({
   items,
   onClose,
-  x,
-  y,
-  flipX,
+  x: screenX,
+  y: screenY,
+  flipX: screenFlipX,
 }: {
   items: MenuItem[];
   onClose: () => void;
@@ -359,6 +360,9 @@ export function Menu({
   y: number;
   flipX?: number;
 }) {
+  // They come from a pointer or a button's rect: the screen's pixels.
+  const { x, y } = pagePoint({ x: screenX, y: screenY });
+  const flipX = screenFlipX === undefined ? undefined : screenFlipX / pageZoom();
   const ref = useRef<HTMLDivElement>(null);
   const [submenu, setSubmenu] = useState<{ label: string; items: MenuItem[] } | null>(null);
   const [flyout, setFlyout] = useState<{ items: MenuItem[]; x: number; y: number; flipX: number } | null>(null);
@@ -377,11 +381,11 @@ export function Menu({
         // A flyout that doesn't fit on the right opens on its parent menu's left instead.
         left: Math.max(
           8,
-          flipX !== undefined && x + box.offsetWidth + 8 > window.innerWidth
+          flipX !== undefined && x + box.offsetWidth + 8 > pageWindow().width
             ? flipX - box.offsetWidth
-            : Math.min(x, window.innerWidth - box.offsetWidth - 8),
+            : Math.min(x, pageWindow().width - box.offsetWidth - 8),
         ),
-        top: Math.max(8, Math.min(y, window.innerHeight - box.offsetHeight - 8)),
+        top: Math.max(8, Math.min(y, pageWindow().height - box.offsetHeight - 8)),
       });
     place();
     window.addEventListener("resize", place);
@@ -406,7 +410,7 @@ export function Menu({
       <div
         ref={ref}
         role="menu"
-        className="app-menu pop-in fixed z-[60] w-max max-w-[calc(100vw-16px)] min-w-[210px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+        className="app-menu pop-in fixed z-[60] w-max max-w-[calc(var(--screen-w)-16px)] min-w-[210px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
         style={placement}
       >
         {submenu && (

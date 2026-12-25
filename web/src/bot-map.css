@@ -191,7 +191,9 @@
   content: none;
 }
 .map-node[data-compact] .map-node-name {
+  overflow: hidden;
   font-size: 13px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .map-node[data-compact][aria-pressed="true"] {
@@ -567,5 +569,12 @@
   }
   .map-node {
     width: 132px;
+  }
+}
+
+/* On a phone the panel under the map says it, in full: the note by the face would leave the screen at its sides. */
+@media (max-width: 760px) {
+  .map-node-tip {
+    display: none;
   }
 }

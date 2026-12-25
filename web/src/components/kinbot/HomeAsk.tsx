@@ -147,10 +147,14 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
                     style={botTokens(option.color)}
                   >
                     <Face bot={option} size={24} badge={false} />
-                    <span className="font-display text-[13.5px] font-semibold text-bot-text">{option.name}</span>
-                    {option.label && (
-                      <span className="min-w-0 flex-1 truncate text-[12px] text-muted">{option.label}</span>
-                    )}
+                    <span className="flex min-w-0 flex-1 items-center gap-2.5 max-md:flex-col max-md:items-start max-md:gap-0 max-md:py-1.5">
+                      <span className="font-display text-[13.5px] font-semibold text-bot-text">{option.name}</span>
+                      {option.label && (
+                        <span className="min-w-0 max-w-full flex-1 truncate text-[12px] text-muted max-md:flex-none">
+                          {option.label}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 </li>
               ))}

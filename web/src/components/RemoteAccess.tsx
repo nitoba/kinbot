@@ -1,3 +1,4 @@
+import { pageRect, pageWindow } from "../lib/kinbot/pageUnits";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CopyIcon, ExternalLinkIcon, RefreshCwIcon, XIcon } from "../icons";
@@ -469,14 +470,14 @@ export function UpdatePopover({
   const [place, setPlace] = useState<React.CSSProperties>({ visibility: "hidden" });
   const { version: updating, error } = useUpdateRun(); // Kept when this closes: the corner goes on saying it
   useLayoutEffect(() => {
-    const r = anchor.getBoundingClientRect();
+    const r = pageRect(anchor.getBoundingClientRect());
     const sheet = window.innerWidth < 640;
     setPlace(
       sheet
-        ? { left: 8, right: 8, bottom: 8, maxHeight: "min(80vh, calc(100vh - 16px))" }
+        ? { left: 8, right: 8, bottom: 8, maxHeight: "min(calc(var(--screen-h)*0.8), calc(var(--screen-h) - 16px))" }
         : {
-            left: Math.max(8, Math.min(r.left, window.innerWidth - 368)),
-            bottom: Math.max(8, window.innerHeight - r.top + 8),
+            left: Math.max(8, Math.min(r.left, pageWindow().width - 368)),
+            bottom: Math.max(8, pageWindow().height - r.top + 8),
             width: 360,
             maxHeight: Math.max(240, r.top - 16),
           },

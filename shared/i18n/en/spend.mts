@@ -34,7 +34,7 @@ export const EN_SPEND = {
   "spend.after.stuck": "Works again. The limit still stops it when it is reached.",
   "spend.warn.notCounting":
     "This limit isn't counting anything yet. T3 has no price for the model this has been using, so $0.00 here means unpriced, not free. Set its price in T3 Code under Settings › Usage and the limit starts to count.",
-  "spend.warn.partial": "Some use has no price from T3 (cost unknown), so the limit can't count it.",
+  "spend.warn.partial": "Some use has no price (cost unknown), so the limit can't count it.",
   "spend.timing.reported":
     "While a run goes its usage is checked about every 15 seconds, and the limit stops the run that passes it.",
   "spend.timing.none": "This provider doesn't report usage while a run goes, so the limit applies from the next run.",
@@ -43,7 +43,7 @@ export const EN_SPEND = {
   "spend.noPrices":
     "T3 hasn't priced any model yet, so a limit in dollars has nothing to count. Set prices in T3 Code under Settings › Usage.",
   "spend.saveFirst": "Save the routine first, then you can set a limit per run.",
-  "spend.claudeNote": "Claude runs through T3 count about 1.6 to 1.7 times on the 5-hour meter.",
+  "spend.claudeNote": "Claude runs through Kinbot count about 1.6 to 1.7 times on the 5-hour meter.",
   "spend.problem.paused": "paused by the limit",
   "spend.problem.stuck": "run stopped",
   "spend.problem.notCounting": "limit isn't counting",

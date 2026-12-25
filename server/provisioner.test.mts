@@ -725,7 +725,7 @@ test("(#306) a new bot's first conversation waits until its project's MCP server
     getSettings: async () => ({}),
     beforeLaunch: async (b) => {
       asked.push(`${b.slug}:${b.projectId}`);
-      if (!ready) throw new Error("T3 Code didn't answer");
+      if (!ready) throw new Error("Kinbot's engine didn't answer");
     },
   });
   t.after(async () => {
@@ -742,7 +742,7 @@ test("(#306) a new bot's first conversation waits until its project's MCP server
   await provisioner.runNow();
   assert.ok(
     t3.requests.some((r) => r.tag === "orchestration.launchThread"),
-    "opened once T3 answered",
+    "opened once Kinbot's engine answered",
   );
   assert.ok(current.mainThreadId);
   assert.ok(asked.every((entry) => entry === `nova:${current.projectId}`));

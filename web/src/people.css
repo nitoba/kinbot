@@ -53,8 +53,9 @@
 }
 .people-invite {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  max-height: min(78dvh, 780px);
+  max-height: min(calc(var(--screen-h) * 0.78), 780px);
   padding-right: 2px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -66,7 +67,9 @@
 }
 .people-invite-title {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   gap: 4px;
 }
@@ -138,6 +141,7 @@
 /* ---- Settings › People ---- */
 .people-set {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
 }
 .people-toolbar {
@@ -164,6 +168,7 @@
   border-color: color-mix(in srgb, var(--action, var(--bot)) 62%, var(--edge));
 }
 .people-search input {
+  width: 0;
   min-width: 0;
   flex: 1;
   border: 0;
@@ -473,7 +478,7 @@
   background: color-mix(in srgb, var(--bot) 7%, var(--surface-raised));
 }
 .people-welcome-copy {
-  min-width: 220px;
+  min-width: min(220px, 100%);
   flex: 1;
 }
 .people-welcome-copy h2 {
@@ -508,7 +513,7 @@
 }
 .people-rooms-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -1267,7 +1272,7 @@
 }
 .private-pane[data-inline] {
   width: auto;
-  max-height: 46vh;
+  max-height: calc(var(--screen-h) * 0.46);
   border-right: 0;
   border-bottom: 1px solid var(--edge);
 }
@@ -1718,7 +1723,7 @@
   color: var(--text-subtle);
 }
 .role-scope-pop {
-  width: min(300px, calc(100vw - 16px));
+  width: min(300px, calc(var(--screen-w) - 16px));
 }
 .role-scope-body {
   display: grid;
@@ -1793,7 +1798,7 @@
   background: var(--text-subtle);
 }
 .role-pick {
-  width: min(340px, calc(100vw - 16px));
+  width: min(340px, calc(var(--screen-w) - 16px));
 }
 .kin-select-group {
   padding: 8px 10px 4px;
@@ -1808,7 +1813,7 @@
   bottom: 16px;
   z-index: 40;
   display: grid;
-  max-width: min(360px, calc(100vw - 32px));
+  max-width: min(360px, calc(var(--screen-w) - 32px));
   gap: 4px;
   padding: 14px 16px;
   border: 1px solid var(--edge);
@@ -1822,7 +1827,7 @@
 }
 @media (max-width: 640px) {
   .role-row-end .role-scope {
-    max-width: 44vw;
+    max-width: calc(var(--screen-w) * 0.44);
     min-height: 44px;
   }
   .role-color {
@@ -2005,4 +2010,67 @@
   flex: 1;
   min-width: 0;
   max-width: 360px;
+}
+
+@media (max-width: 640px) {
+  /* As `.kf-row`: what a role may do keeps room to be read, its choices go under. */
+  .role-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .role-row > .role-row-copy {
+    flex: 999 1 180px;
+    flex-basis: calc-size(max-content, min(size, 230px));
+  }
+}
+
+@media (max-width: 640px) {
+  /* The limit's form takes the card's width, under the button that opened it. */
+  .team-limit {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .team-limit > :not(button, .kf-chip, .team-chip-slot) {
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  /* A person's name keeps the line; what they are goes under it. Their address and rooms are read whole. */
+  .people-row-copy > b {
+    flex-wrap: wrap;
+  }
+  .people-row-copy > b > .people-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :is(.people-row-copy, .people-row-rooms) > span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .people-row-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* The hint fades at the end of its line instead of taking four. */
+.people-composer-box textarea {
+  width: 0;
+  min-width: 0;
+}
+.people-composer-box textarea:placeholder-shown {
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
+}
+@media (max-width: 760px) {
+  .people-room-head h1 {
+    align-items: center;
+  }
+  .people-room-card {
+    min-width: 0;
+    max-width: 100%;
+  }
 }

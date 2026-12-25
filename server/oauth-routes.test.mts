@@ -36,7 +36,7 @@ async function setup(
     discover: (address) => discoverOAuth(address),
     clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
     deliver: async (_server, _env, token) => {
-      if (refuseDelivery) throw new Error("T3 didn't answer");
+      if (refuseDelivery) throw new Error("Kinbot's engine didn't answer");
       delivered.push(token);
     },
     log: (line) => logged.push(line),

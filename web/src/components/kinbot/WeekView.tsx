@@ -390,7 +390,7 @@ export function WeekView({
     </button>
   );
   const steps = (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1.5 max-md:w-full max-md:shrink max-md:flex-wrap max-md:justify-center">
       <button type="button" aria-label={t("routines.weekView.prev")} onClick={() => go(offset - 1)} className="wk-step">
         <ChevronLeftIcon size={18} aria-hidden="true" />
       </button>

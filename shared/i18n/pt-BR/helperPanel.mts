@@ -31,7 +31,7 @@ export const PT_HELPER_PANEL: Record<keyof typeof EN_HELPER_PANEL, string> = {
   "panel.steps": "Passos",
   "panel.steps.done": "{count, plural, one {# feito} other {# feitos}}",
   "panel.steps.none": "Ainda sem passos",
-  "panel.steps.noThread": "O T3 não envia os passos deste ajudante.",
+  "panel.steps.noThread": "Os passos deste ajudante não chegam aqui.",
   "panel.steps.gone": "Os passos dele não estão mais disponíveis.",
   "panel.steps.away": "Os passos não aparecem enquanto ele está desligado.",
   "panel.unread": "Não deu para abrir o trabalho deste ajudante.",
@@ -49,7 +49,7 @@ export const PT_HELPER_PANEL: Record<keyof typeof EN_HELPER_PANEL, string> = {
   "panel.notice.interrupted": "Foi interrompido. O que ele fez continua aqui.",
   "panel.notice.silent": "Sem novidade há {time}. Ele pode estar travado. Você pode parar.",
   "panel.notice.offline":
-    "Sem conexão com o T3 Code. O que já chegou continua aqui; só dá para parar quando a conexão voltar.",
+    "Sem conexão com o motor do Kinbot. O que já chegou continua aqui; só dá para parar quando a conexão voltar.",
   "panel.notice.gone": "O trabalho dele não está mais disponível. O pedido e a resposta ficam aqui.",
   "panel.notice.away": "O {machine} está desligado. Os passos voltam quando ele ligar.",
   "panel.notice.remote": "Ele trabalha no {machine}.",

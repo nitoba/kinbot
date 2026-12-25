@@ -77,7 +77,7 @@
   }
 
   /* The page card's desktop pop-out button otherwise sits beyond the column. */
-  .chat-view [aria-label="Open full screen"] {
+  .chat-view .page-card-expand {
     top: 4px;
     right: 4px;
     opacity: 1;

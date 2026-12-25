@@ -1,6 +1,6 @@
 // (#306 stage 0.3) Through the real gateway: an install from before keeps working (the shared key in an old .mcp.json is
 // rewritten with the bot's own at start; the bots there keep every Vault item and Executor), the shared key opens nothing,
-// and a bot made now starts with no Vault item, no Executor and every MCP server off in its T3 project.
+// and a bot made now starts with no Vault item, no Executor and every MCP server off in its Project.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -65,7 +65,7 @@ test(
         JSON.parse(await readFile(path.join(keys, "vault-access.json"), "utf8")).bots.alpha,
       );
 
-      // A bot made now: no Vault item, no Executor, and its T3 project with every MCP server off.
+      // A bot made now: no Vault item, no Executor, and its Project with every MCP server off.
       const made = await fixture.request("/api/bots", "POST", { name: "Nova", shape: "sphere", color: "teal" });
       assert.equal(made.status, 200, JSON.stringify(made.body));
       const slug = made.body.slug as string;
@@ -77,7 +77,7 @@ test(
       );
       assert.equal(access.executor, false);
       assert.deepEqual(access.vault, { logins: 0, tokens: 0 });
-      // Its T3 project, made by the provisioner, has every server of this machine switched off; alpha's keeps what it had.
+      // Its Project, made by the provisioner, has every server of this machine switched off; alpha's keeps what it had.
       const inspect = async () =>
         ((await (await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/interactions`)).json()) as Json).settings;
       const projectId = await until(

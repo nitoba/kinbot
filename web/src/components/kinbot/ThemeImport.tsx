@@ -145,7 +145,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
   const zoneState = dragging ? "drag" : step.kind === "reading" ? "reading" : "empty";
 
   return (
-    <Modal onClose={onClose} title={tr("themeImportUi.title")} className="w-[min(560px,96vw)]">
+    <Modal onClose={onClose} title={tr("themeImportUi.title")} className="w-[min(560px,calc(var(--screen-w)*0.96))]">
       <input
         ref={input}
         type="file"

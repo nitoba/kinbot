@@ -116,7 +116,7 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "remote.save": "Salvar",
   "remote.on": "Ligado",
   "machines.lastSeen": "Visto {when}",
-  "machines.t3Unknown": "Versão do T3 desconhecida",
+  "machines.t3Unknown": "Versão do motor do Kinbot desconhecida",
   "machines.synced": "Sincronizado com {ok} de {count, plural, one {# computador} other {# computadores}}",
   "machines.syncedWhen": "Sincronizado {when}",
   "machines.removeAsk": "Remover {name}?",
@@ -162,7 +162,7 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "machines.ago.hours": "há {count} h",
   "machines.route.local": "O Kinbot é executado aqui",
   "machines.route.direct": "Direto: conversas ao vivo, arquivos, MCP e repasses",
-  "machines.route.linked": "Pelo vínculo do T3: ler e escrever nas conversas",
+  "machines.route.linked": "Pelo vínculo entre os computadores: ler e escrever nas conversas",
   "machines.preferred": "Computador preferido",
   "machines.preferred.help":
     "Os bots começam o trabalho de programação (repositórios, builds, testes) aqui quando ele está acessível.",

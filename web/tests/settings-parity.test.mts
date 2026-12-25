@@ -778,7 +778,10 @@ test("Machines: what each route does is said, and a computer pairs by one click,
   routes["POST /api/machines/e-code/pair"] = () => ({ environmentId: "e-code", baseUrl: "x" });
   await section("MachinesSection");
   assert.match($("[data-machine=e-paired]")!.textContent!, /Direct: live threads, files, MCP & handoffs/);
-  assert.match($("[data-machine=e-code]")!.textContent!, /Through T3's link: read and message threads/);
+  assert.match(
+    $("[data-machine=e-code]")!.textContent!,
+    /Through the link between the computers: read and message threads/,
+  );
   await click(buttonNamed("Unpair"));
   await settle();
   assert.equal(sent("DELETE", "/api/machines/e-paired/pair").length, 1);

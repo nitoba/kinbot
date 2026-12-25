@@ -1,5 +1,5 @@
 // "New bot in 2 steps" (delivery 8), driven the way a person does: the dialog mounted for real in happy-dom,
-// the gateway and T3 answered by the test. Step 1 (face and name), step 2 (role, model, access, instructions), Enter
+// the gateway and Kinbot's engine answered by the test. Step 1 (face and name), step 2 (role, model, access, instructions), Enter
 // and Esc, a failed create that keeps the form, the access level set after the bot exists, and the Full access question.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -306,7 +306,7 @@ test("step 1 is the face and the name, and the name field has the focus", async 
   assert.equal(sheet().querySelectorAll('[role="group"][aria-label="Colour"] button').length, 10);
   assert.ok(!colourButton("black"), "black is not in the palette (it turns white in dark mode)");
   assert.ok(byText(/Draw a custom face/));
-  assert.ok(byText(/Use an existing T3 project/));
+  assert.ok(byText(/Use an existing project/));
   assert.ok(byText("Cancel"));
   const moods = [...sheet().querySelectorAll("[data-mood]")].map((el) => el.getAttribute("data-mood"));
   assert.deepEqual(moods, ["work", "asks", "rests"]);
@@ -669,7 +669,7 @@ test("a bot made without its conversation isn't made twice: its level is set and
   );
   assert.equal(useApp.getState().dialog, null, "the bot is there, so the form goes");
   assert.equal(useApp.getState().selected, "casa");
-  assert.match(useApp.getState().toast!, /The Bot was created but T3 didn't start its conversation/);
+  assert.match(useApp.getState().toast!, /The Bot was created but Kinbot's engine didn't start its conversation/);
 });
 
 test("a create whose answer was lost is retried under the same key, and the gateway's one bot is the form's", async () => {
@@ -759,9 +759,9 @@ test("Draw a custom face opens the avatar editor, and what it saves is the bot's
   assert.match(created()[0].body.shape, /^object:/);
 });
 
-test("Use an existing T3 project hands over to the adopt flow", async () => {
+test("Use an existing project hands over to the adopt flow", async () => {
   await render();
-  await click(byText(/Use an existing T3 project/));
+  await click(byText(/Use an existing project/));
   assert.equal(useApp.getState().dialog, "adopt-project");
 });
 
@@ -927,15 +927,15 @@ test("the dialog opens on the everyday templates, Home picked; the technical one
   assert.match(sheet().textContent!, /Comes with 2 routines, off until you turn them on\./);
   await click(document.querySelector('[role="tab"][data-id="coders"]'));
   assert.deepEqual(cards(), ["reviewer", "server"]);
-  assert.ok(byText(/Create Code reviewer/), "the first of the tab is picked");
+  assert.ok(byText(/Create the Code reviewer bot/), "the first of the tab is picked");
   assert.equal(created().length, 0, "looking makes nothing");
 });
 
-test("Create Home makes the bot from the template at once: its name, job, instructions and face", async () => {
+test("Create makes the bot from the template at once: its name, job, instructions and face", async () => {
   await templatesOpen();
   await click(document.querySelector('[data-template="money"]'));
   await click(document.querySelector('[data-template="home"]'));
-  await clickText(/Create Home/);
+  await clickText(/Create the Home bot/);
   assert.equal(created().length, 1);
   const body = created()[0].body;
   assert.equal(body.name, "Home");

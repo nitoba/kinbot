@@ -531,7 +531,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
                 href={siteUrl(item.website)!}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="inline-flex min-w-0 items-center gap-1 hover:underline"
+                className="inline-flex max-w-full min-w-0 items-center gap-1 hover:underline max-md:-my-3 max-md:min-h-11"
               >
                 <span className="truncate">{item.website}</span>{" "}
                 <ExternalLinkIcon size={12} className="shrink-0 text-muted" />
@@ -563,7 +563,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
               shows ? (
                 <>
                   <IconButton
-                    className="size-7"
+                    className="size-7 max-md:size-11"
                     aria-label={reveal ? t("words.hidePassword") : t("words.showPassword")}
                     onClick={async () => {
                       try {
@@ -683,18 +683,21 @@ function CopyButton({ onClick }: { onClick: () => void }) {
 // ---------- forms ----------
 
 export function Field({
+  area,
   label,
   desktopLabel,
   children,
   hint,
 }: {
+  /** Its place in the form's grid (index.css, `.vault-field-*`). */
+  area?: string;
   label: string;
   desktopLabel?: string;
   children: ReactNode;
   hint?: ReactNode;
 }) {
   return (
-    <label className={`vault-field vault-field-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
+    <label className={clsx("vault-field", area && `vault-field-${area}`)}>
       <span className="mb-1.5 block text-[13px] font-medium">
         <span className={desktopLabel ? "vault-mobile-label" : undefined}>{label}</span>
         {desktopLabel && <span className="vault-desktop-label">{desktopLabel}</span>}
@@ -833,11 +836,11 @@ export function ContactFields({
     <div className="vault-contact-fields space-y-2.5">
       <div className="vault-contact-group">
         {!compact && (
-          <Field label={t("words.label")}>
+          <Field area="label" label={t("words.label")}>
             <input {...f("label")} placeholder={t("vaultUi.homeExample")} className={inputClass} />
           </Field>
         )}
-        <Field label={t("vaultUi.fullName")}>
+        <Field area="full-name" label={t("vaultUi.fullName")}>
           <input {...f("name")} autoComplete="name" placeholder={t("words.optional")} className={inputClass} />
         </Field>
         <RepeatedFields
@@ -854,7 +857,7 @@ export function ContactFields({
       <p className="vault-contact-caption">{t("vaultUi.contactNeeds")}</p>
       <div className="vault-address-title">{t("words.address")}</div>
       <div className="vault-contact-group">
-        <Field label={t("vaultUi.country")}>
+        <Field area="country" label={t("vaultUi.country")}>
           <input
             {...f("country")}
             placeholder={t("vaultUi.countryExample")}
@@ -862,7 +865,7 @@ export function ContactFields({
             className={inputClass}
           />
         </Field>
-        <Field label={t("vaultUi.street")} desktopLabel={t("words.address")}>
+        <Field area="street" label={t("vaultUi.street")} desktopLabel={t("words.address")}>
           <input
             {...f("street")}
             autoComplete="address-line1"
@@ -870,13 +873,13 @@ export function ContactFields({
             className={inputClass}
           />
         </Field>
-        <Field label={t("vaultUi.apt")} desktopLabel={t("vaultUi.line2")}>
+        <Field area="apt-or-unit" label={t("vaultUi.apt")} desktopLabel={t("vaultUi.line2")}>
           <input {...f("apt")} autoComplete="address-line2" placeholder={t("words.optional")} className={inputClass} />
         </Field>
-        <Field label={t("vaultUi.city")}>
+        <Field area="city" label={t("vaultUi.city")}>
           <input {...f("city")} placeholder={t("vaultUi.city")} autoComplete="address-level2" className={inputClass} />
         </Field>
-        <Field label={t("vaultUi.state")} desktopLabel={t("vaultUi.stateRegion")}>
+        <Field area="state" label={t("vaultUi.state")} desktopLabel={t("vaultUi.stateRegion")}>
           <input
             {...f("state")}
             placeholder={t("vaultUi.state")}
@@ -884,7 +887,7 @@ export function ContactFields({
             className={inputClass}
           />
         </Field>
-        <Field label={t("vaultUi.zip")} desktopLabel={t("vaultUi.zipPostal")}>
+        <Field area="zip-code" label={t("vaultUi.zip")} desktopLabel={t("vaultUi.zipPostal")}>
           <input {...f("zip")} placeholder={t("vaultUi.zip")} autoComplete="postal-code" className={inputClass} />
         </Field>
       </div>
@@ -1016,7 +1019,7 @@ export function EditDialog({
         <fieldset disabled={busy} className="min-w-0 space-y-2.5">
           {kind === "login" ? (
             <>
-              <Field label={t("words.name")}>
+              <Field area="name" label={t("words.name")}>
                 <input
                   value={login.title ?? ""}
                   onChange={(e) => setLogin({ ...login, title: e.target.value })}
@@ -1048,7 +1051,7 @@ export function EditDialog({
               {role && item?.type === "login" && item.mine !== true && (
                 <p className="vault-hints-helper">{t("roleVault.newSite")}</p>
               )}
-              <Field label={t("words.hints")}>
+              <Field area="hints" label={t("words.hints")}>
                 <textarea
                   value={login.hints ?? ""}
                   onChange={(e) => setLogin({ ...login, hints: e.target.value })}
@@ -1084,7 +1087,7 @@ export function EditDialog({
           ) : (
             <>
               <ContactFields value={contact} onChange={setContact} />
-              <Field label={t("words.hints")}>
+              <Field area="hints" label={t("words.hints")}>
                 <textarea
                   value={contact.hints ?? ""}
                   onChange={(e) => setContact({ ...contact, hints: e.target.value })}

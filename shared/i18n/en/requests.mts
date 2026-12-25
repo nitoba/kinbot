@@ -33,7 +33,7 @@ export const EN_REQUESTS = {
   "secret.title": "{who} asks for a password or key",
   "secret.titleMany": "{who} asks for private details",
   "secret.called": "The name the bot gave it",
-  "secret.kept": "T3 Code keeps it on the bot's computer, for the bot to use.",
+  "secret.kept": "Kinbot keeps it on the bot's computer, for the bot to use.",
   "secret.value": "Password or key",
   "secret.field": "Field {n}",
   "secret.linkHint": "The address the bot gave. Check that it is the right site.",

@@ -359,7 +359,7 @@ const PENDING_UPLOAD = /^pending-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:-
 /** The files of a message from an access key: new uploads only, each once, under names that are only names (the bots' prompt has them). */
 export function keyAttachments(files: RoomAttachment[]): RoomAttachment[] {
   if (files.some((file) => !PENDING_UPLOAD.test(file.id)))
-    throw new RoomsError("An access key sends only files it has just uploaded to T3.", 403);
+    throw new RoomsError("An access key sends only files it has just uploaded.", 403);
   if (new Set(files.map((file) => file.id)).size !== files.length)
     throw new RoomsError("The same file is in the message twice.");
   return files.map((file) => ({

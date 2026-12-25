@@ -99,7 +99,7 @@ function Remake() {
 function NewConfirm({ bot, onClose, onGo }: { bot: Bot; onClose: () => void; onGo: () => void }) {
   const heading = t("needs.homes.newAsk", { bot: bot.name });
   return (
-    <Modal label={heading} onClose={onClose} className="w-[min(440px,94vw)]">
+    <Modal label={heading} onClose={onClose} className="w-[min(440px,calc(var(--screen-w)*0.94))]">
       <div className="p-5">
         <h2 className="font-display text-[15px] leading-5 font-semibold break-words">{heading}</h2>
         <p className="mt-2 text-[13.5px] leading-6 text-muted">{t("needs.homes.newBody")}</p>

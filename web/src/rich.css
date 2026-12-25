@@ -312,6 +312,9 @@
     line-height: 22px;
     outline: none;
   }
+  .rich-field > input {
+    align-self: stretch; /* the whole field takes the tap */
+  }
   .rich-field > textarea {
     padding-block: 12px;
     resize: vertical;
@@ -382,6 +385,15 @@
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
+  }
+  @media (max-width: 639px) {
+    .rich-strip {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .rich-strip-text {
+      flex: 999 1 180px;
+    }
   }
   @media (prefers-reduced-motion: no-preference) {
     .rich-strip {
@@ -657,7 +669,14 @@
       order: -1;
     }
     .rich-row-main {
+      flex-wrap: wrap;
+      justify-content: flex-end;
       padding: 14px 16px;
+    }
+    /* As `.kf-row`: what is beside the words goes under when it leaves them no room. */
+    .rich-row-main > .rich-head-text {
+      flex: 999 1 160px;
+      flex-basis: calc-size(max-content, min(size, 190px));
     }
     .rich-option {
       min-height: 56px;
@@ -857,4 +876,9 @@
       opacity: 0.25;
     }
   }
+}
+
+/* A card's button is as wide as the card on a phone; beside words it is as wide as its own. Unlayered: the width is a utility. */
+:is(.rich-strip, .rich-row-aside) > .kin-state-btn {
+  width: auto;
 }

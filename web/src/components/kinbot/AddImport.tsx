@@ -231,7 +231,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
         </div>
       )}
       {picked && !unavailable && present.length > 0 && (
-        <div className="scroll-thin max-h-[min(360px,45vh)] overflow-y-auto rounded-xl border border-line">
+        <div className="scroll-thin max-h-[min(360px,calc(var(--screen-h)*0.45))] overflow-y-auto rounded-xl border border-line">
           {sources!.map((source) =>
             source.servers.length === 0 && !source.error ? null : (
               <section key={source.id} aria-label={source.label}>

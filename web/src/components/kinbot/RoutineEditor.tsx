@@ -446,7 +446,7 @@ export function RoutineEditor({
             type="button"
             aria-label={t("routines.close")}
             onClick={onBack}
-            className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
+            className="kf-hit -mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
           >
             <XIcon size={16} aria-hidden="true" />
           </button>

@@ -1889,13 +1889,13 @@ test(
   },
 );
 
-// (#101) T3's database and logs keep every thread's transcript, and per-bot bearers were found there (a thread
+// (#101) the engine's database and logs keep every thread's transcript, and per-bot bearers were found there (a thread
 // had read a bot's `.mcp.json`; measured on hashes, no value printed). Round 3: a `/dev/null` bound over `statev2.sqlite-wal` was
 // undone when SQLite made the file again, and `-journal` was covered only if it was there when the session started. So a bot's
 // session sees T3's `userdata` and `~/.codex` as empty folders (`attachments` and `secrets/files` with its own thread's in them: own-files.test.mts), and of Claude's
 // transcripts only its own; files the host makes, rewrites or renames in while the session runs stay out. The owner's keeps them.
 test(
-  "in a bot's session T3's data, Codex's and other sessions' transcripts read as empty, even made while it runs",
+  "in a bot's session the engine's data, Codex's and other sessions' transcripts read as empty, even made while it runs",
   needsBwrap,
   async (t) => {
     const l = layout(t);

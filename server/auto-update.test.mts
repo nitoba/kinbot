@@ -358,7 +358,7 @@ test("an update that is still running isn't settled early", async () => {
   assert.equal((await updater.status()).notice, null);
 });
 
-test("an update held back for T3 Code says so once, and waits until T3 Code changes", async () => {
+test("an update held back for Kinbot's engine says so once, and waits until T3 Code changes", async () => {
   const f = file();
   const installs: string[] = [];
   let t3 = "0.1.14";
@@ -398,7 +398,7 @@ test("T3 Code being down holds an update back and tries again next check, withou
   const verdict = run({
     phase: "deferred",
     code: "t3-down",
-    reason: "T3 Code isn't answering, so 0.2.0 waits until it does.",
+    reason: "Kinbot's engine isn't answering, so 0.2.0 waits until it does.",
     t3: null,
   });
   const updater = createAutoUpdater({

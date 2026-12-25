@@ -4,7 +4,7 @@
 .avatar-editor-sheet .bot-modal-header {
   border: 0;
 }
-.avatar-editor-sheet .bot-modal-header > [aria-label="Back"] {
+.avatar-editor-sheet .bot-modal-header > .bot-modal-back {
   display: none;
 }
 .avatar-editor-sheet .bot-modal-dismiss {
@@ -199,7 +199,7 @@
     padding: 46px 18px 0;
     min-height: 106px;
   }
-  .avatar-editor-sheet .bot-modal-header > [aria-label="Back"] {
+  .avatar-editor-sheet .bot-modal-header > .bot-modal-back {
     display: grid;
     width: 44px;
     height: 44px;
@@ -417,7 +417,7 @@
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .new-bot-sheet .new-bot-preview {
-    padding-top: clamp(16px, 8.7vh, 80px);
+    padding-top: clamp(16px, calc(var(--screen-h) * 0.087), 80px);
   }
   .new-bot-sheet .new-bot-name {
     font-size: 22px !important;

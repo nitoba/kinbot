@@ -918,7 +918,7 @@ test(
   },
 );
 
-test("a conversation isn't missing because T3 didn't answer: it is asked again at once", async () => {
+test("a conversation isn't missing because Kinbot's engine didn't answer: it is asked again at once", async () => {
   let up = false;
   const ownership = createT3Ownership({
     bots: async () => [],

@@ -22,7 +22,7 @@
     --hp-inset: color-mix(in srgb, var(--fg) 5.5%, var(--surface-raised));
     position: relative;
     display: flex;
-    width: min(440px, 38vw);
+    width: min(440px, calc(var(--screen-w) * 0.38));
     min-width: 360px;
     height: 100%;
     flex-direction: column;
@@ -126,7 +126,7 @@
   .kin-hp[data-phone] {
     width: 100%;
     min-width: 0;
-    height: min(90dvh, 780px);
+    height: min(calc(var(--screen-h) * 0.9), 780px);
     border-width: 1px 0 0;
     border-radius: 24px 24px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
@@ -322,6 +322,19 @@
     padding: 3px;
     border-radius: 12px;
     background: var(--hp-inset);
+  }
+  .kin-hp[data-phone] .kin-hp-of {
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .kin-hp[data-phone] .kin-hp-tabs {
+    display: flex;
+  }
+  .kin-hp[data-phone] .kin-hp-tab {
+    min-width: 0;
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 6px;
   }
   .kin-hp-tab {
     display: inline-flex;

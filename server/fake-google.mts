@@ -184,7 +184,10 @@ export function fakeGoogle() {
   let serial = 0;
   const stamp = () => ({ etag: `"e${++serial}"`, updated: new Date(1_800_000_000_000 + serial * 1000).toISOString() });
   const events = new Map<string, Json>();
-  const mails = new Map<string, { id: string; threadId: string; labelIds: string[]; subject: string; from: string }>();
+  const mails = new Map<
+    string,
+    { id: string; threadId: string; labelIds: string[]; subject: string; from: string; historyId?: string }
+  >();
   const put = (id: string, event: Json) => {
     const kept = Object.fromEntries(
       Object.entries(event).filter(([key, value]) => value !== undefined && UNSAID[key] !== value),
@@ -209,11 +212,12 @@ export function fakeGoogle() {
     });
     return kinds[0] !== kinds[1] || kinds[0] === "both" || kinds[0] === "none";
   };
-  const relabel = (id: string, { addLabelIds: add = [], removeLabelIds: remove = [] }: Json) => {
+  const label = (id: string, { addLabelIds: add = [], removeLabelIds: remove = [] }: Json) => {
     const mail = mails.get(id)!;
     // What goes to the trash leaves the inbox, by whichever way it is sent there.
     const out = add.includes("TRASH") ? [...remove, "INBOX"] : remove;
     mail.labelIds = [...new Set([...mail.labelIds.filter((one) => !out.includes(one)), ...add])];
+    mail.historyId = String(++serial);
     return { id, threadId: mail.threadId, labelIds: [...mail.labelIds] };
   };
   const view = (id: string) => {
@@ -222,15 +226,29 @@ export function fakeGoogle() {
       { name: "From", value: mail.from },
       { name: "Subject", value: mail.subject },
     ];
-    return { id, threadId: mail.threadId, labelIds: [...mail.labelIds], payload: { headers } };
+    const { threadId, historyId = "1" } = mail;
+    return { id, threadId, historyId, labelIds: [...mail.labelIds], payload: { headers } };
   };
   /**
-   * Whose account the apps are connected to, and what the calendar leaves out of an answer; `slow`: how many reads of an event still
+   * Whose account the apps are connected to, and what the calendar leaves out of an answer; `slow`: how many reads of an event or an e-mail still
    * say what it was before its last change; `quota`: how many calls it takes in five seconds.
    */
-  const state = { account: "me@x.test", omit: false, slow: 0, quota: Infinity };
+  const state = {
+    account: "me@x.test",
+    omit: false,
+    slow: 0 as number | ((id: string) => number),
+    quota: Infinity,
+  };
   /** Changes that don't show yet: what an event was, for as many reads as `slow` says. */
   const unseen = new Map<string, { was: Json; reads: number }>();
+  const late = (id: string, was: Json) => {
+    const times = typeof state.slow === "number" ? state.slow : state.slow(id);
+    if (times) unseen.set(id, { was: structuredClone(was), reads: times });
+  };
+  const seen = (id: string, now: Json) => {
+    const old = unseen.get(id);
+    return structuredClone(old && old.reads-- > 0 ? old.was : now);
+  };
   /** When it was asked lately: more than `quota` in five seconds is too many. */
   let asked: number[] = [];
 
@@ -248,12 +266,8 @@ export function fakeGoogle() {
     const method = { Get: "GET", Patch: "PATCH", Update: "PUT", Delete: "DELETE" }[name.slice("calendarEvents".length)];
     const old = events.get(id);
     if (!old) return fails.app(`${method} ${one}`, 404);
-    if (name.endsWith("Get")) {
-      const late = unseen.get(id);
-      if (late && late.reads-- > 0) return done(structuredClone(late.was));
-      return done(structuredClone(old));
-    }
-    if (state.slow) unseen.set(id, { was: structuredClone(old), reads: state.slow });
+    if (name.endsWith("Get")) return done(seen(id, old));
+    late(id, old);
     if (name.endsWith("Delete")) {
       if (old.status === "cancelled") return fails.app(`${method} ${one}`, 410, "Resource has been deleted");
       change(id, { status: "cancelled" });
@@ -268,6 +282,10 @@ export function fakeGoogle() {
     return done(structuredClone(whole ? put(id, { id, status, ...stamp(), ...body }) : change(id, body)));
   }
   function gmail(name: string, { path: at, body }: Json): Json {
+    const relabel = (id: string, labels: Json) => {
+      late(id, view(id));
+      return label(id, labels);
+    };
     if (name.endsWith("BatchModify")) {
       for (const id of body.ids) if (mails.has(id)) relabel(id, body);
       return done(null);
@@ -285,9 +303,11 @@ export function fakeGoogle() {
     for (const one of inside)
       if (verb === "Trash") relabel(one!.id, { addLabelIds: ["TRASH"] });
       else if (verb === "Modify") relabel(one!.id, body);
-    if (whole) return done({ id, messages: inside.map((one) => view(one!.id)) });
+    if (whole) return done({ id, messages: inside.map((one) => seen(one!.id, view(one!.id))) });
     return done(
-      verb === "Get" ? view(id) : { id, threadId: mails.get(id)!.threadId, labelIds: [...mails.get(id)!.labelIds] },
+      verb === "Get"
+        ? seen(id, view(id))
+        : { id, threadId: mails.get(id)!.threadId, labelIds: [...mails.get(id)!.labelIds] },
     );
   }
 
@@ -310,7 +330,10 @@ export function fakeGoogle() {
         ...more,
       }),
     change,
-    relabel,
+    relabel: label,
+    /** The next `times` it is read, it says what it was then. */
+    stale: (id: string, was: Json, times = 1) => void unseen.set(id, { was: structuredClone(was), reads: times }),
+    view,
     call(tool: string, given: Json): Json {
       const name = tool.split(".").at(-1)!;
       if (/^(calendar|gmail|sheets)/.test(name) && !given?.accountId) return fails.noAccount();

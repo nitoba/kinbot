@@ -35,7 +35,8 @@ export type Called =
 /** Makes the calls together; throws when their answer can't be had. `writes`: they change something. */
 export type Run = (calls: readonly AppCall[], options?: { writes?: boolean }) => Promise<Called[]>;
 
-type LabelMail = ReceiptMail & { id: string; added: string[]; removed: string[] };
+/** `old`: its version before the bot's change, when Gmail says it. */
+type LabelMail = ReceiptMail & { id: string; old?: string; added: string[]; removed: string[] };
 /** What is kept to undo a change; `mark`: a hash of whose account it was made in, when the app says. */
 export type Back = { mark?: string } & (
   | {
@@ -47,7 +48,15 @@ export type Back = { mark?: string } & (
       etag: string;
       print: string;
     }
-  | { kind: "event-gone"; account: string | null; tool: string; calendarId: string; eventId: string; status: string }
+  | {
+      kind: "event-gone";
+      account: string | null;
+      tool: string;
+      calendarId: string;
+      eventId: string;
+      old: string;
+      status: string;
+    }
   | {
       kind: "event-changed";
       account: string | null;
@@ -56,6 +65,8 @@ export type Back = { mark?: string } & (
       eventId: string;
       etag: string;
       print: string;
+      /** Its version before the bot's change: a read that still says this one is of before it. */
+      old: string;
       /** The fields that changed: what they were, and what the bot left. */
       was: Json;
       left: Json;
@@ -65,7 +76,8 @@ export type Back = { mark?: string } & (
 
 /** What was there before a change. */
 export type Before = { event: Json } | { mails: Mail[] };
-type Mail = ReceiptMail & { id: string; labels: string[] };
+/** `version`: Gmail's `historyId`, another one after each change. */
+type Mail = ReceiptMail & { id: string; version?: string; labels: string[] };
 
 /** How an undo went. `again`: pressing once more may do the rest. */
 export type UndoEnd =
@@ -90,6 +102,8 @@ export type Later = () => Promise<void>;
 
 /** Messages of one change that can be undone. */
 export const MAX_MAILS = 100;
+/** The most that is read of one app's account at once: Google refused 28 of 59 changes asked right after 59 reads. */
+export const MAX_READS = 20;
 
 // ---------- which tools ----------
 
@@ -189,6 +203,7 @@ function mailOf(value: unknown): Mail | null {
   const from = said(header("from"));
   return {
     id: value.id,
+    ...(typeof value.historyId === "string" ? { version: value.historyId } : {}),
     labels: Array.isArray(value.labelIds) ? value.labelIds.filter((one) => typeof one === "string") : [],
     subject: words(header("subject"), 120),
     from: words(/^\s*"?([^"<]+?)"?\s*</.exec(from)?.[1] ?? from.replace(/[<>]/g, ""), 80),
@@ -208,8 +223,12 @@ const mailsOf = (answers: readonly Called[]) =>
     if (!mail) throw new Error("an e-mail couldn't be read");
     return mail;
   });
-const readMails = async (tool: string, ids: readonly string[], run: Run) =>
-  ids.length ? mailsOf(await run(ids.map((id) => getMail(tool, id)))) : [];
+async function readMails(tool: string, ids: readonly string[], run: Run) {
+  const mails: (Mail | null)[] = [];
+  for (let from = 0; from < ids.length; from += MAX_READS)
+    mails.push(...mailsOf(await run(ids.slice(from, from + MAX_READS).map((id) => getMail(tool, id)))));
+  return mails;
+}
 
 // ---------- before the change ----------
 
@@ -266,7 +285,64 @@ export function readsBefore(call: SeenCall): Reads | null {
 
 /** Labels Gmail lets nobody put or take. */
 const FIXED = new Set(["SENT", "DRAFT", "CHAT"]);
+/** Those it moves by itself for what goes to the trash or to spam, or comes from there. */
+const BY_ITSELF = ["TRASH", "SPAM", "INBOX"];
 const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one) => typeof one === "string") : []);
+
+const free = (value: unknown) => list(value).filter((label) => !FIXED.has(label));
+
+/** The labels a call puts and takes. */
+function labelsAsked(call: SeenCall): { add: string[]; remove: string[] } {
+  const mail = gmailTool(call.tool) ?? "";
+  if (mail.endsWith("Untrash")) return { add: [], remove: ["TRASH"] };
+  if (mail.endsWith("Trash")) return { add: ["TRASH"], remove: [] };
+  const { body } = inputOf(call.input);
+  return { add: free(body.addLabelIds), remove: free(body.removeLabelIds) };
+}
+
+/** What a change is known to have left: when an event was last updated, or which labels an e-mail has and hasn't. */
+export type Left = { updated: number } | { labels: Record<string, boolean> };
+const eventKey = (path: Json, id: string) => `${said(path.calendarId) || "primary"}\n${id}`;
+const updatedAt = (event: Json) => Date.parse(said(event.updated));
+/** What a change that was made left, by what it changed. `was`: which e-mails were in a conversation. */
+export function leftBy(call: SeenCall, answer: unknown, was: Before | null): [string, Left][] {
+  const { path, body } = inputOf(call.input);
+  if (calendarTool(call.tool)) {
+    if (!object(answer) || typeof answer.id !== "string" || !Number.isFinite(updatedAt(answer))) return [];
+    return [[eventKey(path, answer.id), { updated: updatedAt(answer) }]];
+  }
+  if (!LABELS.has(gmailTool(call.tool) ?? "")) return [];
+  const { add, remove } = labelsAsked(call);
+  const labels = Object.fromEntries([
+    ...(add.some((label) => label === "TRASH" || label === "SPAM") ? [["INBOX", false] as const] : []),
+    ...remove.map((label) => [label, false] as const),
+    ...add.map((label) => [label, true] as const),
+  ]);
+  const ids = [path.id, ...list(body.ids), ...(was && "mails" in was ? was.mails.map(({ id }) => id) : [])];
+  return [...new Set(ids)].flatMap((id): [string, Left][] => (typeof id === "string" ? [[id, { labels }]] : []));
+}
+type Known = (thing: string) => Left | undefined;
+/** Whether an event is as it was before a change that is known. */
+export function isBehind(path: Json, event: unknown, known: Known): boolean {
+  if (!object(event)) return false;
+  const left = known(eventKey(path, said(event.id)));
+  return left !== undefined && "updated" in left && updatedAt(event) < left.updated;
+}
+/** Whether what was read before a call is of before another change that is known: undoing by it would undo that one too. */
+export function wasBehind(call: SeenCall, was: Before, known: Known): boolean {
+  const { path } = inputOf(call.input);
+  if ("event" in was) return isBehind(path, was.event, known);
+  return was.mails.some((mail) =>
+    [mail.id, said(path.id)].some((id) => {
+      const left = known(id);
+      return (
+        left !== undefined &&
+        "labels" in left &&
+        Object.entries(left.labels).some(([label, on]) => mail.labels.includes(label) !== on)
+      );
+    }),
+  );
+}
 
 /** The way back of a change that was made, and what more is known of it; null when there is none. */
 export async function wayBack(
@@ -288,7 +364,7 @@ export async function wayBack(
     const old = before && "event" in before ? before.event : null;
     const known = old !== null && old.status !== "cancelled" && !hasGuests(old) && !repeats(old);
     if (event === "Delete") {
-      if (typeof path.eventId !== "string" || !known) return null;
+      if (typeof path.eventId !== "string" || !known || typeof old.etag !== "string") return null;
       const tool = sibling(call.tool, "calendarEvents", "Get");
       const look = async () => {
         const [found] = await run([{ tool, path: { calendarId, eventId: path.eventId } }]);
@@ -308,7 +384,8 @@ export async function wayBack(
           tool: call.tool,
           calendarId,
           eventId: path.eventId,
-          status: old!.status === "tentative" ? "tentative" : "confirmed",
+          old: old.etag,
+          status: old.status === "tentative" ? "tentative" : "confirmed",
         },
         what: { kind: "event", did: "deleted", ...eventOf(gone) },
       };
@@ -318,7 +395,7 @@ export async function wayBack(
     if (MADE.has(event)) return repeats(value) || repeats(body) ? null : { back: { kind: "event-made", ...same } };
     if (!CHANGED.has(event) || !old || !known) return null;
     // Read before, or it says nothing of what was there.
-    if (old.id !== value.id || old.etag === value.etag) return null;
+    if (old.id !== value.id || typeof old.etag !== "string" || old.etag === value.etag) return null;
     // A patch changes only what it names: anything else that is different, somebody changed between the two.
     const its = (key: string) => event !== "Patch" || Object.hasOwn(body, key);
     const changed = [...new Set([...Object.keys(old), ...Object.keys(value)])].filter(
@@ -329,37 +406,45 @@ export async function wayBack(
     if (Object.values(was).includes(undefined)) return null;
     const left = Object.fromEntries(changed.map((key) => [key, plain(key, value[key])]));
     return {
-      back: { kind: "event-changed", ...same, was, left },
+      back: { kind: "event-changed", ...same, old: old.etag, was, left },
       what: { kind: "event", did: "changed", ...eventOf(value), before: eventOf(old) },
     };
   }
   if (!before || !("mails" in before)) return null;
-  const mail = gmailTool(call.tool)!;
-  const asked = [...list(body.addLabelIds), ...list(body.removeLabelIds)];
-  // Gmail moves others by itself for what goes to the trash or to spam, or comes from there: all are compared. Elsewhere only what
-  // was asked: a label somebody else moved meanwhile isn't the bot's.
-  const all = mail.endsWith("rash") || asked.some((label) => label === "TRASH" || label === "SPAM");
-  const moved = async () => {
-    const now = await readMails(
+  const { add, remove } = labelsAsked(call);
+  const shows = ({ labels }: Mail) =>
+    add.every((label) => labels.includes(label)) && !remove.some((label) => labels.includes(label));
+  // Only what was asked, and what Gmail moves with it: a label somebody else moved meanwhile isn't the bot's.
+  const moves = [...add, ...remove].some((label) => label === "TRASH" || label === "SPAM") ? BY_ITSELF : [];
+  const its = [...new Set([...add, ...remove, ...moves])];
+  const changed = before.mails.filter((one) => !shows(one));
+  if (!changed.length) return null;
+  const now = new Map<string, Mail>();
+  /** Looks at those that didn't show the change yet; whether all do now. */
+  const look = async () => {
+    const late = changed.filter(({ id }) => !now.has(id));
+    const found = await readMails(
       call.tool,
-      before.mails.map(({ id }) => id),
+      late.map(({ id }) => id),
       run,
     );
-    return before.mails.flatMap(({ labels, ...one }, index): LabelMail[] => {
-      const after = now[index]?.labels;
-      if (!after) return [];
-      const its = [...new Set(all ? [...labels, ...after] : asked)].filter((label) => !FIXED.has(label));
-      const added = its.filter((label) => after.includes(label) && !labels.includes(label));
-      const removed = its.filter((label) => labels.includes(label) && !after.includes(label));
-      return added.length || removed.length ? [{ ...one, added, removed }] : [];
-    });
+    for (const [index, { id }] of late.entries()) if (found[index] && shows(found[index])) now.set(id, found[index]);
+    return now.size === changed.length;
   };
-  let mails = await moved();
-  if (!mails.length) {
+  if (!(await look())) {
     await later();
-    mails = await moved();
+    // An undo of some of them would say nothing of the others.
+    if (!(await look())) return null;
   }
-  if (!mails.length) return null;
+  const mails = changed.map(({ labels, version, ...one }): LabelMail => {
+    const after = now.get(one.id)!.labels;
+    return {
+      ...one,
+      ...(version === undefined ? {} : { old: version }),
+      added: its.filter((label) => after.includes(label) && !labels.includes(label)),
+      removed: its.filter((label) => labels.includes(label) && !after.includes(label)),
+    };
+  });
   const sibs = sibling(call.tool, "gmailUsers", "MessagesBatchModify");
   const first = mails[0]!;
   return {
@@ -420,8 +505,15 @@ const notBack = ({ all, why }: Told): UndoEnd =>
       : { state: all === "refused" ? "failed" : "unknown" };
 
 async function undoEvent(back: EventBack, run: Run, seen: string | null, later: Later): Promise<UndoEnd> {
-  const event = await readEvent(back, run);
+  /** Read as it was before the bot's change: it looks undone, and isn't. */
+  const old = (event: Json) => back.kind !== "event-made" && event.etag === back.old;
+  let event = await readEvent(back, run);
   if (event === undefined) return { state: "failed" }; // Nothing was sent yet
+  if (event && (old(event) || isBack(back, event))) {
+    await later();
+    event = await readEvent(back, run);
+    if (event === undefined || (event && old(event))) return { state: "unknown" };
+  }
   if (event === null) return { state: "missing" };
   if (isBack(back, event)) return { state: "done" };
   if (back.kind !== "event-gone" && isOut(event)) return { state: "gone" };
@@ -455,7 +547,7 @@ async function undoEvent(back: EventBack, run: Run, seen: string | null, later: 
   let after = await readEvent(back, run);
   // It was there a moment ago, and the app took the deletion.
   const went = () =>
-    after ? isBack(back, after) : after === null && back.kind === "event-made" && told.all === "taken";
+    after ? !old(after) && isBack(back, after) : after === null && back.kind === "event-made" && told.all === "taken";
   if (!went() && maybe(told)) {
     await later();
     after = await readEvent(back, run);
@@ -465,8 +557,8 @@ async function undoEvent(back: EventBack, run: Run, seen: string | null, later: 
   return after ? notBack(told) : { state: "unknown" };
 }
 
-type Standing = "left" | "back" | "changed" | "deleted" | "missing";
-/** Where a message stands: as the bot left it, back already, changed by somebody since, in the trash, or not in this account. */
+type Standing = "left" | "back" | "old" | "changed" | "deleted" | "missing";
+/** Where a message stands: as the bot left it, back already, read as it was before the bot's change, changed by somebody since, in the trash, or not in this account. */
 function standing(mail: LabelMail, now: Mail | null): Standing {
   if (!now) return "missing";
   if (now.labels.includes("TRASH") && !mail.added.includes("TRASH")) return "deleted";
@@ -475,7 +567,8 @@ function standing(mail: LabelMail, now: Mail | null): Standing {
     ...mail.removed.map((label) => !now.labels.includes(label)),
   ];
   if (asLeft.every(Boolean)) return "left";
-  return asLeft.some(Boolean) ? "changed" : "back";
+  if (asLeft.some(Boolean)) return "changed";
+  return mail.old !== undefined && mail.old === now.version ? "old" : "back";
 }
 
 async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run, later: Later): Promise<UndoEnd> {
@@ -486,9 +579,18 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run, lat
       mails.map(({ id }) => id),
       run,
     ).catch(() => null);
-  const now = await read();
+  const where = (found: (Mail | null)[]) => mails.map((mail, index) => standing(mail, found[index]!));
+  let now = await read();
   if (!now) return { state: "failed" };
-  const first = mails.map((mail, index) => standing(mail, now[index]!));
+  let first = where(now);
+  // What looks undone already may be what was there before the bot's change.
+  if (first.includes("back") || first.includes("old")) {
+    await later();
+    now = await read();
+    if (!now) return { state: "unknown" };
+    first = where(now);
+    if (first.includes("old")) return { state: "unknown" };
+  }
   /** Those that need the same labels go together. */
   const groups = new Map<string, { ids: string[]; body: Json }>();
   for (const [index, mail] of mails.entries()) {
@@ -505,13 +607,14 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run, lat
   const told: Told = changes.length ? await change(run, changes) : { all: "taken" };
   let after = changes.length ? await read() : now;
   const stand = (found: (Mail | null)[]) =>
-    mails.map((mail, index) => (first[index] === "changed" ? "changed" : standing(mail, found[index]!)));
-  if (changes.length && maybe(told) && (!after || stand(after).includes("left"))) {
+    where(found).map((one, index) => (first[index] === "changed" ? "changed" : one));
+  if (changes.length && maybe(told) && (!after || stand(after).some((one) => one === "left" || one === "old"))) {
     await later();
     after = await read();
   }
   if (!after) return { state: "unknown" };
   const last = stand(after);
+  if (last.includes("old")) return { state: "unknown" };
   const done = last.filter((one) => one === "back").length;
   if (done === mails.length) return { state: "done" };
   if (last.every((one) => one === "missing")) return { state: "missing" };

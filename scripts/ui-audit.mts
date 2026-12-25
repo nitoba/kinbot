@@ -42,7 +42,7 @@ function lengthen(locale: string) {
       if (typeof value[key] === "string" && value[key] && !value[key].includes(words)) value[key] += ` ${words}`;
     };
     if ("mainThreadId" in value && "slug" in value && typeof value.name === "string")
-      value.name = `Assistente Financeiro da Empresa Biosistêmica ${value.name}`.slice(0, 60);
+      value.name = `Assistente Financeiro da Empresa Agropecuária ${value.name}`.slice(0, 60);
     else if (typeof value.projectId === "string" && typeof value.id === "string" && "modelSelection" in value) {
       threads.set(value.id, value.projectId);
       longer("title", "· Fechamento mensal com a conciliação do extrato");
@@ -53,7 +53,7 @@ function lengthen(locale: string) {
     if (typeof value.instanceId === "string" && Array.isArray(value.models) && !value.displayName?.includes("Conta"))
       value.displayName = `${value.displayName ?? value.driver} Conta Secundária`;
     if (typeof value.email === "string" && value.email.includes("@"))
-      value.email = "financeiro.contabilidade@empresabiosistemica.com.br";
+      value.email = "financeiro.contabilidade@empresaagropecuaria.example";
     for (const key in value) walk(value[key]);
     return value;
   };

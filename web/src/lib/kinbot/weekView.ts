@@ -124,6 +124,23 @@ export function weekOffset(now: number, zone: string, day: Pick<WeekDayHead, "ye
 export type Plan = { from: number; last: number };
 
 /** What is to come of a routine: from now; from the end of its bot's pause; and up to its own end. */
+/**
+ * How much of a past day is still kept: "none" when the day is from before every routine's record, "some" when it is for one or more of
+ * them (a routine that runs every hour keeps a week of runs). A day like that with nothing in it isn't a day with no runs.
+ */
+export function keptOf(
+  head: WeekDayHead,
+  zone: string,
+  record: { oldest: number; trimmed: Readonly<Record<string, number>> },
+  ids: readonly string[],
+): "all" | "some" | "none" {
+  if (!head.past) return "all";
+  const end = dayEnd(head, zone);
+  const gone = ids.filter((id) => (record.trimmed[id] ?? 0) >= end).length;
+  if (end <= record.oldest || (gone > 0 && gone === ids.length)) return "none";
+  return gone ? "some" : "all";
+}
+
 export function planOf(
   { task, enabled }: Pick<RoutineView, "task" | "enabled">,
   {

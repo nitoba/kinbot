@@ -20,6 +20,7 @@ import { focusKeepAwake } from "../../lib/kinbot/routineChecks";
 import { weekdayName, type RoutineView } from "../../lib/kinbot/routines";
 import {
   dayEnd,
+  keptOf,
   daySum,
   monthSpan,
   weekCards,
@@ -31,6 +32,7 @@ import {
 import { CardButton, TriggerCard } from "./RoutineTrigger";
 import { Card, Face, Legend, RunPanel, useWeekRows, usePlans, WeekLoading } from "./WeekView";
 
+type Kept = ReturnType<typeof keptOf>;
 /** How many faces a day shows, and how many runs a phone's day before "Show more". */
 const FACES = 4;
 const RUNS = 3;
@@ -127,11 +129,9 @@ export function MonthView({
     narrow && span.month.getUTCFullYear() === new Date(now).getUTCFullYear()
       ? upper(name)
       : upper(words(span.month, { month: "long", year: "numeric" }));
-  /** Whether nothing kept says what happened that day. */
-  const unknown = (index: number) => {
-    const head = span.days[index]!;
-    return !!month && head.past && dayEnd(head, zone) <= month.oldest;
-  };
+  const shownIds = views.filter((view) => !bot || view.bot.slug === bot).map((view) => view.id);
+  /** Whether what is kept says all that happened that day. */
+  const record = (index: number) => (month ? keptOf(span.days[index]!, zone, month, shownIds) : "all");
   const sub = month
     ? [
         ...(counts.ran || !counts.ahead ? [t("routines.weekView.ran", { count: counts.ran })] : []),
@@ -238,7 +238,7 @@ export function MonthView({
       key={`${offset}:${day}`}
       head={span.days[day]!}
       cards={byDay[day]!}
-      unknown={unknown(day)}
+      record={record(day)}
       trimmed={views.filter(
         (view) => (month.trimmed[view.id] ?? 0) >= dayEnd(span.days[day]!, zone) && (!bot || view.bot.slug === bot),
       )}
@@ -304,7 +304,7 @@ export function MonthView({
               byDay={byDay}
               day={day}
               narrow={narrow}
-              unknown={unknown}
+              record={record}
               onDay={(index) => {
                 setChosen(index);
                 setPicked(null);
@@ -326,14 +326,14 @@ function Grid({
   byDay,
   day,
   narrow,
-  unknown,
+  record,
   onDay,
 }: {
   span: ReturnType<typeof monthSpan>;
   byDay: readonly WeekCard[][];
   day: number | null;
   narrow: boolean;
-  unknown: (index: number) => boolean;
+  record: (index: number) => Kept;
   onDay: (index: number) => void;
 }) {
   const rows = Math.ceil((span.lead + span.days.length) / 7);
@@ -357,7 +357,8 @@ function Grid({
           );
         const cards = byDay[index]!;
         const sum = daySum(cards);
-        const none = !cards.length && unknown(index);
+        const gap = record(index);
+        const none = !cards.length && gap !== "all";
         const said = none
           ? t("month.noRecord")
           : !cards.length
@@ -380,7 +381,10 @@ function Grid({
             aria-current={head.today ? "date" : undefined}
             aria-label={t("month.day", {
               day: words(dateOf(head), { weekday: "long", day: "numeric", month: "long" }),
-              sum: said || t("month.dayEmpty"),
+              sum: [
+                said || t("month.dayEmpty"),
+                ...(cards.length && gap === "some" ? [t("month.someNoRecord")] : []),
+              ].join(". "),
             })}
             data-failed={sum.failed ? "" : undefined}
             data-none={none ? "" : undefined}
@@ -392,7 +396,7 @@ function Grid({
                 {cards.slice(0, FACES).map((card) => (
                   <span key={card.key} data-state={card.state} className="wk-dot" />
                 ))}
-                {none && <span className="mo-dash" />}
+                {(none || gap === "some") && <span className="mo-dash" />}
               </span>
             ) : (
               <>
@@ -407,7 +411,10 @@ function Grid({
                   ))}
                   {cards.length > FACES && <small>{t("month.more", { count: cards.length - FACES })}</small>}
                 </span>
-                <span className="mo-said">{said}</span>
+                <span className="mo-said">
+                  {said}
+                  {cards.length > 0 && gap === "some" && ` · ${t("month.noRecord")}`}
+                </span>
               </>
             )}
           </button>
@@ -421,7 +428,7 @@ function Grid({
 function DayRuns({
   head,
   cards,
-  unknown,
+  record,
   trimmed,
   since,
   zone,
@@ -432,7 +439,7 @@ function DayRuns({
 }: {
   head: WeekDayHead;
   cards: readonly WeekCard[];
-  unknown: boolean;
+  record: Kept;
   /** The routines whose runs of this day are no longer kept. */
   trimmed: readonly RoutineView[];
   since: (id: string) => number;
@@ -460,7 +467,7 @@ function DayRuns({
       ))}
       {!cards.length && (
         <p className="py-4 text-center text-[13.5px] text-muted">
-          {t(unknown ? "month.dayNoRecord" : "month.dayEmpty")}
+          {t(record === "all" ? "month.dayEmpty" : "month.dayNoRecord")}
         </p>
       )}
       {shown.length < cards.length && (
@@ -468,7 +475,7 @@ function DayRuns({
           {t("month.showMore", { count: cards.length - shown.length })}
         </button>
       )}
-      {!unknown &&
+      {record === "some" &&
         trimmed.map((view) => (
           <p key={view.id} className="text-[12.5px] leading-[18px] text-muted">
             {t("month.beforeOne", {

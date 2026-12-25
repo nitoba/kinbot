@@ -16,6 +16,7 @@ export const EN_ROUTINE_MONTH = {
   "month.more": "+{count}",
   "month.day": "{day}: {sum}",
   "month.dayEmpty": "Nothing on this day.",
+  "month.someNoRecord": "Some routines have no record of this day",
   "month.dayNoRecord": "There is no record of this day.",
   "month.today": "Today, {day}",
   "month.sumOk": "{count, plural, one {# worked} other {# worked}}",

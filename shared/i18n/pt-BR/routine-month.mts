@@ -17,6 +17,7 @@ export const PT_ROUTINE_MONTH: Record<keyof typeof EN_ROUTINE_MONTH, string> = {
   "month.more": "+{count}",
   "month.day": "{day}: {sum}",
   "month.dayEmpty": "Nada neste dia.",
+  "month.someNoRecord": "Algumas rotinas não têm registro deste dia",
   "month.dayNoRecord": "Não há registro deste dia.",
   "month.today": "Hoje, {day}",
   "month.sumOk": "{count, plural, one {# funcionou} other {# funcionaram}}",

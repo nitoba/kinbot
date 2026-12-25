@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { RoutineView } from "../src/lib/kinbot/routines.ts";
 import {
   dayEnd,
+  keptOf,
   daySum,
   monthSpan,
   parseWeek,
@@ -126,4 +127,17 @@ test("what the gateway says it no longer keeps", () => {
     oldest: Date.parse("2026-11-03T00:00:00Z"),
     trimmed: { a: Date.parse("2026-12-01T00:00:00Z") },
   });
+});
+
+test("a day from before one routine's record isn't a day with nothing", () => {
+  const { days } = monthSpan(NOW, ZONE, 0);
+  const at = (day: number) => dayEnd(days[day - 1]!, ZONE);
+  const month = { oldest: at(1), trimmed: { hourly: at(5) } };
+  const kept = (day: number, ids: string[]) => keptOf(days[day - 1]!, ZONE, month, ids);
+  assert.equal(kept(1, ["hourly", "daily"]), "none", "before every record");
+  assert.equal(kept(4, ["hourly", "daily"]), "some");
+  assert.equal(kept(4, ["hourly"]), "none", "with that routine alone in view");
+  assert.equal(kept(4, ["daily"]), "all");
+  assert.equal(kept(6, ["hourly", "daily"]), "all");
+  assert.equal(kept(20, ["hourly", "daily"]), "all", "still to come");
 });

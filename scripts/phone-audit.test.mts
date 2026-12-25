@@ -151,7 +151,7 @@ async function fit(pages: string[]) {
   }
 }
 const EVERY =
-  "home needs chats work routines week map dashboard health bot memory rooms settings:people settings:roles settings:team-usage settings:log settings:general settings:notifications settings:voice settings:permissions settings:models settings:connectors settings:machines settings:channels".split(
+  "home needs chats work routines week map dashboard health bot memory rooms settings:people settings:roles settings:team-usage settings:log settings:general settings:notifications settings:voice settings:permissions settings:models settings:usage settings:connectors settings:machines settings:channels".split(
     " ",
   );
 const MAIN = [

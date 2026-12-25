@@ -539,6 +539,7 @@
         .wn-body:not([data-more]),
         .people-invite,
         .dash-scroll,
+        .rsv-room,
         .chat-view:has(.kin-room-head) .chat-scroller,
         .mobile-home > .bot-list,
         [data-bot-modal] :is(.dialog-body, .scroll-thin, .overflow-y-auto):not(.kin-modal, textarea, pre)

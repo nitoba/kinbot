@@ -356,6 +356,6 @@
     padding: 0 10px;
   }
   .kin-money input {
-    width: 64px;
+    width: 88px; /* "Sem limite", whole */
   }
 }

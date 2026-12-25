@@ -309,7 +309,7 @@ export function PauseSection({ bot }: { bot: Bot }) {
             </Tile>
           }
           title={paused && line ? line.text : t("pause.menu", { name: bot.name })}
-          detail={t("pause.sectionSub")}
+          detail={t("pause.sub")}
           end={
             paused ? (
               <Pill variant="soft" loading={busy === "back"} onClick={() => run("back", () => resumeBot(bot.slug))}>

@@ -112,7 +112,6 @@ export const PT_PAUSE: Record<keyof typeof EN_PAUSE, string> = {
   "pause.othersUntil": "Volta {when}. Sua mensagem fica guardada até lá.",
   "pause.othersOpen": "Sua mensagem fica guardada até ele voltar.",
   "pause.roomKept": "A mensagem fica guardada para ele.",
-  "pause.sectionSub": "Rotinas, salas e mensagens esperam até ele voltar.",
   "pause.pauseVerb": "Pausar",
   "pause.routineHeld": "Em pausa com {name}",
   "pause.error": "Não deu. Tente de novo.",

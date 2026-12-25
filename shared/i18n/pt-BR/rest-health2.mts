@@ -134,7 +134,7 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.moreRowsHow": "O que você aceita dá lugar aos próximos.",
   "repos.linksTitle": "{name}: links que levam para fora da pasta",
   "repos.links":
-    "{count, plural, one {Um link nesta pasta leva} other {# links nesta pasta levam}} a outro lugar, que não é olhado. Usar o git por {count, plural, one {ele} other {eles}} é usá-lo lá.",
+    "{count, plural, one {Um link nesta pasta leva} other {# links nesta pasta levam}} a outro lugar, que não é olhado. Usar o git por {count, plural, one {ele} other {eles}} é usá-lo lá, e um dentro do .git faz o git gravar lá.",
   "repos.remote": "um remoto em {to}, fora da pasta do bot: um push para lá executa os hooks daquele lugar",
   "repos.hooks":
     "{count, plural, one {Um hook que o git inicia} other {# hooks que o git inicia}} sozinho: {names}. O que {count, plural, one {ele faz não aparece aqui: leia-o} other {eles fazem não aparece aqui: leia-os}} nesta pasta.",
@@ -144,6 +144,9 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.blindTitle": "{name}: repositórios que não dá para olhar",
   "repos.blind":
     "{count, plural, one {Um repositório deste bot tem} other {# repositórios deste bot têm}} arquivos que não podem ser lidos ou são grandes demais, então ninguém sabe dizer o que o git faria ali.",
+  "repos.unasked": "o git não respondeu sobre este repositório, então pode faltar algo dele aqui",
+  "repos.halfway":
+    "uma operação que o git deixou pela metade (um rebase, por exemplo): continuá-la executa os comandos guardados aqui, que não aparecem",
   "repos.unread": "não pode ser lido, então ninguém sabe dizer o que ele executa",
   "repos.how":
     "Se você não reconhece, não use o git nessa pasta. Pergunte a {name} o que é, ou apague o arquivo ou essa linha.",

@@ -125,7 +125,7 @@ export const EN_REST_HEALTH2 = {
   "repos.moreRowsHow": "What you accept makes room for the next ones.",
   "repos.linksTitle": "{name}: links that lead out of the folder",
   "repos.links":
-    "{count, plural, one {A link in this folder leads} other {# links in this folder lead}} to another place, which isn't looked at. Using git through {count, plural, one {it} other {them}} is using it there.",
+    "{count, plural, one {A link in this folder leads} other {# links in this folder lead}} to another place, which isn't looked at. Using git through {count, plural, one {it} other {them}} is using it there, and one inside .git makes git write there.",
   "repos.remote": "a remote at {to}, outside the bot's folder: a push there runs that place's own hooks",
   "repos.hooks":
     "{count, plural, one {A hook} other {# hooks}} git starts by itself: {names}. What {count, plural, one {it does isn't} other {they do isn't}} shown here: read {count, plural, one {it} other {them}} in this folder.",
@@ -134,6 +134,9 @@ export const EN_REST_HEALTH2 = {
   "repos.blindTitle": "{name}: repositories that can't be looked at",
   "repos.blind":
     "{count, plural, one {A repository of this bot's has} other {# repositories of this bot's have}} files that can't be read or are too big, so nobody can say what git would do there.",
+  "repos.unasked": "git gave no answer about this repository, so something in it may be missing here",
+  "repos.halfway":
+    "an operation git was left in the middle of (a rebase, for example): going on with it runs the commands saved here, which aren't shown",
   "repos.unread": "can't be read, so nobody can say what it runs",
   "repos.how":
     "If you don't recognize it, don't use git in that folder. Ask {name} what it is, or delete the file or that line.",

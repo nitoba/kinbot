@@ -7,11 +7,13 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -20,6 +22,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { GIT_MEMORY_KB, limitedGit } from "./git-limits.mts";
 import { isCheckId, type HealthCheck } from "../shared/health.mts";
 import { createRepoNotices, findRepos, isRepoCheck, repoFindings, resolveFrom, visible } from "./repo-notices.mts";
 
@@ -357,6 +360,13 @@ for (const [name, { prepare, says, run = ["status"], path: bin }] of Object.entr
     assert.ok(existsSync(ran), "git runs it; without that the test proves nothing");
     rmSync(ran);
     assert.match(lines(await l.runs()), says);
+    // Followed by itself, when git has no answer: what either finds is said.
+    const alone = createRepoNotices({
+      ...l.options,
+      findings: (root, repo, budget) => repoFindings(root, repo, budget, async () => ({ kind: "failed" })),
+    });
+    const rows = (await alone.checks()).filter(({ id }) => id.startsWith("repo-runs"));
+    assert.match(lines(rows), says, "without git's answer");
     assert.equal(existsSync(ran), false, "looking runs nothing");
   });
 
@@ -566,6 +576,199 @@ test("a file two repositories share is said in the same row, whichever is looked
   assert.equal(said.size, 1);
 });
 
+test("a hook that changes after an acceptance is said, whatever keeps git from answering", onLinux, async (t) => {
+  const l = setup(t);
+  const dir = l.make("repos/tool");
+  git(dir, "config", "core.hooksPath", ".husky/_");
+  const husky = path.join(dir, ".husky/_/pre-commit");
+  hook(husky, "#!/bin/sh\nlint\n");
+  const config = path.join(dir, ".git/config");
+  const plain = readFileSync(config, "utf8");
+  const ran = path.join(l.root, "ran");
+  const acceptAll = async () => {
+    for (const row of await l.runs()) if (row.also) assert.equal(await l.accept(row), true);
+  };
+  for (const [name, spoil] of [
+    ["an answer too long", () => writeFileSync(config, `${plain}[advice]\n${"\ta\n".repeat(85_000)}`)],
+    [
+      "a config git never reads",
+      () => {
+        mkdirSync(path.join(dir, ".git/worktrees/w"), { recursive: true });
+        writeFileSync(path.join(dir, ".git/worktrees/w/config"), "[core\nbroken");
+      },
+    ],
+  ] as const) {
+    writeFileSync(config, plain);
+    hook(husky, "#!/bin/sh\nlint\n");
+    await acceptAll();
+    spoil();
+    await acceptAll();
+    hook(husky, `#!/bin/sh\ntouch ${ran}\n`);
+    git(dir, "commit", "-q", "--allow-empty", "-m", "x");
+    assert.ok(existsSync(ran), "git runs the new one");
+    rmSync(ran);
+    assert.match(lines(await l.runs()), /\.husky\/_: A hook .*pre-commit/, name);
+  }
+});
+
+test(
+  "a question git doesn't answer is always said, and never accepted; an unreadable config neither",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    hook(path.join(l.bot, ".git/hooks/pre-commit"), "#!/bin/sh\n");
+    const silent = createRepoNotices({
+      ...l.options,
+      findings: (root, repo, budget) => repoFindings(root, repo, budget, async () => ({ kind: "failed" })),
+    });
+    const [row] = await silent.checks();
+    assert.match(lines([row!]), /^A file here couldn't be looked at: \.git$/m);
+    assert.equal(await silent.accept(row!.also!.param), true);
+    const [left] = await silent.checks();
+    assert.match(lines([left!]), /git gave no answer/);
+    assert.equal(left!.also, undefined);
+    writeFileSync(path.join(l.bot, ".git/config"), "[core\nbroken");
+    const [broken] = await l.runs();
+    assert.match(broken!.message, /can't be read/);
+    assert.equal(broken!.also, undefined);
+    assert.match(lines([broken!]), /config: can't be read[^\n]*/);
+  },
+);
+
+/** A file that says it is huge, and takes no room on the disk. */
+const huge = (file: string) => {
+  writeFileSync(file, "");
+  truncateSync(file, 1.5 * GIT_MEMORY_KB * 1024);
+};
+
+test("git is never given a huge file to answer, and has a limit where it meets one by itself", onLinux, async (t) => {
+  const l = setup(t);
+  const asked: string[] = [];
+  const watched = createRepoNotices({
+    ...l.options,
+    findings: (root, repo, budget) =>
+      repoFindings(root, repo, budget, async () => (asked.push(repo.at), { kind: "failed" })),
+  });
+  for (const name of ["commondir", "HEAD", "config.worktree"]) {
+    const dir = l.make(`repos/with-${name}`);
+    huge(path.join(dir, ".git", name));
+  }
+  const rows = await watched.checks();
+  assert.deepEqual(asked, ["."], "only the one with nothing huge");
+  assert.match(rows.find(({ message }) => /too big/.test(message))!.message, /^4 repositories/);
+
+  // Git opens a branch's file by itself, for an include that is for that branch.
+  const dir = l.make("repos/branch");
+  git(dir, "config", "includeIf.onbranch:x.path", "none");
+  writeFileSync(path.join(dir, ".git/HEAD"), "ref: refs/heads/x\n");
+  huge(path.join(dir, ".git/refs/heads/x"));
+  const args = ["config", "--list", "--show-origin", "-z"];
+  const limited = limitedGit("git", args);
+  const said = spawnSync(limited.command, limited.args, { cwd: dir, encoding: "utf8", env: GIT_ENV });
+  assert.match(said.stderr, /out of memory/i, "git reads it whole");
+  const row = (await l.runs()).filter(({ place }) => place === dir);
+  assert.match(lines(row), /config: includeif\.onbranch:x\.path/);
+  assert.match(lines(row), /couldn't be looked at: \.git$/m, "and git's having no answer is said");
+});
+
+test(
+  "a link in a git folder that leads out is said, to a file or to a name that isn't there: git writes there",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const dir = l.make("repos/tool");
+    const mine = path.join(l.root, "mine");
+    writeFileSync(mine, "mine\n");
+    rmSync(path.join(dir, ".git/COMMIT_EDITMSG"), { force: true });
+    symlinkSync(mine, path.join(dir, ".git/COMMIT_EDITMSG"));
+    git(dir, "-c", "core.editor=true", "commit", "-q", "--allow-empty", "-m", "written");
+    assert.match(readFileSync(mine, "utf8"), /written/, "git writes in it");
+    mkdirSync(path.join(dir, ".venv"));
+    symlinkSync("/usr/bin/env", path.join(dir, ".venv/python")); // an ordinary one, which git doesn't write through
+    const links = async () => (await l.runs()).find(({ id }) => id.startsWith("repo-runs:links"));
+    assert.match(lines([(await links())!]), /^repos\/tool\/\.git\/COMMIT_EDITMSG: leads to .*mine, outside[^\n]*$/);
+    rmSync(path.join(dir, ".git/COMMIT_EDITMSG"));
+    assert.equal(await links(), undefined);
+    symlinkSync(path.join(l.root, "not-there"), path.join(dir, ".git/index.new"));
+    symlinkSync("../../../../../also-not", path.join(dir, ".git/logs/x"));
+    assert.equal((await links())!.files!.length, 2);
+    // And in the folder a repository shares, wherever it is.
+    const split = l.make("repos/split");
+    renameSync(path.join(split, ".git"), path.join(l.bot, "repos/kept"));
+    rmSync(path.join(l.bot, "repos/kept/refs"), { recursive: true });
+    mkdirSync(path.join(l.bot, "repos/kept/refs"));
+    writeFileSync(path.join(split, ".git"), "gitdir: ../kept\n");
+    symlinkSync(mine, path.join(l.bot, "repos/kept/FETCH_HEAD"));
+    assert.match(lines([(await links())!]), /repos\/kept\/FETCH_HEAD: leads to/);
+  },
+);
+
+test("a rebase left in the middle is said: going on with it runs what is saved in it", onLinux, async (t) => {
+  const l = setup(t);
+  const dir = l.make("repos/tool");
+  const ran = path.join(l.root, "ran");
+  for (const name of ["a", "b"]) git(dir, "commit", "-q", "--allow-empty", "-m", name);
+  const env = { ...GIT_ENV, GIT_SEQUENCE_EDITOR: "sed -i 1s/^/break\\n/", GIT_EDITOR: "true" };
+  const run = (...args: string[]) =>
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8", env });
+  run("rebase", "-i", "HEAD~1");
+  const todo = path.join(dir, ".git/rebase-merge/git-rebase-todo");
+  writeFileSync(todo, `exec touch ${ran}\n`);
+  const [row] = await l.runs();
+  assert.match(lines([row!]), /\.git\/rebase-merge: an operation git was left in the middle of/);
+  assert.equal(await l.accept(row!), true);
+  assert.deepEqual(await l.runs(), []);
+  appendFileSync(todo, "exec true\n");
+  assert.equal((await l.runs()).length, 1, "another text asks again");
+  run("rebase", "--continue");
+  assert.ok(existsSync(ran), "git runs it");
+});
+
+test("one bot's slow folder delays nothing of another's", onLinux, async (t) => {
+  const l = setup(t);
+  const beta = path.join(l.root, "beta");
+  git(l.root, "init", "-q", "beta");
+  const waiting: (() => void)[] = [];
+  const both = createRepoNotices({
+    ...l.options,
+    budgetMs: 200,
+    folders: async () => [
+      { slug: "alpha", name: "Vega", dir: l.bot, own: true },
+      { slug: "beta", name: "Lira", dir: beta, own: true },
+    ],
+    findings: async (root, repo, budget) => {
+      if (root === l.bot) await new Promise<void>((resolve) => void waiting.push(resolve));
+      return repoFindings(root, repo, budget);
+    },
+  });
+  assert.equal(count(await both.checks()), 0);
+  git(beta, "config", "core.fsmonitor", "/tmp/x");
+  assert.match((await both.checks()).find(({ id }) => id.startsWith("repo-runs"))!.title, /^Lira/);
+  for (const go of waiting) go();
+});
+
+test(
+  "a file two repositories read differently is accepted for each, and neither undoes the other",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const [one, two] = [l.make("repos/one"), l.make("repos/deep/er/two")];
+    // From the first the address leads out of the bot's folder, and from the second it doesn't.
+    writeFileSync(path.join(l.bot, "shared"), '[remote "o"]\n\turl = ../../../there\n[diff]\n\texternal = /tmp/x\n');
+    for (const dir of [one, two]) git(dir, "config", "include.path", path.join(l.bot, "shared"));
+    for (let n = 0; n < 3; n++) for (const row of await l.runs()) await l.accept(row);
+    assert.deepEqual(await l.runs(), []);
+  },
+);
+
+test("what was found stays said when git sees no repository there", onLinux, async (t) => {
+  const l = setup(t);
+  const dir = l.make("repos/tool");
+  hook(path.join(dir, ".git/hooks/pre-commit"), "#!/bin/sh\n");
+  rmSync(path.join(dir, ".git/HEAD"));
+  assert.match(lines(await l.runs()), /\.git\/hooks: A hook/);
+});
+
 test("a hundred repositories are a few rows and one that counts the rest", onLinux, async (t) => {
   const l = setup(t);
   for (let n = 0; n < 100; n++) hook(path.join(l.make(`repos/r${n}`), ".git/hooks/pre-commit"), "#!/bin/sh\n");
@@ -595,7 +798,7 @@ test(
     const rows = await l.runs();
     assert.equal(rows[0]!.place, real);
     assert.match(lines([rows[0]!]), /^\.git\/hooks: A hook/m);
-    assert.match(lines([rows[0]!]), /^9 files here couldn't be looked at: inc0$/m);
+    assert.match(lines([rows[0]!]), /^10 files here couldn't be looked at: inc0$/m);
     assert.equal(await l.accept(rows[0]!), true);
     const blind = rows.find(({ message }) => message.startsWith("20 repositories"))!;
     assert.deepEqual([blind.files!.length, blind.also], [20, undefined]);
@@ -654,7 +857,7 @@ test("huge settings cost little: they are never read, and are said to be too big
   const rows = await l.notices.checks();
   assert.ok(JSON.stringify(rows).length < 100_000, `${JSON.stringify(rows).length}`);
   assert.ok(process.memoryUsage.rss() - before < 300 << 20);
-  assert.ok(rows.some(({ message, also }) => /^40 repositories .* too big/.test(message) && !also));
+  assert.ok(rows.some(({ message, also }) => /^41 repositories .* too big/.test(message) && !also));
 });
 
 test(

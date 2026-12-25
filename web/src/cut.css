@@ -75,6 +75,8 @@
     font-size: 14.5px;
   }
   .kin-cut-actions > .kin-cut-look {
+    min-width: 0;
+    white-space: normal;
     flex-basis: 100%;
   }
 }

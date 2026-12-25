@@ -1,6 +1,7 @@
 // The top of the conversation on a wide screen (frame 01 · Conversation): "Atlas › Production server ▾" with the
 // title opening the chat switcher, then the chips (the subagents running now; the model is in the composer), Open
 // computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
+import { useCut } from "../../lib/kinbot/cutAnswer";
 import { ReserveChip, useReserveModel } from "./ReserveCard"; // (#423)
 import { clsx } from "clsx";
 import {
@@ -237,7 +238,9 @@ export function PhoneHeader({
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
   const reserve = useReserveModel(threadId);
-  const line = statusText || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine"));
+  const cut = useCut(threadId);
+  const line =
+    statusText || (cut && t("cut.phoneLine")) || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine"));
   const startChat = async () => {
     if (creating) return;
     setCreating(true);

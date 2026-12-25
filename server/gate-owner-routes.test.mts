@@ -49,6 +49,8 @@ const SAMPLES = [
   "/api/own-memory/alpha/start",
   "/api/plan-usage",
   "/api/reserve",
+  "/api/cut-answers/t1",
+  "/api/cut-answers/t1/go-on",
   "/api/reserve/threads/t1/back",
   "/api/reserve/routines/r1/ready",
   "/api/profiles/work/restart",

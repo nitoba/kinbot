@@ -6,6 +6,7 @@
 // A call that was cut has no known result: it may have happened. An answer with one never goes on by itself.
 import { A_GAP, A_HELPER, A_TOOL, CONTINUE_PREFIX, NOTE_PREFIX, originRun } from "../shared/reserve.mts";
 import { scheduledIn } from "../shared/scheduled-message.mts";
+import type { CutSaid, CutWhy } from "../shared/cut-answer.mts";
 
 type Item = {
   id?: string;
@@ -235,6 +236,23 @@ export function stoppedWork(
   return work;
 }
 
+/** The calls to apps an answer itself left open: `raw` is what it asked, `input` the same in a line. */
+export const openCalls = (projection: StoppedProjection | null, runId: string) =>
+  itemsOf(projection, runId).flatMap((item) =>
+    CALLS.has(item.type ?? "") && !known(item)
+      ? [{ tool: nameOf(item.toolName, A_TOOL), input: short(item.input, MAX_INPUT), raw: item.input }]
+      : [],
+  );
+
+/** (section 54) Why an answer that a person sends on was cut, and what they found out about the one call that was left open. */
+export type CutNote = { why: CutWhy; said?: Exclude<CutSaid, null>; tool?: string; input?: string };
+const CUT_SAYS: Record<CutWhy, string> = {
+  you: "The person stopped your last answer and now wants the rest of it.",
+  restart: "Kinbot restarted in the middle of your last answer.",
+  connection: "The connection failed in the middle of your last answer.",
+  "too-long": "Your last answer reached the longest size a message of yours may have.",
+};
+
 const line = (call: StoppedWork["calls"][number]) =>
   `- ${JSON.stringify({ tool: call.tool, input: call.input, result: call.ok ? "done" : "failed", output: call.output ?? NOT_THERE })}`;
 /** The same call in a few words: an old one is still named, so it isn't made again. */
@@ -242,13 +260,20 @@ const brief = (call: StoppedWork["calls"][number]) =>
   `- ${JSON.stringify({ tool: call.tool, input: short(call.input, MAX_BRIEF), result: call.ok ? "done" : "failed" })}`;
 
 /** The message that makes the model in charge go on from there. */
-export function continueText(work: StoppedWork, confirmed: boolean): string {
+export function continueText(all: StoppedWork, confirmed: boolean, cut?: CutNote): string {
+  const { said, tool, input } = cut ?? {};
+  const work = said ? { ...all, unsure: all.unsure.filter((name) => name !== tool) } : all;
   const lines = [
     work.begun
-      ? "[Kinbot] The AI plan ran out in the middle of your last answer. Go on from where it stopped, in the same language: keep what was already said and done, and only do what is missing. Don't mention this note."
+      ? `[Kinbot] ${cut ? CUT_SAYS[cut.why] : "The AI plan ran out in the middle of your last answer."} Go on from where it stopped, in the same language: keep what was already said and done, and only do what is missing. Don't mention this note.`
       : "[Kinbot] The AI plan ran out before you could answer the last message above. Answer it now. Don't mention this note.",
     ...calls(work, confirmed),
   ];
+  if (said)
+    lines.push(
+      "",
+      `The person looked, and this call ${said === "went" ? "went through. Never make it again" : "did not go through. Make it now, once, and then go on"}: ${JSON.stringify({ tool, input })}`,
+    );
   if (work.begun)
     lines.push(
       "",

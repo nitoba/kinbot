@@ -260,7 +260,12 @@ test("compact controls still send the draft and stop all thread work", async () 
   await click(stop);
   assert.equal(typeof sends[1].command.commandId, "string");
   const { commandId: _id, ...stopCommand } = sends[1].command;
-  assert.deepEqual(stopCommand, { type: "thread.stop", threadId: "child", stopDelegatedTasks: true });
+  assert.deepEqual(stopCommand, {
+    type: "thread.stop",
+    threadId: "child",
+    stopDelegatedTasks: true,
+    reason: "Stopped by you in Kinbot",
+  });
   await runtime.act(async () => sends[1].resolve({ sequence: 2 }));
 });
 
@@ -611,7 +616,12 @@ test("full Chat keeps ordinary input and Stop while waiting, after acknowledgeme
   await click(host.querySelector('[title="Stop"]'));
   assert.equal(typeof sends[1].command.commandId, "string");
   const { commandId: _id, ...stopCommand } = sends[1].command;
-  assert.deepEqual(stopCommand, { type: "thread.stop", threadId: "child", stopDelegatedTasks: true });
+  assert.deepEqual(stopCommand, {
+    type: "thread.stop",
+    threadId: "child",
+    stopDelegatedTasks: true,
+    reason: "Stopped by you in Kinbot",
+  });
   await runtime.act(async () => sends[1].resolve({ sequence: 2 }));
   await runtime.act(async () =>
     runtime.useApp.setState({ threadData: { child: { ...data, requests: {}, runs: { [run.id]: run } } } }),

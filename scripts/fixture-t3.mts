@@ -2131,8 +2131,27 @@ export async function startFakeT3(
               ); // "long job" keeps a channel run open long enough for a Bot to hand it to a discussion; "busy" keeps every mentioned Bot at work for 45 s (the composer's one-row-each activity strip)
             }
           } else {
-            for (const run of threadRuns)
-              if (run.status === "running") Object.assign(run, { status: "interrupted", completedAt: now });
+            for (const run of threadRuns) {
+              if (run.status !== "running") continue;
+              Object.assign(run, { status: "interrupted", completedAt: now });
+              // As T3 leaves it: what was open is cut, and an item says who stopped it and why.
+              const mine = items.get(thread.id)!;
+              for (const item of mine)
+                if (item.runId === run.id && item.status === "running")
+                  Object.assign(item, { status: "interrupted", completedAt: now, updatedAt: now });
+              mine.push({
+                id: `${run.id}:stopped`,
+                threadId: thread.id,
+                runId: run.id,
+                ordinal: Math.max(0, ...mine.map((item) => item.ordinal ?? 0)) + 1,
+                type: "run_interrupt_result",
+                status: "interrupted",
+                message: payload.reason ?? "Stopped by user",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              });
+            }
             Object.assign(thread, {
               status: "idle",
               activityRunStatus: null,

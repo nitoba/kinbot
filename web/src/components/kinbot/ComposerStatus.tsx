@@ -2,6 +2,7 @@
 // is working · 1 message waiting in line"), for how long, and Stop with its key, Esc. It is a tab that rises beside the bot
 // from behind the composer, and a line inside it, with the bot's face, while a question stands there (`inline`). It comes and
 // goes with the work; Esc stops the run from the composer, unless a menu took the key.
+import { stopThreadCommand } from "../RunControls";
 import { clsx } from "clsx";
 import { SquareIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
@@ -77,7 +78,7 @@ export function ComposerStatus({
       .map((run) => `${run.id}:${run.status}`)
       .join(",")}:${state.background}`,
   );
-  const send = () => void stop.send({ type: "thread.stop", threadId, stopDelegatedTasks: true });
+  const send = () => void stop.send(stopThreadCommand(threadId));
   const stopRef = useRef({ send, disabled: stop.disabled });
   useEffect(() => {
     stopRef.current = { send, disabled: stop.disabled };

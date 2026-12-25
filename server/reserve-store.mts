@@ -5,6 +5,7 @@ import path from "node:path";
 import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
 import type { Money } from "../shared/plan-usage.mts";
 import type { Rate } from "../shared/spend.mts";
+import type { CutNote } from "./reserve-continue.mts";
 import {
   readReserve,
   type BackWhy,
@@ -72,6 +73,8 @@ export type Kept = {
   unread?: true;
   /** Since when its own plan could answer again. */
   back?: number;
+  /** (section 54) No plan stopped it: a person sends on an answer that was cut. */
+  cut?: CutNote;
 };
 
 export type ReserveState = {

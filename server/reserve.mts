@@ -57,6 +57,7 @@ import {
   untoldRuns,
   type HelperWork,
   type StoppedProjection,
+  type CutNote,
   type StoppedWork,
 } from "./reserve-continue.mts";
 import type { StandIn } from "./model-guard.mts";
@@ -681,7 +682,7 @@ export function createReserve(deps: ReserveDeps) {
   /** A message to send once the conversation's queue is free: the bot's own queue may be waiting for it (`beforeAnswer`). */
   type Send = { threadId: string; bot: string; runId: string; confirmed: boolean };
   /** Under the queue: the message is on disk before it is sent, so one T3 didn't take is sent again (`tick`), under the same id. */
-  async function toSend(threadId: string, bot: string, runId: string, confirmed = false): Promise<Send> {
+  async function toSend(threadId: string, bot: string, runId: string, confirmed = false, cut?: CutNote): Promise<Send> {
     await store.change((state) => {
       state.stopped.push(runId);
       state.took[threadId] = runId;
@@ -694,6 +695,7 @@ export function createReserve(deps: ReserveDeps) {
         until: null,
         going: true,
         ...(again?.fails ? { fails: again.fails } : {}),
+        ...((cut ?? again?.cut) ? { cut: cut ?? again!.cut } : {}),
       };
     });
     return { threadId, bot, runId, confirmed };
@@ -713,7 +715,8 @@ export function createReserve(deps: ReserveDeps) {
       runId,
       runsToTell(projection, runId, (await store.state()).told[threadId]),
     );
-    const text = continueText(await withOutputs(work), confirmed);
+    const cut = (await store.state()).kept[threadId]?.cut;
+    const text = continueText(await withOutputs(work), confirmed || !!cut, cut);
     const id = continueId(runId);
     sending.add(thread.id);
     try {
@@ -1677,6 +1680,33 @@ export function createReserve(deps: ReserveDeps) {
         changed();
         const send = await release(threadId); // with neither plan able to answer it waits, as any other
         return send && { ...send, confirmed: true };
+      }),
+    /** (section 54) What the newest answer of a conversation of the owner's had done; null while one is going, or when this has it. */
+    async cutWork(
+      threadId: string,
+    ): Promise<{ projection: StoppedProjection; work: StoppedWork; runId: string } | null> {
+      const { thread } = await threadOrThrow(threadId);
+      const state = await store.state();
+      const runId = thread.latestRunId;
+      if (!runId || busy(thread) || state.kept[threadId] || state.took[threadId] === runId) return null;
+      if (await deps.inRoom(threadId)) return null; // the room's turn is the room's
+      const projection = await deps.whole(threadId);
+      if (!projection) return null;
+      const work = await workOf(threadId, projection, runId, runsToTell(projection, runId, state.told[threadId]));
+      return { projection, work, runId };
+    },
+    /** (section 54) Sends on an answer that was cut, because a person said so: once, like one a plan stopped. */
+    goOnCut: (threadId: string, runId: string, cut: CutNote) =>
+      thenSend(threadId, async () => {
+        const { thread, owner } = await threadOrThrow(threadId);
+        const { kept: all, took } = await store.state();
+        const kept = all[threadId];
+        if (kept?.runId === runId && kept.going) return; // pressed twice
+        if (kept || took[threadId] === runId || busy(thread) || thread.latestRunId !== runId)
+          throw Object.assign(new Error("Something came after this answer."), { status: 409, code: "moved" });
+        if (await mustStartOver(owner.slug, threadId))
+          throw Object.assign(new Error("This conversation starts over at its next message."), { status: 409 });
+        return toSend(threadId, owner.slug, runId, true, cut);
       }),
     /** Whether a model can be chosen as `bot`'s or a plan's reserve now, apart from what the owner has to accept. */
     async problemOf(fromInstance: string | null, choice: ReserveChoice): Promise<ReserveProblem | null> {

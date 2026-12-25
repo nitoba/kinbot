@@ -1,3 +1,4 @@
+import { STOPPED_BY_PERSON } from "../../../shared/cut-answer.mts";
 import { forgetChatAside } from "../lib/kinbot/composerField";
 import { postWithProgress } from "../lib/uploadProgress";
 import { api } from "../lib/api";
@@ -1196,7 +1197,12 @@ export async function interrupt(threadId: string, only?: string) {
   const t = get().threads[threadId];
   const runId = only ?? t?.activeRunId ?? t?.latestRunId;
   if (runId)
-    await threadClient(threadId).dispatch({ type: "run.interrupt", threadId: threadTarget(threadId).threadId, runId });
+    await threadClient(threadId).dispatch({
+      type: "run.interrupt",
+      threadId: threadTarget(threadId).threadId,
+      runId,
+      reason: STOPPED_BY_PERSON,
+    });
 }
 
 export function canStartFresh(threadId: string | null, state = get()) {

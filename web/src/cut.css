@@ -1,0 +1,75 @@
+/* "The answer stopped here" (section 54), under an answer that was cut. */
+.kin-cut {
+  display: grid;
+  max-width: 640px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px 16px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.kin-cut[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.kin-cut-copy h3 {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  line-height: 21px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.kin-cut-copy p {
+  margin-top: 2px;
+  font-size: 13.5px;
+  line-height: 19px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.kin-cut-open {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-control);
+  font-size: 14px;
+  line-height: 20px;
+}
+.kin-cut-open > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn);
+}
+.kin-cut-open > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.kin-cut-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 767px) {
+  .kin-cut {
+    align-items: start;
+    padding: 18px;
+  }
+  /* They share the line, each at least as wide as its words; one that doesn't fit goes below, whole. */
+  .kin-cut-actions > .kf-btn {
+    min-width: max-content;
+    min-height: 46px;
+    flex: 1 1 calc(50% - 4px);
+    border-radius: 13px;
+    font-size: 14.5px;
+  }
+  .kin-cut-actions > .kin-cut-look {
+    flex-basis: 100%;
+  }
+}

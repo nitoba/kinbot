@@ -7,6 +7,7 @@ import "./foundations.css"; // Kinbot's foundations, after Kinbot's styles
 import "./icons.css"; // The icon tones (src/icons)
 import "./details.css"; // The Details panel beside a conversation
 import "./dialogs.css"; // The dialogs around a conversation
+import "./cut.css"; // An answer that was cut, and "Go on from here"
 import "./rooms.css";
 import "./composer.css"; // The composer: the place to write, its tools and Send
 import "./dictation.css"; // Local dictation: the models, the offer over the composer, the microphone's notes

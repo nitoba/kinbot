@@ -516,7 +516,7 @@ export type WorkAttachment = {
   sizeBytes: number;
 };
 export type WorkCommand = { threadId: string; commandId?: string } & (
-  | { type: "thread.stop"; stopDelegatedTasks: true }
+  | { type: "thread.stop"; stopDelegatedTasks: true; reason?: string }
   | { type: "subagent.stop"; runId: string; subagentId: string }
   | { type: "queue.resume" }
   | { type: "queued-run.cancel" | "queued-run.start"; runId: string }

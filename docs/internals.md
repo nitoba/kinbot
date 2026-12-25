@@ -412,6 +412,12 @@ When an AI plan is running out, a bot goes on in another model, in the same conv
 - **Not covered.** Bots on another machine. A helper stopped by a limit reports to the bot that called it, as before.
 - **Tests.** `reserve.test.mts` (the engine against a fake T3), `reserve-meter.test.mts`, `reserve-read.test.mts`, `reserve-origins.test.mts`, `reserve-parts.test.mts`, `reserve-rooms.test.mts`, `reserve-routes.test.mts`. And `bun run t3:real` (`scripts/t3-real.mts`), before a push: the same engine against the T3 installed here, in a network and a home of its own, with a made-up `claude`; it is skipped where there is no T3.
 
+### An answer that was cut (section 54)
+
+`server/cut-answer.mts` says which answer was cut and why, only by what T3 wrote of its run: the app's own Stop (it sends a `reason`, `STOPPED_BY_PERSON`; the gateway's stops for a limit or a model don't, nor does T3's own), T3 switched off with the run going (a `cancelled` run with its `system_notice`; usually T3 goes on by itself in a new run, and then nothing shows), a connection that dropped, and the longest answer a model writes. Claude Code tells the last two as if they were its last words, so an answer that ends in exactly its `API Error:` line counts. Anything else shows nothing. Only the newest answer to the owner's own message, in a conversation of theirs that is no room's member.
+
+`GET /api/cut-answers/:threadId` is asked by the page when the newest run may have been cut (`lib/kinbot/cutAnswer.ts`); `POST …/go-on { runId, said? }` goes on through the reserve model's kept message (`goOnCut` in `reserve.mts`), which works with the reserve off too: on disk before it is sent, sent again after a restart under the same id, never twice. `said` (`went`, `not`) is what the person found out about the one app call that was left open; with several, or a helper's, the model is told never to repeat them. `…/leave` hides it (`cut-answers.json`).
+
 ## Team usage and limits
 
 Organizations stage 3, front 2 (the private chats are front 1, above). The design is board `46 · Configurações · Uso da equipe` and `46 · Aprovações, uso e ajustes · estados`; the rules are the proposal's "Gasto". The web screens are `web/src/components/kinbot/people/TeamUsage.tsx` (Settings › Team usage and a person's own use in Settings › Account), the reading of them in `web/src/lib/kinbot/people/teamUsage.ts`, the words in `shared/i18n/*/team-usage.mts`.

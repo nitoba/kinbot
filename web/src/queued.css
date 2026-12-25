@@ -27,6 +27,14 @@
   color: var(--fg);
 }
 @media (max-width: 767px) {
+  .kin-queue-actions {
+    width: 100%;
+  }
+  .kin-queue-actions .kf-btn {
+    min-width: max-content;
+    flex: 1 1 auto;
+    padding-inline: 10px;
+  }
   .kin-queue-actions .kf-btn,
   .kin-queue-edit .kf-btn {
     min-height: 44px;

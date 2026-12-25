@@ -1094,3 +1094,178 @@ test("no more than twenty e-mails of an account are read at once after a change 
   assert.equal(stateOf(await kit.undo.press("atlas", lines[0]![0]!.id, BRUNO, null)), "done");
   assert.ok(reading.most <= 20, `${reading.most} at once`);
 });
+
+test("what is read from any version before the bot's change isn't back, however old it is", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.addEvent("ev", EVENT);
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  google.mails.get("a")!.historyId = "9";
+  const first = [structuredClone(google.events.get("ev")!), google.view("a")] as const;
+  // Somebody changed both before the bot did.
+  google.change("ev", { location: "Rua A" });
+  google.relabel("a", { addLabelIds: ["STARRED"] });
+  google.mails.get("a")!.historyId = "10";
+  await kit.call(calendar("Delete"), { path: at("ev") });
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  const all = await kit.lines((lines) => lines.length === 2 && lines.every((one) => one.back));
+  const press = async (index: number) => stateOf(await kit.undo.press("atlas", all[index]!.id, BRUNO, null));
+  assert.ok(all[1]!.back!.kind === "labels" && all[1]!.back!.mails[0]!.old === "10");
+  google.stale("ev", first[0], 9);
+  google.stale("a", first[1], 9);
+  assert.deepEqual([await press(0), await press(1)], ["unknown", "unknown"]);
+  assert.equal(writesOf(kit).length, 2);
+  google.stale("a", { ...google.view("a"), labelIds: ["INBOX", "UNREAD"], historyId: "none" }, 9);
+  assert.equal(await press(1), "unknown", "a version that isn't a number says nothing");
+  google.stale("ev", first[0]);
+  google.stale("a", first[1]);
+  assert.deepEqual([await press(0), await press(1)], ["done", "done"]);
+  assert.equal(google.events.get("ev")!.status, "confirmed");
+  assert.ok(google.mails.get("a")!.labelIds.includes("UNREAD"));
+});
+
+test("a Gmail whose version doesn't move with the labels still has its Undo said", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.state.still = true;
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  const [line] = await kit.lines(undoable);
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "done");
+  assert.ok(google.mails.get("a")!.labelIds.includes("UNREAD"));
+});
+
+test("a look after a change that shows an older version of the e-mail doesn't count as the change", async (t) => {
+  const kit = await setup(t);
+  const { google, state } = kit.executor;
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  google.mails.get("a")!.historyId = "10";
+  let reads = 0;
+  state.on = (message: any) => {
+    if (/MessagesGet"/.test(JSON.stringify(message.params ?? {})) && ++reads === 2)
+      google.stale("a", { ...google.view("a"), labelIds: ["INBOX"], historyId: "9" }, 9);
+    return null;
+  };
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  await kit.settled();
+  await pause(200);
+  assert.equal(reads, 3);
+  assert.equal((await kit.store.read("atlas")).lines[0]!.way, "ask");
+});
+
+test("a conversation and its first e-mail have the same name, and what is known of one isn't of the other", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  for (const id of ["x", "y"]) google.addMail(id, ["INBOX", "UNREAD"], { threadId: "x" });
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "x" }, body: READ });
+  const archive = { path: { userId: "me", id: "x" }, body: { removeLabelIds: ["INBOX"] } };
+  await kit.call(gmail("ThreadsModify"), archive);
+  await kit.lines((lines) => undoables(lines) === 2);
+});
+
+/** A change of "ev" by `first`, then one of the bot's that is read ahead as it was before both: which way back the last one has. */
+async function wayAfter(kit: Kit, first: () => Promise<unknown>, calendarId = "primary") {
+  const { google } = kit.executor;
+  google.addEvent("ev", EVENT);
+  const was = structuredClone(google.events.get("ev")!);
+  await first();
+  kit.executor.state.on = null;
+  kit.executor.state.asks = null;
+  google.stale("ev", was);
+  await kit.call(calendar("Patch"), { path: { calendarId, eventId: "ev" }, body: { summary: "Last" } });
+  await kit.settled();
+  await pause(150);
+  return (await kit.store.read("atlas")).lines.findLast((one) => one.what.kind === "event")!.way;
+}
+const FIRST = { path: at("ev"), body: { summary: "First" } };
+
+test("one calendar by two names is one calendar", async (t) => {
+  const kit = await setup(t);
+  assert.equal(await wayAfter(kit, () => kit.call(calendar("Patch"), FIRST), "me@x.test"), "ask");
+});
+
+const botsOwn = (kit: Kit, message: any) =>
+  kit.executor.state.client !== "kinbot-undo" && message.method === "tools/call";
+const change = (kit: Kit) => kit.executor.google.change("ev", { summary: "First" });
+const program = (name: string) => async (kit: Kit) => {
+  kit.executor.state.on = (message) => {
+    if (!botsOwn(kit, message)) return null;
+    change(kit);
+    const execution = { ok: true, value: null, toolCalls: [{ name, ok: true }] };
+    return { structuredContent: { status: "completed", execution } };
+  };
+  await kit.tool("execute", { code: "x" });
+};
+test("a change with no line of its own, or that may have been made, counts too: approved, failed, unanswered, paused, a program's", async (t) => {
+  const ends = (answer: (kit: Kit) => unknown) => async (kit: Kit) => {
+    kit.executor.state.on = (message) => (botsOwn(kit, message) ? answer(kit) : null);
+    await kit.call(calendar("Patch"), FIRST).catch(() => {});
+  };
+  const cases: Record<string, [string, (kit: Kit) => Promise<unknown>]> = {
+    approved: [
+      "ask",
+      async (kit) => {
+        await kit.access.set("atlas", "agenda", { level: "write" });
+        const yes = async () => {
+          for (;;) {
+            const [waits] = (await kit.approvals.recent()).filter((one) => one.state === "pending");
+            if (waits) return kit.approvals.decide(waits.id, "approve", "Bruno");
+            await pause(5);
+          }
+        };
+        await Promise.all([kit.call(calendar("Patch"), FIRST), yes()]);
+        assert.equal((await kit.store.read("atlas")).lines.length, 0, "no line of it");
+        await kit.access.setNoLimits("atlas", true, "Bruno");
+      },
+    ],
+    failed: ["ask", ends((kit) => (change(kit), completed([fails.app("PATCH /x", 500)])))],
+    unanswered: ["ask", ends((kit) => (change(kit), "cut"))],
+    refused: ["undo", ends(() => completed([fails.app("PATCH /x", 400)]))],
+    paused: [
+      "ask",
+      async (kit) => {
+        kit.executor.state.asks = () => ["approval"];
+        const { answer } = await kit.call(calendar("Patch"), FIRST);
+        const { requestId } = answer.result.structuredContent;
+        await kit.tool("resume", { requestId, response: { action: "accept", content: {} } });
+      },
+    ],
+    "a program that writes": ["ask", program(`tools.${calendar("Patch")}`)],
+    "a program that can't be told": ["ask", program("?")],
+    "a program in another app": ["undo", program("tools.planilhas.api.values.sheetsSpreadsheetsValuesUpdate")],
+  };
+  for (const [name, [way, first]] of Object.entries(cases))
+    await t.test(name, async (inner) => {
+      const kit = await setup(inner, name === "approved" ? { old: [] } : {});
+      // Nobody changed it where the way back stays: what is read is what there is.
+      if (way === "undo") kit.executor.google.stale = () => {};
+      assert.equal(await wayAfter(kit, () => first(kit)), way);
+    });
+});
+
+test("after a change that may have been made, an Undo looks twice and is still done", async (t) => {
+  const kit = await setup(t);
+  const { google, state } = kit.executor;
+  google.addEvent("ev", EVENT);
+  await kit.call(calendar("Patch"), { path: at("ev"), body: LATER });
+  const [line] = await kit.lines(undoable);
+  state.on = (message: any) =>
+    /EventsPatch"/.test(JSON.stringify(message.params ?? {})) ? completed([fails.app("PATCH /x", 503)]) : null;
+  await kit.call(calendar("Patch"), FIRST);
+  state.on = null;
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "done");
+  assert.deepEqual(google.events.get("ev")!.start, EVENT.start);
+});
+
+test("a call that waited in Executor counts for what it changed, and for nothing else of the app", async (t) => {
+  const kit = await setup(t);
+  kit.executor.google.addEvent("other", EVENT);
+  await wayAfter(kit, async () => {
+    kit.executor.state.asks = () => ["approval"];
+    const { answer } = await kit.call(calendar("Patch"), FIRST);
+    const { requestId } = answer.result.structuredContent;
+    await kit.tool("resume", { requestId, response: { action: "accept", content: {} } });
+  });
+  await kit.call(calendar("Patch"), { path: at("other"), body: LATER });
+  await kit.lines((lines) => lines.at(-1)?.back !== undefined);
+});

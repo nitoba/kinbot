@@ -89,8 +89,8 @@ export function inputOf(input: unknown): { account: string | null; path: Json; q
  */
 export type CallEnd =
   | { state: "done"; value: unknown }
-  /** `limited`: the app wants fewer requests for a while. */
-  | { state: "error"; limited?: true }
+  /** `limited`: the app wants fewer requests for a while. `refused`: it surely didn't do it. */
+  | { state: "error"; limited?: true; refused?: true }
   | { state: "not-run" }
   | { state: "paused"; requestId: string; midway: boolean }
   | { state: "unanswered" };
@@ -145,6 +145,11 @@ export function appStatus(error: Json): number | null {
   const found = code === "ToolCallFailed" ? RESPONDED.exec(String(message)) : null;
   return found ? Number(found[1]) : null;
 }
+/** Whether the app itself surely said no, and did nothing: not one that gave up (408) or broke. */
+export function saidNo(error: Json): boolean {
+  const status = appStatus(error) ?? 0;
+  return status >= 400 && status < 500 && status !== 408;
+}
 /** Whether the app is limiting requests, in Executor's own words. The sentence also names whose account it is: it goes nowhere. */
 export const isLimited = (error: Json) => {
   const { code, message } = responseOf(error);
@@ -162,7 +167,11 @@ function endOfOne(item: unknown): CallEnd {
   const error = object(item.error) ? item.error : {};
   if (neverRan(error)) return { state: "not-run" };
   if (tooLarge(error)) return { state: "done", value: null };
-  return { state: "error", ...(isLimited(error) ? { limited: true as const } : {}) };
+  return {
+    state: "error",
+    ...(isLimited(error) ? { limited: true as const } : {}),
+    ...(saidNo(error) ? { refused: true as const } : {}),
+  };
 }
 
 /** What Executor's result holds, wherever its client is told to look for it. */

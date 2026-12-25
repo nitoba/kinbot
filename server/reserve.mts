@@ -59,6 +59,7 @@ import {
   type StoppedProjection,
   type StoppedWork,
 } from "./reserve-continue.mts";
+import type { Undone } from "./receipts.mts";
 import type { StandIn } from "./model-guard.mts";
 import type { Followed, ReserveMeter } from "./reserve-meter.mts";
 import { causeHas } from "./t3rpc.mts";
@@ -144,6 +145,8 @@ export type ReserveDeps = {
   whole: (threadId: string) => Promise<StoppedProjection | null>;
   /** T3's `orchestration.getTurnItem`: one item with its output, which a conversation's projection leaves out. */
   turnItem?: (threadId: string, itemId: string) => Promise<{ output?: unknown } | null>;
+  /** What a person undid of what a bot did since then in these conversations; `known`: whether they name a thing. */
+  undone?: (slug: string, threadIds: string[], since: number, known: (id: string) => boolean) => Promise<Undone[]>;
   /** The model T3 holds for a conversation, and nothing else of it. */
   modelNow?: (threadId: string) => Promise<ModelSelection | null>;
   /** Sends into a bot's conversation with its access level acknowledged first. */
@@ -787,7 +790,29 @@ export function createReserve(deps: ReserveDeps) {
       });
       left.push(...helpersIn(seen));
     }
-    return stoppedWork(projection, runId, helpers, runIds, threadId);
+    const work = stoppedWork(projection, runId, helpers, runIds, threadId);
+    return { ...work, undone: await undoneOf(threadId, projection, helpers, runIds) };
+  }
+  /** What a person took back of it: T3's record goes on saying it was done. */
+  async function undoneOf(
+    threadId: string,
+    projection: StoppedProjection | null,
+    helpers: ReadonlyMap<string, HelperWork>,
+    runIds: readonly string[],
+  ): Promise<Undone[]> {
+    const projectId = threads.get(threadId)?.projectId ?? projection?.thread?.projectId;
+    const bot = projectId && deps.undone ? await deps.ownerOf(projectId).catch(() => null) : null;
+    if (!bot) return [];
+    const starts = (projection?.runs ?? []).flatMap((run) =>
+      runIds.includes(run.id) ? [Date.parse(run.requestedAt ?? "") || 0] : [],
+    );
+    let told: string | undefined;
+    const known = (id: string) =>
+      (told ??= JSON.stringify([projection, ...[...helpers.values()].map((one) => one.projection)])).includes(id);
+    return deps.undone!(bot.slug, [threadId, ...helpers.keys()], Math.min(...starts, now()), known).catch((error) => {
+      log(`reserve: what was undone in ${threadId} couldn't be read: ${(error as Error).message}`);
+      return [];
+    });
   }
   /** The calls told whole, with what they returned: T3 leaves nearly every output out of a conversation, and gives it one by one. */
   async function withOutputs(work: StoppedWork): Promise<StoppedWork> {

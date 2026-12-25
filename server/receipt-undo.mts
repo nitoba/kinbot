@@ -13,14 +13,18 @@ import {
   masked,
   neverRan,
   object,
+  programTool,
   refusedFor,
+  saidNo,
   tooLarge,
+  type CallEnd,
   type Json,
   type SeenCall,
 } from "./receipt-calls.mts";
 import type { ReceiptStore, StoredLine } from "./receipt-store.mts";
 import {
   MAX_READS,
+  alters,
   isBehind,
   leftBy,
   needsBefore,
@@ -108,13 +112,8 @@ function called(item: unknown): Called {
   if (tooLarge(error)) return { ok: true, value: null };
   const why = refusedFor(error);
   if (neverRan(error)) return { ok: false, gone: false, refused: true, ...(why ? { why } : {}) };
-  const status = appStatus(error) ?? 0;
-  // A no the app surely gave: it didn't do it. An app that gave up (408) or broke may have.
-  return {
-    ok: false,
-    gone: status === 404 || status === 410,
-    refused: status >= 400 && status < 500 && status !== 408,
-  };
+  const status = appStatus(error);
+  return { ok: false, gone: status === 404 || status === 410, refused: saidNo(error) };
 }
 /** No place was free, at the gateway or at Executor: nothing was sent, and the session is as good as before. */
 const NO_PLACE: Called = { ok: false, gone: false, refused: true };
@@ -236,7 +235,7 @@ export function createReceiptUndo({
   }
   /**
    * One app's tools as this bot's Executor has them, for one account. Reads wait for room among all there are of that account, and an
-   * event that comes as it was before a change that is known is read once more.
+   * event that comes as it was before a change that is known, or that may have been made, is read once more.
    */
   const runner =
     (slug: string, app: string, account: string | null): Run =>
@@ -252,7 +251,7 @@ export function createReceiptUndo({
         const told = await go(calls);
         for (const [index, { tool, ...input }] of calls.entries()) {
           const one = told[index]!;
-          if (one.ok) keepLeft(key, leftBy({ app, tool, input }, one.value, null));
+          if (one.ok) keepLeft(key, leftBy({ app, tool, input }, { answer: one.value }, null));
         }
         return told;
       }
@@ -262,16 +261,19 @@ export function createReceiptUndo({
         hold(key, some.length);
         return go(some).finally(() => hold(key, -some.length));
       };
-      const old = ({ path = {} }: AppCall, one: Called) => one.ok && isBehind(path, one.value, knownOf(key));
+      const old = ({ tool }: AppCall, one: Called, maybe: boolean) =>
+        one.ok &&
+        tool.endsWith("calendarEventsGet") &&
+        ((maybe && inDoubt(slug, app)) || isBehind(one.value, knownOf(key), maybe));
       const found = await read(calls);
-      const late = calls.filter((one, index) => old(one, found[index]!));
+      const late = calls.filter((one, index) => old(one, found[index]!, true));
       if (!late.length) return found;
       await later();
       const again = await read(late);
       return calls.map((one, index) => {
         const at = late.indexOf(one);
         if (at < 0) return found[index]!;
-        return old(one, again[at]!) ? TOO_OLD : again[at]!;
+        return old(one, again[at]!, false) ? TOO_OLD : again[at]!;
       });
     };
 
@@ -285,17 +287,47 @@ export function createReceiptUndo({
     for (const [id, { until }] of lefts) if (until <= Date.now()) lefts.delete(id);
     for (const [thing, left] of all) {
       const had = knownOf(key)(thing);
-      if (had && "updated" in had && "updated" in left && had.updated > left.updated) continue;
-      const both = had && "labels" in had && "labels" in left ? { labels: { ...had.labels, ...left.labels } } : left;
+      let both = left;
+      if (had && "labels" in had && "labels" in left) both = { labels: { ...had.labels, ...left.labels } };
+      if (had && "updated" in had && "updated" in left) {
+        if (left.doubt) both = { ...had, doubt: true };
+        else if (had.updated > left.updated) continue;
+      }
       lefts.set(`${key}\n${thing}`, { until: Date.now() + LEFT_MS, left: both });
     }
   }
-  /** A change was made. What was read before it, or null when that was of before another change too. */
-  function saw(slug: string, call: SeenCall, answer: unknown, was: Before | null): Before | null {
+  /** Until when anything of an app may have been changed with nobody to say what; "" for every app of an Executor. */
+  const doubts = new Map<string, number>();
+  const doubtKey = (slug: string, app: string) => `${executorOf(slug)}\n${app}`;
+  const doubt = (slug: string, app: string) => void doubts.set(doubtKey(slug, app), Date.now() + LEFT_MS);
+  const inDoubt = (slug: string, app: string) =>
+    [app, ""].some((one) => (doubts.get(doubtKey(slug, one)) ?? 0) > Date.now());
+  /**
+   * How a call ended, also one that has no line of its own. What was read before it, or null when that may be of before another change
+   * too.
+   */
+  function saw(slug: string, call: SeenCall, end: CallEnd, was: Before | null): Before | null {
+    const nothing =
+      end.state === "not-run" || (end.state === "error" && end.refused) || (end.state === "paused" && !end.midway); // it hasn't started
+    if (nothing) return null;
+    // One that waited while Kinbot restarted: what it was about isn't known any more.
+    if (!object(call.input)) {
+      if (alters(call.tool)) doubt(slug, call.app);
+      return null;
+    }
     const key = keyOf(slug, call.app, accountOf(call));
-    const good = was && !wasBehind(call, was, knownOf(key)) ? was : null;
-    keepLeft(key, leftBy(call, answer, was));
+    const sure = end.state === "done" ? { answer: end.value } : null;
+    const good = sure && was && !inDoubt(slug, call.app) && !wasBehind(was, knownOf(key)) ? was : null;
+    keepLeft(key, leftBy(call, sure, was));
     return good;
+  }
+  /** A program ran: Executor says which tools it called, or doesn't (null), and never on what. */
+  function sawProgram(slug: string, tools: readonly string[] | null) {
+    for (const name of tools ?? [""]) {
+      const found = programTool(name);
+      if (found === "") doubt(slug, "");
+      else if (found && alters(found.tool)) doubt(slug, found.app);
+    }
   }
 
   const allReads = async (slug: string, app: string, tools: readonly string[]) =>
@@ -594,6 +626,7 @@ export function createReceiptUndo({
   return {
     before,
     saw,
+    sawProgram,
     after,
     press,
     /**

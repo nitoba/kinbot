@@ -118,7 +118,7 @@ function Row({
           <span
             data-routine-title=""
             className={clsx(
-              "font-display block truncate text-[15px] leading-5 font-semibold",
+              "kf-two font-display block truncate text-[15px] leading-5 font-semibold",
               !view.enabled && "text-muted",
             )}
           >
@@ -134,7 +134,7 @@ function Row({
             </span>
           )}
           {stacked && (
-            <span className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[13px] leading-5">
+            <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 text-[13px] leading-5">
               <span className={clsx("min-w-0 truncate", tone)}>{next}</span>
               <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} className="shrink-0" />
             </span>

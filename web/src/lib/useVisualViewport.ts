@@ -1,3 +1,4 @@
+import { pageZoom } from "./kinbot/pageUnits";
 import { useEffect, useState } from "react";
 
 export type VisualViewportRect = { height: number; top: number };
@@ -11,7 +12,7 @@ export function useVisualViewport(enabled = true): VisualViewportRect | null {
   useEffect(() => {
     const visual = window.visualViewport;
     if (!enabled || !visual) return;
-    const update = () => setViewport({ height: visual.height, top: visual.offsetTop });
+    const update = () => setViewport({ height: visual.height / pageZoom(), top: visual.offsetTop / pageZoom() });
     update();
     visual.addEventListener("resize", update);
     visual.addEventListener("scroll", update);

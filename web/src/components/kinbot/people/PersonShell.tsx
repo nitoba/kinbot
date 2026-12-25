@@ -284,7 +284,9 @@ export function PersonSettingsPage({ narrow, onBack }: { narrow: boolean; onBack
               >
                 <ArrowLeftIcon size={20} aria-hidden="true" />
               </button>
-              <h1 className="font-display text-[28px] leading-9 font-semibold">{t("settings.title")}</h1>
+              <h1 className="font-display text-[min(28px,calc(var(--screen-w)*0.095))] leading-9 font-semibold">
+                {t("settings.title")}
+              </h1>
             </div>
           )}
         </header>

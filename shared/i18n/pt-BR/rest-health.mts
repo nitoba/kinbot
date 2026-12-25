@@ -21,12 +21,13 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.keepWorking": "Assim os seus bots continuam trabalhando depois que você sair.",
   "hl.runsAndStarts": "O {product} é executado em segundo plano e abre sozinho.",
   "hl.openT3App": "Abra o aplicativo do T3 Code",
-  "hl.t3Unreachable": "O {product} não consegue falar com o T3 Code, então os seus bots não conseguem trabalhar agora.",
+  "hl.t3Unreachable":
+    "O {product} não consegue falar com o motor dele, então os seus bots não conseguem trabalhar agora.",
   "hl.fewSeconds": "Espere alguns segundos e confira de novo.",
   "hl.updateT3": "Atualize o T3 Code pelo aplicativo dele ou pelo instalador.",
   "hl.thenCheck": "Depois, confira de novo.",
-  "hl.t3Version": "O T3 Code {version} está conectado.",
-  "hl.t3Connected": "O T3 Code está conectado.",
+  "hl.t3Version": "O motor do Kinbot {version} está conectado.",
+  "hl.t3Connected": "O motor do Kinbot está conectado.",
   "hl.t3TooOld":
     "A versão {release} precisa do T3 Code {min} ou mais novo, e este é o {t3}. Atualize o T3 Code primeiro.",
   "hl.t3TooNew":
@@ -49,7 +50,7 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.pvNotSignedIn": "O {name} está instalado, mas você ainda não entrou nele, então os bots não podem usá-lo.",
   "hl.signIn": "Entrar",
   "hl.pvOff": "O {name} avisa que algo não está certo.",
-  "hl.t3Says": "O T3 Code diz: {status}",
+  "hl.t3Says": "O motor do Kinbot diz: {status}",
   "hl.openProviders": "Abrir provedores",
   "hl.pvReadyAs": "O {name} está pronto, com a conta {who}.",
   "hl.pvReady": "O {name} está pronto.",
@@ -90,7 +91,7 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.deadline": "{label} não respondeu em {seconds} segundos",
   "hl.allFine": "Tudo certo",
   "hl.problems": "{count, plural, one {# problema} other {# problemas}}",
-  "hl.g.kinbot": "Kinbot e T3 Code",
+  "hl.g.kinbot": "Kinbot e o motor",
   "hl.g.reach": "Notificações e acesso",
   "hl.g.data": "Espaço e memória",
   "hl.localhostTaken":

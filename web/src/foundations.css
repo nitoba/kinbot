@@ -213,7 +213,7 @@
 /* ---- Chat switcher (delivery 2): the phone's bottom sheet of a bot's chats. ---- */
 /* On the phone the title opens the chats, so the conversation details get their own round button in the header. */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .chat-header:has(.chat-title[aria-haspopup]) [title="Show details"] {
+  .chat-header:has(.chat-title[aria-haspopup]) .chat-show-details {
     display: grid;
     width: 42px;
     height: 42px;
@@ -252,7 +252,7 @@
   /* Never taller than the screen below the status bar, and never over the home indicator. */
   max-height: calc(var(--screen-h) - max(44px, env(safe-area-inset-top)));
   /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
-  min-height: min(640px, 76dvh);
+  min-height: min(640px, calc(var(--screen-h) * 0.76));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
   border: 1px solid var(--edge);
   border-bottom: 0;
@@ -539,7 +539,7 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.kin-lift-layer .app-menu-item > span:first-child {
+.kin-lift-layer .app-menu-item > span:first-child:not(.truncate) {
   width: 20px;
 }
 /* The Undo toast (frame hyeWA) floats over the foot of the sheet. */
@@ -988,8 +988,26 @@
     background: transparent;
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }
-  .kin-modal-sheet .kin-modal-foot > :last-child {
-    flex: 1;
+  /* The buttons share the line, each at least as wide as its words; one that doesn't fit goes below, whole. */
+  .kin-modal :is(.dialog-footer, .kin-modal-foot) > :is(button, a) {
+    flex: 1 1 auto;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  /* The quiet one too: words with no edge of their own line up with nothing. */
+  .kin-modal :is(.dialog-footer, .kin-modal-foot) > [data-pill="ghost"] {
+    border-color: var(--edge);
+  }
+  .kin-modal :is(.dialog-footer, .kin-modal-foot) > span.flex-1:empty {
+    display: none;
+  }
+  /* A dialog that fills the screen has its foot at the foot. */
+  .kin-modal-page > .dialog-body {
+    flex: 1 1 auto;
+  }
+  .kin-modal-page > :is(.dialog-footer, .kin-modal-foot) {
+    margin-top: auto;
+    padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
   }
   @media (prefers-reduced-motion: no-preference) {
     .kin-modal-backdrop:has(> .kin-modal-sheet) {
@@ -1302,7 +1320,7 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  max-height: min(340px, 48dvh);
+  max-height: min(340px, calc(var(--screen-h) * 0.48));
   /* The rows' edges are the search field's. */
   padding: 0 20px 10px;
   overflow-y: auto;
@@ -1466,7 +1484,7 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  max-height: min(420px, 52dvh);
+  max-height: min(420px, calc(var(--screen-h) * 0.52));
   padding: 0 10px 10px;
   overflow-y: auto;
 }
@@ -1779,14 +1797,14 @@
 }
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .connect-apps-sheet {
-    width: min(760px, 96vw);
-    height: min(720px, 90vh);
+    width: min(760px, calc(var(--screen-w) * 0.96));
+    height: min(720px, calc(var(--screen-h) * 0.9));
   }
   /* An app's page hugs what it says, up to the window. */
   .connect-apps-sheet.connect-app-detail {
-    width: min(620px, 96vw);
+    width: min(620px, calc(var(--screen-w) * 0.96));
     height: auto;
-    max-height: min(780px, 90vh);
+    max-height: min(780px, calc(var(--screen-h) * 0.9));
   }
   .kin-apps-to {
     display: inline;
@@ -2046,7 +2064,7 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  max-height: min(300px, 38dvh);
+  max-height: min(300px, calc(var(--screen-h) * 0.38));
   padding: 0 12px 12px;
   overflow-y: auto;
 }
@@ -2241,7 +2259,7 @@
     flex-direction: column;
   }
   .kin-adopt-list {
-    max-height: 34dvh;
+    max-height: calc(var(--screen-h) * 0.34);
   }
 }
 

@@ -44,8 +44,8 @@ export const PT_PUSH: Record<keyof typeof EN_PUSH, string> = {
   "push.orgSpend.brokenBody":
     "O arquivo foi guardado como {file}. Até os limites serem definidos de novo em Configurações › Uso da equipe (os de cada organização) ou você devolver o arquivo com o Kinbot parado, as pessoas não falam com os bots; você continua falando.",
   "push.missed": "Perdeu a execução agendada.",
-  "push.t3Lost": "A conexão com o T3 caiu. Seus bots esperam até ela voltar.",
-  "push.t3Back": "Conectado ao T3 de novo. Seus bots voltaram ao trabalho.",
+  "push.t3Lost": "A conexão com o motor do Kinbot caiu. Seus bots esperam até ela voltar.",
+  "push.t3Back": "Conectado ao motor do Kinbot de novo. Seus bots voltaram ao trabalho.",
   "push.restarted": "O Kinbot parou de repente e já está funcionando de novo.",
   "push.expires": "Esperando por você. Expira em {minutes} min.",
   "push.test": "As notificações funcionam. Isto é um teste.",

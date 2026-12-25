@@ -59,7 +59,7 @@ export const EN_CHATS = {
   "column.resize.details": "Resize details",
   "share.uploading": "Uploading {name}",
   "provider.flow.codeValue": "Code {code}",
-  "field.noAnswer": "T3 didn't answer",
+  "field.noAnswer": "Kinbot's engine didn't answer",
   "allChats.results": "{count, plural, one {# result} other {# results}} in {chats}",
   "allChats.searched":
     "{results} · archived {archived, select, yes {included} other {not searched}}{capped, select, yes { · more may match} other {}}",
@@ -84,7 +84,7 @@ export const EN_CHATS = {
   "allChats.botGone": "{name} isn't here any more.",
   "words.searchUnavailable": "Search unavailable",
   "words.needsYou": "Needs you",
-  "chatActions.noProject": "{name} has no T3 project yet.",
+  "chatActions.noProject": "{name} has no project yet.",
   "chatActions.notArrived": "The new chat didn't reach this device. Try again.",
   "chatActions.needsName": "A chat needs a name.",
   "chatActions.archiveFirst": "Archive the chat before deleting it.",
@@ -138,7 +138,7 @@ export const EN_CHATS = {
   "words.deleteForever": "Delete forever",
   "words.clearSelection": "Clear selection",
   "allParts.offline":
-    "Offline · showing chats from {since}. Search works on what's cached; Archive, Delete and Reopen are off until T3 is back.",
+    "Offline · showing chats from {since}. Search works on what's cached; Archive, Delete and Reopen are off until Kinbot's engine is back.",
   "allParts.gettingStarted": "Getting started",
   "allParts.eachBot": "{count} {noun}, one chat each",
   "allParts.startTopic": "Start a chat per topic and they all show up here, searchable.",

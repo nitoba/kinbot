@@ -467,7 +467,7 @@ export function createMachines({
    */
   async function autoPair(environmentId: string) {
     if (!ID.test(environmentId)) throw failure("Invalid machine");
-    if (!pairClient) throw failure("This T3 Code doesn't support automatic pairing over peer links.", 409);
+    if (!pairClient) throw failure("This Kinbot engine doesn't support automatic pairing over peer links.", 409);
     const result = await pairClient(environmentId);
     if (result.type !== "credential") {
       const reasons: Record<string, string> = {

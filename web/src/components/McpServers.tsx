@@ -839,7 +839,7 @@ export function ServerEditor({
               ? t("tools.edit.addOn", { machine })
               : t("connectors.add.title")
       }
-      className="kin-cx-dialog w-[min(560px,94vw)]"
+      className="kin-cx-dialog w-[min(560px,calc(var(--screen-w)*0.94))]"
     >
       <form
         className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5"
@@ -1248,7 +1248,7 @@ function VariableRow({
           type="button"
           onClick={onRemove}
           aria-label={t("connectors.tool.removeNamed", { name: v.name || label.toLowerCase() })}
-          className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+          className="kf-hit grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >
           <TrashIcon size={14} />
         </button>
@@ -1443,7 +1443,11 @@ function SignInDialog({
     }
   };
   return (
-    <Modal onClose={onClose} title={t("sheet.title", { app: server })} className="kin-cx-dialog w-[min(480px,94vw)]">
+    <Modal
+      onClose={onClose}
+      title={t("sheet.title", { app: server })}
+      className="kin-cx-dialog w-[min(480px,calc(var(--screen-w)*0.94))]"
+    >
       <form
         className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5"
         onSubmit={(e) => {

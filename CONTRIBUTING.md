@@ -15,6 +15,19 @@ Keep changes small and include a test. Bots are threads, not roles: new features
 
 For how each feature works (access levels, spend caps, the room router, the skills store and the rest), see [docs/internals.md](docs/internals.md).
 
+## The phone
+
+Kinbot is used on a phone as much as on a desktop. `scripts/phone-audit.mts` opens the built app over the fixture at a phone's size, with long names and data, and measures what doesn't fit: a page that slides sideways, a list cut under its head with no fade, text squeezed to a narrow column by a button, targets under 44 px and more (the rules are in `scripts/audit-phone-page.mts`). Every page is opened by a test, `scripts/phone-audit.test.mts`: add a new page to `EVERY` there, and to `MAIN`, which also presses things, when people use it every day. What sits over the page (a menu, a tip, a sheet) is placed with `web/src/lib/kinbot/pageUnits.ts` and sized with `--screen-h` and `--screen-w`, never `vh` or `vw`: the larger text size is a zoom, and those ignore it.
+
+```sh
+bun run --cwd web build
+node scripts/phone-audit.mts --scenarios home --pages home,needs --press 0      # two pages, seconds
+node scripts/phone-audit.mts --scenarios people --pages "settings:account > Editar" --out /var/tmp/phone   # with pictures
+node scripts/phone-audit.mts --repo ../kinbot-other-branch --scenarios rooms     # another checkout's app, with this tool
+```
+
+A finding is a piece to fix, not a screen to patch: rows, dialog feet, buttons and fades have one definition each (`web/src/finish.css`, `web/src/foundations.css`). What must stay goes in `scripts/phone-audit-allowed.mts` with its reason. Never key a style on words (`[aria-label="Back"]`): they are translated.
+
 ## Translations
 
 Kinbot speaks English and Brazilian Portuguese (issue #68). The words of a screen live in `shared/i18n/en/<area>.mts` (English, the source and the fallback) and `shared/i18n/pt-BR/<area>.mts` (typed by the English file, so a key without its Portuguese doesn't type-check). In a page, write `t("needs.title")`; in the gateway, `tr("push.finished")`. Messages are ICU-style: `{name}`, `{count, plural, one {# step} other {# steps}}`. Money, dates and numbers go through `fmt` (`web/src/lib/i18n.ts`).

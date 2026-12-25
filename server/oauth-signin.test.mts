@@ -39,7 +39,7 @@ async function setup(t: TestContext, options: FakeOAuthOptions = {}, extra: { de
     clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
     deliver: async (server, _env, token, expectedUrl) => {
       await extra.deliver?.();
-      if (control.failDeliver) throw new Error("T3 didn't answer");
+      if (control.failDeliver) throw new Error("Kinbot's engine didn't answer");
       delivered.push({ server, token });
       control.delivered.push({ token, expectedUrl });
     },

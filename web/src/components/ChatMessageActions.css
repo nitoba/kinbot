@@ -278,7 +278,7 @@
   outline: none;
 }
 .emoji-picker-scroll {
-  height: min(52dvh, 420px);
+  height: min(calc(var(--screen-h) * 0.52), 420px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-inline: 2px;

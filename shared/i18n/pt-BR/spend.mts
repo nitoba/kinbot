@@ -36,7 +36,7 @@ export const PT_SPEND: Record<keyof typeof EN_SPEND, string> = {
   "spend.after.stuck": "Volta a funcionar. O limite ainda para tudo quando for atingido.",
   "spend.warn.notCounting":
     "Este limite ainda não conta nada. O T3 não tem preço para o modelo usado, então US$ 0,00 aqui quer dizer sem preço, não de graça. Defina o preço no T3 Code, em Configurações › Uso, e o limite começa a contar.",
-  "spend.warn.partial": "Parte do uso não tem preço no T3 (custo desconhecido), então o limite não consegue contá-la.",
+  "spend.warn.partial": "Parte do uso não tem preço (custo desconhecido), então o limite não consegue contá-la.",
   "spend.timing.reported":
     "Durante a execução, o uso é conferido a cada 15 segundos, mais ou menos, e o limite para a execução que passar dele.",
   "spend.timing.none": "Este provedor não informa o uso durante a execução, então o limite vale a partir da próxima.",
@@ -45,7 +45,7 @@ export const PT_SPEND: Record<keyof typeof EN_SPEND, string> = {
   "spend.noPrices":
     "O T3 ainda não tem preço para nenhum modelo, então um limite em dólares não tem o que contar. Defina os preços no T3 Code, em Configurações › Uso.",
   "spend.saveFirst": "Salve a rotina primeiro; depois dá para definir um limite por execução.",
-  "spend.claudeNote": "Execuções do Claude pelo T3 pesam de 1,6 a 1,7 vez no medidor de 5 horas.",
+  "spend.claudeNote": "Execuções do Claude pelo Kinbot pesam de 1,6 a 1,7 vez no medidor de 5 horas.",
   "spend.problem.paused": "pausada pelo limite",
   "spend.problem.stuck": "execução parada",
   "spend.problem.notCounting": "o limite não está contando",

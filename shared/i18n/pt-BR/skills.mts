@@ -92,7 +92,7 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.installed.empty": "Nenhuma habilidade encontrada neste espaço de trabalho.",
   "skills.installed.noMatch": "Nenhuma habilidade combina com a busca.",
   "skills.installed.snapshotNote":
-    "As habilidades do espaço de trabalho aparecem quando o T3 tem uma leitura deste bot.",
+    "As habilidades do espaço de trabalho aparecem quando o Kinbot tem uma leitura deste bot.",
   "skills.installed.refresh": "Atualizar as habilidades do espaço de trabalho",
   "skills.installed.refreshing": "Atualizando as habilidades do espaço de trabalho…",
 
@@ -211,7 +211,7 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.step.checkedNone": "sem links, sem repetidos",
   "skills.step.copying": "Copiando para as pastas de {name}",
   "skills.step.recording": "Registrando",
-  "skills.step.telling": "Avisando o T3",
+  "skills.step.telling": "Avisando o motor do Kinbot",
   "skills.step.tellingDetail": "para {name} poder usá-la na próxima mensagem",
 
   "skills.update.label": "Atualizar {name}",

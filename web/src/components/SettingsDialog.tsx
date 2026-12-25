@@ -219,7 +219,7 @@ export function SettingsDialog() {
           )
         }
         onBack={pane !== "overview" ? () => navigatePane("overview") : undefined}
-        className={`settings-modal h-[min(640px,88vh)] w-[min(880px,94vw)] ${pane === "appearance" ? "settings-appearance" : ""}`}
+        className={`settings-modal h-[min(640px,calc(var(--screen-h)*0.88))] w-[min(880px,calc(var(--screen-w)*0.94))] ${pane === "appearance" ? "settings-appearance" : ""}`}
       >
         <div className="relative flex h-full min-h-0 flex-col sm:flex-row">
           <nav
@@ -1376,7 +1376,7 @@ function Computer({ s }: { s: Settings }) {
             state.kind === "loading"
               ? t("words.loading")
               : state.kind === "ready"
-                ? `T3 Code ${state.value.serverVersion}`
+                ? state.value.serverVersion
                 : t("words.unavailable")
           }
         />
@@ -1533,7 +1533,7 @@ export function T3Version() {
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
       <Row
-        title="T3 Code"
+        title={t("words.engine")}
         desc={
           state.kind === "loading"
             ? t("words.loading")

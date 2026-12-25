@@ -83,7 +83,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
                 const box = event.currentTarget.getBoundingClientRect();
                 openRoomMenu({ clientX: box.left, clientY: box.bottom + 4, preventDefault: () => {} }, summary);
               }}
-              className="grid size-8 shrink-0 place-items-center self-start rounded-lg text-muted hover:bg-hover hover:text-fg"
+              className="kf-hit grid size-8 shrink-0 place-items-center self-start rounded-lg text-muted hover:bg-hover hover:text-fg"
             >
               <EllipsisIcon size={16} aria-hidden="true" />
             </button>
@@ -124,7 +124,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
             <button
               type="button"
               onClick={() => openDialog({ kind: "room", id: room.id })}
-              className="ml-auto rounded px-1 text-[12px] text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
+              className="kf-hit ml-auto rounded px-1 text-[12px] text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
             >
               {t("roomPanel.addBot")}
             </button>

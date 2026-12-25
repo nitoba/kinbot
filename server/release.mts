@@ -357,6 +357,7 @@ export function startUpdater(
 ): ChildProcess {
   const command = updaterCommand(version, { cli, preview, resume, env, platform }); // On the runtime that runs the gateway, with its flags; `resume` finishes an update whose updater died
   const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", env });
+  child.on("error", (error) => console.error(`the updater couldn't start: ${error.message}`));
   child.unref();
   return child;
 }

@@ -217,7 +217,7 @@ test("a list that won't load says so and can be asked for again", async () => {
 test("a machine whose projects are all bots already says so", async () => {
   projects = [];
   await open();
-  assert.match(dialog()!.textContent!, /Every T3 project on this machine is a bot already\./);
+  assert.match(dialog()!.textContent!, /Every project on this machine is a bot already\./);
 });
 
 // (#84) On a Mac a project in Documents can't be read until Kinbot's runtime has Full Disk Access; it used to vanish.
@@ -238,7 +238,7 @@ test("a project Kinbot can't read is listed with why, and can't be picked", asyn
 test("a machine whose only projects can't be read says why, not that they are all bots", async () => {
   projects = [project("p9", "notes", { exists: false, blocked: "Kinbot can't read this project's folder (EPERM)." })];
   await open();
-  assert.doesNotMatch(dialog()!.textContent!, /Every T3 project on this machine is a bot already/);
+  assert.doesNotMatch(dialog()!.textContent!, /Every project on this machine is a bot already/);
   assert.match(dialog()!.textContent!, /can't read this project's folder/);
 });
 

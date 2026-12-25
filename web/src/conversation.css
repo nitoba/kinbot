@@ -148,6 +148,28 @@
 .kin-phone-head {
   border-bottom: 1px solid var(--hairline);
 }
+/* What the bot is doing is read whole: where both don't fit, its name goes (its face and the chat's title are right there). */
+.kin-phone-head {
+  container: phone-head / inline-size;
+}
+.kin-phone-head .kin-crumb {
+  container: phone-crumb / inline-size;
+}
+/* Before the name, the context's meter goes, which Details has too. */
+@container phone-head (max-width: 330px) {
+  .kin-phone-head .kin-ctx-chip {
+    display: none;
+  }
+}
+@container phone-crumb (max-width: 130px) {
+  .kin-phone-head .kin-crumb span:has(+ .kin-conv-status),
+  .kin-phone-dot {
+    display: none;
+  }
+  .kin-phone-head .kin-conv-status {
+    max-width: 100%;
+  }
+}
 .kin-list-head .kin-dot {
   transition: background-color var(--motion-fast) ease-out;
 }
@@ -436,7 +458,13 @@
   justify-content: center;
 }
 .kin-chat-state {
+  width: 100%;
+  min-width: 0;
   padding: 24px 0 48px;
+  overflow-wrap: anywhere;
+}
+.kin-chat-state > * {
+  max-width: 100%;
 }
 /* The bot stands in its own light, over its shadow. */
 .kin-welcome-stage {
@@ -778,4 +806,11 @@
   .kin-conv-head .kin-fact[data-tone="live"] {
     display: none;
   }
+}
+
+/* What to start with is a card in the shape of a button: its words wrap as a card's. */
+.kin-starter > .kf-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }

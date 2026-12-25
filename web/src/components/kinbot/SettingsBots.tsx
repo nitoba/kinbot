@@ -83,11 +83,13 @@ function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolea
   return (
     <div
       data-setting="permissions.default"
-      className={wide ? "flex w-full items-center gap-2" : "flex items-center gap-2"}
+      className={wide ? "flex w-full flex-wrap items-center gap-2" : "flex items-center gap-2"}
     >
       <span className="sr-only">{entryOf("permissions.default").label}</span>
       <FieldStatus field={field} />
-      <span className={wide ? "flex-1 text-[14px]" : "text-[12.5px] text-muted"}>{t("access.default.forNew")}</span>
+      <span className={wide ? "min-w-0 flex-[1_1_150px] text-[14px]" : "text-[12.5px] text-muted"}>
+        {t("access.default.forNew")}
+      </span>
       <Select
         label={entryOf("permissions.default").label}
         value={shown}

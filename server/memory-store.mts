@@ -188,6 +188,7 @@ export function createMemoryStore(deps: StoreDeps) {
         },
       );
       commands.add(run);
+      run.stdin?.on("error", () => {});
       run.stdin?.end(); // a command that asks "are you sure?" would wait on it for ever
     });
   }

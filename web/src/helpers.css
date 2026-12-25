@@ -1039,7 +1039,12 @@
       left: auto;
     }
     .kin-ht-head {
+      flex-wrap: wrap;
+      justify-content: flex-end;
       padding-right: 12px;
+    }
+    .kin-ht-head-text {
+      flex: 999 1 160px;
     }
     .kin-ht-aside .kin-ht-btn:not([data-danger]):not([aria-expanded]) .kin-ht-btn-label {
       position: absolute;

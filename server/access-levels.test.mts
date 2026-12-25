@@ -997,7 +997,7 @@ async function roomWorld(t: TestContext, ensure: (slug: string, threadId: string
   });
   await rooms.setMember(room.id, "alpha", { threadId: "room-alpha", status: "ready", runtimeMode: "auto" });
   await rooms.setMember(room.id, "beta", { threadId: "room-beta", status: "ready", runtimeMode: "auto" });
-  /** What a fake T3 saw, in order: `ensure:` when a mode write started, `acknowledged:` when T3 answered it. */
+  /** What a fake T3 saw, in order: `ensure:` when a mode write started, `acknowledged:` when Kinbot's engine answered it. */
   const seen: string[] = [];
   const messages = new Map<string, string>();
   const rpc = realT3({

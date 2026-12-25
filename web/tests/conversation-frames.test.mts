@@ -887,7 +887,7 @@ test("a conversation T3 has not answered for yet shows its skeleton, and says so
   assert.ok(
     document
       .querySelector('[aria-label="Loading chat"]')!
-      .textContent!.includes("Still loading · T3 is slow to answer"),
+      .textContent!.includes("Still loading · Kinbot's engine is slow to answer"),
   );
 });
 
@@ -1008,7 +1008,7 @@ test("offline: a strip says T3 can't be reached, Retry now asks again, and queue
   await env.mount(chat());
   const strip = document.querySelector(".kin-offline-bar");
   assert.ok(strip, "the strip");
-  assert.ok(/Can't reach T3 Code/.test(strip.textContent!));
+  assert.ok(/Can't reach Kinbot's engine/.test(strip.textContent!));
   assert.ok(strip.textContent!.includes("1 message will go out when it's back"), "it counts what is really queued");
   await env.click(env.buttonNamed(/Retry now/, strip));
   assert.equal(alive > 0, true, "every connection checks itself again");

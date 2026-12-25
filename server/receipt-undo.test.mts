@@ -302,9 +302,17 @@ test("nothing is sent when the press can't be written down first", async (t) => 
   const [line] = await kit.lines(undoable);
   await kit.settled();
   const before = writesOf(kit).length;
-  // A write still ending may put a file there while it is taken away.
-  await fs.rm(path.join(kit.dir, "receipts"), { recursive: true, maxRetries: 10, retryDelay: 20 });
-  await fs.writeFile(path.join(kit.dir, "receipts"), "in the way");
+  // A write still ending may make the folder again while it is taken away: until a file stands in its place.
+  const inTheWay = () =>
+    fs
+      .rm(path.join(kit.dir, "receipts"), { recursive: true, force: true })
+      .then(() => fs.writeFile(path.join(kit.dir, "receipts"), "in the way"))
+      .then(
+        () => true,
+        () => false,
+      );
+  let tries = 0;
+  while (!(await inTheWay())) assert.ok(++tries < 50, "the folder can't be taken away");
   await assert.rejects(kit.undo.press("atlas", line!.id, BRUNO, null));
   assert.equal(writesOf(kit).length, before);
   assert.equal((await kit.store.read("atlas")).lines[0]!.undo, undefined, "nor does it look as if it were going on");

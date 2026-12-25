@@ -1857,6 +1857,15 @@ export async function startFakeT3(
           return exit(ws, id, { sequence: ++sequence });
         }
         // Scripted ACK and running/Stop lifecycle only. Never starts a provider.
+        if (tag === "orchestration.dispatchCommand" && payload.type === "queued-run.cancel") {
+          const line = runs.get(payload.threadId) ?? [];
+          const at = line.findIndex((run) => run.id === payload.runId && run.status === "queued");
+          if (at < 0) return fail(ws, id, "That run is not queued", "OrchestratorDispatchError");
+          line.splice(at, 1);
+          exit(ws, id, { sequence: ++sequence });
+          publish();
+          return;
+        }
         if (tag === "orchestration.dispatchCommand" && ["message.dispatch", "thread.stop"].includes(payload.type)) {
           const thread = threads.find((thread) => thread.id === payload.threadId);
           if (!thread) return fail(ws, id, "Unknown fixture thread");

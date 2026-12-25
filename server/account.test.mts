@@ -460,9 +460,6 @@ test("two steps: begun, confirmed, asked for at sign-in, and a device can skip t
 test("a clock half a minute off still works; minutes off doesn't", async (t) => {
   const kit = await setup(t);
   const { secret } = await kit.twoSteps(await kit.owner());
-  // In the middle of a code's half minute: at its edge, the next one could begin between the code and the answer.
-  const now = Date.now() + kit.later(0);
-  kit.later(15_000 - (now % 30_000));
   for (const [seconds, status] of [
     [-30, 200],
     [30, 200],
@@ -471,9 +468,11 @@ test("a clock half a minute off still works; minutes off doesn't", async (t) => 
   ]) {
     const page = kit.visit({ "x-forwarded-for": `10.3.0.${200 + seconds}` });
     await page.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
-    const answer = await page.post("/api/account/code", {
-      code: totp(secret, Date.now() + kit.later(0) + seconds * 1000),
-    });
+    // The codes go by the real clock. Near the end of a half minute the next one could begin between the code and the answer, and the
+    // sign-in above may take seconds on a busy computer: this is looked at now, and waited out.
+    const left = 30_000 - (Date.now() % 30_000);
+    if (left < 5_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
+    const answer = await page.post("/api/account/code", { code: totp(secret, Date.now() + seconds * 1000) });
     assert.equal(answer.status, status, `${seconds} s`);
   }
 });

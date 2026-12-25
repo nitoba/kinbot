@@ -450,7 +450,7 @@ import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"
 import { createPrivateChats, mayOpenChat } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
 import { createPrivateMemory, KEEP_MS as PRIVATE_MEMORY_KEEP_MS } from "./private-memory.mts";
-import { keepTrying } from "./first-read.mts";
+import { keepTrying, saidToOwner } from "./first-read.mts";
 import { dropSetAside } from "./set-aside.mts";
 import { setAsideFiles } from "./health-aside.mts";
 import { createDmRoutes } from "./dm-routes.mts";
@@ -549,7 +549,7 @@ import { CONVERSATION_KEY } from "./people-lock.mts";
 import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import type { MemoryReader } from "../shared/memory-review.mts";
 import { createMemoryReview, type MemoryLimits } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
-import { createEvidenceProvider, EVIDENCE_WINDOW_MS, recordOf, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS, isSaving, recordOf, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
 import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
@@ -2324,10 +2324,15 @@ const leftCleanup = createLeftCleanup({
 /** What T3 gives of a conversation when asked: the newest of it only. Whose it is, or what it holds, is never decided by this alone. */
 const threadWindow = async (threadId: string) =>
   (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
-const { all: wholeConversation, writtenIn } = createWholeThreads({
+const {
+  all: wholeConversation,
+  picked: savesIn,
+  writtenIn,
+} = createWholeThreads({
   window: threadWindow,
   whole: async (threadId) => wholeThread(await t3rpc(), threadId, 60_000),
   alone: onlyOwner,
+  pick: isSaving,
 });
 const lateWork = createLateWork({
   left: leftThreads,
@@ -2994,7 +2999,7 @@ await keepTrying(
     )
       await lockAppPassword();
   },
-  (error) => console.warn("[access] The app password couldn't be looked at:", error.message),
+  (error) => console.warn("[access] The app password couldn't be looked at:", saidToOwner(error)),
 );
 
 // ---------- helpers ----------
@@ -5586,7 +5591,7 @@ const ownMemory: OwnMemory = createOwnMemory({
       [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
     );
     if (!room) return null;
-    const found = await t3RecordOf(threadId);
+    const found = await savesIn(threadId); // what was saved long ago too, as a routine's note that waited for T3
     if (!found) return null;
     const whose = await whoseConversation(slug, threadId);
     if (whose !== "people" && whose !== "owner") throw new Error("Kinbot can't tell now whose a conversation is.");

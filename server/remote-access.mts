@@ -42,6 +42,8 @@ export interface AccessState {
   /** The shared failover address. `port` is the loopback listener it was pointed at, so turning it off only clears our own route. */
   tailscaleService?: { enabled: boolean; name: string; httpsPort?: number; port?: number };
 }
+const isPassword = ({ salt, hash }: Partial<StoredPassword>) =>
+  typeof salt === "string" && salt !== "" && typeof hash === "string" && Buffer.from(hash, "base64").length >= 16;
 export type AccessStore = ReturnType<typeof createAccessStore>;
 
 /** A password nobody knows: what is behind it stays closed until another is set. */
@@ -56,7 +58,12 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
   /** Only reads: a command that asks how things are leaves a damaged file where it is. */
   async function readStore(): Promise<AccessState> {
     try {
-      cache = (await readObject(file)) ?? {};
+      const found: AccessState | null = await readObject(file);
+      // A link that leads nowhere reads as no file, and no file as no password.
+      if (!found && (await fs.lstat(file).catch(() => null))) throw new DamagedFile(`${file} is a broken link`);
+      if (found?.password != null && !isPassword(found.password))
+        throw new DamagedFile(`${file} has no whole password`);
+      cache = found ?? {};
     } catch (error) {
       if (!(error instanceof DamagedFile)) throw error;
       cache = { password: await lockedPassword() };
@@ -64,13 +71,30 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
     }
     return cache;
   }
-  const write = async (next: AccessState) => {
+  /** What there is now. A damaged one is read again: it may have been mended, or a password set by a command, since. */
+  const now = () => {
+    if (damaged) [cache, damaged] = [undefined, false];
+    return read();
+  };
+  /** One change at a time, each from what the one before left: of two that began together, the second would write over the first's. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    const run = last.then(work);
+    last = run.catch(() => {});
+    return run;
+  };
+  const save = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     beforeWrite?.(); // The gateway refuses to write into a keys' folder a bot swapped for a link
     if (damaged) {
       // A copy, never a move: with no file at all the next start would find no password.
-      const kept = copyAside(file);
-      console.warn(`${path.basename(file)} is damaged; kept as ${kept}`);
+      const link =
+        (await fs.lstat(file).catch(() => null))?.isSymbolicLink() && !(await fs.stat(file).catch(() => null));
+      // Of a link that leads nowhere there is nothing to copy but where it led.
+      const name = path.basename(file);
+      if (link)
+        console.warn(`${name} was a link to ${await fs.readlink(file)}, which isn't there: a file took its place`);
+      else console.warn(`${name} is damaged; kept as ${copyAside(file)}`);
     }
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
     damaged = false;
@@ -79,15 +103,16 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
   };
   return {
     read,
-    write,
-    update: async (patch: Partial<AccessState>) => write({ ...(await read()), ...patch }),
+    write: (next: AccessState) => inTurn(() => save(next)),
+    update: (patch: Partial<AccessState>) => inTurn(async () => save({ ...(await now()), ...patch })),
     /** At the gateway's start: a damaged file is kept aside and the locked one takes its place. Whether it was. */
-    async repair(): Promise<boolean> {
-      const now = await read();
-      if (!damaged) return false;
-      await write(now);
-      return true;
-    },
+    repair: (): Promise<boolean> =>
+      inTurn(async () => {
+        const state = await now();
+        if (!damaged) return false;
+        await save(state);
+        return true;
+      }),
     damaged: () => damaged,
   };
 }
@@ -127,7 +152,9 @@ export function findOnPath(name: string, pathEnv: string = process.env.PATH ?? "
   }
   return null;
 }
+/** `TAILSCALE_PATH=off`: as if this computer had none (the fixture, whose sample data shows nothing of the real one). */
 export function findTailscale(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.TAILSCALE_PATH === "off") return null;
   return (
     env.TAILSCALE_PATH ||
     findBinary("tailscale", { pathEnv: env.PATH }) ||

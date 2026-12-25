@@ -6,24 +6,26 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import type { RequestAnswer } from "../shared/room-people.mts";
+import { EN_SERVER_ERRORS } from "../shared/i18n/en/server-errors.mts";
 import { createUsageLedger, type UsageEntry } from "./bot-usage.mts";
 import { createTelegramConfig } from "./channel-config.mts";
 import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
 import { createDashboard } from "./dashboard.mts";
 import { createDataWatch } from "./data-watch.mts";
-import { firstRead, keepTrying } from "./first-read.mts";
+import { firstRead, keepTrying, readObject, saidToOwner } from "./first-read.mts";
 import { createOAuthSignIn, type OAuthSignInDeps } from "./oauth-signin.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { createPlanUsage, createRateSource } from "./plan-usage.mts";
 import { createPrivateMemory } from "./private-memory.mts";
 import { createPushStore } from "./push.mts";
-import { createAccessStore } from "./remote-access.mts";
+import { createAccessStore, hashPassword } from "./remote-access.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { createRoomDiscussions } from "./room-discussions.mts";
 import { createRooms, type BotIdentity, type Room } from "./rooms.mts";
 import { createRoutinePrefs } from "./routine-alerts.mts";
 import { dropSetAside } from "./set-aside.mts";
 import { createSpendGuard } from "./spend.mts";
+import { testDir } from "./testdirs.mts";
 import { createTelemetry } from "./telemetry.mts";
 import { createThreadMeta } from "./thread-meta.mts";
 import { createToRead } from "./to-read.mts";
@@ -265,7 +267,11 @@ const STORES: Record<string, Store> = {
       return {
         read: () => store.read(),
         save: (n) =>
-          store.update(n === 1 ? { password: { salt: "s", hash: "h", setAt: AT } } : { tunnel: { enabled: true } }),
+          store.update(
+            n === 1
+              ? { password: { salt: "c2FsdA==", hash: "aa".repeat(22), setAt: AT } }
+              : { tunnel: { enabled: true } },
+          ),
         kept: async () => Object.keys(await store.read()).toSorted(),
       };
     },
@@ -504,6 +510,78 @@ test("a damaged access.json is a locked one: reading leaves it there, repairing 
   assert.deepEqual([await none.repair(), await none.read()], [false, {}], "no file is nothing");
 });
 
+test("a damaged access.json mended before the gateway tries again is kept, with the password somebody set", async (t) => {
+  const dir = await folder(t);
+  const file = path.join(dir, "access.json");
+  await fs.writeFile(file, "{ half");
+  let full = true;
+  const store = createAccessStore(file, {
+    beforeWrite: () => {
+      if (full) throw new Error("the disk is full");
+    },
+  });
+  await assert.rejects(store.repair(), /disk is full/);
+  // `kinbot password`, in a process of its own.
+  const password = await hashPassword("a new password");
+  await fs.writeFile(file, JSON.stringify({ password }));
+  full = false;
+  assert.equal(await store.repair(), false);
+  assert.deepEqual((await store.read()).password, password);
+  assert.deepEqual(await fs.readdir(dir), ["access.json"]);
+});
+
+test("a password set as the damaged file is being repaired is the one that stays", async (t) => {
+  const file = path.join(await folder(t), "access.json");
+  await fs.writeFile(file, "{ half");
+  const store = createAccessStore(file);
+  const password = await hashPassword("a new password");
+  await Promise.all([store.repair(), store.update({ password }), store.update({ tunnel: { enabled: true } })]);
+  const saved = await createAccessStore(file).read();
+  assert.deepEqual([saved.password, saved.tunnel], [password, { enabled: true }]);
+});
+
+test("a password with no whole salt and hash, or a broken link in the file's place, is a locked one", async (t) => {
+  for (const put of [
+    (file: string) =>
+      fs.writeFile(file, JSON.stringify({ password: { salt: "", hash: "x" }, tunnel: { enabled: true } })),
+    (file: string) => fs.writeFile(file, JSON.stringify({ password: "plain" })),
+    ...(process.platform === "win32" ? [] : [(file: string) => fs.symlink(`${file}.gone`, file)]),
+  ]) {
+    const dir = await folder(t);
+    const file = path.join(dir, "access.json");
+    await put(file);
+    const store = createAccessStore(file);
+    const locked = (await store.read()).password;
+    assert.ok(locked?.salt && locked.hash);
+    assert.equal(await store.repair(), true);
+    assert.ok((await fs.lstat(file)).isFile());
+    assert.ok((await createAccessStore(file).read()).password?.hash);
+  }
+});
+
+/** Said in words the catalog has, with no path in them: that is for who runs Kinbot. */
+const isIn = (file: string, words: RegExp) => (error: Error & { file?: string }) => {
+  assert.match(error.message, words);
+  assert.ok(!error.message.includes(path.dirname(file)));
+  assert.equal(error.file, file);
+  assert.ok(Object.values(EN_SERVER_ERRORS).includes(error.message as never));
+  return true;
+};
+test("a folder or a link loop in a file's place says, in words, to take it away", async (t) => {
+  const dir = await folder(t);
+  await fs.mkdir(path.join(dir, "folder.json"));
+  await assert.rejects(
+    readObject(path.join(dir, "folder.json")),
+    isIn(path.join(dir, "folder.json"), /^A folder is where/),
+  );
+  if (process.platform === "win32") return;
+  await fs.symlink("loop.json", path.join(dir, "loop.json"));
+  await assert.rejects(
+    readObject(path.join(dir, "loop.json")),
+    isIn(path.join(dir, "loop.json"), /^A link that leads back to itself is where/),
+  );
+});
+
 test("a private memory's copy goes after its days, and only it", async (t) => {
   const file = path.join(await folder(t), "private-chat-memory.json");
   for (const name of [`${file}.broken-1000`, `${file}.broken-5000`, file]) await fs.writeFile(name, "x");
@@ -539,4 +617,18 @@ test("the gateway tries remote access, the held notices and the app password aga
   assert.match(gateway, /await keepTrying\(\s*async \(\) => \{\s*if \(await accessStore\.repair\(\)\)/);
   assert.match(gateway, /dropSetAside\(privateMemoryFile, PRIVATE_MEMORY_KEEP_MS\)/);
   assert.match(gateway, /setAside: setAsideFiles\(\[keysDir, appDir\]\)/);
+});
+
+test("who runs Kinbot is told which file is in the way, and no page is", async () => {
+  const dir = testDir("first-read-said-");
+  const file = path.join(dir, "access.json");
+  await fs.mkdir(file);
+  const error = await readObject(file).then(
+    () => null,
+    (failed: Error) => failed,
+  );
+  assert.ok(!error!.message.includes(dir));
+  assert.ok(saidToOwner(error).endsWith(`(${file})`));
+  assert.equal(saidToOwner(new Error("The disk is full")), "The disk is full");
+  assert.equal(saidToOwner("plain"), "plain");
 });

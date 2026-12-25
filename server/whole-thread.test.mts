@@ -5,7 +5,7 @@ import { turnsFromProjection } from "./bot-usage.mts";
 import { createGuestReads } from "./guest-reads.mts";
 import { createLateWork, type LateProjection, type LateThread } from "./late-work.mts";
 import { createLeftCleanup } from "./left-cleanup.mts";
-import { createEvidenceProvider } from "./memory-evidence.mts";
+import { createEvidenceProvider, isSaving, savedIn } from "./memory-evidence.mts";
 import { createMemorySide } from "./own-memory-wire.mts";
 import { createWholeThreads, fewAtATime, fromTheStart, readWhole, wholeThread } from "./whole-thread.mts";
 import { createOfferEvidence } from "./skill-offer-evidence.mts";
@@ -457,6 +457,175 @@ test("a T3 that takes long holds a message up once; the read goes on, and what i
     ["typed"],
   );
   assert.equal(began.length, 1);
+});
+
+test("a conversation that always takes long is had whole once it came, with what was said since", async () => {
+  const at = long();
+  const { began, whole } = slow(at);
+  let time = 0;
+  const reads = createWholeThreads({ window: at.window, whole, waitMs: 5, restMs: 1000, now: () => time });
+  await assert.rejects(reads.all("t"), /takes long/);
+  began[0]!.give();
+  await settled();
+  assert.deepEqual(await reads.all("t"), at.world.all);
+  // It goes on, and the first message is still there.
+  at.world.all = conversation([
+    { said: { id: "typed" }, steps: 90 },
+    { said: { id: "since" }, steps: 30 },
+  ]);
+  time += 60_000;
+  assert.deepEqual(await reads.all("t"), at.world.all);
+  assert.equal(began.length, 1, "never asked for again");
+  // So much came that the window doesn't reach back to it: nothing is guessed.
+  at.world.all = conversation([
+    { said: { id: "typed" }, steps: 90 },
+    { said: { id: "since" }, steps: 300 },
+  ]);
+  await assert.rejects(reads.all("t"), /takes long/);
+  assert.equal(began.length, 2);
+});
+
+test("a kept conversation that is to be read again joins the read of it that is in the line", async () => {
+  const at = long();
+  const running = { type: "command_execution", status: "running" };
+  const first = { said: { id: "typed" }, items: [running], steps: 90 };
+  at.world.all = conversation([first]);
+  const { began, whole } = slow(at);
+  let time = 0;
+  const reads = createWholeThreads({ window: at.window, whole, most: 1, waitMs: 5, restMs: 1000, now: () => time });
+  await assert.rejects(reads.all("t"), /takes long/);
+  began[0]!.give();
+  await settled();
+  // Who wrote in it is known up to a newer thing than the kept one has, and T3 moves that one.
+  at.world.all = conversation([first, { said: { id: "since" }, steps: 5 }]);
+  await reads.writtenIn("t");
+  at.world.all.turnItems.at(-1)!.ordinal = 1000;
+  time = 61_000;
+  await assert.rejects(reads.all("other"), /takes long/); // it has the line for itself
+  const asked = reads.writtenIn("t");
+  await settled();
+  await reads.all("t");
+  await assert.rejects(asked, /takes long/);
+  began[1]!.give();
+  await settled();
+  began[2]!.give();
+  await settled();
+  assert.deepEqual(
+    began.map(({ id }) => id),
+    ["t", "other", "t"],
+  );
+  // Nothing failed, so the next one that is needed is asked for at once.
+  at.world.all = conversation([first, { said: { id: "since" }, steps: 300 }]);
+  await assert.rejects(reads.writtenIn("t"), /takes long/);
+  assert.equal(began.length, 4);
+});
+
+test("what was still going long ago in a kept conversation is asked for again, with nobody waiting for it", async () => {
+  const at = long();
+  const command = { type: "command_execution", status: "running" };
+  const run = (status: string) => conversation([{ said: { id: "typed" }, items: [{ ...command, status }], steps: 90 }]);
+  at.world.all = run("running");
+  const { began, whole } = slow(at);
+  let time = 0;
+  const reads = createWholeThreads({
+    window: at.window,
+    whole,
+    waitMs: 5,
+    restMs: 1000,
+    now: () => time,
+  });
+  const state = async () => (await reads.all("t"))!.turnItems.find(({ type }) => type === command.type)!.status;
+  await assert.rejects(reads.all("t"), /takes long/);
+  began[0]!.give();
+  await settled();
+  at.world.all = run("completed");
+  time = 59_000;
+  assert.equal(await state(), "running");
+  await settled();
+  assert.equal(began.length, 1);
+  time = 61_000;
+  assert.equal(await state(), "running", "at once");
+  await state();
+  await settled();
+  assert.equal(began.length, 2, "and one read, however many ask");
+  began[1]!.give();
+  await settled();
+  assert.equal(await state(), "completed");
+  time = 200_000;
+  await state();
+  await settled();
+  assert.equal(began.length, 2, "nothing in it is going any more");
+});
+
+/** Conversations with one line saved long ago in each, that take their time (`ms`) to be read whole. */
+function saving(
+  count: number,
+  ms: number,
+  options: Partial<Parameters<typeof createWholeThreads<Whole | null>>[0]> = {},
+) {
+  const ids = Array.from({ length: count }, (_, n) => `t-${n}`);
+  const all = new Map(
+    ids.map((id, n) => {
+      const call = {
+        type: "dynamic_tool",
+        toolName: "mcp__kinbot__memory_remember",
+        input: { text: `Line ${n}` },
+      };
+      return [
+        id,
+        conversation([
+          {
+            said: { id: "typed" },
+            items: [{ ...call, status: "completed" }],
+            steps: 90,
+          },
+        ]),
+      ];
+    }),
+  );
+  const reads: string[] = [];
+  const { picked } = createWholeThreads<Whole | null>({
+    window: async (id) => windowOf(all.get(id)!),
+    whole: async (id) => {
+      reads.push(id);
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return all.get(id)!;
+    },
+    pick: isSaving,
+    ...options,
+  });
+  const lines = async () =>
+    (await Promise.allSettled(ids.map(async (id) => [...savedIn((await picked(id)) as never).lines]))).map((one) =>
+      one.status === "fulfilled" ? one.value.join() : null,
+    );
+  return { ids, all, reads, picked, lines };
+}
+
+test("what many slow conversations saved is all known after some tries", async () => {
+  const s = saving(7, 40, { waitMs: 5, restMs: 0 });
+  assert.deepEqual(await s.lines(), Array(7).fill(null));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const first = await s.lines();
+  assert.deepEqual(
+    first,
+    s.ids.map((_, n) => `Line ${n}`),
+  );
+  assert.equal(s.reads.length, 7, "each read once");
+});
+
+test("a conversation's time begins when it is read, not in the line for it", async () => {
+  const s = saving(12, 20, { waitMs: 60, restMs: 60_000 });
+  assert.ok(!(await s.lines()).includes(null));
+  // But nobody stands in a line that doesn't move.
+  const stuck = saving(4, 100, {
+    waitMs: 5,
+    restMs: 60_000,
+    queueMs: 20,
+    most: 1,
+  });
+  const from = performance.now();
+  assert.deepEqual(await stuck.lines(), Array(4).fill(null));
+  assert.ok(performance.now() - from < 90);
 });
 
 test("whoever starts a session has an answer before it stops waiting, also for a copy of a slow conversation", async (t) => {

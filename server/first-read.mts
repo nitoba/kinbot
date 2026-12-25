@@ -15,6 +15,17 @@ export function firstRead<T>(held: () => T | null | undefined, read: () => Promi
     }));
 }
 
+const IN_THE_WAY: Record<string, string> = {
+  EISDIR: "A folder is where one of Kinbot's files should be. Take it away and try again.",
+  ELOOP: "A link that leads back to itself is where one of Kinbot's files should be. Take it away and try again.",
+};
+
+/** What went wrong, for who runs Kinbot: with the file it is about, which the words themselves leave out. */
+export function saidToOwner(error: unknown): string {
+  const { file } = (error ?? {}) as { file?: unknown };
+  return `${error instanceof Error ? error.message : String(error)}${typeof file === "string" ? ` (${file})` : ""}`;
+}
+
 /** A file that was read and isn't what a store writes: it never will be. */
 export class DamagedFile extends Error {}
 
@@ -27,8 +38,13 @@ export async function readObject(file: string): Promise<object | null> {
   try {
     text = await fs.readFile(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return null;
+    // Neither goes away by itself, and nothing is saved over it.
+    const words = IN_THE_WAY[code ?? ""];
+    if (!words) throw error;
+    // Where it is goes to who runs Kinbot (the log, a command), not in words a page may show to anybody.
+    throw Object.assign(new Error(words, { cause: error }), { code, status: 503, file });
   }
   let value: unknown = null;
   try {

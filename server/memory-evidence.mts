@@ -383,6 +383,9 @@ const isNoteCall = (item: Loose, note: SavedNote) => {
   return text(input?.routineId) === note.routineId && text(input?.content).trim() === note.content.trim();
 };
 
+/** Whether an item is one of the calls `savedIn` goes by. */
+export const isSaving = (item: Loose) => ["memory_remember", "routine_progress_save"].includes(ownTool(item) ?? "");
+
 export type SavedNote = { routineId: string; content: string };
 /**
  * What a conversation is on record for having saved with the bot's own tools: the lines, by what two are compared by, and the routines'

@@ -9,6 +9,7 @@ import {
   createAccessStore,
   createRemoteAccess,
   hashPassword,
+  findTailscale,
   parseTailscaleStatus,
   pickServePort,
   serveOwner,
@@ -22,6 +23,7 @@ import {
   type TailscaleControl,
   type TailscaleStatus,
 } from "./remote-access.mts";
+import { gatewayInvocation } from "../scripts/fixture.mts";
 import { createTailscaleServiceRoutes } from "./routes/tailscale-service.mts";
 
 type Opened = { opened?: unknown };
@@ -621,4 +623,10 @@ test("the shared URL's routes answer the full access status and refuse a profile
   await call("POST", "/api/access/tailscale/service");
   assert.deepEqual(sent.at(-1), { status: 403, body: { error: reason } });
   assert.equal(calls.length, 4);
+});
+
+test("a computer's own Tailscale is left alone when it is said to be off, as the fixture says", () => {
+  const { env } = gatewayInvocation("/nowhere", 1, 2);
+  assert.equal(findTailscale(env), null);
+  assert.equal(findTailscale({ ...env, TAILSCALE_PATH: "/opt/ts" }), "/opt/ts");
 });

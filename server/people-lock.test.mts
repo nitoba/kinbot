@@ -299,7 +299,7 @@ test("the list keeps what was said of each conversation, and says when nobody el
   const list = createOwnerConversations(file, () => alone);
   const lines = () => {
     const [first, ...rest] = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    assert.equal(first, "# 2");
+    assert.equal(first, "~ 2");
     return rest;
   };
   await list.tell();
@@ -316,6 +316,17 @@ test("the list keeps what was said of each conversation, and says when nobody el
     [false, "a\npeoples\n"],
     [true, "*\n"],
     [true, "*\na\n"],
+    // This version's own, written in by 0.15.0 or 0.14 after going back to one: sorted, with what they put in.
+    [
+      false,
+      "~ 2\na\npeoples\n"
+        .split(/(?<=\n)/u)
+        .toSorted()
+        .join(""),
+    ],
+    [true, "*\na\npeoples\n~ 2\n"],
+    // 0.15.1's: there it stayed the first line.
+    [false, "# 2\na\npeoples\n"],
   ] as const) {
     alone = only;
     writeFileSync(file, before);

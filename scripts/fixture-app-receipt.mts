@@ -140,6 +140,8 @@ const back = (eventId: string, more: object = {}) =>
     print: "",
     ...more,
   }) as StoredLine["back"];
+/** The version an event had before the bot changed it. */
+const BEFORE = { old: '"before"', updated: Date.now() - 2 * DAY };
 const sent: Partial<StoredLine> = {
   app: app("gmail"),
   tool: `${GMAIL}MessagesSend`,
@@ -232,6 +234,7 @@ const TURNS: Turn[] = [
         back: back("gym", {
           kind: "event-changed",
           tool: `${CALENDAR}Patch`,
+          ...BEFORE,
           was: span(GYM.was),
           left: span(GYM.is),
         }),
@@ -251,6 +254,7 @@ const TURNS: Turn[] = [
         back: back("dinner", {
           kind: "event-changed",
           tool: `${CALENDAR}Patch`,
+          ...BEFORE,
           was: { start: moment(DINNER.was) },
           left: { start: moment(DINNER.is) },
         }),

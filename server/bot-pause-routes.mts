@@ -9,12 +9,8 @@
 //   DELETE /api/bots/:slug/pause/kept/:id      "Remove"
 //   POST   /api/bots/:slug/pause/missed/:id    "Run"
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { BotPauseView } from "../shared/bot-pause.mts";
+import { PAUSE_ROUTE, PAUSES_ROUTE, type BotPauseView } from "../shared/bot-pause.mts";
 import type { BotPause } from "./bot-pause.mts";
-
-export const PAUSES_ROUTE = "/api/bot-pauses";
-export const PAUSE_ROUTE =
-  /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/pause(?:\/(retry|all|leave)|\/(kept|missed)\/([^/]{1,900}))?$/u;
 
 /** A pause as somebody who only manages the bot is shown it: how it stands, and nothing of what anybody wrote or named. */
 const forManager = (view: BotPauseView | null): BotPauseView | null =>

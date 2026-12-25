@@ -13,7 +13,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
-import { ANA, browser } from "./account-testkit.mts";
+import { ANA, browser, organizationsOf } from "./account-testkit.mts";
 import { appKeysDir } from "./app-keys.mts";
 import { ORGANIZATIONS_DB, openOrganizationsStore } from "./organizations-store.mts";
 import { testDir } from "./testdirs.mts";
@@ -153,7 +153,7 @@ test(
     assert.equal(setup.status, 0, setup.stderr);
     const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const org = (await organizationsOf(owner))[0]!.id;
 
     // The link: an admin's names no rooms; the owner is the one who makes it.
     const link = await owner.post(`/api/organizations/${org}/invites`, {
@@ -304,7 +304,7 @@ test(
     assert.equal(setup.status, 0, setup.stderr);
     const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const orgA = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const orgA = (await organizationsOf(owner))[0]!.id;
     const created = await owner.post("/api/organizations", { name: "Empresa B" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const orgB = created.body.organization.id as string;
@@ -480,7 +480,7 @@ test(
     assert.equal(setup.status, 0, setup.stderr);
     const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const org = (await organizationsOf(owner))[0]!.id;
     const link = await owner.post(`/api/organizations/${org}/invites`, {
       role: "member",
       rooms: ["r-fin"],

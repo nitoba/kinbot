@@ -133,7 +133,7 @@ export function createReceiptRoutes({
     const who = await onlooker(req);
     const found = await store.find(id);
     // One somebody may do nothing about is not there for them.
-    if (!found || !who.may(found.slug, found.line.from ?? []))
+    if (!found || !who.may(found.slug, found.line.from))
       return send(res, 404, { error: "That isn't in the receipt any more.", code: "gone" }, noStore);
     const { slug } = found;
     const bot = { slug, name: await botName(slug) };

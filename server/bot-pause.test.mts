@@ -1047,3 +1047,25 @@ test("a room's message in the queue of its member's conversation comes out of th
   assert.deepEqual(runsOf("main"), [["first", "running"]]);
   assert.deepEqual([view.kept.map(({ kind }) => kind), held], [["room"], ["t1"]]);
 });
+
+test("the page never heard that its message was kept: sent again it is the same one, waiting, failed or gone out", async () => {
+  const first = boot();
+  await first.pause("atlas", forever);
+  await fromPage(first, message("m1"));
+  t3.world.threads.get("main")!.archivedAt = "2026-12-24";
+  await first.resume("atlas");
+  await first.pump("atlas");
+  assert.equal((await first.view("atlas"))!.kept[0]!.state, "failed");
+  delete t3.world.threads.get("main")!.archivedAt;
+  assert.deepEqual(await fromPage(first, message("m1")), {
+    pass: false,
+    answer: { kind: "Success", error: undefined },
+  });
+  await first.answer("atlas", "m1");
+  await first.pump("atlas");
+  assert.deepEqual(runsOf("main"), [["m1", "running"]]);
+  const again = boot();
+  await again.load();
+  assert.equal((await fromPage(again, message("m1"))).pass, false, "also after it went, under another command id");
+  assert.equal((await fromPage(again, message("m2"))).pass, true);
+});

@@ -17,7 +17,7 @@ import { lstat, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from
 import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { raisesDefaultToFull } from "../shared/access-level.mts";
-import { withOwnMemory, withoutOwnMemory } from "./bot-template.mts";
+import { splitManaged, withOwnMemory, withoutOwnMemory } from "./bot-template.mts";
 import { safeOrigin } from "./machines.mts";
 import { replaceMemory } from "./memory-write.mts";
 import { writeInside } from "./safe-write.mts";
@@ -135,8 +135,9 @@ async function hashFile(
 
 const shaOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const bareOf = (bytes: Buffer) => (isUtf8(bytes) ? Buffer.from(withoutOwnMemory(bytes.toString("utf8"))) : bytes);
-/** The memory block `AGENTS.md` has now. */
-const blockIn = (text: string) => /^<memory>\n[\s\S]*?^<\/memory>$/mu.exec(text)?.[0] ?? "";
+/** The memory block Kinbot's part of `AGENTS.md` has now. */
+const blockIn = (text: string) =>
+  /^<memory>\n[\s\S]*?^<\/memory>$/mu.exec(splitManaged(text)?.managed ?? "")?.[0] ?? "";
 
 async function walkDir(dir: string, prefix: string, out: string[]) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);

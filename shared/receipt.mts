@@ -7,6 +7,9 @@ export type ReceiptWhen = { at: string; allDay: boolean };
 /** One person's mail among those a call touched. */
 export type ReceiptMail = { subject: string; from: string };
 
+/** One that didn't go back, and why: in the trash or changed since, not found in this account, or the app didn't take it. */
+export type UndoLeft = ReceiptMail & { why: "deleted" | "changed" | "missing" | "failed" };
+
 /** What a call did, as far as the gateway could read it. */
 export type ReceiptWhat =
   | {
@@ -40,6 +43,40 @@ export type ReceiptOutcome = "sent" | "waiting" | "done" | "error" | "unanswered
 /** `undo`: Kinbot knows the way back. `ask`: the bot may try. `none`: sent, paid or posted. */
 export type ReceiptWay = "undo" | "ask" | "none";
 
+/**
+ * Where an undo stands. `moved`: somebody changed the thing since, and nothing was undone. `gone`: the app says it was deleted since.
+ * `missing`: it isn't in this account, which says nothing of what became of it. `wider`: it has guests now, or repeats, and undoing
+ * would reach them. `failed`: nothing changed. `unknown`: Kinbot couldn't see whether it went back. `refused`: Executor doesn't take
+ * what Kinbot asks of this app, and `approve`: it wants more yeses than the press; nothing changed, and only asking the bot is left.
+ */
+export type ReceiptUndo = {
+  at: string;
+  /** Who pressed; null when that isn't for whoever is looking. */
+  by: string | null;
+  mine: boolean;
+} & (
+  | { state: "doing" | "done" | "gone" | "missing" | "failed" | "unknown" | "refused" | "approve" }
+  | { state: "wider"; why: "guests" | "repeats" }
+  | { state: "partial"; back: number; total: number; left: UndoLeft[]; again: boolean }
+  | {
+      state: "moved";
+      /** When it was changed, as the app says. */
+      movedAt: string | null;
+      now: { title: string; start: ReceiptWhen | null } | null;
+      /** Sent back to undo it all the same. */
+      seen: string;
+      /** Whether undoing throws that change away. */
+      overlap: boolean;
+    }
+);
+
+/**
+ * Why Undo can't be pressed now. `other-account`: the app is connected to another account than the change was made in.
+ * `account-level`: the bot's level doesn't let Kinbot see which account that is.
+ */
+export type UndoRefusal =
+  "gone" | "late" | "signed-out" | "other-account" | "account-level" | "app-level" | "cant" | "unreachable";
+
 export type ReceiptLine = {
   id: string;
   bot: { slug: string; name: string };
@@ -48,6 +85,12 @@ export type ReceiptLine = {
   what: ReceiptWhat;
   outcome: ReceiptOutcome;
   way: ReceiptWay;
+  /** With `undo`: until when, on the server's clock; past it `late` is set and only asking the bot is left. */
+  until: string | null;
+  late: boolean;
+  undo: ReceiptUndo | null;
+  /** The bot was asked to undo it. What it did about that is in its own lines. */
+  asked: { at: string; mine: boolean } | null;
   /** The conversation it was done from, for the server's owner; null when that couldn't be told. */
   threadId: string | null;
   roomId: string | null;
@@ -56,6 +99,8 @@ export type ReceiptLine = {
 };
 
 export type ReceiptAnswer = {
+  /** The server's clock. */
+  now: string;
   lines: ReceiptLine[];
   /** Bots whose older lines couldn't be read, and since when there are new ones. */
   lost: { slug: string; at: string }[];

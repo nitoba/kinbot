@@ -24,6 +24,7 @@ export const APP_TOOLS: Record<string, ToolFacts[]> = {
     { name: "api.users.gmailUsersMessagesModify" },
     { name: "api.users.gmailUsersMessagesBatchModify" },
     { name: "api.users.gmailUsersMessagesTrash" },
+    { name: "api.users.gmailUsersMessagesUntrash" },
     { name: "api.users.gmailUsersThreadsModify" },
     { name: "api.users.gmailUsersMessagesSend", title: "Send e-mail" },
   ],
@@ -146,6 +147,7 @@ const TAKES: Record<string, Takes> = {
   gmailUsersThreadsModify: { path: ONE, body: LABELS },
   gmailUsersMessagesBatchModify: { path: USER, body: { ids: ["string"], ...LABELS } },
   gmailUsersMessagesTrash: { path: ONE },
+  gmailUsersMessagesUntrash: { path: ONE },
 };
 
 /** What is wrong with a value, as Executor's own check of a schema says it. No type here takes `null`: Google's don't. */
@@ -181,10 +183,13 @@ const done = (value: unknown) => ({ ok: true, value });
 const UNSAID: Json = { summary: "", location: "", description: "", transparency: "opaque", visibility: "default" };
 
 export function fakeGoogle() {
-  let serial = 0;
+  let serial = 100;
   const stamp = () => ({ etag: `"e${++serial}"`, updated: new Date(1_800_000_000_000 + serial * 1000).toISOString() });
   const events = new Map<string, Json>();
-  const mails = new Map<string, { id: string; threadId: string; labelIds: string[]; subject: string; from: string }>();
+  const mails = new Map<
+    string,
+    { id: string; threadId: string; labelIds: string[]; subject: string; from: string; to?: string; historyId?: string }
+  >();
   const put = (id: string, event: Json) => {
     const kept = Object.fromEntries(
       Object.entries(event).filter(([key, value]) => value !== undefined && UNSAID[key] !== value),
@@ -197,7 +202,7 @@ export function fakeGoogle() {
   /** What anybody changes, in the app or through it: only what is named, and a start or an end key by key. */
   const change = (id: string, body: Json) => {
     const old = events.get(id)!;
-    const next: Json = { ...old, ...stamp(), ...body };
+    const next: Json = { ...old, ...stamp(), ...body, ...(state.still ? { updated: old.updated } : {}) };
     for (const key of ["start", "end"]) if (body[key]) next[key] = { ...old[key], ...body[key] };
     return put(id, next);
   };
@@ -209,11 +214,12 @@ export function fakeGoogle() {
     });
     return kinds[0] !== kinds[1] || kinds[0] === "both" || kinds[0] === "none";
   };
-  const relabel = (id: string, { addLabelIds: add = [], removeLabelIds: remove = [] }: Json) => {
+  const label = (id: string, { addLabelIds: add = [], removeLabelIds: remove = [] }: Json) => {
     const mail = mails.get(id)!;
     // What goes to the trash leaves the inbox, by whichever way it is sent there.
     const out = add.includes("TRASH") ? [...remove, "INBOX"] : remove;
     mail.labelIds = [...new Set([...mail.labelIds.filter((one) => !out.includes(one)), ...add])];
+    if (!state.still) mail.historyId = String(++serial);
     return { id, threadId: mail.threadId, labelIds: [...mail.labelIds] };
   };
   const view = (id: string) => {
@@ -221,11 +227,35 @@ export function fakeGoogle() {
     const headers = [
       { name: "From", value: mail.from },
       { name: "Subject", value: mail.subject },
+      ...(mail.to ? [{ name: "To", value: mail.to }] : []),
     ];
-    return { id, threadId: mail.threadId, labelIds: [...mail.labelIds], payload: { headers } };
+    const { threadId, historyId = "0" } = mail;
+    return { id, threadId, historyId, labelIds: [...mail.labelIds], payload: { headers } };
   };
-  /** Whose account the apps are connected to, and what the calendar leaves out of an answer. */
-  const state = { account: "me@x.test", omit: false };
+  /**
+   * Whose account the apps are connected to, and what the calendar leaves out of an answer; `slow`: how many reads of an event or an e-mail still
+   * say what it was before its last change; `quota`: how many calls it takes in five seconds.
+   */
+  const state = {
+    account: "me@x.test",
+    omit: false,
+    slow: 0 as number | ((id: string) => number),
+    quota: Infinity,
+    /** A Gmail whose `historyId` doesn't move, and a calendar whose `updated` doesn't. */
+    still: false,
+  };
+  /** Changes that don't show yet: what an event was, for as many reads as `slow` says. */
+  const unseen = new Map<string, { was: Json; reads: number }>();
+  const late = (id: string, was: Json) => {
+    const times = typeof state.slow === "number" ? state.slow : state.slow(id);
+    if (times) unseen.set(id, { was: structuredClone(was), reads: times });
+  };
+  const seen = (id: string, now: Json) => {
+    const old = unseen.get(id);
+    return structuredClone(old && old.reads-- > 0 ? old.was : now);
+  };
+  /** When it was asked lately: more than `quota` in five seconds is too many. */
+  let asked: number[] = [];
 
   function calendar(name: string, { path: at, body }: Json): Json {
     const id = String(at.eventId);
@@ -233,7 +263,8 @@ export function fakeGoogle() {
     if (name.endsWith("List")) return done({ items: [...events.values()].map((event) => structuredClone(event)) });
     if (name.endsWith("Insert")) {
       if (badTime(body)) return fails.app("POST /calendars/{calendarId}/events", 400, "Missing end time.");
-      const made = put(`ev${++serial}`, { id: `ev${serial}`, status: "confirmed", ...stamp(), ...body });
+      const own = body.id ?? `ev${++serial}`;
+      const made = put(own, { id: own, status: "confirmed", ...stamp(), ...body });
       if (!state.omit) return done(structuredClone(made));
       const { attendees: _attendees, ...rest } = made;
       return done(rest);
@@ -241,18 +272,26 @@ export function fakeGoogle() {
     const method = { Get: "GET", Patch: "PATCH", Update: "PUT", Delete: "DELETE" }[name.slice("calendarEvents".length)];
     const old = events.get(id);
     if (!old) return fails.app(`${method} ${one}`, 404);
-    if (name.endsWith("Get")) return done(structuredClone(old));
+    if (name.endsWith("Get")) return done(seen(id, old));
+    late(id, old);
     if (name.endsWith("Delete")) {
       if (old.status === "cancelled") return fails.app(`${method} ${one}`, 410, "Resource has been deleted");
       change(id, { status: "cancelled" });
       return done(null);
     }
-    const next: Json = { ...old, ...body };
-    for (const key of ["start", "end"]) if (body[key]) next[key] = { ...old[key], ...body[key] };
+    // An update takes the place of the whole event.
+    const whole = name.endsWith("Update");
+    const next: Json = { ...(whole ? {} : old), ...body };
+    if (!whole) for (const key of ["start", "end"]) if (body[key]) next[key] = { ...old[key], ...body[key] };
     if (badTime(next)) return fails.app(`${method} ${one}`, 400, "Invalid start time.");
-    return done(structuredClone(change(id, body)));
+    const { status } = old;
+    return done(structuredClone(whole ? put(id, { id, status, ...stamp(), ...body }) : change(id, body)));
   }
   function gmail(name: string, { path: at, body }: Json): Json {
+    const relabel = (id: string, labels: Json) => {
+      late(id, view(id));
+      return label(id, labels);
+    };
     if (name.endsWith("BatchModify")) {
       for (const id of body.ids) if (mails.has(id)) relabel(id, body);
       return done(null);
@@ -269,10 +308,13 @@ export function fakeGoogle() {
       );
     for (const one of inside)
       if (verb === "Trash") relabel(one!.id, { addLabelIds: ["TRASH"] });
+      else if (verb === "Untrash") relabel(one!.id, { removeLabelIds: ["TRASH"] });
       else if (verb === "Modify") relabel(one!.id, body);
-    if (whole) return done({ id, messages: inside.map((one) => view(one!.id)) });
+    if (whole) return done({ id, messages: inside.map((one) => seen(one!.id, view(one!.id))) });
     return done(
-      verb === "Get" ? view(id) : { id, threadId: mails.get(id)!.threadId, labelIds: [...mails.get(id)!.labelIds] },
+      verb === "Get"
+        ? seen(id, view(id))
+        : { id, threadId: mails.get(id)!.threadId, labelIds: [...mails.get(id)!.labelIds] },
     );
   }
 
@@ -284,7 +326,7 @@ export function fakeGoogle() {
     addMail: (
       id: string,
       labelIds: string[],
-      more: Partial<{ subject: string; from: string; threadId: string }> = {},
+      more: Partial<{ subject: string; from: string; to: string; threadId: string }> = {},
     ) =>
       mails.set(id, {
         id,
@@ -295,15 +337,23 @@ export function fakeGoogle() {
         ...more,
       }),
     change,
-    relabel,
+    relabel: label,
+    /** The next `times` it is read, it says what it was then. */
+    stale: (id: string, was: Json, times = 1) => void unseen.set(id, { was: structuredClone(was), reads: times }),
+    view,
     call(tool: string, given: Json): Json {
       const name = tool.split(".").at(-1)!;
       if (/^(calendar|gmail|sheets)/.test(name) && !given?.accountId) return fails.noAccount();
+      asked = asked.filter((at) => at > Date.now() - 5_000);
+      if (asked.push(Date.now()) > state.quota) return fails.limited(state.account);
       const input = given?.input ?? {};
       const refused = refusedInput(name, input);
       if (refused.length) return fails.input(refused);
       if (name === "gmailUsersGetProfile") return done({ emailAddress: state.account });
-      if (name === "calendarCalendarsGet") return done({ id: state.account });
+      if (name === "calendarCalendarsGet") {
+        const { calendarId } = input.path;
+        return done(calendarId === "primary" ? { id: state.account } : { id: calendarId, summary: calendarId });
+      }
       if (name === "gmailUsersMessagesSend") return done({ id: "sent-1", labelIds: ["SENT"] });
       if (name === "gmailUsersMessagesList")
         return done({ messages: [...mails.values()].map(({ id, threadId }) => ({ id, threadId })) });

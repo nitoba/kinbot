@@ -36,6 +36,9 @@ const HEADERS_TIMEOUT_MS = 30_000;
 const BODY_TIMEOUT_MS = 30_000;
 /** Requests one bot may have open at once, streams included. */
 const MAX_OPEN_PER_BOT = 16;
+/** Kinbot's own requests for a bot, apart from the bot's: reads before a call of its (`ahead`), and what undoing takes. */
+export const MAX_OWN = { ahead: 3, undo: 6 } as const;
+type Lane = keyof typeof MAX_OWN;
 /** Sessions remembered (`Mcp-Session-Id` → the bot that opened it); the oldest go first. */
 const MAX_SESSIONS = 10_000;
 
@@ -218,7 +221,10 @@ export function createExecutorProxy({
     sessions.set(id, slug);
     if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
   };
-  const openFor = (slug: string) => [...open.values()].filter((owner) => owner === slug).length;
+  /** Which of them are Kinbot's own: they never count as the bot's. */
+  const lanes = new WeakMap<AbortController, Lane>();
+  const openFor = (slug: string, lane?: Lane) =>
+    [...open].filter(([one, owner]) => owner === slug && lanes.get(one) === lane).length;
   /** Told every revoke (all bots: undefined, or one bot's), after its requests were cut: what is kept for them goes too. */
   const revoked = new Set<(slug?: string) => void>();
 
@@ -468,6 +474,9 @@ export function createExecutorProxy({
       fallback,
       timeoutMs = HEADERS_TIMEOUT_MS,
       asBot = true,
+      gated = true,
+      lane,
+      signal,
     }: {
       method?: string;
       headers?: Record<string, string>;
@@ -476,16 +485,28 @@ export function createExecutorProxy({
       timeoutMs?: number;
       /** The bot asked for it (a file to send): what it does goes in its receipt. Not what Kinbot looks up by itself. */
       asBot?: boolean;
+      /** Not held by the bot's levels here: whoever asks has checked them, and a person pressed for what it changes (receipt-undo.mts). */
+      gated?: boolean;
+      /** Whose places it takes; the bot's when left out. */
+      lane?: Lane;
+      /** Gives it up, its answer too. */
+      signal?: AbortSignal;
     },
   ): Promise<{ response: Response; done: () => void }> {
     if (!allowed(slug)) throw refuse(403, "This bot doesn't have Executor.");
     if (body !== undefined && Buffer.byteLength(body) > MAX_BODY) throw refuse(413, "Request body too large.");
-    if (openFor(slug) >= maxOpenPerBot) throw refuse(429, "Too many Executor requests open for this bot.");
+    if (openFor(slug, lane) >= (lane ? MAX_OWN[lane] : maxOpenPerBot))
+      throw refuse(429, "Too many Executor requests open for this bot.");
+    if (signal?.aborted) throw refuse(499, "Given up.");
     const controller = new AbortController();
+    if (lane) lanes.set(controller, lane);
     open.set(controller, slug);
+    const giveUp = () => done();
+    signal?.addEventListener("abort", giveUp, { once: true });
     const admitted = generationOf(slug);
     let receipt: Watch | null | undefined;
     const done = () => {
+      signal?.removeEventListener("abort", giveUp);
       controller.abort();
       open.delete(controller);
       receipt?.over();
@@ -493,7 +514,8 @@ export function createExecutorProxy({
     let limited = false;
     let watch: ((chunk: string, ended: boolean) => void) | undefined;
     let yes: ReadonlySet<string> | undefined;
-    if (gate) {
+    if (!gated) limited = true;
+    else if (gate) {
       limited = await gate.limited(slug).catch(() => true);
       if (limited && body !== undefined) {
         const verdict = await gate.executor(slug, Buffer.from(body), controller.signal);

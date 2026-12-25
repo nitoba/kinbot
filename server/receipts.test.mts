@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { CallPlace } from "./call-approvals.mts";
 import { createReceiptRoutes, lineView, type Onlooker } from "./receipt-routes.mts";
-import { createReceiptStore, RECEIPT_LIMITS, type StoredLine } from "./receipt-store.mts";
+import { createReceiptStore, RECEIPT_LIMITS, type ReceiptStore, type StoredLine } from "./receipt-store.mts";
 import { fails } from "./fake-google.mts";
 import { words } from "./receipt-calls.mts";
 import { PLACE, setup } from "./receipts-testkit.mts";
@@ -34,11 +34,12 @@ const room = (id: string): CallPlace => ({ threadId: `t-${id}`, rooms: [id], pri
 const inAll = (from: readonly CallPlace[], list: string[]) =>
   from.length > 0 && from.every((one) => !one.privateChat && one.rooms.some((id) => list.includes(id)));
 const START = Date.now() - 80_000_000;
-const OWNER: Onlooker = { owner: true, id: null, sees: () => true, may: () => true };
+const OWNER: Onlooker = { owner: true, id: null, name: "Bruno", sees: () => true, may: () => true };
 const looking = (rooms: string[], approves: string[]): Onlooker => {
   return {
     owner: false,
     id: "ana",
+    name: "Ana",
     sees: (_, from) => inAll(from ?? [], rooms),
     may: (_, from) => inAll(from ?? [], approves),
   };
@@ -60,7 +61,7 @@ const ran =
 
 test("a change a bot made by itself is one line, with what the app answered", async (t) => {
   const { call, lines } = await setup(t);
-  await call(INSERT, { accountId: "acc", input: insert });
+  await call(INSERT, { accountId: "acc", input: { ...insert, body: { ...EVENT, description: "PRIVATE" } } });
   const [line] = await lines(([one]) => one?.outcome === "done" && one.what.kind === "event");
   assert.equal(line!.app.name, "App agenda");
   assert.equal(line!.toolTitle, "Create event");
@@ -71,7 +72,7 @@ test("a change a bot made by itself is one line, with what the app answered", as
     start: { at: "2026-01-08T14:00:00-03:00", allDay: false },
   });
   assert.deepEqual(line!.from, [PLACE]);
-  assert.ok(!JSON.stringify(line).includes('"acc"'), "the call's arguments aren't kept");
+  assert.ok(!JSON.stringify(line).includes("PRIVATE"), "what the card doesn't show isn't kept");
 });
 
 test("what only reads leaves nothing; a tool that sounds like it but says it writes does", async (t) => {
@@ -483,6 +484,22 @@ test("only so much is kept, and what is missing is said", async (t) => {
   assert.equal(cutAt, many[4]!.at);
 });
 
+const ask = async (store: ReceiptStore, who: Onlooker, query: string) => {
+  let said: any;
+  const routes = createReceiptRoutes({
+    store,
+    undo: { press: async () => ({ refused: "cant" }) },
+    onlooker: async () => who,
+    readBody: async () => ({}),
+    requireJson: () => {},
+    checkOrigin: () => true,
+    botName: async () => "Atlas",
+    send: (_res, status, body) => void (said = { status, body }),
+  });
+  await routes.handle({ method: "GET" } as never, {} as never, new URL(`http://x/api/receipts?${query}`));
+  return said.body;
+};
+
 test("a person sees only what was surely done in a room they read, without its values unless they may approve there", async (t) => {
   const { dir } = await setup(t);
   const store = createReceiptStore({ dir: path.join(dir, "receipts") });
@@ -494,19 +511,8 @@ test("a person sees only what was surely done in a room they read, without its v
     stored({ id: "sales", from: [room("sales")] }),
     stored({ id: "board", from: [room("board")] }),
   ]);
-  const ask = async (who: Onlooker, query: string) => {
-    let said: any;
-    const routes = createReceiptRoutes({
-      store,
-      onlooker: () => who,
-      botName: async () => "Atlas",
-      send: (_res, status, body) => void (said = { status, body }),
-    });
-    await routes.handle({ method: "GET" } as never, {} as never, new URL(`http://x/api/receipts?${query}`));
-    return said.body;
-  };
   const day = `bot=atlas&since=${encodeURIComponent(new Date(0).toISOString())}`;
-  const reader = await ask(looking(["sales"], []), day);
+  const reader = await ask(store, looking(["sales"], []), day);
   assert.deepEqual(
     reader.lines.map((one: any) => one.id),
     ["sales"],
@@ -514,14 +520,14 @@ test("a person sees only what was surely done in a room they read, without its v
   assert.deepEqual(reader.lines[0].what, { kind: "hidden", of: "event" });
   assert.equal(reader.lines[0].mayUndo, false);
   assert.ok(!JSON.stringify(reader).includes("Terapia") && !JSON.stringify(reader).includes("Create event"));
-  const approver = await ask(looking(["sales"], ["sales"]), "room=sales");
+  const approver = await ask(store, looking(["sales"], ["sales"]), "room=sales");
   assert.equal(approver.lines[0].what.title, "Terapia");
   assert.equal(approver.lines[0].mayUndo, true);
-  const owner = await ask(OWNER, day);
+  const owner = await ask(store, OWNER, day);
   assert.equal(owner.lines.length, 5);
   assert.deepEqual(owner.elsewhere, [{ app: "Google Agenda", count: 1 }]);
   // One that may be of two conversations is in neither's, only in the bot's day.
-  const chat = await ask(OWNER, "thread=chat-1");
+  const chat = await ask(store, OWNER, "thread=chat-1");
   assert.deepEqual(
     chat.lines.map((one: any) => one.id),
     ["own"],
@@ -540,20 +546,10 @@ test("when each thing was done in a private chat can't be found by asking again 
     stored({ id: "morning", at: at(1, 9), from }),
     stored({ id: "evening", at: at(1, 21), from }),
   ]);
-  const count = async (since: string) => {
-    let said: any;
-    const routes = createReceiptRoutes({
-      store,
-      onlooker: () => OWNER,
-      botName: async () => "Atlas",
-      send: (_res, _status, body) => void (said = body),
-    });
-    const url = `http://x/api/receipts?bot=atlas&since=${encodeURIComponent(since)}`;
-    await routes.handle({ method: "GET" } as never, {} as never, new URL(url));
-    return said.elsewhere[0]?.count ?? 0;
-  };
-  const asked = await Promise.all([at(1, 0), at(1, 9), at(1, 12), at(1, 22)].map(count));
-  assert.deepEqual(asked, [2, 2, 2, 2], "the same through the whole day");
+  const count = async (since: string) =>
+    (await ask(store, OWNER, `bot=atlas&since=${encodeURIComponent(since)}`)).elsewhere[0]?.count ?? 0;
+  const same = await Promise.all([at(1, 0), at(1, 9), at(1, 12), at(1, 22)].map(count));
+  assert.deepEqual(same, [2, 2, 2, 2], "the same through the whole day");
   assert.deepEqual(await Promise.all([at(2, 23), at(0, 0)].map(count)), [3, 0]);
 });
 
@@ -569,14 +565,7 @@ test("what can't be undone is never what is left out, on the disk or on the page
   const { lines, cutAt } = await store.read("atlas");
   assert.equal(lines.filter((line) => line.way === "none").length, 10);
   assert.equal(cutAt, second(29));
-  let said: any;
-  const routes = createReceiptRoutes({
-    store,
-    onlooker: () => OWNER,
-    botName: async () => "Atlas",
-    send: (_res, _status, body) => void (said = body),
-  });
-  await routes.handle({ method: "GET" } as never, {} as never, new URL("http://x/api/receipts?thread=chat-1"));
+  const said = await ask(store, OWNER, "thread=chat-1");
   assert.equal(said.lines.length, 500);
   assert.equal(said.lines.filter((line: any) => line.way === "none").length, 10);
   assert.deepEqual(said.more, { count: 500, before: second(529) });

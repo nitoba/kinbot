@@ -2066,6 +2066,7 @@ const reserve = createReserve({
     const seen = await (await t3rpc()).call("orchestration.getTurnItem", { threadId, itemId }, { timeoutMs: 10_000 });
     return seen?.item ?? null;
   },
+  undone: (slug, ...what) => fineAccess.undone(slug, ...what),
   modelNow: async (threadId) =>
     parseModelSelection(
       (
@@ -5169,6 +5170,9 @@ const hearsFrom = createHearsFrom({
 });
 const fineAccess = createFineAccess({
   accessChanged: (slug) => appsChanged(slug),
+  executorRequest: (slug, init) => executorProxy.request(slug, init),
+  executorGeneration: (slug) => executorProxy.generation(slug),
+  executorNever: async (slug) => Boolean(neverSendsFile(await approvalRules.get(slug))),
   keysDir,
   dataDir: appDir,
   baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise

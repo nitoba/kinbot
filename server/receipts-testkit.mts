@@ -12,8 +12,10 @@ import { createExecutorProxy } from "./executor-proxy.mts";
 import { APP_TOOLS, fails, fakeGoogle } from "./fake-google.mts";
 import { createReceiptStore } from "./receipt-store.mts";
 import { createReceipts, type ReceiptDeps } from "./receipts.mts";
+import { createReceiptUndo, type UndoDeps } from "./receipt-undo.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
-import { createToolGate, parseToolPath } from "./tool-gate.mts";
+import { createToolGate } from "./tool-gate.mts";
+import { parseToolPath } from "./tool-path.mts";
 
 type Json = Record<string, any>;
 
@@ -35,13 +37,22 @@ export async function fakeExecutor(t: TestContext) {
     asks: ((path: string) => Step[]) | null;
     batch: unknown[] | null;
     client: string;
+    /** The session of the message being answered. */
+    session: string;
     room: number;
-  } = { on: null, asks: null, batch: null, client: "", room: 64 };
+    /** How long an answer takes, by the calls in its message, and a session to open. */
+    pace: ((paths: string[]) => number) | null;
+    openMs: number;
+  } = { on: null, asks: null, batch: null, client: "", session: "", room: 64, pace: null, openMs: 0 };
+  /** Things being read at once, now and at most. */
+  const reading = { now: 0, most: 0 };
   const open = new Set<Running>();
   const waiting = new Map<string, Running>();
   let asked = 0;
   let sessions = 0;
   const clients = new Map<string, string>();
+  /** What each session still waits for: ending it cuts all of that. */
+  const pending = new Map<string, Set<http.ServerResponse>>();
 
   const run = (one: Json) => {
     // A path only this reads isn't one Kinbot may leave out.
@@ -102,7 +113,14 @@ export async function fakeExecutor(t: TestContext) {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const text = Buffer.concat(chunks).toString("utf8").replace(/^﻿/, "");
-    if (req.method === "DELETE") return void res.writeHead(200).end();
+    const own = String(req.headers["mcp-session-id"]);
+    if (req.method === "DELETE") {
+      for (const one of pending.get(own) ?? []) one.destroy();
+      return void res.writeHead(200).end();
+    }
+    const held = pending.get(own) ?? new Set();
+    pending.set(own, held.add(res));
+    res.once("close", () => held.delete(res));
     const sent: unknown = JSON.parse(text || "{}");
     if (Array.isArray(sent) && state.batch) {
       res.writeHead(200, { "content-type": "application/json" });
@@ -115,12 +133,14 @@ export async function fakeExecutor(t: TestContext) {
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n\n`);
     };
     if (message.method === "initialize") {
+      await pause(state.openMs);
       const id = `s${++sessions}`;
       clients.set(id, String(message.params?.clientInfo?.name ?? ""));
       res.setHeader("mcp-session-id", id);
       return answer({ protocolVersion: "2025-06-18" });
     }
-    state.client = clients.get(String(req.headers["mcp-session-id"])) ?? "";
+    state.session = own;
+    state.client = clients.get(own) ?? "";
     const special = await state.on?.(message);
     if (special === "hang") return;
     if (special === "cut") {
@@ -133,15 +153,38 @@ export async function fakeExecutor(t: TestContext) {
     const say = (body: Json) => answer({ structuredContent: body });
     if (message.params?.name === "resume") return say(resume(message.params.arguments));
     if (message.params?.name !== "call") return say({ status: "completed", execution: { ok: true, value: null } });
-    say(call(message.params.arguments.calls));
+    const { calls: given } = message.params.arguments;
+    const said = call(given);
+    const paths = [given].flat().map((one: Json) => String(one?.path));
+    const gets = paths.filter((one) => one.endsWith("Get")).length;
+    reading.most = Math.max(reading.most, (reading.now += gets));
+    await pause(state.pace?.(paths) ?? 0);
+    reading.now -= gets;
+    say(said);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.closeAllConnections();
     server.close();
   });
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, google, calls, state, waiting };
+  return {
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    google,
+    calls,
+    state,
+    waiting,
+    reading,
+    sessions: () => sessions,
+  };
 }
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * What a real Executor and Google took, measured on 2026-12-25 with everything open: 0.6 s to read one event and 1.5 s for 30; 1.2 s to
+ * change one, 3.7 s for 20.
+ */
+export const REAL_PACE = (paths: string[]) =>
+  paths.every((one) => one.endsWith("Get")) ? 570 + 31 * paths.length : 1_070 + 130 * paths.length;
 
 export const PLACE: CallPlace = { threadId: "chat-1", rooms: [], privateChat: false };
 
@@ -154,10 +197,20 @@ export async function setup(
   {
     old = ["atlas"],
     dir: given,
+    beforeMs = 5_000,
+    quietMs = 100,
+    maxOpenPerBot,
+    executorOf = () => "executor|org",
     ...more
-  }: { old?: string[]; dir?: string } & Partial<
-    Pick<ReceiptDeps, "origin" | "facts" | "mailCard" | "now" | "mask">
-  > = {},
+  }: {
+    /** Which Executor each bot has. */
+    executorOf?: UndoDeps["executor"];
+    old?: string[];
+    dir?: string;
+    beforeMs?: number | null;
+    quietMs?: number;
+    maxOpenPerBot?: number;
+  } & Partial<Pick<ReceiptDeps, "origin" | "facts" | "mailCard" | "now" | "mask">> = {},
 ) {
   const dir = given ?? (await fs.mkdtemp(path.join(tmpdir(), "kinbot-receipts-")));
   // A line may still be on its way to the disk.
@@ -185,9 +238,33 @@ export async function setup(
     return { appName: found.name, tool: (await catalog.tools(slug, found)).find((one) => one.name === tool) ?? null };
   };
   const logged: string[] = [];
+  /** What the test says of a tool in the place of its level. */
+  const says = new Map<string, Awaited<ReturnType<UndoDeps["may"]>>>();
+  const undo = createReceiptUndo({
+    store,
+    request: (slug, init) => proxy.request(slug, { lane: "undo", ...init, asBot: false, gated: false }),
+    generation: (slug) => proxy.generation(slug),
+    executor: executorOf,
+    async may(slug, app, tool) {
+      const told = says.get(tool.split(".").at(-1)!) ?? says.get(app);
+      if (told) return told;
+      const found = await access.check(slug, app, tool);
+      return found.ok ? found.level : "no";
+    },
+    tools: async (_slug, app) => (APP_TOOLS[app] ?? []).map((one) => one.name),
+    // `null`: the limits there are.
+    ...(beforeMs === null ? {} : { beforeMs: () => beforeMs }),
+    quietMs,
+    laterMs: 20,
+    log: (line) => logged.push(line),
+    ...(more.now ? { now: more.now } : {}),
+    ...(more.mask ? { mask: more.mask } : {}),
+  });
+  t.after(undo.close);
   const receipts = createReceipts({
     store,
     facts,
+    undo,
     origin: async () => [PLACE],
     log: (line) => logged.push(line),
     ...more,
@@ -204,6 +281,7 @@ export async function setup(
     approval: async () => undefined,
     gate,
     receipts,
+    ...(maxOpenPerBot ? { maxOpenPerBot } : {}),
   });
   const server = http.createServer((req, res) => void proxy.handle(req, res));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -251,6 +329,8 @@ export async function setup(
     return all.slice(0, -1);
   }
   return {
+    says,
+    undo,
     dir,
     executor,
     access,

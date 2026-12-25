@@ -3,7 +3,7 @@
 import { plainText } from "../shared/plain-text.mts";
 import { classifyTool, type ToolClass, type ToolFacts } from "../shared/tool-access.mts";
 import type { ReceiptWay, ReceiptWhat, ReceiptWhen } from "../shared/receipt.mts";
-import { parseToolPath } from "./tool-gate.mts";
+import { parseToolPath } from "./tool-path.mts";
 
 export type Json = Record<string, unknown>;
 export const object = (value: unknown): value is Json =>
@@ -21,6 +21,14 @@ export const words = (value: unknown, max: number): string => {
     .trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 };
+
+/** A value with every secret in its words taken out. */
+export function masked<T>(value: T, mask: (text: string) => string): T {
+  if (typeof value === "string") return mask(value) as T;
+  if (Array.isArray(value)) return value.map((one) => masked(one, mask)) as T;
+  if (!object(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, masked(one, mask)])) as T;
+}
 
 // ---------- the call ----------
 
@@ -81,7 +89,8 @@ export function inputOf(input: unknown): { account: string | null; path: Json; q
  */
 export type CallEnd =
   | { state: "done"; value: unknown }
-  | { state: "error" }
+  /** `limited`: the app wants fewer requests for a while. `refused`: it surely didn't do it. */
+  | { state: "error"; limited?: true; refused?: true }
   | { state: "not-run" }
   | { state: "paused"; requestId: string; midway: boolean }
   | { state: "unanswered" };
@@ -115,14 +124,54 @@ export function neverRan(error: Json): boolean {
   return REFUSED_FIRST.get(String(code)) === status;
 }
 
+/** Why a call was refused by Executor before its tool: what it was given (its schema), or a yes nobody gave. */
+export const refusedFor = (error: Json): "input" | "approval" | null =>
+  !neverRan(error)
+    ? null
+    : responseOf(error).code === "InputInvalid"
+      ? "input"
+      : SAID_NO.has(String(error.message))
+        ? "approval"
+        : null;
+/** Executor's own sentence for an app's API that answered: the request it made, and right after it the number. */
+const RESPONDED = /^The app's API call failed: (?:[A-Z]+ \S+|The API request) responded with HTTP (\d{3})(?!\d)/;
+/**
+ * The number an app's API answered with. Executor's own is always 502, and the app's is in its sentence, before the app's words, which
+ * are a stranger's and are never looked in. Null when it isn't there, and for `AppProviderFailed`, the name Executor gives to 401, 403,
+ * 429 and 5xx: it says of those that something may have been done.
+ */
+export function appStatus(error: Json): number | null {
+  const { code, message } = responseOf(error);
+  const found = code === "ToolCallFailed" ? RESPONDED.exec(String(message)) : null;
+  return found ? Number(found[1]) : null;
+}
+/** Whether the app itself surely said no, and did nothing: not one that gave up (408) or broke. */
+export function saidNo(error: Json): boolean {
+  const status = appStatus(error) ?? 0;
+  return status >= 400 && status < 500 && status !== 408;
+}
+/** Whether the app is limiting requests, in Executor's own words. The sentence also names whose account it is: it goes nowhere. */
+export const isLimited = (error: Json) => {
+  const { code, message } = responseOf(error);
+  return code === "AppProviderFailed" && /\bis limiting requests\b/.test(String(message));
+};
+/** It ran, and what it answered didn't fit. */
+export const tooLarge = (error: Json) => {
+  const { code, status } = responseOf(error);
+  return code === "ToolResultTooLarge" && status === 413;
+};
+
 function endOfOne(item: unknown): CallEnd {
   if (!object(item)) return { state: "unanswered" };
   if (item.ok === true) return { state: "done", value: item.value };
   const error = object(item.error) ? item.error : {};
   if (neverRan(error)) return { state: "not-run" };
-  // It ran, and what it answered didn't fit.
-  const { code, status } = responseOf(error);
-  return code === "ToolResultTooLarge" && status === 413 ? { state: "done", value: null } : { state: "error" };
+  if (tooLarge(error)) return { state: "done", value: null };
+  return {
+    state: "error",
+    ...(isLimited(error) ? { limited: true as const } : {}),
+    ...(saidNo(error) ? { refused: true as const } : {}),
+  };
 }
 
 /** What Executor's result holds, wherever its client is told to look for it. */

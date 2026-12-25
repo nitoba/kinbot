@@ -60,6 +60,9 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
     keysDir: path.join(dir, "keys"),
     dataDir: path.join(dir, "data"),
     checkKeys: () => {},
+    executorRequest: () => Promise.reject(new Error("no Executor here")),
+    executorGeneration: () => "0",
+    executorNever: async () => false,
     existingBots: async () => ["notas", "diario"],
     executorProfile: () => profile,
     executorOn: () => true,
@@ -507,6 +510,43 @@ const dmLine = (n: number, from: CallPlace[] | null, did: "created" | "deleted" 
   from,
 });
 
+test("the receipt: people see only what was done in rooms they read, and act only where they may approve", async (t) => {
+  const { access, raw, state, keysDir } = await setup(t);
+  await access.receipts.store.add("notas", [
+    dmLine(1, [own]),
+    dmLine(2, [chat]),
+    dmLine(3, []),
+    dmLine(4, [room("finance")]),
+    dmLine(5, [room("finance"), own]),
+    dmLine(6, [room("sales")]),
+  ]);
+  const all = "/api/receipts?bot=notas&since=1970-01-01T00:00:00Z";
+  const see = async () =>
+    ((await (await raw("GET", all)).json()) as { lines: any[] }).lines.map(
+      (one) => `${Number(one.id.slice(4))}${one.what.kind === "hidden" ? " hidden" : ""}`,
+    );
+  assert.deepEqual(await see(), ["1", "3", "4", "5", "6"], "the server's owner");
+  const as = (personId: string) => (state.who = { ...person(membership(ORG_A, "admin")), personId } as Principal);
+  as("finance");
+  assert.deepEqual(await see(), ["4"]);
+  // Who manages the bot still isn't told of the owner's conversations with it, nor of anybody's private chat.
+  as("admin");
+  assert.deepEqual(await see(), ["4", "6"]);
+  PEOPLE.reader = {
+    role: "visitor",
+    custom: { ...approver({ all: true }).custom!, rooms: { read: { all: true }, post: null, approve: null } },
+  };
+  t.after(() => delete PEOPLE.reader);
+  as("reader");
+  assert.deepEqual(await see(), ["4 hidden", "6 hidden"]);
+  assert.equal((await raw("POST", `/api/receipts/rcp_${"4".padStart(24, "0")}/undo`, {})).status, 404);
+  as("nobody");
+  assert.deepEqual(await see(), []);
+  state.who = bot;
+  assert.deepEqual(await see(), [], "a bot reads none of it");
+  assert.ok((await fs.stat(path.join(keysDir, "receipts", "notas.json"))).isFile());
+});
+
 test("the receipt of a private chat is its person's: the owner is told only how much was done, by app", async (t) => {
   const { access, raw, state } = await setup(t, { hearsFrom: async () => ({ people: true, channels: [] }) });
   await access.receipts.store.add("notas", [
@@ -528,6 +568,10 @@ test("the receipt of a private chat is its person's: the owner is told only how 
   assert.ok(!JSON.stringify(owner).includes("Terapia") && !JSON.stringify(owner).includes("dm_a"));
   assert.deepEqual((await see("room=dm_a")).lines, []);
   assert.deepEqual((await see("thread=t-dm_a")).lines, []);
+  // Nor by its address: nothing is undone there, nor said to be asked.
+  for (const what of ["undo", "asked"])
+    for (const n of [1, 4, 5])
+      assert.equal((await raw("POST", `/api/receipts/rcp_${String(n).padStart(24, "0")}/${what}`, {})).status, 404);
   const as = (personId: string, held: Held) => {
     PEOPLE[personId] = held;
     t.after(() => delete PEOPLE[personId]);

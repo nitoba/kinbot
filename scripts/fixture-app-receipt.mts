@@ -42,7 +42,7 @@ const DENTIST = next(4, 14);
 const GYM = { was: next(3, 17), is: next(3, 18, 30) };
 const DINNER = { was: next(5, 19), is: next(5, 20), now: next(6, 21) };
 
-const CALENDAR = "api.events.calendarEvents";
+const CALENDAR = "api.calendars.calendarEvents";
 const GMAIL = "api.users.gmailUsers";
 export const RECEIPT_TOOLS: Record<string, ToolFacts[]> = {
   "google-calendar": APP_TOOLS.agenda!,
@@ -132,7 +132,7 @@ const event = (
 const back = (eventId: string, more: object = {}) =>
   ({
     kind: "event-made" as const,
-    account: null,
+    account: "acc",
     tool: `${CALENDAR}Insert`,
     calendarId: "primary",
     eventId,
@@ -162,7 +162,7 @@ const read = (chat: string): Partial<StoredLine> => ({
   way: "undo",
   back: {
     kind: "labels",
-    account: null,
+    account: "acc",
     tool: `${GMAIL}MessagesBatchModify`,
     batch: true,
     mails: mails(chat).map((one) => ({ ...one, added: [], removed: ["UNREAD"] })),
@@ -170,7 +170,7 @@ const read = (chat: string): Partial<StoredLine> => ({
 });
 const PROGRAM: ReceiptWhat = {
   kind: "program",
-  code: `const events = await tools["google-calendar"].api.events.calendarEventsList({\n  input: { path: { calendarId: "primary" } },\n});\nconst clash = events.items.filter((one) => one.start.dateTime.includes("T17"));\nreturn clash.map((one) => one.summary);`,
+  code: `const events = await tools["google-calendar"].api.calendars.calendarEventsList({\n  input: { path: { calendarId: "primary" } },\n});\nconst clash = events.items.filter((one) => one.start.dateTime.includes("T17"));\nreturn clash.map((one) => one.summary);`,
   cut: false,
 };
 const undone = (state: object, minutes: number) =>
@@ -421,7 +421,7 @@ export function seedAppReceipt({
       }),
       item(2, "dynamic_tool", 4, {
         toolName: "mcp__executor__call",
-        input: { calls: { path: "tools.google-calendar.api.events.calendarEventsInsert" } },
+        input: { calls: { path: "tools.google-calendar.api.calendars.calendarEventsInsert" } },
         output: '{"status":"completed"}',
       }),
       item(3, "assistant_message", 30, { messageId: `${run}-a`, text: answer }),

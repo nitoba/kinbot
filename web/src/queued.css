@@ -1,0 +1,34 @@
+/* A message in line (section 54): its buttons, and its words while they are changed. */
+.kin-queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.kin-queue-edit {
+  display: flex;
+  width: min(560px, 100%);
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface-raised);
+}
+.kin-queue-edit textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--surface-control);
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--fg);
+}
+@media (max-width: 767px) {
+  .kin-queue-actions .kf-btn,
+  .kin-queue-edit .kf-btn {
+    min-height: 44px;
+  }
+}

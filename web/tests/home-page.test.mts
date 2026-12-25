@@ -441,7 +441,7 @@ test("Today's routines names the T3 server's zone when it differs from the perso
   // Round 6a keeps the note out of the card's body: it is a hint beside See all.
   assert.match(
     todays().querySelector("[data-zone]")!.getAttribute("aria-label")!,
-    /Times are in Asia\/Tokyo \(GMT\+9\), the T3 server's time zone\./,
+    /Times are in Asia\/Tokyo \(GMT\+9\), the Kinbot server's time zone\./,
   );
   assert.doesNotMatch(todays().textContent, /Times are in/, "the card's text is only the routines");
   await update({ tasksTimeZone: "America/Fortaleza" });
@@ -1110,7 +1110,7 @@ test("first time: no bot yet, and the way to make one", async () => {
   assert.equal(useApp.getState().dialog, "new-bot");
 });
 
-test("a bot with no T3 project yet can't be asked, but still has its card", async () => {
+test("a bot with no Project yet can't be asked, but still has its card", async () => {
   useApp.setState({ bots: { atlas: botOf("atlas", "Atlas", { projectId: null, mainThreadId: null }) }, threads: {} });
   await render();
   assert.equal(box().disabled, true);

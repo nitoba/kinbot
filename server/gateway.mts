@@ -1258,7 +1258,7 @@ async function prepareHidden() {
 }
 if (isolatedAtStart) await prepareHidden().catch(holdClosed);
 function requireLocalT3() {
-  if (remoteOnly) throw Object.assign(new Error("Local T3 is disabled in remote-only mode."), { status: 503 });
+  if (remoteOnly) throw Object.assign(new Error("The local engine is disabled in remote-only mode."), { status: 503 });
 }
 // The local T3's environment id, kept a minute: a thread ref may name this machine by its id.
 // And the last one it gave while T3 doesn't answer, so a local bot never looks like it is on another machine (remote-bot-access.mts)
@@ -4542,7 +4542,7 @@ async function adoptProject(input: AdoptRequest) {
     });
   }
   const project = (await t3Projects()).find((candidate) => candidate.id === projectId);
-  if (!project) throw Object.assign(new Error("That T3 project isn't on this machine."), { status: 404 });
+  if (!project) throw Object.assign(new Error("That project isn't on this machine."), { status: 404 });
   const dir = project.workspaceRoot!;
   const bots = await listBots();
   if (bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, dir)))
@@ -10030,7 +10030,7 @@ async function machineFor(environmentId: string): Promise<Machine> {
   const machine = (await machines.list()).machines.find(
     (candidate) => candidate.environmentId === environmentId && !candidate.local,
   );
-  if (!machine) throw Object.assign(new Error("That machine isn't linked to this T3 Code."), { status: 404 });
+  if (!machine) throw Object.assign(new Error("That machine isn't linked to this one."), { status: 404 });
   return machine;
 }
 /** A remote thread read through T3's link: its latest messages, or the ones after `after`. */

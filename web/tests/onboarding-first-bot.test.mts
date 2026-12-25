@@ -248,7 +248,7 @@ test("a bot T3 gave no conversation is said in a toast like the dialog does, and
     [{ op: "complete", step: "bot", botSlug: "atlas" }, passedOver],
     "the bot exists, so the guide goes on",
   );
-  assert.match(String(useApp.getState().toast), /T3 didn't start its conversation/);
+  assert.match(String(useApp.getState().toast), /Kinbot's engine didn't start its conversation/);
   // The last step, with this bot.
   server = { ...server, at: "ready", outcomes: { ...server.outcomes, bot: "done", app: "skipped", notify: "skipped" } };
   await env.unmount();

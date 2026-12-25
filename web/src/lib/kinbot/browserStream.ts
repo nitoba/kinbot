@@ -311,7 +311,7 @@ export const retryDelay = (failures: number) => Math.min(500 * 2 ** Math.max(0, 
 export function checks({ network, t3 }: { network: boolean; t3: boolean }): { label: string; ok: boolean }[] {
   return [
     { label: t("bstream.yourConnection"), ok: network },
-    { label: "T3 Code", ok: t3 },
+    { label: t("words.engine"), ok: t3 },
     { label: t("bstream.theBrowser"), ok: false },
   ];
 }

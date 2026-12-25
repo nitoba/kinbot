@@ -35,7 +35,13 @@ const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
       return t("healthPage.service");
     },
   },
-  { id: "t3", group: "kinbot", title: "T3 Code" },
+  {
+    id: "t3",
+    group: "kinbot",
+    get title() {
+      return t("words.engine");
+    },
+  },
   {
     id: "providers",
     group: "providers",

@@ -14,7 +14,7 @@ export const PT_HELPERS: Record<keyof typeof EN_HELPERS, string> = {
   "team.sub.back": "Todos voltaram em {time}",
   "team.sub.failed": "{count, plural, one {# falhou} other {# falharam}}",
   "team.loading": "Carregando os ajudantes",
-  "team.sub.offline": "Sem conexão com o T3 Code",
+  "team.sub.offline": "Sem conexão com o motor do Kinbot",
   "team.sub.remote": "Um deles no {machine}",
   "team.sub.remoteMany": "{count} deles em outros computadores",
   "team.count.done": "{count, plural, one {# pronto} other {# prontos}}",

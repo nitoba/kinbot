@@ -68,7 +68,7 @@ const engine = {
   recover: async () => [],
 } as unknown as RoomEngine;
 
-test("no room response a person is served names a T3 thread, run, message or request, the list's discussions included", async (t) => {
+test("no room response a person is served names a Conversation, run, message or request, the list's discussions included", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "room-person-ids-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });

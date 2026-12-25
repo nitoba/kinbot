@@ -79,14 +79,14 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
     "{count, plural, one {O Kinbot não sabe ao certo qual é a conversa de # bot} other {O Kinbot não sabe ao certo quais são as conversas de # bots}}",
   "needs.homes.why":
     "Até isso se resolver, um nível de acesso ou uma regra de Nunca permitir que você escolher pode não chegar até ele.",
-  "needs.homes.project": "O projeto dele no T3 Code está em outra pasta.",
+  "needs.homes.project": "O projeto dele está em outra pasta.",
   "needs.homes.thread": "A conversa dele foi apagada, ou não está no projeto dele.",
   "needs.homes.confirm": "“{title}” é a conversa dele?",
   "needs.homes.confirmUntitled": "O Kinbot achou uma conversa que parece ser a dele.",
   "needs.homes.moved": "Outra máquina sua diz que ele mudou para lá.",
-  "needs.homes.waiting": "O T3 Code ainda não respondeu sobre ele. O Kinbot continua tentando.",
+  "needs.homes.waiting": "O motor do Kinbot ainda não respondeu sobre ele. O Kinbot continua tentando.",
   "needs.homes.unreadable":
-    "A lista em que o Kinbot anota a conversa de cada bot estragou. Suas conversas estão a salvo no T3 Code: o Kinbot pode refazer a lista e depois pergunta a você sobre cada bot.",
+    "A lista em que o Kinbot anota a conversa de cada bot estragou. Suas conversas estão a salvo: o Kinbot pode refazer a lista e depois pergunta a você sobre cada bot.",
   "needs.homes.taken": "A conversa que ele aponta, em {machine}, é de outro bot.",
   "needs.homes.confirmOn": "“{title}”, em {machine}, é a conversa dele?",
   "needs.homes.confirmUntitledOn": "O Kinbot achou em {machine} uma conversa que parece ser a dele.",
@@ -98,7 +98,7 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
   "needs.homes.remake": "Refazer a lista",
   "needs.homes.newAsk": "Começar uma nova conversa com {bot}?",
   "needs.homes.newBody":
-    "O bot recomeça em uma conversa vazia. Nada é apagado: se a antiga ainda existir, ela continua no T3 Code.",
+    "O bot recomeça em uma conversa vazia. Nada é apagado: se a antiga ainda existir, ela continua guardada.",
   "needs.homes.newCancel": "Cancelar",
   "needs.homes.same": "Nada mudou ainda",
   "needs.homes.use": "Sim, usar essa",
@@ -227,8 +227,9 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
   "stuck.openChat": "Abrir a conversa",
   "stuck.long": "Esperando há muito tempo",
   "stuck.maybe": "Pode estar travado",
-  "approval.offline": "Não consegui falar com o T3 Code. Aprove quando ele voltar: as respostas não ficam na fila.",
-  "approval.expired": "Expirou. O T3 pode não aceitar mais uma resposta.",
+  "approval.offline":
+    "Não consegui falar com o motor do Kinbot. Aprove quando ele voltar: as respostas não ficam na fila.",
+  "approval.expired": "Expirou. O motor do Kinbot pode não aceitar mais uma resposta.",
   "approval.rule.wontAsk": "{bot} não vai perguntar de novo sobre {scope}",
   "approval.rule.neverAllowed": "{bot} nunca terá permissão para {scope}",
   "approval.rule.notActive": "Respondido. A regra foi salva, mas ainda não está ativa. {why}",

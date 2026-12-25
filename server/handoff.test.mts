@@ -24,7 +24,7 @@ const sampleBot: Bot = {
   dataDir: "/tmp/bots/scout",
 };
 
-test("handoff commits local Bot workspace, invokes T3 threadHandoff.start, and records new placement", async () => {
+test("handoff commits local Bot workspace, invokes ConversationHandoff.start, and records new placement", async () => {
   const calls: Array<{ env: string | null | undefined; op: string; arg: unknown }> = [];
   let committed = false;
   let savedPatch: Record<string, unknown> | null = null;

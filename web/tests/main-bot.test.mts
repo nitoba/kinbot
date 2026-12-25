@@ -119,7 +119,7 @@ test("legacy primary update uses the whole server list to clear the previous pri
   assert.deepEqual(currentMain(), ["beta"]);
 });
 
-test("refused main deletion never stops a thread or deletes a T3 project", async () => {
+test("refused main deletion never stops a thread or deletes a Project", async () => {
   mock.method(api, "deleteBot", async () => {
     throw new Error("Choose another main Bot");
   });

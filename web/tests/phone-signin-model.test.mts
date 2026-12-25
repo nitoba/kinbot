@@ -103,7 +103,7 @@ test("the failure card says where Google sent the person and where Kinbot asked 
   );
   assert.match(
     failureWords({ reason: "delivery" }, { app: "Gmail", provider: "Google", expected: null }).body,
-    /T3 Code didn't take it/,
+    /Kinbot's engine didn't take it/,
   );
   assert.match(
     failureWords({ reason: "refused" }, { app: "Gmail", provider: "Google", expected: null }).body,

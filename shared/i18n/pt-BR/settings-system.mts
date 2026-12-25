@@ -44,7 +44,7 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
     "{reason} O Kinbot voltou para a v{version}, com os seus dados como estavam antes da atualização.",
   "update.waiting": "A v{version} está esperando",
   "update.waiting.detail": "{reason} O Kinbot fica na v{version} até lá.",
-  "update.waiting.t3": "{reason} O Kinbot fica na v{version} e tenta de novo quando o T3 Code responder.",
+  "update.waiting.t3": "{reason} O Kinbot fica na v{version} e tenta de novo quando o motor dele responder.",
   "update.failed": "A v{version} não foi instalada",
   "update.failed.detail":
     "{reason} O Kinbot fica na v{running} e não vai tentar a v{next} sozinho. Quando quiser tentar de novo, atualize em Configurações → Atualizações.",
@@ -80,7 +80,7 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "stats.blocked.env": "Desligado porque KINBOT_TELEMETRY=0 está definido no computador que executa o {product}.",
   "computer.addressScheme": "Use um endereço http ou https, sem usuário nem senha.",
   "computer.addressFull": "Digite o endereço completo, como https://meu-servidor.ts.net:6080/vnc.html.",
-  "computer.useT3": "Usar o navegador do T3",
+  "computer.useT3": "Usar o navegador do Kinbot",
   "computer.thisComputer": "Este computador",
   "computer.connected": "Conectado",
   "computer.connecting": "Conectando",
@@ -92,7 +92,7 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "computer.loading": "Carregando…",
   "computer.unavailable": "Indisponível",
   "computer.usesRemote": "Os bots usam uma área de trabalho remota",
-  "computer.usesT3": "Os bots usam o navegador do T3",
+  "computer.usesT3": "Os bots usam o navegador do Kinbot",
   "computer.shows": "A tela Computador mostra {host}.",
   "computer.addRemote":
     "Adicione abaixo o endereço de uma área de trabalho remota (como noVNC numa tela virtual) para ver na tela Computador a que os bots compartilham.",

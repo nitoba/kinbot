@@ -360,7 +360,7 @@ export const EN_PEOPLE = {
   "roles.ready": "Ready-made",
   "roles.people": "{count, plural, =0 {Nobody} one {# person} other {# people}}",
   "roles.locked":
-    'No role gets full access, "approve everything" or anything only the server\'s owner has (T3, machines, updates).',
+    "No role gets full access, \"approve everything\" or anything only the server's owner has (Kinbot's engine, machines, updates).",
   "roles.empty.title": "Only the four ready-made roles",
   "roles.empty.text": "Make a role when they aren't enough. You can start from a ready-made one.",
   "roles.failed.title": "Couldn't load the roles",
@@ -437,7 +437,7 @@ export const EN_PEOPLE = {
   "roles.scope.newRooms": "A new room doesn't come in by itself: pick it.",
   "roles.scope.newBots": "A new bot doesn't come in by itself: pick it.",
   "roles.scope.empty": "Nothing to pick yet.",
-  "roles.never.title": "Full access · Approve everything · T3 and machines",
+  "roles.never.title": "Full access · Approve everything · Engine and machines",
   "roles.never.hint": "Only the server's owner",
   "roles.preview": "Who has this role can:",
   "roles.preview.nothing": "Nothing yet.",

@@ -166,7 +166,7 @@ export async function syncBotMcpViaT3({
       );
     } catch {
       // Never echo T3's message: it could repeat the token the request carried.
-      throw failure("T3 Code didn't save the Bot's tools.", 502);
+      throw failure("Kinbot's engine didn't save the Bot's tools.", 502);
     }
     return { managedByT3: true, changed: true, fingerprint };
   });
@@ -205,7 +205,7 @@ export async function clearBotMcpViaT3({
         timeoutMs,
       );
     } catch {
-      throw failure("T3 Code didn't remove the Bot's tools.", 502);
+      throw failure("Kinbot's engine didn't remove the Bot's tools.", 502);
     }
     return true;
   });
@@ -257,7 +257,7 @@ export async function switchOffMcpServers({
  * (#306) A bot's project has no MCP server of another organization on: each one `allowed` leaves out is switched off in the
  * project (`{ enabled: false }`), whether it is on for everyone now or not. The bot's
  * own server and Executor's are the gateway's, never touched. Returns how many it switched off; false when that T3 Code has
- * no MCP settings. Rejects when T3 Code didn't answer.
+ * no MCP settings. Rejects when Kinbot's engine didn't answer.
  */
 export async function holdMcpServersToOrg({
   pool,

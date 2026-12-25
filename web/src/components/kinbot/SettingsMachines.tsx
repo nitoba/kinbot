@@ -31,7 +31,7 @@ function MachineRow({ machine }: { machine: Machine }) {
       : machine.status === "online"
         ? t("machines.justNow")
         : t("machines.lastSeen", { when: ago(machine.lastSeenAt).toLowerCase() }),
-    machine.t3Version ? `T3 Code ${machine.t3Version}` : "T3 version unknown",
+    machine.t3Version ? t("words.engineVersion", { version: machine.t3Version }) : t("machines.t3Unknown"),
     machine.kinbotVersion ? `Kinbot ${machine.kinbotVersion}` : machine.local ? null : t("machines.noKinbot"),
     machine.tailscaleHost ? "Tailscale" : null,
     machine.canHandoff ? t("machines.handoff") : null,

@@ -540,7 +540,7 @@ test("(#306) createRemoteBotOnEnvironment opens no main thread while the new bot
       ids: { projectId: "proj-1" },
       beforeThread: async (projectId) => {
         seen.push(projectId);
-        throw new Error("T3 Code didn't answer");
+        throw new Error("Kinbot's engine didn't answer");
       },
     }),
     /didn't answer/,

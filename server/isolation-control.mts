@@ -182,7 +182,7 @@ export function withBinaryPath(existing: Instance | undefined, binaryPath: strin
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(failure("T3 didn't answer in time.")), ms);
+    timer = setTimeout(() => reject(failure("Kinbot's engine didn't answer in time.")), ms);
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }

@@ -16,7 +16,7 @@ export const EN_HELPERS = {
   "team.sub.back": "All back in {time}",
   "team.sub.failed": "{count, plural, one {# failed} other {# failed}}",
   "team.loading": "Loading the helpers",
-  "team.sub.offline": "No connection to T3 Code",
+  "team.sub.offline": "No connection to Kinbot's engine",
   "team.sub.remote": "One of them is on {machine}",
   "team.sub.remoteMany": "{count} of them are on other computers",
   "team.count.done": "{count, plural, one {# done} other {# done}}",

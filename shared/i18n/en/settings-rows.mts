@@ -26,7 +26,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.general.name": "Your name",
   "settings.row.general.name.help": "Your Bots use it when they talk to you.",
   "settings.row.general.timezone": "Time zone",
-  "settings.row.general.timezone.help": "From this computer. Routines follow the T3 server's.",
+  "settings.row.general.timezone.help": "From this computer. Routines follow the Kinbot server's.",
   "settings.row.general.voice-language": "Voice language",
   "settings.row.general.voice-language.help": "For voice calls, only on this device.",
   "settings.row.general.cloud-transcription": "Cloud transcription",
@@ -90,7 +90,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.voice.preview.help": "Hear the voice and the speed you picked.",
   "settings.row.voice.local": "On this computer",
   "settings.row.voice.local.help":
-    "Your voice doesn't leave it: a speech model T3 Code keeps writes what you say. Download, choose and delete models.",
+    "Your voice doesn't leave it: a speech model kept on this computer writes what you say. Download, choose and delete models.",
   "settings.row.voice.browser": "Browser",
   "settings.row.voice.browser.help": "The browser's own recognition. It may use the internet.",
   "settings.row.voice.service": "External service",
@@ -102,7 +102,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.bots.new.help": "Start a bot with its own face, name and model.",
   "settings.row.bots.adopt": "From a project",
   "settings.row.bots.adopt.help":
-    "Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.",
+    "Pick one of this computer's projects. The Bot works in its folder, and git never sees its files.",
   "settings.row.bots.section": "New section",
   "settings.row.bots.section.help": "Add an empty section to put bots in. Drag a bot into it, or use its “…”.",
   "settings.row.bots.list": "Your Bots",
@@ -136,7 +136,7 @@ export const EN_SETTINGS_ROWS = {
     "Threads your Bots and other chats start or message act on those requests as if you'd typed them, without asking you to confirm again.",
   "settings.row.permissions.isolation": "Isolate bots from Kinbot's secrets",
   "settings.row.permissions.isolation.help":
-    "Linux and macOS, and needs a Kinbot password. Makes Kinbot's vault key and tokens harder for a bot to reach: Claude Code runs in a sandbox that hides them and keeps the files a bot could use to undo it read-only. While it's on, bots use T3's tools only on their own conversations (a message to another bot's chat still goes through) and can't reach other machines, routines only post in the bot's own chat, new bots start on Claude, your config folders (~/.config, ~/.local/bin) are read-only for bots, and a bot's shell commands can only write inside their own folder (on Linux they also can't reach servers on this computer, localhost). Kinbot asks for your password on this computer too, and common browsers' profile folders, and other apps' saved cookies, are hidden from bots. So are your GPG keys and AWS sign-in, so a bot can't sign Git commits with GPG; your SSH keys stay readable on Linux and are hidden on a Mac. In a project a bot was made from, your own T3 sessions can't use your GPG keys or AWS sign-in either. The internet stays on. It lowers the risk, it doesn't remove it: bots on Codex aren't isolated and can read what Claude bots leave in the bots folder, and every bot can still use the signed-in browser and your connected apps. Turning it off puts each bot's Claude settings back as they were.",
+    "Linux and macOS, and needs a Kinbot password. Makes Kinbot's vault key and tokens harder for a bot to reach: Claude Code runs in a sandbox that hides them and keeps the files a bot could use to undo it read-only. While it's on, bots use the engine's tools only on their own conversations (a message to another bot's chat still goes through) and can't reach other machines, routines only post in the bot's own chat, new bots start on Claude, your config folders (~/.config, ~/.local/bin) are read-only for bots, and a bot's shell commands can only write inside their own folder (on Linux they also can't reach servers on this computer, localhost). Kinbot asks for your password on this computer too, and common browsers' profile folders, and other apps' saved cookies, are hidden from bots. So are your GPG keys and AWS sign-in, so a bot can't sign Git commits with GPG; your SSH keys stay readable on Linux and are hidden on a Mac. In a project a bot was made from, your own sessions outside Kinbot can't use your GPG keys or AWS sign-in either. The internet stays on. It lowers the risk, it doesn't remove it: bots on Codex aren't isolated and can read what Claude bots leave in the bots folder, and every bot can still use the signed-in browser and your connected apps. Turning it off puts each bot's Claude settings back as they were.",
   "settings.row.permissions.isolation.tag": "Experimental",
   "settings.row.permissions.isolation.caution":
     "It lowers the risk of a bot reading Kinbot's secrets but doesn't remove it: a bot still runs as your user.",
@@ -166,7 +166,7 @@ export const EN_SETTINGS_ROWS = {
     "Search, add, import from a CSV, reveal, copy and export your passwords, logins and contact info.",
   "settings.row.machines.linked": "Linked computers",
   "settings.row.machines.linked.help":
-    "The computers your T3 Code links or Tailscale finds, and failover between Kinbot nodes.",
+    "The linked computers and those Tailscale finds, and failover between Kinbot nodes.",
   "settings.row.machines.work": "Where work runs",
   "settings.row.machines.work.help":
     "Where coding work starts (repos, builds, tests), and where it goes while that computer is away. Each Bot can choose differently in its details.",
@@ -178,7 +178,7 @@ export const EN_SETTINGS_ROWS = {
     "All your Bots share this computer: its files, browser and sign-ins. Its connection, the Bots folder and the agent runtime.",
   "settings.row.computer.desktop": "Remote desktop address",
   "settings.row.computer.desktop.help":
-    "Show a desktop your Bots share, such as noVNC on a virtual screen, in the Computer view instead of T3's browser.",
+    "Show a desktop your Bots share, such as noVNC on a virtual screen, in the Computer view instead of Kinbot's browser.",
   "settings.row.computer.desktop-how": "How Bots drive it",
   "settings.row.computer.desktop-how.help":
     "A note for every Bot's instructions, such as Chrome over CDP at a local address, or xdotool with a display.",

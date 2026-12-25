@@ -966,7 +966,7 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
               "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-[var(--bg-sidebar)]",
               connection === "open" ? "bg-success" : connection === "connecting" ? "bg-attention" : "bg-danger",
             )}
-            title={`T3 ${connection}`}
+            title={t(`sidebar.t3.${connection}`)}
           />
         </span>
         {!compact && <span className="truncate text-[13.5px]">{name}</span>}

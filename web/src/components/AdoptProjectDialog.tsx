@@ -111,8 +111,8 @@ export function AdoptProjectDialog() {
         ) : shown.length === 0 ? (
           <p className="py-8 text-center text-[13.5px] text-muted">
             {machines.length
-              ? "Every T3 project on your machines is a Bot already."
-              : "Every T3 project on this machine is a Bot already."}
+              ? "Every project on your machines is a Bot already."
+              : "Every project on this machine is a Bot already."}
           </p>
         ) : (
           <ul

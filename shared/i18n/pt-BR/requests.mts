@@ -34,7 +34,7 @@ export const PT_REQUESTS: Record<keyof typeof EN_REQUESTS, string> = {
   "secret.title": "{who} pede uma senha ou chave",
   "secret.titleMany": "{who} pede dados privados",
   "secret.called": "O nome que o bot deu",
-  "secret.kept": "O T3 Code guarda no computador do bot, para o bot usar.",
+  "secret.kept": "O Kinbot guarda no computador do bot, para o bot usar.",
   "secret.value": "Senha ou chave",
   "secret.field": "Campo {n}",
   "secret.linkHint": "O endereço que o bot deu. Confira se é o site certo.",

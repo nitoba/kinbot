@@ -282,9 +282,9 @@ test("a ZIP round trip keeps the routines, redacts a secret in a prompt, and the
     const offline = await exportBotArchive(full, {
       routines: [],
       skipped: [],
-      warning: "Routines weren't included: T3 didn't answer.",
+      warning: "Routines weren't included: Kinbot's engine didn't answer.",
     });
-    assert.ok(offline.report.warnings.some((line) => /T3 didn't answer/.test(line)));
+    assert.ok(offline.report.warnings.some((line) => /Kinbot's engine didn't answer/.test(line)));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

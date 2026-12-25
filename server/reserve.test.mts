@@ -1385,7 +1385,7 @@ test("P2: a kept message ends: a day after its plan is back when nobody says, or
   await w.tick(25 * HOUR);
   assert.deepEqual(await kinds(w), ["expired"]);
   assert.equal((await w.reserve.view()).threads.t1?.waiting, undefined);
-  assert.equal(await w.reserve.takes("t1", "r1"), false, "it is a stop like any other now");
+  assert.equal(await w.reserve.takes("t1", "r1"), true, 'T3\'s own "back at 15:00" would promise what nobody does');
   await w.tick();
   assert.equal(w.t3.sent.size, 0);
 

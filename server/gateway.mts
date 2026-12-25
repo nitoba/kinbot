@@ -4156,7 +4156,8 @@ async function createBot(input: NewBot) {
 }
 async function createBotUnlocked(
   input: NewBot,
-  seed?: (bot: Bot) => Promise<void>,
+  /** What it comes with. Its memory is in its place before anybody can see the bot: it is what its ledger begins with. */
+  seed?: { memory: string; install: (bot: Bot) => Promise<void> },
   origin?: { createdBy: string; brief?: string },
   writers: BotWriters = { name: null, label: null },
 ) {
@@ -4181,7 +4182,7 @@ async function createBotUnlocked(
     await fs.mkdir(path.join(dir, "library"), { recursive: true });
     const mem = path.join(dir, "memory", "MEMORY.md");
     // Made only where nothing is, a link included (an existence check follows one, and the write would too)
-    await createFileOnce(mem, `# ${input.name} memory\n\n`);
+    await createFileOnce(mem, seed ? seed.memory : `# ${input.name} memory\n\n`, seed ? 0o600 : 0o644);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
     await bornWith(slug, input, writers);
@@ -4256,9 +4257,9 @@ async function createBotUnlocked(
       }).catch(() => {});
       return updated;
     }
-    // Skills and memory land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
+    // Skills land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
     if (seed) {
-      await seed(bot);
+      await seed.install(bot);
       importingSlugs.delete(slug);
     }
     await provisioner?.runNow();
@@ -5692,6 +5693,16 @@ const profileMove = createProfileMove({
       file: path.join(profilePlaces(profileRoot, homedir(), id).appDir, "person-marks.json"),
     });
     for (const { from, to, was, now } of words) await personMarks.made(to, now, theirs.writer(from, was));
+  },
+  // What the profile's bots read of its shared memory, the organization's read here; a line nobody had checked there waits here too.
+  carryShared: async (id, file, body) => {
+    const theirs = profilePlaces(profileRoot, homedir(), id);
+    const dir = path.join(theirs.keysDir, "memory-ledger");
+    const shared = path.join(theirs.appDir, "shared-memory.md");
+    const judge = existsSync(path.join(dir, "_shared.json"))
+      ? await createMemoryLedger({ dir, sharedFile: shared }).judgeShared()
+      : (text: string) => text;
+    await memoryReview.ledger.adoptSharedLocked(judge(body), "", file);
   },
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
@@ -9574,18 +9585,19 @@ const server = http.createServer(async (req, res) => {
             avatarImage: preview.avatarImage,
             instructions: preview.instructions,
           },
-          async (bot) => {
-            const install = async (rel: string, data: Buffer) => {
-              const dest = path.join(bot.workspaceRoot, ...rel.split("/"));
-              await fs.mkdir(path.dirname(dest), { recursive: true });
-              const temp = `${dest}.import-${randomUUID()}`;
-              await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
-              await archiveRename(temp, dest);
-            };
-            await install("memory/MEMORY.md", Buffer.from(preview.memory));
-            for (const [name, data] of files)
-              if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
-                await install(name, data);
+          {
+            memory: preview.memory,
+            install: async (bot) => {
+              for (const [name, data] of files) {
+                if (![".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
+                  continue;
+                const dest = path.join(bot.workspaceRoot, ...name.split("/"));
+                await fs.mkdir(path.dirname(dest), { recursive: true });
+                const temp = `${dest}.import-${randomUUID()}`;
+                await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
+                await archiveRename(temp, dest);
+              }
+            },
           },
           undefined,
           // A name typed now is the owner's; the archive's, whoever's it says.

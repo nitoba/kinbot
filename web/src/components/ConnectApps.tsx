@@ -538,7 +538,7 @@ export function ConnectApps({
           <ChevronLeftIcon size={20} />
         }
         title={view.kind === "list" ? title : <span className="sr-only">{title}</span>}
-        className={`connect-apps-sheet w-[min(640px,96vw)] ${view.kind === "list" ? "h-[min(780px,90vh)]" : "connect-app-detail"}`}
+        className={`connect-apps-sheet w-[min(640px,calc(var(--screen-w)*0.96))] ${view.kind === "list" ? "h-[min(780px,calc(var(--screen-h)*0.9))]" : "connect-app-detail"}`}
         headerActions={
           view.kind === "list" && status?.hasToken ? (
             <Pill

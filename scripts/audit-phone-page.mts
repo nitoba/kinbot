@@ -16,6 +16,8 @@ export type Target = { look: string; nth: number; name: string; kind: string };
 
 /** Names as long as a real person's: every answer the app reads goes through JSON.parse or json(). */
 export function longData(how: { locale: string; text: "normal" | "largest" | "browser" }) {
+  // The fixture is on this computer: a machine with no network isn't a person without internet.
+  Object.defineProperty(Navigator.prototype, "onLine", { get: () => true, configurable: true });
   localStorage.setItem("kinbot.language", how.locale);
   localStorage.setItem("kinbot.textSize", how.text === "largest" ? "xl" : "m");
   if (how.text === "browser") {
@@ -93,7 +95,7 @@ export function longData(how: { locale: string; text: "normal" | "largest" | "br
 export function measurePhone(foot: boolean): Finding[] {
   const found: Finding[] = [];
   const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
-  const wideOf = document.documentElement.clientWidth * zoom;
+  const wideOf = document.documentElement.clientWidth; // the window's, whatever the zoom; innerWidth grows with what overflows
   const tallOf = innerHeight;
   const style = (el: Element) => getComputedStyle(el);
   const words = (el: Element) => (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -218,7 +220,7 @@ export function measurePhone(foot: boolean): Finding[] {
 
   // 2. Text past the screen, cut, or crushed.
   for (const { el, lines, seen } of texts) {
-    if (el.closest(READ)) continue;
+    if (el.closest(READ) || (el.clientWidth === 1 && el.clientHeight === 1)) continue; // 1 px: for a screen reader
     const look = style(el);
     const right = Math.max(...lines.map((line) => line.right));
     const left = Math.min(...lines.map((line) => line.left));
@@ -378,7 +380,12 @@ export function measurePhone(foot: boolean): Finding[] {
       const cover = hit?.closest(
         "[role=dialog], [role=menu], [role=listbox], [data-bot-modal], .kin-modal-backdrop, .kf-toast",
       );
+      // What floats over the whole page (the details, a menu's ground) isn't in the way: it closes.
+      let float: Element | null = hit;
+      while (float && !(/fixed/.test(style(float).position) && !float.contains(el))) float = float.parentElement;
+      if (float && float.getBoundingClientRect().height > tallOf * 0.5) continue;
       const pane = scroller(el, "y");
+      if (pane && hit?.closest(".kin-jump")) continue; // "Go to the latest" leaves when the pane is at its end
       const box2 = pane?.getBoundingClientRect();
       const inPane = !box2 || (midY > box2.top && midY < box2.bottom);
       // A pane that still scrolls can bring it out from under; at its end it stays there.
@@ -413,10 +420,67 @@ export function measurePhone(foot: boolean): Finding[] {
       add("touch", el, `${wide}x${tall}`);
     }
   }
+  // The room around a small target takes nothing from what is drawn beside it.
+  const LAYER = "[role=dialog], [role=menu], [role=listbox], [data-bot-modal], aside, .chat-composer";
+  const CONTROL = "button, a[href], input, textarea, select, [role=button], [role=switch], [role=tab], [role=option]";
+  for (const el of live) {
+    const box = el.getBoundingClientRect();
+    const takers = new Map<Element, number>();
+    let points = 0;
+    for (const x of [0.06, 0.25, 0.5, 0.75, 0.94])
+      for (const y of [0.08, 0.3, 0.5, 0.7, 0.92]) {
+        const spot = [box.left + box.width * x, box.top + box.height * y] as const;
+        const hit = at(...spot);
+        if (!hit) continue;
+        points++;
+        const taker = hit.closest(CONTROL);
+        if (!taker || taker.contains(el) || el.contains(taker)) continue;
+        // A sheet, a bar or a menu that lies over a pane isn't beside what is in it.
+        if (scroller(taker, "y") !== scroller(el, "y") || taker.closest(LAYER) !== el.closest(LAYER)) continue;
+        const own = taker.getBoundingClientRect();
+        const drawnThere = spot[0] >= own.left && spot[0] <= own.right && spot[1] >= own.top && spot[1] <= own.bottom;
+        if (!drawnThere) takers.set(taker, (takers.get(taker) ?? 0) + 1);
+      }
+    for (const [taker, count] of takers)
+      if (count / points > 0.12) {
+        add("taken", el, `${Math.round((count / points) * 100)}% of it answers for "${words(taker).slice(0, 40)}"`);
+        break;
+      }
+  }
+  // A switch is wider than tall; one a rule for buttons stretched isn't.
+  for (const el of live) {
+    const box = el.getBoundingClientRect();
+    if (el.getAttribute("role") === "switch" && box.height > box.width * 0.9)
+      add("stretched", el, `${Math.round(box.width)}x${Math.round(box.height)}`);
+  }
+  // A short word in two halves, as "Kinbo/t": the column left for it is narrower than the word.
+  const written = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = written.nextNode(); node; node = written.nextNode()) {
+    const el = node.parentElement!;
+    if (!/\p{L}{4}/u.test(node.textContent ?? "") || !shown(el) || style(el).fontFamily.includes("mono")) continue;
+    for (const word of (node.textContent ?? "").matchAll(/(?<![^\s])\p{L}{4,14}(?![^\s.,:;!?…])/gu)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      // Past the last line of a name that ends in "…", what is broken isn't on view.
+      const cut = [el, el.parentElement!, el.parentElement!.parentElement!].map((one) =>
+        style(one).overflowY === "visible" ? Infinity : one.getBoundingClientRect().bottom,
+      );
+      const floor = Math.min(...cut);
+      const lines = new Set(
+        [...range.getClientRects()].filter((one) => one.top + one.height / 2 < floor).map((one) => Math.round(one.top)),
+      );
+      if (lines.size > 1) {
+        add("broken-word", el, `"${word[0]}" on ${lines.size} lines`);
+        break;
+      }
+    }
+  }
   for (let i = 0; i < live.length; i++)
     for (let j = i + 1; j < live.length; j++) {
       const [a, b] = [live[i]!, live[j]!];
       if (a.contains(b) || b.contains(a)) continue;
+      if (a.closest("[role=menu], [role=listbox]") !== b.closest("[role=menu], [role=listbox]")) continue; // a menu lies over
       const x = a.getBoundingClientRect();
       const y = b.getBoundingClientRect();
       const wide = Math.min(x.right, y.right) - Math.max(x.left, y.left);

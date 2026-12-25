@@ -52,7 +52,7 @@ export function ComposerTools({
           aria-expanded={!!menu}
           onClick={() => {
             const box = trigger.current?.getBoundingClientRect();
-            if (box) setMenu(menu ? null : { x: box.left, y: Math.max(8, box.top - 8 - items.length * 52) });
+            if (box) setMenu(menu ? null : { x: box.left, y: Math.max(8, box.top - 24 - items.length * 50) });
           }}
           className="kin-composer-tool"
         >

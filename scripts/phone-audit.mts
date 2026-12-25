@@ -29,6 +29,7 @@ import { ALLOWED } from "./phone-audit-allowed.mts";
 type Json = any;
 type Fixture = {
   url: string;
+  t3Port: number;
   request(route: string, method?: string, body?: unknown): Promise<{ status: number; body: Json }>;
   close(): Promise<void>;
 };
@@ -36,7 +37,7 @@ export type Mode = { width: number; text: "normal" | "largest" | "browser"; keyb
 export type Found = Finding & { place: string; scenario: string; modes: string[]; picture?: string };
 
 const SETTINGS =
-  "account organization people roles team-usage log general appearance notifications voice bots permissions models room-router connectors vault machines remote-access channels computer updates usage-stats beta";
+  "account organization people roles team-usage log general appearance notifications voice bots permissions models usage room-router connectors vault machines remote-access channels computer updates usage-stats beta";
 export const PAGES = [
   ..."list home needs chats work routines week map dashboard projects health bot memory rooms threads".split(" "),
   ...SETTINGS.split(" ").map((section) => `settings:${section}`),
@@ -81,6 +82,7 @@ export const SCENARIOS: Record<string, string[]> = {
   work: ["work"],
   "bot-map": ["map"],
   dashboard: ["dashboard"],
+  reserve: ["settings:usage", "settings:bots", "bot", "threads", "rooms", "routines", "needs", "home"],
   library: ["projects"],
   memory: ["memory", "bot"],
   "memory-review": ["memory", "bot"],
@@ -181,7 +183,8 @@ export async function auditPhone({
       paletteVersion: 1,
       ...seen,
     });
-    if (status !== 200) throw new Error(`The settings weren't taken: ${status}`);
+    // A member has no settings of the server's: their language is the browser's, which longData sets.
+    if (status !== 200 && !(signIn && status === 404)) throw new Error(`The settings weren't taken: ${status}`);
     await put("/api/telemetry", { enabled: false });
   };
   if (!scenario.startsWith("people"))
@@ -209,6 +212,7 @@ export async function auditPhone({
         field?.focus();
         field?.scrollIntoView({ block: "nearest" });
       }
+      for (const view of [window, visualViewport]) view.dispatchEvent(new Event("resize")); // what is placed by a measure is placed again
     })()`);
     await wait(90);
   };
@@ -416,6 +420,26 @@ export async function openScenario(repo: string, name: string) {
     if (scenario === "showcase") await (await load("fixture-showcase.mts")).seedShowcaseRoom(fixture);
     if (scenario === "routine-triggers")
       await (await load("fixture-routine-triggers.mts")).seedRoutineTriggers(fixture);
+    if (scenario === "reserve") {
+      // A plan near its end, and a conversation that already went on with the reserve.
+      const model = { instanceId: "codex", model: "gpt-5" };
+      await fixture.request("/api/reserve", "PUT", {
+        on: true,
+        plans: { claudeAgent: { model, acceptsCompany: "OpenAI" } },
+      });
+      await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/reserve`, { method: "POST", body: '{"claude":92}' });
+      const { body: bots } = await fixture.request("/api/bots");
+      const members = (bots.bots ?? bots).slice(0, 5).map((bot: Json) => bot.slug);
+      const { body: made } = await fixture.request("/api/rooms", "POST", {
+        name: "familia-planejamento-4205",
+        members,
+      });
+      const moved = async () => (await fixture.request("/api/reserve")).body.threads["reserve-trip"]?.on;
+      for (const until = Date.now() + PATIENCE; !(await moved()) && Date.now() < until; await wait(200))
+        await fixture.request("/api/reserve/threads/reserve-trip/ready", "POST");
+      for (const { threadId } of made.room?.members ?? [])
+        if (threadId) await fixture.request(`/api/reserve/threads/${threadId}/ready`, "POST");
+    }
     if (scenario !== "people") return { fixture };
     const { PEOPLE, seedPeople } = await load("fixture-people.mts");
     const { inviteLink } = await seedPeople(fixture);

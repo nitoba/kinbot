@@ -69,7 +69,9 @@ export function SelectionBar({
       aria-label={t("allParts.selected")}
       outer={clsx(
         "kin-selbar fixed z-30",
-        narrow ? "right-2 bottom-2 left-2" : "bottom-6 left-1/2 h-[56px] max-w-[calc(100vw-32px)] -translate-x-1/2",
+        narrow
+          ? "right-2 bottom-2 left-2"
+          : "bottom-6 left-1/2 h-[56px] max-w-[calc(var(--screen-w)-32px)] -translate-x-1/2",
       )}
       className={clsx("items-center gap-1.5 px-2", narrow ? "py-1.5" : "pl-4")}
     >

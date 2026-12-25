@@ -147,7 +147,7 @@
     margin-inline: 16px;
   }
   .page-viewer-title {
-    max-width: 40vw;
+    max-width: calc(var(--screen-w) * 0.4);
   }
 }
 
@@ -256,7 +256,7 @@
     white-space: nowrap;
   }
   .workspace-resource-sheet .workspace-file-chip {
-    max-width: 40vw;
+    max-width: calc(var(--screen-w) * 0.4);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

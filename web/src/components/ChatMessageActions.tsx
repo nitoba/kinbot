@@ -14,6 +14,7 @@ import {
 import { copyText } from "../lib/t3";
 import { markThreadUnread, toggleReaction, toast, useApp } from "../store";
 import { MOBILE_CHAT_QUERY } from "../lib/chatBehavior";
+import { pageInSight, pagePoint, pageRect, pageZoom } from "../lib/kinbot/pageUnits";
 import { sentenceAt } from "../lib/reply";
 import { EmojiPicker } from "./EmojiPicker";
 import "./ChatMessageActions.css";
@@ -35,12 +36,12 @@ type Point = { x: number; y: number };
 /** Where the menu opens. `bottom` anchors it above a selection that has no room below; `sentence` marks a long press, `quote` the sentence it picked. */
 type MenuAt = Point & { bottom?: number; maxHeight?: number; sentence?: true; quote?: string };
 
+const boxOf = (element: Element | null | undefined) => (element ? pageRect(element.getBoundingClientRect()) : null);
+
 /** The long-press menu goes under the selection, or above it when the selection sits near the composer. */
 function menuUnder(range: Range, quote: string | undefined): MenuAt {
-  const rect = range.getBoundingClientRect(),
-    view = window.visualViewport;
-  const top = view?.offsetTop ?? 0,
-    height = view?.height ?? window.innerHeight;
+  const rect = pageRect(range.getBoundingClientRect());
+  const { top, height } = pageInSight();
   const upper = Math.min(rect.top, top + height),
     lower = Math.max(rect.bottom, top);
   const above = upper - top - 16,
@@ -49,7 +50,7 @@ function menuUnder(range: Range, quote: string | undefined): MenuAt {
   // If the selection fills the viewport, keep the actions reachable over its edge.
   if (Math.max(above, below) < 88) return { ...anchor, y: top + 8, maxHeight: height - 16 };
   if (below >= 360 || below >= above) return { ...anchor, y: lower + 8, maxHeight: below };
-  return { ...anchor, y: 0, bottom: document.documentElement.clientHeight - upper + 8, maxHeight: above };
+  return { ...anchor, y: 0, bottom: document.documentElement.clientHeight / pageZoom() - upper + 8, maxHeight: above };
 }
 
 // The one floating selection bar: compact beside a desktop selection, a full-width bar on phones.
@@ -59,11 +60,8 @@ const DESKTOP_BAR = { width: 250, height: 42 };
 const MOBILE_BAR_HEIGHT = 104;
 
 /** Place the bar under the selection, flip it above when the bottom is tight, and clamp it inside the view. */
-function barInside(rect: { top: number; bottom: number; left: number }, view: VisualViewport | null, mobile: boolean) {
-  const x = view?.offsetLeft ?? 0,
-    y = view?.offsetTop ?? 0;
-  const width = view?.width ?? window.innerWidth,
-    height = view?.height ?? window.innerHeight;
+function barInside(rect: { top: number; bottom: number; left: number }, mobile: boolean) {
+  const { left: x, top: y, width, height } = pageInSight();
   const barWidth = mobile ? Math.max(0, width - BAR_GAP * 2) : Math.min(DESKTOP_BAR.width, width - BAR_GAP * 2);
   const barHeight = mobile ? MOBILE_BAR_HEIGHT : DESKTOP_BAR.height;
   const below = y + height - rect.bottom,
@@ -224,11 +222,9 @@ export function ChatMessageActions({
         (onCite || onReply) && ownsSelection() && selection ? selection.getRangeAt(selection.rangeCount - 1) : null;
       const rects = range?.getClientRects();
       const last = rects?.length ? rects[rects.length - 1] : range?.getBoundingClientRect();
-      const view = window.visualViewport;
       const touch = window.matchMedia(MOBILE_CHAT_QUERY).matches;
       const preview = () => (selectedText() ?? "").replace(/\s+/g, " ").trim();
-      const composer =
-        touch && wrapper.current?.closest(".chat-view")?.querySelector(".composer-shell")?.getBoundingClientRect();
+      const composer = touch && boxOf(wrapper.current?.closest(".chat-view")?.querySelector(".composer-shell"));
       if (!last) setSelectionBar(null);
       else if (composer)
         setSelectionBar({
@@ -236,10 +232,10 @@ export function ChatMessageActions({
           style: {
             left: composer.left,
             width: composer.width,
-            bottom: document.documentElement.clientHeight - composer.top + 6,
+            bottom: document.documentElement.clientHeight / pageZoom() - composer.top + 6,
           },
         });
-      else setSelectionBar({ ...(touch ? { preview: preview() } : {}), style: barInside(last, view, touch) });
+      else setSelectionBar({ ...(touch ? { preview: preview() } : {}), style: barInside(pageRect(last), touch) });
     };
     const changed = () => {
       const owned = ownsSelection(),
@@ -462,7 +458,7 @@ export function ChatMessageActions({
       );
     const sentence = citable && body && selection ? sentenceAt(body, point.x, point.y) : null;
     if (!sentence || !selection) {
-      setPosition(point);
+      setPosition(pagePoint(point));
       return;
     }
     const range = inside ? current : sentence;
@@ -535,17 +531,14 @@ export function ChatMessageActions({
     if (hold.current?.pointerId === event.pointerId) cancelHold();
     if (swipe.current?.pointerId === event.pointerId) endSwipe(event.type === "pointerup" ? event : undefined);
   };
-  const viewport = window.visualViewport;
-  const offsetX = viewport?.offsetLeft ?? 0,
-    offsetY = viewport?.offsetTop ?? 0;
-  const left = position
-    ? Math.max(offsetX + 8, Math.min(position.x, offsetX + (viewport?.width ?? window.innerWidth) - 232))
-    : 0;
-  const viewportBottom = offsetY + (viewport?.height ?? window.innerHeight);
+  // Measured only while the menu is open: every message draws this.
+  const inSight = position ? pageInSight() : { left: 0, top: 0, width: 0, height: 0 };
+  const left = position ? Math.max(inSight.left + 8, Math.min(position.x, inSight.left + inSight.width - 232)) : 0;
+  const viewportBottom = inSight.top + inSight.height;
   const top = position?.sentence
     ? position.y
     : position
-      ? Math.max(offsetY + 8, Math.min(position.y, viewportBottom - (threadId ? 370 : 180)))
+      ? Math.max(inSight.top + 8, Math.min(position.y, viewportBottom - (threadId ? 370 : 180)))
       : 0;
   const menuHeight = position?.maxHeight ?? Math.max(0, viewportBottom - top - 8);
   const pending = state === "copying" || state === "marking-unread";
@@ -622,7 +615,7 @@ export function ChatMessageActions({
         else if (!selecting && !ownsSelection() && !interactive(event.target)) {
           event.preventDefault();
           cancelHold();
-          setPosition({ x: event.clientX, y: event.clientY });
+          setPosition(pagePoint({ x: event.clientX, y: event.clientY }));
         }
       }}
       onPointerDown={(event) => {
@@ -658,7 +651,7 @@ export function ChatMessageActions({
         onClick={() => {
           if (ownsSelection()) window.getSelection()?.removeAllRanges();
           setSelecting(false);
-          const rect = trigger.current?.getBoundingClientRect();
+          const rect = boxOf(trigger.current);
           setPosition(position ? null : { x: rect?.left ?? 8, y: rect?.bottom ?? 8 });
         }}
       >
@@ -746,7 +739,7 @@ export function ChatMessageActions({
                       top: position.bottom === undefined ? top : undefined,
                       bottom: position.bottom,
                       maxHeight: menuHeight,
-                      maxWidth: sentenceMenu && viewport ? viewport.width - 16 : undefined,
+                      maxWidth: sentenceMenu ? inSight.width - 16 : undefined,
                       overflowY: "auto",
                     }
               }

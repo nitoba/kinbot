@@ -62,7 +62,7 @@ export function MessageTime({
       title={long}
       onClick={() => setFull((value) => !value)}
       className={clsx(
-        "max-w-full cursor-pointer whitespace-nowrap select-none rounded-sm text-[11px] leading-4 text-muted pointer-coarse:min-h-6 tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+        "max-w-full cursor-pointer whitespace-nowrap max-sm:text-start max-sm:whitespace-normal select-none rounded-sm text-[11px] leading-4 text-muted pointer-coarse:min-h-6 tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
         align === "end" ? "text-end" : "text-start",
         className,
       )}
@@ -85,14 +85,16 @@ const EVENT_ICON = {
 
 export function EventLine({ entry }: { entry: Extract<Entry, { kind: "event" }> }) {
   return (
-    <div className="fade-up flex items-center justify-center gap-1.5 py-2 text-[13px] text-muted">
+    <div className="fade-up flex flex-wrap items-center justify-center gap-x-1.5 py-2 text-[13px] text-muted">
       <span>{entry.text}</span>
-      {entry.bot ? (
-        <Avatar shape={entry.bot.shape} color={entry.bot.color} picture={entry.bot.avatarImage} size={14} />
-      ) : (
-        entry.icon && entry.icon !== "send" && <span className="opacity-80">{EVENT_ICON[entry.icon]}</span>
-      )}
-      {entry.strong && <span className="text-fg">{entry.strong}</span>}
+      <span className="flex min-w-0 items-center gap-1.5 empty:hidden">
+        {entry.bot ? (
+          <Avatar shape={entry.bot.shape} color={entry.bot.color} picture={entry.bot.avatarImage} size={14} />
+        ) : (
+          entry.icon && entry.icon !== "send" && <span className="opacity-80">{EVENT_ICON[entry.icon]}</span>
+        )}
+        {entry.strong && <span className="min-w-0 text-fg">{entry.strong}</span>}
+      </span>
     </div>
   );
 }
@@ -112,7 +114,7 @@ export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind
       <ClockIcon size={13} className="shrink-0 opacity-80" aria-hidden="true" />
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} />
       <span className="sr-only">{bot.name}</span>
-      <span className="break-words text-fg">{entry.title}</span>
+      <span className="min-w-0 wrap-anywhere text-fg max-sm:flex-[1_1_70%]">{entry.title}</span>
       <span
         className={clsx(
           "shrink-0",

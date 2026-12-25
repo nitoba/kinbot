@@ -187,3 +187,10 @@
     }
   }
 }
+
+@media (max-width: 760px) {
+  .kin-rv-play {
+    width: 44px;
+    height: 44px;
+  }
+}

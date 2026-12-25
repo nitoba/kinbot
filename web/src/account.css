@@ -451,6 +451,14 @@
 .acc-link:focus-visible {
   color: var(--fg);
 }
+/* A finger's 44 px: its ::after is the line under it. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .acc-link::before {
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    content: "";
+  }
+}
 .acc-link:hover:not(:disabled)::after,
 .acc-link:focus-visible::after {
   transform: none;
@@ -2756,4 +2764,36 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-ob[data-narrow] .acc-setup-main .kin-ob-lede {
   margin-bottom: 14px;
+}
+
+@media (max-width: 700px) {
+  .acc-invite-actions,
+  .acc-dialog-actions {
+    flex-wrap: wrap;
+  }
+  .acc-dialog {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .acc-invite-home > .acc-invite-text,
+  .acc-dialog {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.acc-set[data-narrow] .acc-hero-mail {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* "Copy" beside a command, "Back" under a card: words with a finger's room around them. */
+@media (max-width: 760px) {
+  .acc-command > button {
+    position: relative;
+  }
+  .acc-command > button::after {
+    position: absolute;
+    inset: -8px;
+    content: "";
+  }
 }

@@ -94,6 +94,29 @@ button.kin-did-head:focus-visible {
   white-space: nowrap;
   color: var(--text-subtle);
 }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-did-summary {
+    overflow: visible;
+    white-space: normal;
+  }
+  /* What was checked goes under the words when they have no room beside it; the arrow keeps its corner. */
+  .kin-did-head:has(> .kin-did-caret) {
+    position: relative;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 12px;
+    padding-right: 42px;
+  }
+  .kin-did-head > .kin-did-words {
+    flex: 999 1 150px;
+    flex-basis: calc-size(max-content, min(size, 200px));
+  }
+  .kin-did-head > .kin-did-caret {
+    position: absolute;
+    top: 21px;
+    right: 14px;
+  }
+}
 .kin-did-caret {
   flex: none;
   color: var(--fg-muted);
@@ -513,6 +536,19 @@ button.kin-did-head:focus-visible {
 }
 .kin-did-mark-row .kin-did-redone {
   flex: none;
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  /* A button that leaves the words a narrow column goes under them. */
+  .kin-did-queued,
+  .kin-did-mark-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .kin-did-queued > span,
+  .kin-did-mark-row > .kin-did-mark-text {
+    flex: 999 1 180px;
+  }
 }
 
 /* ---- The phone's sheet ---- */

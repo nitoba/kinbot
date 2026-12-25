@@ -228,7 +228,7 @@ function ReadingCard() {
         <div className="flex items-center gap-3">
           <Slider
             aria-label={t("voice.speed")}
-            className="w-[min(220px,40vw)]"
+            className="w-[min(220px,calc(var(--screen-w)*0.4))]"
             min={0.7}
             max={1.6}
             step={0.1}

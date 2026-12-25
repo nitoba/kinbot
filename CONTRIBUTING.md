@@ -17,7 +17,7 @@ For how each feature works (access levels, spend caps, the room router, the skil
 
 ## The phone
 
-Kinbot is used on a phone as much as on a desktop. `scripts/phone-audit.mts` opens the built app over the fixture at a phone's size, with long names and data, and measures what doesn't fit: a page that slides sideways, a list cut under its head with no fade, text squeezed to a narrow column by a button, targets under 44 px and more (the rules are in `scripts/audit-phone-page.mts`). The main screens are a test, `scripts/phone-audit.test.mts`; add your screen to `MAIN` there when it is one people use every day.
+Kinbot is used on a phone as much as on a desktop. `scripts/phone-audit.mts` opens the built app over the fixture at a phone's size, with long names and data, and measures what doesn't fit: a page that slides sideways, a list cut under its head with no fade, text squeezed to a narrow column by a button, targets under 44 px and more (the rules are in `scripts/audit-phone-page.mts`). Every page is opened by a test, `scripts/phone-audit.test.mts`: add a new page to `EVERY` there, and to `MAIN`, which also presses things, when people use it every day. What sits over the page (a menu, a tip, a sheet) is placed with `web/src/lib/kinbot/pageUnits.ts` and sized with `--screen-h` and `--screen-w`, never `vh` or `vw`: the larger text size is a zoom, and those ignore it.
 
 ```sh
 bun run --cwd web build

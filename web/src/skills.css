@@ -1986,3 +1986,13 @@
     margin-left: 52px;
   }
 }
+
+@media (max-width: 760px) {
+  .kin-skill-refresh {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .kin-skill-body {
+    overflow-x: hidden;
+  }
+}

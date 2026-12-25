@@ -71,7 +71,7 @@ export function Hero({
 /** The ring at the end of a choice; chosen, it fills and the check draws itself. */
 export function RadioMark({ on }: { on: boolean }) {
   return (
-    <span className="kin-radio" data-on={on ? "" : undefined} aria-hidden="true">
+    <span className="kin-radio-dot" data-on={on ? "" : undefined} aria-hidden="true">
       {on && <DrawnCheck size={13} />}
     </span>
   );
@@ -235,7 +235,7 @@ export function MenuPopup({
               item.onSelect();
             }}
             className={clsx(
-              "flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover",
+              "flex h-9 max-md:h-11 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover",
               item.danger && "text-danger-text",
             )}
           >

@@ -404,7 +404,9 @@
       flex: 999 1 200px;
       flex-basis: calc-size(max-content, min(size, 250px));
     }
-    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(:has(> .kf-row-end .kf-btn))
+    .kf-row:has(> .kf-row-end :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(
+        :has(> .kf-row-end :is(.kf-btn:not(.max-md\:hidden), .kf-chip))
+      )
       > .kf-row-main {
       flex-basis: 160px;
     }
@@ -527,6 +529,18 @@
       :is(
         .kf-fade,
         .kin-settings > .scroll-thin,
+        :is(.home-page, .needs-page, .work-page, .all-page, .routines-page, .routine-editor, .kin-mr-page) .scroll-thin,
+        .details-content,
+        .kin-ob-body,
+        .kin-skill-body,
+        .kin-skill-list,
+        .kin-sheet-list,
+        .kin-hp-scroll,
+        .wn-body:not([data-more]),
+        .people-invite,
+        .dash-scroll,
+        .rsv-room,
+        .chat-view:has(.kin-room-head) .chat-scroller,
         .mobile-home > .bot-list,
         [data-bot-modal] :is(.dialog-body, .scroll-thin, .overflow-y-auto):not(.kin-modal, textarea, pre)
       ) {
@@ -1361,6 +1375,198 @@
   }
   .kf-tape > i[data-lit]::after {
     opacity: 1;
+  }
+}
+
+/* A line with an end that is lost ("truncate"): on a phone nothing shows the rest, so the name of a thing (not the quiet
+ * line under it) takes a second one first. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  /* Outside the layers: "truncate" is a utility, and no layer below it wins over one. */
+  :is(.block, h1, h2, h3, .kf-row-copy *, .app-menu-item > *).truncate:not(.text-muted, .kf-one),
+  .kin-open-row-go,
+  .kf-two.truncate {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .rich-title.block {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .app-menu-item {
+    height: auto !important;
+    min-height: 48px;
+    padding-block: 6px;
+  }
+  /* A hint in a field ends in an ellipsis when it doesn't fit. */
+  input:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+  /* Nobody presses "/" or Esc on a phone. */
+  .kf-kbd.kf-kbd,
+  .kin-kbd.kin-kbd {
+    display: none;
+  }
+  /* A title in two lines shares them: no word is alone on the second. */
+  :is(h1, h2, h3, .rich-title, .rich-row-title) {
+    overflow-wrap: break-word; /* not "anywhere": beside something else, a title keeps the width of its longest word */
+    text-wrap: balance;
+  }
+  /* "Whose · what" on one line: the second goes when the first leaves it no room, instead of both losing their end. */
+  .kf-meta {
+    overflow: hidden;
+    max-height: 1lh;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .kf-meta > :first-child {
+    max-width: 100%;
+    flex-shrink: 1;
+  }
+  .kf-meta > :nth-child(2) {
+    flex: 1 1 90px;
+    flex-basis: calc-size(max-content, min(size, 90px));
+  }
+}
+
+/* A finger's 44 px, for the pieces that have no height of their own rule above. What is drawn as a button is as tall; what is
+ * words or an icon keeps its size and answers around it (as `.kf-hit`, which a new small button uses). Outside the layers, as
+ * the sizes these answer are utilities. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kf-btn,
+  .kf-seg-item,
+  .kin-select,
+  .kin-state-btn,
+  .kin-bv-light,
+  .kin-bv-btn,
+  .kin-did-secondary,
+  .kin-health-toggle,
+  .kin-link-plain,
+  .kin-sheet-invite > button,
+  .map-node,
+  :is(.acc-go, .acc-ghost, .acc-danger),
+  .home-ask-bot,
+  .image-viewer-button,
+  .image-viewer-bar > a,
+  .kf-search > input,
+  .people-search > input,
+  .kin-routine-row > button:not([role="switch"]),
+  .private-rules-list > li,
+  :is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg [role="tab"],
+  .people-search {
+    min-height: 44px;
+  }
+  /* A button whose words take a second line grows, and they start by its icon. */
+  .kf-btn {
+    height: auto;
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+    text-align: start;
+    white-space: normal;
+  }
+  .image-viewer-button,
+  .kin-phone-head .kin-ctx-chip {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .kf-search {
+    height: auto;
+    min-height: 44px;
+  }
+  :is(
+    .kin-stop,
+    .dash-pin-btn,
+    .dash-chat,
+    .kin-head-btn,
+    .kin-cmp-to,
+    .dash-grip,
+    .kin-ch-paste,
+    .release-github,
+    .chat-message-action-trigger,
+    .kin-long-more,
+    .kin-ctx-divider-link,
+    .kin-did-redone,
+    .kin-did-backlink,
+    .kin-vn-play,
+    .kin-jump,
+    .kin-chip,
+    .search-chip,
+    .kin-model-star,
+    .team-chip,
+    .home-toread-all,
+    .home-toread-dot,
+    .home-toread-more,
+    .home-toread-open,
+    .chg-toggle,
+    .details-label,
+    .details-section-act,
+    .kin-bv-ghost,
+    .kin-bv-icon,
+    .kin-bv-back,
+    .kin-skill-link,
+    .kin-time-button,
+    .role-crumb,
+    .kin-disc-card,
+    .kin-cx-fact-bots,
+    .kin-fact,
+    .kin-room-panel-toggle,
+    .uic-link,
+    .acc-eye,
+    .model-trigger,
+    .wk-back
+  )::after {
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    content: "";
+  }
+  :is(
+    .kin-stop,
+    .dash-pin-btn,
+    .dash-chat,
+    .kin-head-btn,
+    .kin-cmp-to,
+    .dash-grip,
+    .kin-ch-paste,
+    .release-github,
+    .kin-long-more,
+    .kin-ctx-divider-link,
+    .kin-did-redone,
+    .kin-did-backlink,
+    .kin-vn-play,
+    .kin-chip,
+    .search-chip,
+    .kin-model-star,
+    .team-chip,
+    .home-toread-all,
+    .home-toread-dot,
+    .home-toread-more,
+    .home-toread-open,
+    .chg-toggle,
+    .details-label,
+    .details-section-act,
+    .kin-bv-ghost,
+    .kin-bv-icon,
+    .kin-bv-back,
+    .kin-skill-link,
+    .role-crumb,
+    .kin-disc-card,
+    .kin-cx-fact-bots,
+    .kin-fact,
+    .kin-room-panel-toggle,
+    .uic-link,
+    .acc-eye,
+    .model-trigger,
+    .wk-back
+  ):not(.absolute) {
+    position: relative;
   }
 }
 

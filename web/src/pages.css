@@ -61,6 +61,10 @@
     min-height: 64px;
     padding: 8px 14px;
   }
+  /* A round button stays beside the title with the largest text too. */
+  .kin-pagebar-copy {
+    flex-basis: min(170px, 46%);
+  }
 }
 
 /* ---- Home ---- */
@@ -770,18 +774,20 @@
 /* ---- The phone's list: the pages as tiles, so the bots are in sight at once ---- */
 /* Three across, and no hole at the end: two that are left share their row; one that is left takes one from the row above, so
  * the last four go two and two. */
-.kin-nav-tiles {
+:is(.kin-nav-tiles, .kin-three) {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.kin-nav-tiles {
   gap: 10px;
   margin-bottom: 14px;
   padding-inline: 16px;
 }
-.kin-nav-tiles > * {
+:is(.kin-nav-tiles, .kin-three) > * {
   grid-column: span 2;
 }
-.kin-nav-tiles > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1),
-.kin-nav-tiles > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1) ~ * {
+:is(.kin-nav-tiles, .kin-three) > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1),
+:is(.kin-nav-tiles, .kin-three) > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1) ~ * {
   grid-column: span 3;
 }
 :is(.kin-nav-tile, .kin-nav-tiles > .projects-nav) {
@@ -871,5 +877,28 @@
   .all-bar {
     border-bottom: 0;
     padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  /* What a page says under its title is read whole, in two lines when it needs them. */
+  .kin-pagebar-sub {
+    overflow: visible;
+    white-space: normal;
+  }
+  .kin-pagebar-sub > .truncate {
+    white-space: normal;
+  }
+}
+/* The hint of a round "i" is as wide as the screen lets it, under the line it is on: hung from the "i" it left the screen. */
+@media (max-width: 639px) {
+  .kin-zone-tip {
+    position: fixed;
+    top: auto;
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-width: none;
+    margin-top: 48px;
   }
 }

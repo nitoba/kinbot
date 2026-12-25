@@ -438,7 +438,7 @@ a.work-card:focus-visible {
 /* Today's number is the one thing to find in the strip. */
 .week-day[data-today] .week-day-num {
   display: grid;
-  width: 34px;
+  width: min(34px, 100%);
   height: 30px;
   place-items: center;
   align-self: center;
@@ -823,6 +823,12 @@ a.work-card:focus-visible {
   flex: 1 1 auto;
   padding-inline: 8px;
 }
+/* Five ways of saying when: those that don't fit go to a second line, each as wide as the others there. */
+@media (max-width: 767px) {
+  .routine-segment {
+    flex-wrap: wrap;
+  }
+}
 .routine-day {
   height: 46px;
 }
@@ -1039,6 +1045,14 @@ a.work-card:focus-visible {
     background-color var(--motion-fast) ease-out,
     filter var(--motion-fast) ease-out,
     scale var(--motion-fast) ease-out;
+}
+@media (max-width: 767px) {
+  .routine-cancel,
+  .routine-save {
+    min-height: 44px;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
 }
 .routine-cancel {
   border: 1px solid var(--border-strong);
@@ -1614,7 +1628,7 @@ a.work-card:focus-visible {
   .week-head > span {
     order: 2;
     width: 100%;
-    margin: -6px 0 0;
+    margin: 0;
   }
 }
 .week-open > svg {
@@ -1668,6 +1682,12 @@ a.work-card:focus-visible {
   display: grid;
   flex-shrink: 0;
   place-items: center;
+}
+@media (max-width: 760px) {
+  .wk-step {
+    width: 44px;
+    height: 44px;
+  }
 }
 .wk-back {
   width: 42px;
@@ -2018,6 +2038,12 @@ a.work-card:focus-visible {
   .wk-again {
     min-height: 44px;
   }
+  /* Between its two arrows, whatever the text size. */
+  .wk-range {
+    min-width: 110px;
+    flex: 1 1 110px;
+    text-wrap: balance;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .wk-card,
@@ -2048,5 +2074,12 @@ a.work-card:focus-visible {
 @media (pointer: coarse) {
   .run-answer.kin-disclosure > summary {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .trigger-lengths,
+  .trigger-lengths[data-four] {
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   }
 }

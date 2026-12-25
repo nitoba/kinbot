@@ -67,10 +67,8 @@ export function routineOf(projection: StoppedProjection | null, runId: string): 
   const found = runs.find((entry) => entry.id === runId);
   const run = found && originRun(runs, found);
   // T3's window may lack the message; its id says whose it is.
-  return (
-    projection?.messages?.find((message) => message.id === run?.userMessageId)?.scheduledTaskId ??
-    scheduledIn(run?.userMessageId)
-  );
+  const message = projection?.messages?.find((one) => one.id === run?.userMessageId);
+  return message ? (message.scheduledTaskId ?? null) : scheduledIn(run?.userMessageId);
 }
 
 /** How many times an answer already went on by itself. */

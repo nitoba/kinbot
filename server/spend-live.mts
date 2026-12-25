@@ -76,7 +76,7 @@ export function liveRunFromProjection(
   // (#423) A routine that goes on in another run after its AI plan stopped is still the routine.
   const origin = originRun(projection.runs ?? [], run);
   const message = (projection.messages ?? []).find((entry) => entry?.id === origin.userMessageId);
-  const task = text(message?.scheduledTaskId ?? scheduledIn(origin.userMessageId));
+  const task = text(message ? message.scheduledTaskId : scheduledIn(origin.userMessageId));
   const attempts = new Set((projection.attempts ?? []).filter((attempt) => attempt?.runId === runId).map((a) => a.id));
   const runModel = model(run.modelSelection?.model) ?? "unknown";
   const turns: LiveTurn[] = [];

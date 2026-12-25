@@ -12,9 +12,10 @@
 // - A routine goes back on only if this pause switched it off and nothing else (a spend limit, its author's access) holds it.
 import type { BotPauses, BotPauseView, PauseNotice, PauseRunning } from "../shared/bot-pause.mts";
 import { slotTimes } from "../shared/routine-run-state.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 import { BotPausedError, startOf } from "./bot-pause-gate.mts";
 import { createPauseStore, type Kept, type Off, type PauseRecord } from "./bot-pause-store.mts";
-import type { BotPauseDeps, Command, Message, PauseTask, PauseThread } from "./bot-pause-types.mts";
+import type { BotPauseDeps, Command, Message, PauseTask, PauseThread, Run } from "./bot-pause-types.mts";
 import { MEMORY_TIDY_TITLE } from "./memory-tidy.mts";
 import { isT3Timeout } from "./t3rpc.mts";
 
@@ -45,6 +46,9 @@ const goingOut = (command: Command): Command => {
 const parentOf = (thread: PauseThread) => thread.lineage?.parentThreadId ?? null;
 const goes = (thread: PauseThread) =>
   !thread.archivedAt && (GOING.has(thread.activityRunStatus ?? thread.status) || Boolean(thread.activeRunId));
+/** The routine a run is of; its message may be out of what T3 gives of a conversation, and its id names it. */
+const routineOf = (run: Run, message: Message | undefined) =>
+  message ? (message.scheduledTaskId ?? null) : scheduledIn(run.userMessageId);
 const continues = (message: Message | undefined) =>
   message?.delegatedCompletion !== undefined ||
   message?.notification !== undefined ||
@@ -254,8 +258,9 @@ export function createBotPause(deps: BotPauseDeps) {
       if (run.status !== "queued" || run.queueHeld) continue;
       const message = messages.get(run.userMessageId ?? "");
       if (continues(message)) continue; // what the work under way asked for comes back to it
-      if (message?.scheduledTaskId) {
-        if (!stoppedRuns.has(run.id)) noteMissed(slug, message.scheduledTaskId, run.requestedAt ?? iso());
+      const routine = routineOf(run, message);
+      if (routine) {
+        if (!stoppedRuns.has(run.id)) noteMissed(slug, routine, run.requestedAt ?? iso());
         stoppedRuns.add(run.id);
         await save();
         await deps.dispatch(env, { type: "queued-run.cancel", threadId: thread.id, runId: run.id });
@@ -290,11 +295,13 @@ export function createBotPause(deps: BotPauseDeps) {
       return "finishing";
     }
     if (!ours) {
-      if (message?.scheduledTaskId) {
-        if (!stoppedRuns.has(run.id)) noteMissed(slug, message.scheduledTaskId, run.requestedAt ?? iso());
+      const routine = routineOf(run, message);
+      if (routine) {
+        if (!stoppedRuns.has(run.id)) noteMissed(slug, routine, run.requestedAt ?? iso());
         stoppedRuns.add(run.id);
         await save();
-      } else await put(await entryFor(slug, env, thread.id, message, `${run.userMessageId ?? run.id}:again`));
+      } else if (!message) throw new Error("the message under way can't be read");
+      else await put(await entryFor(slug, env, thread.id, message, `${run.userMessageId ?? run.id}:again`));
     }
     await deps.dispatch(env, {
       type: "thread.stop",

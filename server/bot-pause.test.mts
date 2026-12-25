@@ -390,6 +390,18 @@ test("a run that begins outside Kinbot is stopped, and its message kept", async 
   );
 });
 
+test("a routine's run is known by its message's id when T3 doesn't give the message", async () => {
+  const pause = boot();
+  await pause.pause("atlas", forever);
+  now += 5_000;
+  const run = t3.start("main", { id: `scheduled-task-message:daily:${now}:scheduled`, createdBy: "agent" });
+  t3.world.threads.get("main")!.messages = [];
+  await pause.settle("atlas");
+  assert.equal(run.status, "interrupted");
+  const view = (await pause.view("atlas"))!;
+  assert.deepEqual([view.kept.length, view.missed.map(({ taskId }) => taskId)], [0, ["daily"]]);
+});
+
 test("back again: the owner's messages go one at a time; the rest waits for a yes", async () => {
   t3.add("trip");
   const pause = boot();

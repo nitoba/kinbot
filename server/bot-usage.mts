@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { firstRead } from "./first-read.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type UsageSource = "you" | "routine" | "bot";
@@ -137,8 +138,9 @@ export function turnsFromProjection(
     const attemptId = text(turn.runAttemptId, 200);
     const run = runOfId.get(attemptId ? (runOfAttempt.get(attemptId) ?? "") : "");
     const message = run ? messageOfId.get(text(run.userMessageId, 200) ?? "") : undefined;
+    const scheduled = text(message ? message.scheduledTaskId : scheduledIn(run?.userMessageId), 200);
     const source: UsageSource =
-      message?.scheduledTaskId != null && typeof message.scheduledTaskId === "string"
+      scheduled !== null
         ? "routine"
         : message?.createdBy === "agent" || message?.creationSource === "server"
           ? "bot"
@@ -151,7 +153,7 @@ export function turnsFromProjection(
           ? "multiple"
           : (cleanModel(run?.modelSelection?.model) ?? "unknown");
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
-    const taskId = source === "routine" ? text(message?.scheduledTaskId, 200) : null;
+    const taskId = source === "routine" ? scheduled : null;
     const runId = run ? text(run.id, 200) : null;
     const at = taskId ? Date.parse(String(run?.requestedAt ?? "")) : NaN;
     entries.push({

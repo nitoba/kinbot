@@ -11,7 +11,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
-import { ANA, browser } from "./account-testkit.mts";
+import { ANA, browser, organizationsOf } from "./account-testkit.mts";
 import { appKeysDir } from "./app-keys.mts";
 import { ORGANIZATIONS_DB, openOrganizationsStore } from "./organizations-store.mts";
 import { testDir } from "./testdirs.mts";
@@ -155,7 +155,7 @@ test(
     assert.equal(setup.status, 0, setup.stderr);
     const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const orgA = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const orgA = (await organizationsOf(owner))[0]!.id;
     const orgB = (await owner.post("/api/organizations", { name: "Empresa B" })).body.organization.id as string;
     // B's room and bot move to B in the registry (the gateway is stopped while the file changes).
     await gateway.stop();
@@ -408,7 +408,7 @@ test(
     assert.equal(setup.status, 0, setup.stderr);
     const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const orgA = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const orgA = (await organizationsOf(owner))[0]!.id;
     for (let waited = 0; (await owner.get(`/api/organizations/${orgA}/roles`)).status !== 200; waited += 100) {
       assert.ok(waited < 20_000, "the organizations are read");
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -491,7 +491,7 @@ test(
     assert.equal(setup.status, 0, setup.stderr);
     const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const org = (await organizationsOf(owner))[0]!.id;
     for (let waited = 0; (await owner.get(`/api/organizations/${org}/roles`)).status !== 200; waited += 100) {
       assert.ok(waited < 20_000, "the organizations are read");
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -544,7 +544,7 @@ test(
     const deleted = await bruno.delete("/api/bots/notas", {});
     assert.deepEqual([deleted.status, deleted.body], [200, { ok: true }]);
     const owners = await owner.delete("/api/bots/rel", {});
-    assert.equal(owners.status, 200);
+    assert.equal(owners.status, 200, JSON.stringify(owners.body));
     assert.deepEqual(owners.body.bots.map((bot: { slug: string }) => bot.slug).toSorted(), ["contas", "loja"]);
   },
 );

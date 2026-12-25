@@ -15,7 +15,7 @@ export type RosterTone = "working" | "waiting" | "failed" | "sleeping" | "idle";
  * The one status a bot's row shows, in the one order every part of the row reads (the line, the face's pose and
  * badge, what a screen reader hears): what waits on you, a failure, work, something unread, sleep, rest.
  */
-export type RosterState = "waiting" | "failed" | "working" | "unread" | "sleeping" | "idle";
+export type RosterState = "waiting" | "failed" | "working" | "plan" | "unread" | "sleeping" | "idle";
 export type RosterLine = { text: string; tone: RosterTone };
 
 /** What the bot's chats are doing, before any wording. */
@@ -36,6 +36,8 @@ export type BotRoster = {
   fresh: boolean;
   /** One of its working chats is one the watchdog says may be stuck (#57): the face is puzzled and the line says so. */
   stuck?: boolean;
+  /** (#423) A message waits for the AI plan. */
+  plan?: boolean;
 };
 
 type Threads = Record<string, ChatThread & Parameters<typeof chatLive>[0]>;
@@ -56,6 +58,7 @@ export function rosterOf(
   let working = 0;
   let only: BotRoster["only"] = null;
   let failed = false;
+  let plan = false;
   let unread = 0;
   let stuckNow = false;
   for (const row of rows) {
@@ -69,6 +72,7 @@ export function rosterOf(
       if (isStuckSignal(stuck[row.threadId])) stuckNow = true;
       only = { id: row.threadId, title: row.title, main: row.main, open: row.threadId === openThreadId };
     } else if (live.kind === "failed") failed = true;
+    else if (live.kind === "plan") plan = true;
     if (live.unread && row.threadId !== openThreadId) unread += 1;
   }
   if (working !== 1) only = null;
@@ -89,6 +93,7 @@ export function rosterOf(
     unread,
     fresh: !main,
     ...(stuckNow ? { stuck: true } : {}),
+    ...(plan ? { plan: true } : {}),
   };
 }
 
@@ -97,6 +102,7 @@ export function rosterState(roster: BotRoster): RosterState {
   if (roster.waiting > 0) return "waiting";
   if (roster.failed) return "failed";
   if (roster.working > 0) return "working";
+  if (roster.plan) return "plan";
   if (roster.unread > 0) return "unread";
   if (roster.sleeping) return "sleeping";
   return "idle";
@@ -108,6 +114,7 @@ export function rosterState(roster: BotRoster): RosterState {
  * the same rule `rosterOf` reads for "Asleep".
  */
 export function rosterFace(state: RosterState): "waiting" | "failed" | "working" | "unread" | undefined {
+  if (state === "plan") return "waiting";
   return state === "sleeping" || state === "idle" ? undefined : state;
 }
 
@@ -125,6 +132,9 @@ export const ROSTER_SPOKEN: Record<RosterState, string> = {
   get unread() {
     return t("sidebar.spoken.unread");
   },
+  get plan() {
+    return t("reserve.waitLine");
+  },
   sleeping: "",
   idle: "",
 };
@@ -139,6 +149,7 @@ export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLin
     return { text, tone: "waiting" };
   }
   if (state === "failed") return { text: t("chat.line.failed"), tone: "failed" };
+  if (state === "plan") return { text: t("reserve.waitLine"), tone: "waiting" };
   if (state === "working") {
     if (roster.stuck) return { text: t("chat.line.stuck"), tone: "waiting" };
     if (roster.only?.open) return { text: t("chat.line.workingHere"), tone: "working" };

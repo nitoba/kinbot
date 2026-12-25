@@ -13,6 +13,7 @@ import {
 } from "./memory-evidence.mts";
 import { unquiet } from "../shared/prompt-words.mts";
 import { fromPerson } from "../shared/turn.mts";
+import { CONTINUE_PREFIX, originRun } from "../shared/reserve.mts";
 import type { LateThread, WhoseConversation } from "./late-work.mts";
 import { createOfferMemory, memoryRead, type MemorySources } from "./skill-offer-memory.mts";
 import { isGuest, readAuthor } from "./room-author.mts";
@@ -236,7 +237,19 @@ export function createOfferEvidence({
       const scheduled = new Set((found.messages ?? []).filter((one) => one?.scheduledTaskId).map((one) => one.id));
       const typed = (item: Item) => fromPerson(item) && !scheduled.has(item.messageId ?? item.id);
       const written = itemsOf(found).filter((item: Item) => item.type === "user_message");
-      if (id === recorded) owners = !room && written.length > 0 && typed(written.at(-1)!);
+      // (#423) An answer its AI plan stopped goes on under a message of Kinbot's: what it answers is still what was asked at first, and
+      // that message asks for nothing itself.
+      const goesOn = (item: Item) => !fromPerson(item) && String(item.messageId ?? "").startsWith(CONTINUE_PREFIX);
+      const answered = (item: Item): Item | undefined => {
+        if (!goesOn(item)) return item;
+        const runs = (found.runs ?? []) as Item[];
+        const run = runs.find((one) => one.userMessageId === item.messageId);
+        const from = run && originRun(runs, run).userMessageId;
+        return written.find((one) => one.messageId === from && !goesOn(one));
+      };
+      const last = written.at(-1);
+      const asks = last && answered(last);
+      if (id === recorded) owners = !room && !!asks && typed(asks);
       const requests = room
         ? askedInRoom(room, slug)
         : written.filter(typed).map((item: Item) => String(item.startedAt ?? item.createdAt ?? item.updatedAt ?? ""));

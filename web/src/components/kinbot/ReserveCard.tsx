@@ -3,7 +3,14 @@
 // routine's history the same facts are one card each.
 import { useMemo, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { A_HELPER, A_TOOL, modelName, type PlanProvider, type ReserveEvent } from "../../../../shared/reserve.mts";
+import {
+  A_GAP,
+  A_HELPER,
+  A_TOOL,
+  modelName,
+  type PlanProvider,
+  type ReserveEvent,
+} from "../../../../shared/reserve.mts";
 import type { ModelSelection } from "../../../../shared/model.mts";
 import {
   ArrowLeftRightIcon,
@@ -22,6 +29,7 @@ import {
 import { fmt, t } from "../../lib/i18n";
 import { useChatModel } from "../../lib/kinbot/chatModel";
 import { reserveAction, useReserve, useReserveThread } from "../../lib/kinbot/reserve";
+import { asksPerson } from "../../lib/kinbot/reserveWaits";
 import { planName, when } from "../../lib/kinbot/reserveModel";
 import type { Bot, ScheduledTask } from "../../lib/types";
 import { interrupt, openSettings, useApp } from "../../store";
@@ -230,17 +238,35 @@ export function ReserveCard({
             title: t("reserve.card.sent", { bot: name }),
             text: t("reserve.card.sentText"),
           };
-        if (event.unsure)
+        if (event.unsure || event.ask) {
+          const stopped = accountName(names, event.stopped ?? event.from);
+          const tools = (event.unsure ?? []).filter((tool) => tool !== A_GAP);
+          const [title, text] = event.ask
+            ? event.ask === "again"
+              ? [t("reserve.card.again", { plan: stopped }), t("reserve.card.againText", { bot: name })]
+              : [t("reserve.card.stuck"), t("reserve.card.stuckText", { bot: name })]
+            : tools.length
+              ? [
+                  t("reserve.card.unsure", { plan: stopped }),
+                  t("reserve.card.unsureText", { bot: name, tools: fmt.list(tools.map(toolWords)) }),
+                ]
+              : [t("reserve.card.gap", { plan: stopped }), t("reserve.card.gapText", { bot: name })];
           return {
             look: "warn",
             tone: "warn",
-            icon: <CircleHelpIcon size={19} />,
-            title: t("reserve.card.unsure", { plan: accountName(names, event.stopped ?? event.from) }),
-            text: t("reserve.card.unsureText", { bot: name, tools: fmt.list(event.unsure.map(toolWords)) }),
+            icon: event.ask ? <RepeatIcon size={19} /> : <CircleHelpIcon size={19} />,
+            title,
+            text,
             actions: !readOnly && (
               <>
                 <Action threadId={threadId} variant="primary" action={() => reserveAction(threadId, "resume")}>
-                  {t("reserve.card.goOn")}
+                  {t(
+                    event.ask === "stuck"
+                      ? "reserve.card.retry"
+                      : event.ask
+                        ? "reserve.card.goOnAgain"
+                        : "reserve.card.goOn",
+                  )}
                 </Action>
                 <Action threadId={threadId} action={() => reserveAction(threadId, "cancel")}>
                   {t("reserve.card.cancel")}
@@ -248,6 +274,7 @@ export function ReserveCard({
               </>
             ),
           };
+        }
         return {
           look: "warn",
           tone: "warn",
@@ -275,6 +302,13 @@ export function ReserveCard({
           icon: <XIcon size={19} />,
           title: t("reserve.card.cancelled"),
           text: t("reserve.card.cancelledText", { bot: name }),
+        };
+      case "expired":
+        return {
+          look: "plain",
+          icon: <HourglassIcon size={19} />,
+          title: t("reserve.card.cancelled"),
+          text: t("reserve.card.expiredText", { bot: name }),
         };
       case "failed":
         return {
@@ -423,13 +457,15 @@ export function RoomReserve({ members }: { members: readonly { slug: string; thr
                 <li key={slug}>
                   <strong>{name}</strong>
                   <span>
-                    {thread.waiting
-                      ? at
-                        ? t("reserve.card.waits", { bot: name, when: when(at, "until") })
-                        : t("reserve.card.waitsNoTime", { bot: name })
-                      : at
-                        ? t("reserve.room.row", { model: model!, when: when(at) })
-                        : model}
+                    {asksPerson(thread.waiting)
+                      ? t(thread.waiting!.unsure ? "reserve.reply.asks" : "reserve.reply.again", { name })
+                      : thread.waiting
+                        ? at
+                          ? t("reserve.card.waits", { bot: name, when: when(at, "until") })
+                          : t("reserve.card.waitsNoTime", { bot: name })
+                        : at
+                          ? t("reserve.room.row", { model: model!, when: when(at) })
+                          : model}
                   </span>
                 </li>
               );

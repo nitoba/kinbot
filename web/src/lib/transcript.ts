@@ -320,7 +320,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         : [],
     ),
     ...(ctx.reserve ?? []).flatMap((event) =>
-      event.kind === "waiting" || event.kind === "cancelled" ? [event.runId] : [],
+      event.kind === "waiting" || event.kind === "cancelled" || event.kind === "expired" ? [event.runId] : [],
     ),
   ]);
   // null marks an ambiguous key (two command items for one call): such approvals keep their own text.

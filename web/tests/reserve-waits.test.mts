@@ -93,6 +93,7 @@ test("one that needs a person asks, and T3's own words come back when it is over
   const asks = shown({ ...WAITS, unsure: ["gmail.send"] });
   assert.equal(chatLive(asks).kind, "question");
   assert.equal(asks.lastError, "Confira");
+  for (const ask of ["again", "stuck"]) assert.equal(chatLive(shown({ ...WAITS, ask })).kind, "question", ask);
   const threads = { main: shown(WAITS) };
   assert.equal(withWaits(threads, view(WAITS), ""), threads, "nothing changes, nothing is written");
   assert.deepEqual(withWaits(threads, view(), "").main, shell());
@@ -109,6 +110,13 @@ test("one the person cancelled was stopped by them: nothing went wrong", () => {
   const cancelled = view(undefined, { events: [{ id: "wait:r1", kind: "cancelled", runId: "r1" }] });
   const thread = withWaits({ main: shown(WAITS) }, cancelled, "").main!;
   assert.deepEqual([thread.status, chatLive(thread).kind], ["interrupted", null]);
+});
+
+test("one that waited too long failed again, and is listed as such", () => {
+  const expired = view(undefined, { events: [{ id: "wait:r1", kind: "expired", runId: "r1" }] });
+  const thread = withWaits({ main: shown(WAITS) }, expired, "").main!;
+  assert.deepEqual([thread.status, thread.lastErrorClass], ["failed", "usage_limit"]);
+  assert.equal(limitTaken(expired, "main", "r1"), false);
 });
 
 test("a limit the reserve deals with is said by its card alone", () => {

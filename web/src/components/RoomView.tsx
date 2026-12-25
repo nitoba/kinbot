@@ -204,13 +204,14 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         return waiting && waiting.runId === run.runId ? waiting : undefined;
       };
       const kept = (run: Parameters<typeof waitOf>[0]) => !!waitOf(run);
-      const asks = (run: Parameters<typeof waitOf>[0]) => !!waitOf(run)?.unsure;
+      const says = (waiting: ReturnType<typeof waitOf>) =>
+        waiting?.unsure ? "reserve.reply.asks" : waiting?.ask ? "reserve.reply.again" : "reserve.reply.waits";
       for (const run of (turn.runs ?? []).filter(kept))
         rows.push({
           kind: "event",
           id: `event:${turn.id}:plan:${run.runId}`,
           at: run.at ?? turn.at,
-          text: t(asks(run) ? "reserve.reply.asks" : "reserve.reply.waits", { name: nameOf(run.slug) }),
+          text: t(says(waitOf(run)), { name: nameOf(run.slug) }),
           tone: "warn",
         });
       const failedRuns = (turn.runs ?? []).filter((run) => run.status === "failed" && !kept(run));

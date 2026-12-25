@@ -37,6 +37,7 @@ import { ChangeBot } from "./ChangeCard";
 import { useWorkLog } from "./WorkLog";
 import { t } from "../../lib/i18n";
 import { useReserve } from "../../lib/kinbot/reserve";
+import { asksPerson } from "../../lib/kinbot/reserveWaits";
 
 const CAP = 3;
 /** More things than this and the open block shows the first rows and "Show all N". */
@@ -207,8 +208,10 @@ function TurnBlock({
   const plan = useReserve((state) => {
     const here = state.view?.threads[threadId];
     if (!here || !run) return undefined;
-    if (here.waiting?.runId === run.id) return here.waiting.unsure ? ("asks" as const) : ("waits" as const);
-    return here.events.some((event) => "runId" in event && event.runId === run.id && event.kind !== "cancelled")
+    if (here.waiting?.runId === run.id) return asksPerson(here.waiting) ? ("asks" as const) : ("waits" as const);
+    return here.events.some(
+      (event) => "runId" in event && event.runId === run.id && !["cancelled", "expired"].includes(event.kind),
+    )
       ? ("went" as const)
       : undefined;
   });

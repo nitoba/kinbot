@@ -5,10 +5,13 @@ import type { ReserveView } from "../../../../shared/reserve.mts";
 import type { ThreadShell } from "../types.ts";
 
 type Waits = Pick<ReserveView, "threads"> | null | undefined;
+/** Whether a kept message goes only when a person says so: an app call was cut, it already went twice, or T3 doesn't take it. */
+export const asksPerson = (waiting: { unsure?: string[]; ask?: string } | undefined) =>
+  !!waiting && !!(waiting.unsure || waiting.ask);
 /** `plan-wait`, `plan-ask`, or `interrupted` for one the person cancelled: they stopped it, and nothing went wrong. */
 const kept = (view: Waits, thread: ThreadShell): "plan-wait" | "plan-ask" | "interrupted" | null => {
   const here = view?.threads[thread.id];
-  if (here?.waiting?.runId === thread.latestRunId) return here!.waiting!.unsure ? "plan-ask" : "plan-wait";
+  if (here?.waiting?.runId === thread.latestRunId) return asksPerson(here!.waiting!) ? "plan-ask" : "plan-wait";
   const last = here?.events.at(-1);
   return last?.kind === "cancelled" && last.runId === thread.latestRunId ? "interrupted" : null;
 };

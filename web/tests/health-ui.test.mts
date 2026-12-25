@@ -324,6 +324,15 @@ test("a row's second button is under its steps, asks first, and sends what the r
   assert.deepEqual([text(place), place.getAttribute("dir")], ["/bots/vega/repos/tool", "ltr"]);
   assert.equal(text(row("repo-runs:1")!).split("a.b = c").length, 3);
   assert.equal(text(row("repo-runs:1")!).split("Look at it.").length, 3);
+  // A list that fits says nothing of scrolling; one that doesn't says it.
+  assert.equal(row("repo-runs:1")!.querySelector("[data-scrolls]"), null);
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+  Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => 900 });
+  current = report([...fine, { ...repo, files: [...repo.files, { file: ".git/hooks", says: ["d"] }] }]);
+  await click(buttonNamed("Check again")!);
+  await env.act(async () => flush());
+  assert.match(text(row("repo-runs:1")!.querySelector("[data-scrolls]")!), /scroll it/);
+  Object.defineProperty(Element.prototype, "scrollHeight", height);
   await click(buttonNamed("Accept", row("repo-runs:1")!));
   assert.ok(!requests.some((r) => r.method === "POST"), "nothing is sent before the person agrees");
   await click(buttonNamed("Accept", q('[role="dialog"]')!));

@@ -110,6 +110,7 @@ export const EN_REST_HEALTH2 = {
     "Something here could start a program as you, or lead git elsewhere, if you or another program of yours uses git in this folder. The bot can write in it.",
   "repos.messageProject":
     "Something here could start a program as you, or lead git elsewhere, when git is used in this folder. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
+  "repos.scroll": "This list goes on: scroll it to see the rest.",
   "repos.show": "See",
   "repos.leads": "leads to {to}, outside the bot's folder",
   "repos.leadsWithin": "leads to {to}",
@@ -125,27 +126,28 @@ export const EN_REST_HEALTH2 = {
   "repos.moreRowsHow": "What you accept makes room for the next ones.",
   "repos.linksTitle": "{name}: links that lead out of the folder",
   "repos.links":
-    "{count, plural, one {A link in this folder leads} other {# links in this folder lead}} to another place, which isn't looked at. Using git through {count, plural, one {it} other {them}} is using it there, and one inside .git makes git write there.",
+    "{count, plural, one {A link in this folder leads} other {# links in this folder lead}} to another place, which isn't looked at. Using git through {count, plural, one {it} other {them}} is using it there, and one inside .git, or in a folder .git leads to, makes git write there.",
   "repos.remote": "a remote at {to}, outside the bot's folder: a push there runs that place's own hooks",
   "repos.hooks":
     "{count, plural, one {A hook} other {# hooks}} git starts by itself: {names}. What {count, plural, one {it does isn't} other {they do isn't}} shown here: read {count, plural, one {it} other {them}} in this folder.",
-  "repos.hiddenFiles": "{count, plural, one {A file here} other {# files here}} couldn't be looked at",
+  "repos.hiddenFiles": "{count, plural, one {One thing} other {# things}} here couldn't be looked at",
   "repos.moreCut": "{count, plural, one {One more file isn't} other {# more files aren't}} shown.",
   "repos.blindTitle": "{name}: repositories that can't be looked at",
   "repos.blind":
-    "{count, plural, one {A repository of this bot's has} other {# repositories of this bot's have}} files that can't be read or are too big, so nobody can say what git would do there.",
+    "{count, plural, one {A repository of this bot's couldn't be looked at whole} other {# repositories of this bot's couldn't be looked at whole}}: a file can't be read or is too big, or git gave no answer. So nobody can say what git would do there.",
   "repos.unasked": "git gave no answer about this repository, so something in it may be missing here",
   "repos.halfway":
     "an operation git was left in the middle of (a rebase, for example): going on with it runs the commands saved here, which aren't shown",
   "repos.unread": "can't be read, so nobody can say what it runs",
   "repos.how":
     "If you don't recognize it, don't use git in that folder. Ask {name} what it is, or delete the file or that line.",
-  "repos.acceptWhen": "If it is yours, or one you expected, accept it. You are asked again if it changes.",
+  "repos.acceptWhen":
+    "If it is yours, or one you expected, accept it. You are asked again if it changes, but not if it goes back to what you accepted before.",
   "repos.cantAccept": "What isn't shown whole here can't be accepted: open the file and look at it.",
   "repos.accept": "Accept",
   "repos.confirm":
-    "{product} stops warning about these files as they are now. It changes nothing in them, and warns again if one changes.",
-  "repos.accepted": "Accepted. You are warned again if it changes.",
+    "{product} stops warning about these files as they are now. It changes nothing in them, and warns again if one changes to something you haven't accepted.",
+  "repos.accepted": "Accepted. You are warned again if it changes to something you haven't accepted.",
   "repos.changed": "Something changed in this repository since you looked. Check again and read it once more.",
   "repos.elsewhere": "{name}: repositories outside the place for them",
   "repos.elsewhereText":

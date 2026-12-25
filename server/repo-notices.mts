@@ -92,30 +92,36 @@ const inside = (root: string, file: string) => {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel || "." : null;
 };
 
-/** Where `to` leads from `base` (already real), one name at a time as the system does: `..` after a link is above where the link leads. */
-export async function resolveFrom(base: string, to: string): Promise<string> {
+/** Links followed in one path, as the system has it: with one more it opens nothing there. */
+const MAX_LINKS = 40;
+/**
+ * Where `to` leads from `base` (already real), one name at a time as the system does: `..` after a link is above where the link leads, and
+ * a link is followed also when what it leads to isn't there, since a write through it makes that. Null for one that never ends.
+ */
+async function follow(base: string, to: string): Promise<string | null> {
   let at = to.startsWith("/") ? "/" : base;
-  let missing = false;
-  for (const name of to.split("/")) {
+  let links = 0;
+  const left = to.split("/").toReversed();
+  for (let name = left.pop(); name !== undefined; name = left.pop()) {
     if (name === "" || name === ".") continue;
     if (name === "..") {
       at = path.dirname(at);
       continue;
     }
     const next = path.join(at, name);
-    const real: string | null = missing ? null : await fs.realpath(next).catch(() => null);
-    missing = real === null;
-    at = real ?? next;
+    const link = await fs.readlink(next).catch(() => null); // not a link, or not there, or nobody can say
+    if (link === null) at = next;
+    else {
+      if (++links > MAX_LINKS) return null;
+      if (link.startsWith("/")) at = "/";
+      for (const part of link.split("/").toReversed()) left.push(part);
+    }
   }
   return at;
 }
-/** Where a link leads, also to a name that isn't there; null for one that leads only to itself. */
-async function targetOf(link: string): Promise<string | null> {
-  const real = await fs.realpath(link).catch((error) => (error.code === "ELOOP" ? null : undefined));
-  if (real !== undefined) return real;
-  const to = await fs.readlink(link).catch(() => null);
-  return to === null ? null : resolveFrom(await resolveFrom("/", path.dirname(link)), to);
-}
+export const resolveFrom = async (base: string, to: string) => (await follow(base, to)) ?? path.resolve(base, to);
+/** Where a link leads, also to a name that isn't there. */
+const targetOf = (link: string) => follow("/", link);
 /** A path as git expands it in an include; null for somebody else's home or git's own folder, which nobody can follow here. */
 function expand(value: string): string | null {
   if (value.startsWith("%(")) return null;
@@ -127,9 +133,17 @@ function expand(value: string): string | null {
 
 /**
  * What a search found: the repositories, the links to folders that lead out, the other links that do (to a file, or to a name that isn't
- * there: git writes through one of its own), the places it couldn't look at, and whether there was more.
+ * there: git writes through one of its own), those to a folder in here (what one of git's leads to is git's too), the places it couldn't
+ * look at, and whether there was more.
  */
-export type Search = { repos: FoundRepo[]; links: string[]; fileLinks: string[]; unread: string[]; partial: boolean };
+export type Search = {
+  repos: FoundRepo[];
+  links: string[];
+  fileLinks: string[];
+  folderLinks: { at: string; to: string }[];
+  unread: string[];
+  partial: boolean;
+};
 
 /**
  * Every repository in `root`, a level at a time: a `.git` (folder, file or link), a bare one, and the ones git keeps inside another's git
@@ -137,7 +151,7 @@ export type Search = { repos: FoundRepo[]; links: string[]; fileLinks: string[];
  * looked at last. Entries are read as they come, and what is kept of them has a limit.
  */
 export async function findRepos(root: string, max = MAX_ENTRIES): Promise<Search> {
-  const found: Search = { repos: [], links: [], fileLinks: [], unread: [], partial: false };
+  const found: Search = { repos: [], links: [], fileLinks: [], folderLinks: [], unread: [], partial: false };
   const gitFolders = new Set<string>();
   let kept = 0;
   let waiting = 0;
@@ -173,12 +187,17 @@ export async function findRepos(root: string, max = MAX_ENTRIES): Promise<Search
             (entry.name === "node_modules" ? last : next).push(at);
           } else if (entry.isSymbolicLink() && entry.name !== ".git") {
             const to = await targetOf(path.join(root, at));
-            if (to === null || inside(root, to)) continue;
+            if (to === null) continue;
             const isFolder = await fs.lstat(to).then(
               (stat) => stat.isDirectory(),
               (error) => !gone(error),
             );
-            keep(isFolder ? found.links : found.fileLinks, at, at.length);
+            const within = inside(root, to);
+            if (within !== null) {
+              if (!isFolder) continue;
+              waiting += at.length + within.length; // a package manager makes many of these: they count with what is only on its way
+              found.folderLinks.push({ at, to: within });
+            } else keep(isFolder ? found.links : found.fileLinks, at, at.length);
           }
         }
       } catch (error) {
@@ -657,9 +676,49 @@ export async function repoFindings(
   return all();
 }
 
-/** The folders a path is in, from the bot's. */
-const foldersOf = (at: string) =>
-  at.split(path.sep).map((_, index, parts) => parts.slice(0, index).join(path.sep) || ".");
+/**
+ * The links that lead out (`out`) from the folders git writes in, and from those a link in one of them leads to (`within`), and so on. Each
+ * link is looked at once, however the folders are in each other.
+ */
+export function gitLinks(gitFolders: Iterable<string>, out: string[], within: Search["folderLinks"]): string[] {
+  const links: { at: string; to: string | null }[] = [...out.map((at) => ({ at, to: null })), ...within];
+  links.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  /** For each link, the first from it on that wasn't looked at. */
+  const next = links.map((_, index) => index);
+  next.push(links.length);
+  const from = (index: number) => {
+    let first = index;
+    while (next[first] !== first) first = next[first]!;
+    while (next[index] !== first) {
+      const after = next[index]!;
+      next[index] = first;
+      index = after;
+    }
+    return first;
+  };
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const todo = [...gitFolders];
+  for (let folder = todo.pop(); folder !== undefined; folder = todo.pop()) {
+    if (seen.has(folder)) continue;
+    seen.add(folder);
+    const start = folder === "." ? "" : folder + path.sep;
+    let [low, high] = [0, links.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (links[middle]!.at < start) low = middle + 1;
+      else high = middle;
+    }
+    for (let index = from(low); index < links.length; index = from(index)) {
+      const { at, to } = links[index]!;
+      if (!at.startsWith(start)) break;
+      if (to === null) found.push(at);
+      else todo.push(to);
+      next[index] = index + 1;
+    }
+  }
+  return found.toSorted();
+}
 const idOf = (root: string, repo: FoundRepo) => `${REPO_RUNS_CHECK}${mark(root, repo.git).slice(0, 16)}`;
 const whereOf = (root: string, finding: Finding) => path.resolve(root, finding.file);
 type Shown = NonNullable<HealthCheck["files"]>[number];
@@ -755,13 +814,13 @@ export function createRepoNotices({
     const all = async () => {
       const root = await fs.realpath(folder.dir).catch(() => null);
       if (!root) return void rest.left.clear();
-      const { repos, links, fileLinks, unread, partial } = await reposOf(root);
+      const { repos, links, fileLinks, folderLinks, unread, partial } = await reposOf(root);
       rest.big = partial;
       rest.unread = unread.map((rel) => path.join(root, rel));
       const budget = wholeBudget();
       for (const { git } of repos) budget.gitFolders.add(git);
       const sayLinks = async () => {
-        const ofGit = fileLinks.filter((at) => foldersOf(at).some((dir) => budget.gitFolders.has(dir)));
+        const ofGit = gitLinks(budget.gitFolders, fileLinks, folderLinks);
         if (!links.length && !ofGit.length) return;
         const findings = await linkFindings(root, [...ofGit, ...links]);
         const id = `${REPO_RUNS_CHECK}links-${mark(root).slice(0, 16)}`;
@@ -865,9 +924,9 @@ export function createRepoNotices({
             ? [
                 {
                   file: tr("repos.hiddenFiles", { count: hidden.length }),
-                  says: places(
-                    hidden.slice(0, MAX_FILES).map((finding) => inside(where, whereOf(root, finding)) ?? finding.file),
-                  ).map((one) => one.file),
+                  says: hidden
+                    .slice(0, MAX_FILES)
+                    .map((finding) => cut(`${nameOf(finding)}: ${finding.says.join("; ")}`)),
                 },
               ]
             : []),

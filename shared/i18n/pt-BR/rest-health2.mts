@@ -118,6 +118,7 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
     "Algo aqui poderia iniciar um programa como você, ou levar o git a outro lugar, se você ou outro programa seu usar o git nesta pasta. O bot pode escrever nela.",
   "repos.messageProject":
     "Algo aqui poderia iniciar um programa como você, ou levar o git a outro lugar, quando o git é usado nesta pasta. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve neste projeto.",
+  "repos.scroll": "A lista continua: role para ver o resto.",
   "repos.show": "Ver",
   "repos.leads": "leva a {to}, fora da pasta do bot",
   "repos.leadsWithin": "leva a {to}",
@@ -134,28 +135,29 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.moreRowsHow": "O que você aceita dá lugar aos próximos.",
   "repos.linksTitle": "{name}: links que levam para fora da pasta",
   "repos.links":
-    "{count, plural, one {Um link nesta pasta leva} other {# links nesta pasta levam}} a outro lugar, que não é olhado. Usar o git por {count, plural, one {ele} other {eles}} é usá-lo lá, e um dentro do .git faz o git gravar lá.",
+    "{count, plural, one {Um link nesta pasta leva} other {# links nesta pasta levam}} a outro lugar, que não é olhado. Usar o git por {count, plural, one {ele} other {eles}} é usá-lo lá, e um dentro do .git, ou de uma pasta a que o .git leva, faz o git gravar lá.",
   "repos.remote": "um remoto em {to}, fora da pasta do bot: um push para lá executa os hooks daquele lugar",
   "repos.hooks":
     "{count, plural, one {Um hook que o git inicia} other {# hooks que o git inicia}} sozinho: {names}. O que {count, plural, one {ele faz não aparece aqui: leia-o} other {eles fazem não aparece aqui: leia-os}} nesta pasta.",
   "repos.hiddenFiles":
-    "{count, plural, one {Um arquivo daqui não pôde ser olhado} other {# arquivos daqui não puderam ser olhados}}",
+    "{count, plural, one {Algo daqui não pôde ser olhado} other {# coisas daqui não puderam ser olhadas}}",
   "repos.moreCut": "{count, plural, one {Mais um arquivo não aparece} other {Mais # arquivos não aparecem}} aqui.",
   "repos.blindTitle": "{name}: repositórios que não dá para olhar",
   "repos.blind":
-    "{count, plural, one {Um repositório deste bot tem} other {# repositórios deste bot têm}} arquivos que não podem ser lidos ou são grandes demais, então ninguém sabe dizer o que o git faria ali.",
+    "{count, plural, one {Um repositório deste bot não pôde ser olhado por inteiro} other {# repositórios deste bot não puderam ser olhados por inteiro}}: um arquivo não pode ser lido ou é grande demais, ou o git não respondeu. Então ninguém sabe dizer o que o git faria ali.",
   "repos.unasked": "o git não respondeu sobre este repositório, então pode faltar algo dele aqui",
   "repos.halfway":
     "uma operação que o git deixou pela metade (um rebase, por exemplo): continuá-la executa os comandos guardados aqui, que não aparecem",
   "repos.unread": "não pode ser lido, então ninguém sabe dizer o que ele executa",
   "repos.how":
     "Se você não reconhece, não use o git nessa pasta. Pergunte a {name} o que é, ou apague o arquivo ou essa linha.",
-  "repos.acceptWhen": "Se é seu, ou se você já esperava, aceite. Se mudar, o aviso volta.",
+  "repos.acceptWhen":
+    "Se é seu, ou se você já esperava, aceite. Se mudar, o aviso volta, a não ser que mude para algo que você já aceitou antes.",
   "repos.cantAccept": "O que não aparece inteiro aqui não pode ser aceito: abra o arquivo e olhe.",
   "repos.accept": "Aceitar",
   "repos.confirm":
-    "O {product} para de avisar sobre estes arquivos como estão agora. Nada muda neles, e o aviso volta se algum mudar.",
-  "repos.accepted": "Aceito. Se mudar, o aviso volta.",
+    "O {product} para de avisar sobre estes arquivos como estão agora. Nada muda neles, e o aviso volta se algum mudar para algo que você não aceitou.",
+  "repos.accepted": "Aceito. Se mudar para algo que você não aceitou, o aviso volta.",
   "repos.changed": "Algo mudou neste repositório desde que você olhou. Verifique de novo e leia mais uma vez.",
   "repos.elsewhere": "{name}: repositórios fora do lugar deles",
   "repos.elsewhereText":

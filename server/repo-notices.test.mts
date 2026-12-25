@@ -4,10 +4,13 @@ import { execFile, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -24,7 +27,15 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { GIT_MEMORY_KB, limitedGit } from "./git-limits.mts";
 import { isCheckId, type HealthCheck } from "../shared/health.mts";
-import { createRepoNotices, findRepos, isRepoCheck, repoFindings, resolveFrom, visible } from "./repo-notices.mts";
+import {
+  createRepoNotices,
+  findRepos,
+  gitLinks,
+  isRepoCheck,
+  repoFindings,
+  resolveFrom,
+  visible,
+} from "./repo-notices.mts";
 
 const onLinux = { skip: process.platform !== "linux" };
 const notRoot = { skip: process.platform !== "linux" || process.getuid?.() === 0 };
@@ -622,7 +633,7 @@ test(
       findings: (root, repo, budget) => repoFindings(root, repo, budget, async () => ({ kind: "failed" })),
     });
     const [row] = await silent.checks();
-    assert.match(lines([row!]), /^A file here couldn't be looked at: \.git$/m);
+    assert.match(lines([row!]), /^One thing here couldn't be looked at: \.git: git gave no answer/m);
     assert.equal(await silent.accept(row!.also!.param), true);
     const [left] = await silent.checks();
     assert.match(lines([left!]), /git gave no answer/);
@@ -668,7 +679,7 @@ test("git is never given a huge file to answer, and has a limit where it meets o
   assert.match(said.stderr, /out of memory/i, "git reads it whole");
   const row = (await l.runs()).filter(({ place }) => place === dir);
   assert.match(lines(row), /config: includeif\.onbranch:x\.path/);
-  assert.match(lines(row), /couldn't be looked at: \.git$/m, "and git's having no answer is said");
+  assert.match(lines(row), /couldn't be looked at: \.git: git gave no answer/m, "and git's having no answer is said");
 });
 
 test(
@@ -702,6 +713,169 @@ test(
     assert.match(lines([(await links())!]), /repos\/kept\/FETCH_HEAD: leads to/);
   },
 );
+
+test(
+  "a link is followed to its end, and a folder git reaches by one is git's: it writes through all of them",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    const outside = (name: string) => path.join(l.root, name);
+    const links = async () => lines((await l.runs()).filter(({ id }) => id.startsWith("repo-runs:links")));
+    // From one link to another, to a name that isn't there yet.
+    const chain = l.make("repos/chain");
+    rmSync(path.join(chain, ".git/COMMIT_EDITMSG"), { force: true });
+    symlinkSync("../b", path.join(chain, ".git/COMMIT_EDITMSG"));
+    symlinkSync(outside("made"), path.join(chain, "b"));
+    assert.match(await links(), /^repos\/chain\/\.git\/COMMIT_EDITMSG: leads to [^\n]*\/made, outside/);
+    git(chain, "-c", "core.editor=true", "commit", "-q", "--allow-empty", "-m", "written");
+    assert.match(readFileSync(outside("made"), "utf8"), /written/, "git makes it");
+    rmSync(path.join(chain, "b"));
+    // A folder of git's that is a link to one beside it, with the link out in there; and one more folder on the way.
+    const folder = l.make("repos/folder");
+    rmSync(path.join(folder, ".git/logs"), { recursive: true, force: true });
+    symlinkSync("../l", path.join(folder, ".git/logs"));
+    mkdirSync(path.join(folder, "l"));
+    mkdirSync(path.join(folder, "deep/m"), { recursive: true });
+    symlinkSync("../deep/m", path.join(folder, "l/refs"));
+    writeFileSync(outside("log"), "mine\n");
+    symlinkSync(outside("log"), path.join(folder, "l/HEAD"));
+    symlinkSync(outside("heads"), path.join(folder, "deep/m/heads"));
+    symlinkSync(outside("other"), path.join(folder, "deep/not-git")); // beside it, where git doesn't go
+    mkdirSync(outside("heads"));
+    git(folder, "commit", "-q", "--allow-empty", "-m", "written");
+    assert.match(readFileSync(outside("log"), "utf8"), /written/, "git writes in it");
+    assert.equal(readdirSync(outside("heads")).length, 1);
+    assert.deepEqual(
+      (await links())
+        .split("\n")
+        .map((line) => line.split(":")[0]!)
+        .toSorted(),
+      ["repos/folder/deep/m/heads", "repos/folder/l/HEAD"],
+    );
+  },
+);
+
+const nested = (depth: number) => Array(depth).fill("a").join("/") || ".";
+test("each link is looked at once, however many folders lead to each other", () => {
+  const within = Array.from({ length: 1_000 }, (_, n) => ({ at: `${nested(n + 1)}/x`, to: nested(n) }));
+  for (let n = 0; n < 60_000; n++) within.push({ at: `${nested(1_000)}/${n}`, to: "q" });
+  const start = Date.now();
+  assert.deepEqual(gitLinks([nested(1_000)], ["b/z", "a/z"], within), ["a/z", "b/z"]);
+  assert.ok(Date.now() - start < 10_000);
+  assert.deepEqual(gitLinks([".git"], [".git/a", ".gitx/a", "l/m/a", "l-m/a"], [{ at: ".git/l", to: "l" }]), [
+    ".git/a",
+    "l/m/a",
+  ]);
+});
+
+/** Numbers that look random and are the same every time. */
+const dice = (seed: number) => (sides: number) => {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return Math.floor((seed / 2 ** 32) * sides);
+};
+test("whatever git writes outside through links made at random is said", onLinux, async (t) => {
+  const l = setup(t);
+  const outside = path.join(l.root, "outside");
+  const state = () =>
+    new Map(
+      readdirSync(outside, { recursive: true, withFileTypes: true }).map((entry) => {
+        const file = path.join(entry.parentPath, entry.name);
+        return [file, entry.isFile() ? readFileSync(file, "latin1") : entry.isSymbolicLink() ? readlinkSync(file) : ""];
+      }),
+    );
+  // Each name git writes in: a file, or a folder and a file git makes in it.
+  const names = [
+    ["COMMIT_EDITMSG"],
+    ["ORIG_HEAD"],
+    ["FETCH_HEAD"],
+    ["index"],
+    ["logs/HEAD"],
+    ["logs", "HEAD"],
+    ["logs/refs", "heads/main"],
+    ["logs/refs/heads", "main"],
+    ["refs/heads", "main"],
+    ["refs", "heads/other"],
+    ["objects", "info"],
+  ] as const;
+  let written = 0;
+  for (let round = 0; round < 100; round++) {
+    const roll = dice(round + 1);
+    rmSync(outside, { recursive: true, force: true });
+    mkdirSync(path.join(outside, "sub"), { recursive: true });
+    rmSync(path.join(l.bot, "repos"), { recursive: true, force: true });
+    const dir = path.join(l.bot, "repos/r");
+    git(l.bot, "init", "-q", "-b", "main", "repos/r");
+    git(dir, "commit", "-q", "--allow-empty", "-m", "first");
+    const [name, inner] = names[round % names.length]!;
+    let made = 0;
+    /** Somewhere for the next link, now and then by the way of a folder that is a link itself. */
+    const place = () => {
+      const folder = path.join(dir, ["a", "a/b", ".git/c", "../d"][roll(4)]!);
+      mkdirSync(folder, { recursive: true });
+      if (roll(3)) return path.join(folder, `n${made++}`);
+      const alias = path.join(dir, `alias${made++}`);
+      symlinkSync(folder, alias);
+      return path.join(alias, `n${made++}`);
+    };
+    const link = (at: string, to: string) =>
+      symlinkSync(roll(2) ? to : path.relative(realpathSync(path.dirname(at)), to), at);
+    /** `at` leads through `steps` links to a file, or to a folder: outside, or in here with a chain of its own inside. */
+    const chain = (at: string, steps: number, within: string | undefined, old: string | null) => {
+      for (let from = at; ;) {
+        if (steps-- > 1) {
+          const next = place();
+          link(from, next);
+          from = next;
+          if (!(within && steps > 1 && roll(2))) continue;
+          const folder = place(); // here: the rest of the chain is in this folder
+          mkdirSync(folder);
+          link(from, folder);
+          const file = path.join(folder, within);
+          mkdirSync(path.dirname(file), { recursive: true });
+          return chain(file, steps - 1, undefined, null);
+        }
+        const end = path.join(outside, ["x", "sub/y"][roll(2)]!);
+        if (roll(2)) {
+          if (within && old) cpSync(old, end, { recursive: true });
+          else if (within) mkdirSync(end);
+          else writeFileSync(end, "mine\n");
+        }
+        return link(from, end);
+      }
+    };
+    const target = path.join(dir, ".git", name);
+    const old = path.join(l.root, "old");
+    rmSync(old, { recursive: true, force: true });
+    const isThere = existsSync(target);
+    mkdirSync(path.dirname(target), { recursive: true });
+    if (isThere) renameSync(target, old);
+    chain(target, 2 + roll(4), inner, isThere ? old : null);
+
+    const said = lines((await l.runs()).filter(({ id }) => id.startsWith("repo-runs:links")));
+    const before = state();
+    for (const args of [
+      ["commit", "--allow-empty", "-m", "second"],
+      ["branch", "other"],
+      ["fetch", ".", "main"],
+      ["reset", "--soft", "HEAD~1"],
+      ["read-tree", "HEAD"],
+    ])
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.editor=true", ...args], {
+        cwd: dir,
+        env: GIT_ENV,
+      });
+    const after = state();
+    const changed = [...after].filter(([file, text]) => before.get(file) !== text).map(([file]) => file);
+    if (changed.length) written++;
+    const ends = [...said.matchAll(/: leads to (.*), outside/g)].map(([, to]) => to!);
+    for (const file of changed)
+      assert.ok(
+        ends.some((to) => file === to || file.startsWith(`${to}/`)),
+        `round ${round}, ${name}: ${file}\n${said}`,
+      );
+  }
+  assert.ok(written > 40, `git wrote outside in ${written}`);
+});
 
 test("a rebase left in the middle is said: going on with it runs what is saved in it", onLinux, async (t) => {
   const l = setup(t);
@@ -798,7 +972,7 @@ test(
     const rows = await l.runs();
     assert.equal(rows[0]!.place, real);
     assert.match(lines([rows[0]!]), /^\.git\/hooks: A hook/m);
-    assert.match(lines([rows[0]!]), /^10 files here couldn't be looked at: inc0$/m);
+    assert.match(lines([rows[0]!]), /^10 things here couldn't be looked at: inc0: too big to look at$/m);
     assert.equal(await l.accept(rows[0]!), true);
     const blind = rows.find(({ message }) => message.startsWith("20 repositories"))!;
     assert.deepEqual([blind.files!.length, blind.also], [20, undefined]);
@@ -854,10 +1028,13 @@ test("huge settings cost little: they are never read, and are said to be too big
     `[a "${"y".repeat(100_000)}"]\n${"\tb = c\n".repeat(15_000)}`,
   );
   const before = process.memoryUsage.rss();
-  const rows = await l.notices.checks();
+  const rows = await createRepoNotices({ ...l.options, budgetMs: 60_000 }).checks();
   assert.ok(JSON.stringify(rows).length < 100_000, `${JSON.stringify(rows).length}`);
   assert.ok(process.memoryUsage.rss() - before < 300 << 20);
-  assert.ok(rows.some(({ message, also }) => /^41 repositories .* too big/.test(message) && !also));
+  assert.ok(
+    rows.some(({ message, also }) => /^41 repositories .* too big/.test(message) && !also),
+    rows.map(({ message }) => message).join("\n"),
+  );
 });
 
 test(

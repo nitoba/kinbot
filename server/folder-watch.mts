@@ -1,8 +1,8 @@
 // Watches a folder and the folders in it that matter, one watch each. Node's own recursive watch looks into every new folder outside of
 // any call of ours, so one it can't read ended the process, and Bun's stopped watching everything at the first error. Here an error is
 // that folder's alone: it is logged once for its kind, the rest goes on being watched, and the folder is tried again at each regular
-// look (`rescanMs`). A link is never followed, so none can lead in a circle or elsewhere.
-import { lstatSync, readdirSync, watch as fsWatch } from "node:fs";
+// look (`rescanMs`). A link inside is never followed, so none can lead in a circle or elsewhere; `root` itself may be the person's link.
+import { lstatSync, readdirSync, statSync, watch as fsWatch } from "node:fs";
 import path from "node:path";
 
 type Watcher = { close: () => void; on: (event: "error", listener: (error: Error) => void) => unknown };
@@ -58,7 +58,7 @@ export function watchFolders({
   /** The folder's identity, so one made again under the same name is watched anew; null when it isn't a folder. */
   const identity = (rel: string) => {
     try {
-      const stat = lstatSync(path.join(root, rel));
+      const stat = rel === "" ? statSync(root) : lstatSync(path.join(root, rel));
       return stat.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeMs}` : null;
     } catch (error) {
       if (!gone(error)) failed(rel, error);
@@ -114,6 +114,7 @@ export function watchFolders({
   }
 
   add("", { inside: true, tell: false });
+  if (!watched.size && !told.size) failed("", new Error("it isn't there"));
   const rescan = setInterval(() => add("", { inside: true, tell: true }), rescanMs);
   rescan.unref();
   return {

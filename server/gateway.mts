@@ -344,7 +344,8 @@ import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-rou
 import { createRoomMcpTools } from "./room-mcp.mts";
 import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
-import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
+import { createWholeThreads, readWhole, wholeThread } from "./whole-thread.mts";
+import { createLateWork, type LateProjection, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import type { LogAccess } from "../shared/action-log.mts";
 import { createPersonMarks, SOMEBODY } from "./person-marks.mts";
 import type { BotWriters } from "./person-words.mts";
@@ -537,6 +538,7 @@ import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
 import { createMemoryLedger } from "./memory-ledger.mts";
+import { settleMemory } from "./memory-write.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
 import { createMemorySide, createOwnMemoryWire, routinesFrom } from "./own-memory-wire.mts";
@@ -2177,11 +2179,15 @@ const leftCleanup = createLeftCleanup({
     return [...(now as FoundThread[]), ...(archived?.threads ?? [])];
   },
   projection: (machine, threadId) =>
-    withTimeout(
-      environmentPool.call(machine, "orchestration.getThreadProjection", { threadId }),
-      15_000,
-      "T3 timed out",
-    ),
+    readWhole<LateProjection>(
+      (id) =>
+        withTimeout(
+          environmentPool.call(machine, "orchestration.getThreadProjection", { threadId: id }),
+          15_000,
+          "T3 timed out",
+        ),
+      (id) => wholeThread({ stream: (...asked) => environmentPool.stream(machine, ...asked) }, id),
+    )(threadId),
   rooms: async () => {
     if (!privateChatsRef.current) throw new Error("the private chats aren't open yet");
     const all = (await threadRooms()).flatMap((room) => [...room.members, ...room.formerMembers]);
@@ -2197,6 +2203,14 @@ const leftCleanup = createLeftCleanup({
   moveRoutines: (threads, personal) => roomRoutines.moveOut(threads, { personal }),
   dispatch: (machine, command) => environmentPool.dispatch(machine, { commandId: randomUUID(), ...command }),
 });
+/** What T3 gives of a conversation when asked: the newest of it only. Whose it is, or what it holds, is never decided by this alone. */
+const threadWindow = async (threadId: string) =>
+  (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
+const { all: wholeConversation, writtenIn } = createWholeThreads({
+  window: threadWindow,
+  whole: async (threadId) => wholeThread(await t3rpc(), threadId, 60_000),
+  alone: onlyOwner,
+});
 const lateWork = createLateWork({
   left: leftThreads,
   mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
@@ -2205,8 +2219,9 @@ const lateWork = createLateWork({
   checking: () => routineGate.checking(),
   threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as LateThread[],
   projectOf: botProject,
-  projection: async (threadId) =>
-    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  projection: threadWindow,
+  whole: wholeConversation,
+  writtenIn,
   readers: roomReaders,
   roleOf: (personId, slug) => botRights(personId, slug)?.role ?? null,
   onlyOwner,
@@ -4761,9 +4776,11 @@ const routineProgressTools = {
     saving: async (_auth, { slug, routineId, content }, save) => {
       if (!ownMemory.apart(slug)) return save();
       const from = (await memoryEvidence(slug, { note: { routineId, content } }).catch(() => null))?.origin?.threadId;
-      const common = from ? (await memorySideOf(slug, from).catch(() => null)) === "common" : false;
-      return common ? ownMemory.commonNote(slug, { routineId, content }, save) : save();
+      const side = from ? await memorySideOf(slug, from).catch(() => null) : null;
+      if (side === "mine") return save();
+      return (side ? ownMemory.commonNote : ownMemory.noteLater)(slug, { routineId, content }, save);
     },
+    place: (slug, routineId) => ownMemory.placeNote(slug, routineId),
   }),
   instructions:
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
@@ -4946,8 +4963,7 @@ const skillOffers = createSkillOffers({
 });
 const offerLook = createOfferEvidence({
   threadsNow: botThreadsNow,
-  projection: async (threadId) =>
-    (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+  projection: async (threadId) => (await wholeConversation(threadId)) ?? null,
   ownerOf: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
   rooms: () => threadRooms(),
   readers: async (room) => (onlyOwner() ? [] : roomReaders(room)),
@@ -5169,8 +5185,7 @@ const guestReads = createGuestReads({
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   rights: (personId, slug) => botRights(personId, slug),
   chain: (threadId) => t3Ownership.chain(threadId),
-  projection: async (threadId) =>
-    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  projection: wholeConversation,
   routines: routineAuthors,
 });
 /** The conversation a routine posts to, null when it posts to none, undefined when T3 has no such routine. */
@@ -5349,8 +5364,7 @@ const memorySideOf = createMemorySide({
     );
     return [bot?.memoryTidyRoutineId, ...byTitle.map((task) => task.id)].filter((id) => typeof id === "string");
   },
-  projection: async (threadId) =>
-    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  writtenIn,
 });
 /** Who besides the owner reaches a bot, its rooms and its memory's page; null when that can't be told now. */
 async function memoryReaders(slug: string): Promise<MemoryReader[] | null> {
@@ -5381,8 +5395,7 @@ async function memoryReaders(slug: string): Promise<MemoryReader[] | null> {
 }
 const memoryEvidence = createEvidenceProvider({
   threadsOf: botThreadsNow,
-  projection: async (threadId) =>
-    (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+  projection: async (threadId) => (await wholeConversation(threadId)) ?? null,
   botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
 });
 const memoryReview = createMemoryReview({
@@ -10097,8 +10110,12 @@ async function stopGateway() {
   awakeJournal.close();
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
+  // What came into a memory file as it was written is joined to it (memory-write.mts).
   // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.
-  await stopEach([() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop()], 3_000);
+  await stopEach(
+    [() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop(), settleMemory],
+    3_000,
+  );
   try {
     db.close();
   } catch {}

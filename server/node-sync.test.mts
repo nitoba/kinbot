@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
@@ -154,6 +156,51 @@ test("a settings.json from another machine may lower this one's default access, 
     assert.deepEqual(await local(), { autoReview: false, userName: "Caio" });
     assert.equal(await receive({ autoReview: true }, base + 4000), true);
     assert.equal((await local()).autoReview, true);
+  } finally {
+    await rm(node.root, { recursive: true });
+  }
+});
+
+test("another machine's memory has the sender's date before it takes its place: a line written right after is newer", async () => {
+  const node = await makeNode("node-memory-");
+  const file = path.join(node.root, "ops", "memory", "MEMORY.md");
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, "- old\n");
+  const base = Math.floor(Date.now() / 1000) * 1000 - 60_000;
+  await utimes(file, new Date(base), new Date(base));
+  const real = fsp.utimes;
+  let after = false;
+  fsp.utimes = async (at, ...times) => {
+    after ||= at === file;
+    await real(at, ...times);
+  };
+  syncBuiltinESMExports();
+  try {
+    const sync = createNodeSync({ botsRoot: node.root, ...node });
+    assert.equal(await sync.applyIncomingFile("ops/memory/MEMORY.md", Buffer.from("- theirs\n"), base + 1000), true);
+    assert.equal(await readFile(file, "utf8"), "- theirs\n");
+    assert.equal(Math.round((await stat(file)).mtimeMs), base + 1000);
+    assert.equal(after, false, "the file in its place is never dated");
+  } finally {
+    fsp.utimes = real;
+    syncBuiltinESMExports();
+    await rm(node.root, { recursive: true });
+  }
+});
+
+test("a memory that isn't text all through goes over byte for byte", async () => {
+  const node = await makeNode("node-bytes-");
+  try {
+    const sync = createNodeSync({ botsRoot: node.root, ...node });
+    const file = path.join(node.root, "ops", "memory", "MEMORY.md");
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, "- old\n");
+    const latin = Buffer.from("- caf\u00e9\n", "latin1");
+    const later = Date.now() + 60_000;
+    assert.equal(await sync.applyIncomingFile("ops/memory/MEMORY.md", latin, later), true);
+    assert.deepEqual(await readFile(file), latin);
+    assert.equal(await sync.applyIncomingFile("ops/memory/MEMORY.md", Buffer.from("- text\n"), later + 1000), true);
+    assert.equal(await readFile(file, "utf8"), "- text\n");
   } finally {
     await rm(node.root, { recursive: true });
   }

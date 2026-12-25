@@ -539,7 +539,7 @@ export function createMemoryReview({
             try {
               if (input.scope === "shared")
                 await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
-              else if (bot && current) await ledger.adoptLocked(bot, current);
+              else if (bot && current) await ledger.adoptLocked(bot, current, written);
             } catch (error) {
               log(`memory: adopting the person's save failed: ${(error as Error).message}`);
               throw error;

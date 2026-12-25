@@ -59,6 +59,7 @@ export function createGuestReads({
   rights: (personId: string, slug: string) => Held | null;
   /** A thread and those it was started from, up to the first; empty when T3 has none. */
   chain: (threadId: string) => Promise<readonly ReadThread[]>;
+  /** All of a conversation (`readWhole`): T3's own answer leaves out the older runs, with gaps between them. */
   projection: (threadId: string) => Promise<ReadProjection>;
   routines: Pick<RoutineAuthors, "whoseRun" | "authorOf" | "aloneOf">;
 }) {

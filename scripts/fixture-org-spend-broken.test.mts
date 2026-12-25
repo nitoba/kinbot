@@ -8,7 +8,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ANA, browser } from "../server/account-testkit.mts";
+import { ANA, browser, organizationsOf } from "../server/account-testkit.mts";
 import { createFixture } from "./fixture.mts";
 
 const cli = fileURLToPath(new URL("../server/cli.mts", import.meta.url));
@@ -38,7 +38,7 @@ test(
       let owner = browser(fixture.url);
       const token = new URL(link.stdout.trim().split("\n")[0]!).hash.split("=")[1];
       assert.equal((await owner.post("/api/account", { ...ANA, token })).status, 201);
-      const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+      const org = (await organizationsOf(owner))[0]!.id;
       const created = await owner.post("/api/rooms", { name: "casa", members: ["alpha", "beta"] });
       assert.equal(created.status, 201, JSON.stringify(created.body));
       const casa = created.body.room.id as string;

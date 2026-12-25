@@ -43,7 +43,7 @@ const PEOPLE: Record<string, Held> = {
 
 async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?: string } = {}) {
   const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-fine-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 10 }));
   const pushed: { tag: unknown; kind: unknown; people: string[] }[] = [];
   const told: { slug: string; text: string; threadId: string | null }[] = [];
   const revoked: (string | undefined)[] = [];

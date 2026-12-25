@@ -137,7 +137,9 @@ export function MonthView({
         ...(counts.ran || !counts.ahead ? [t("routines.weekView.ran", { count: counts.ran })] : []),
         ...(counts.failed ? [t("routines.weekView.failed", { count: counts.failed })] : []),
         ...(counts.ahead ? [t("routines.weekView.ahead", { count: counts.ahead })] : []),
-      ].join(" · ")
+      ]
+        .map((part) => part.replaceAll(" ", "\u00a0")) // a line ends between two of them, never inside one
+        .join("\u00a0· ")
     : t(failed ? "month.error" : "month.loading");
 
   const empty = month !== null && views.length > 0 && !all.length && span.from >= month.oldest;

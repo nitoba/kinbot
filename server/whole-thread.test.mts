@@ -8,6 +8,7 @@ import { createLeftCleanup } from "./left-cleanup.mts";
 import { createEvidenceProvider } from "./memory-evidence.mts";
 import { createMemorySide } from "./own-memory-wire.mts";
 import { createWholeThreads, fewAtATime, fromTheStart, readWhole, wholeThread } from "./whole-thread.mts";
+import { createOfferEvidence } from "./skill-offer-evidence.mts";
 import { liveRunFromProjection } from "./spend-live.mts";
 import { windowOf } from "../scripts/t3-rules.mts";
 import { scheduledIn } from "../shared/scheduled-message.mts";
@@ -20,14 +21,16 @@ const firedBy = (task: string, at = DAY) => `scheduled-task-message:${task}:${at
 type Step = { type: string; [key: string]: unknown };
 type Said = { id: string; task?: string; by?: "user" | "agent" };
 /** A conversation as T3 has it on record: each run is what it answers, its steps, and messages that came in while it went. */
-function conversation(runs: { said: Said; steps?: number; also?: Said; items?: Step[]; status?: string }[]) {
+function conversation(
+  runs: { said: Said; steps?: number; also?: Said; late?: Said; after?: Step[]; items?: Step[]; status?: string }[],
+) {
   const all = {
     thread: { id: "t" },
     runs: [] as Record<string, unknown>[],
     messages: [] as Record<string, unknown>[],
     turnItems: [] as Record<string, unknown>[],
   };
-  runs.forEach(({ said, steps = 0, also, items = [], status = "completed" }, index) => {
+  runs.forEach(({ said, steps = 0, also, late, after = [], items = [], status = "completed" }, index) => {
     const runId = `run-${index + 1}`;
     const requestedAt = new Date(DAY + index * 60_000).toISOString();
     all.runs.push({ id: runId, ordinal: index + 1, status, userMessageId: said.id, requestedAt });
@@ -41,6 +44,8 @@ function conversation(runs: { said: Said; steps?: number; also?: Said; items?: S
     if (also) write(also);
     for (const item of items) put(item);
     for (let step = 0; step < steps; step++) put({ type: "dynamic_tool", status: "completed", toolName: "Read" });
+    if (late) write(late);
+    for (const item of after) put(item);
     all.messages.push({ id: `answer-${runId}`, runId, role: "assistant", createdBy: "agent" });
     put({ type: "assistant_message", messageId: `answer-${runId}`, text: "ok" });
   });
@@ -71,7 +76,11 @@ function t3(all: Whole) {
 }
 
 /** Whose the conversation is, and who the bot works for in it now. */
-function lateWork(t3s: ReturnType<typeof t3>, thread: Partial<LateThread> = {}) {
+function lateWork(
+  t3s: ReturnType<typeof t3>,
+  thread: Partial<LateThread> = {},
+  more: Partial<Parameters<typeof createLateWork>[0]> = {},
+) {
   const { window, whole, writtenIn } = t3s;
   const last = String(t3s.world.all.runs.at(-1)!.id);
   const late = createLateWork({
@@ -93,10 +102,11 @@ function lateWork(t3s: ReturnType<typeof t3>, thread: Partial<LateThread> = {}) 
     projection: window as () => Promise<LateProjection>,
     whole: whole as () => Promise<LateProjection>,
     writtenIn,
+    ...more,
   });
   return {
     whose: async () => (await late.whoseAre("ops", ["t"])).get("t"),
-    for: async () => (await late.calling("ops", "t")).map(({ author }) => author!.personId),
+    for: async (caller = "t") => (await late.calling("ops", caller)).map(({ author }) => author!.personId),
     working: () => late.working("ops"),
   };
 }
@@ -130,6 +140,76 @@ test("a message of Kinbot's own, which T3 has as the user's, doesn't make a pers
     sent.creationSource = "web";
     assert.deepEqual(await lateWork(t3(all)).for(), [], "the owner's own message");
   }
+});
+
+const mineToo = { id: firedBy(OWNERS), task: OWNERS };
+/** A room whose bot answered these messages in the conversation, each of one person or of the owner's. */
+const roomOfT = (answered: Record<string, string>, helpers: string[] = []) => ({
+  rooms: async () => [
+    {
+      id: "casa",
+      members: [{ slug: "ops", threadId: "t" }],
+      spokeBefore: [],
+      turns: Object.entries(answered).map(([messageId, who]) => ({
+        status: "done",
+        at: "2026-12-20T09:00:00Z",
+        author: who === "owner" ? { personId: "owner", name: "", serverOwner: true, role: null } : person(who),
+        runs: [{ slug: "ops", messageId, childThreadIds: helpers }],
+      })),
+    },
+  ],
+});
+const helperOfT = (id: string) => ({
+  threads: async () => [
+    { id: "t", projectId: "p", status: "idle" },
+    { id, projectId: "p", status: "running", lineage: { parentThreadId: "t", relationshipToParent: "subagent" } },
+  ],
+});
+const opening = (id: string) => ({ type: "subagent", childThreadId: id, status: "completed" });
+
+test("a routine that goes into an answer doesn't change whose the answer is", async () => {
+  const room = roomOfT({ "m-ana": "ana", "m-owner": "owner" });
+  const into = async (said: Said, also: Said, more = {}) =>
+    (await lateWork(t3(conversation([{ said, also, status: "running" }])), {}, more).for()).toSorted();
+  assert.deepEqual(await into(kinbots("m-ana"), mineToo, room), ["ana"], "the owner's, into an answer to a person");
+  assert.deepEqual(await into(kinbots("m-ana"), ritas, room), ["ana", "rita"], "a person's, into one to another");
+  assert.deepEqual(await into(kinbots("m-owner"), ritas, room), ["rita"], "a person's, into one to the owner");
+  assert.deepEqual(await into(ritas, mineToo), ["rita"], "the owner's, into a person's routine");
+  assert.deepEqual(await into({ id: "typed" }, ritas), ["rita"], "a person's, into what the owner typed");
+  assert.deepEqual(await into(mineToo, mineToo), [], "only the owner's");
+  const woke = t3(conversation([{ said: ritas }, { said: wake, also: mineToo, status: "running" }]));
+  assert.deepEqual(
+    await lateWork(woke).for(),
+    ["rita"],
+    "the owner's, into what a person's conversation does by itself",
+  );
+});
+
+test("a helper opened late in a long answer is of everyone the answer was for", async () => {
+  for (const steps of [10, 90]) {
+    const all = conversation([
+      { said: ritas, steps, late: mineToo, after: [opening("h")] },
+      { said: { id: "typed" }, steps: 3 },
+    ]);
+    assert.deepEqual([...new Set(await lateWork(t3(all), {}, helperOfT("h")).for("h"))], ["rita"], `${steps} steps`);
+  }
+});
+
+test("a helper the owner's answer in a room opened is also of a person whose routine went into that answer", async () => {
+  for (const steps of [10, 90])
+    for (const [also, whose] of [
+      [ritas, ["rita"]],
+      [mineToo, []],
+    ] as const) {
+      const at = t3(
+        conversation([
+          { said: kinbots("m-owner"), also, items: [opening("h")] },
+          { said: { id: "typed" }, steps },
+        ]),
+      );
+      const room = { ...roomOfT({ "m-owner": "owner" }, ["h"]), ...helperOfT("h") };
+      assert.deepEqual(await lateWork(at, {}, room).for("h"), whose, `${steps} steps`);
+    }
 });
 
 test("the owner's own conversation stays the owner's, however long", async () => {
@@ -377,6 +457,86 @@ test("a T3 that takes long holds a message up once; the read goes on, and what i
     ["typed"],
   );
   assert.equal(began.length, 1);
+});
+
+test("whoever starts a session has an answer before it stops waiting, also for a copy of a slow conversation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const at = long();
+  const { began, whole } = slow(at);
+  const { writtenIn } = createWholeThreads({ window: at.window, whole });
+  const copy = { lineage: { parentThreadId: "first", relationshipToParent: "fork" } };
+  const threads = async () => [
+    { id: "t", projectId: "p", ...copy },
+    { id: "first", projectId: "p" },
+  ];
+  let answer: string | undefined;
+  void lateWork(at, {}, { writtenIn, threads })
+    .whose()
+    .then((whose) => (answer = whose));
+  for (let turn = 0; turn < 5; turn++) await settled();
+  assert.deepEqual(began.map(({ id }) => id).toSorted(), ["first", "t"], "asked for together");
+  t.mock.timers.tick(3_000); // The wrapper gives up at 5 s (people-lock.mts)
+  for (let turn = 0; turn < 5; turn++) await settled();
+  assert.equal(answer, "unknown");
+});
+
+test("a long answer in which nothing is said isn't read whole again at each look", async () => {
+  const at = t3(conversation([{ said: ritas, steps: 90, status: "running" }]));
+  // An answer still going has no words of the bot's yet.
+  const silent = (steps: number, moved?: (items: Record<string, unknown>[]) => void) => {
+    const all = conversation([{ said: ritas, steps, status: "running" }]);
+    all.turnItems.pop();
+    moved?.(all.turnItems);
+    at.world.all = all;
+  };
+  for (const steps of [90, 130, 170]) {
+    silent(steps);
+    assert.equal((await at.writtenIn("t"))!.messages.length, 1);
+  }
+  assert.equal(at.world.wholeReads, 1);
+  // The last one seen, put at the end by T3: what came since is before it.
+  silent(300, (items) => (items.find(({ id }) => id === "item-170")!.ordinal = 1000));
+  await at.writtenIn("t");
+  assert.equal(at.world.wholeReads, 2);
+});
+
+test("a request that waits, from long before, doesn't say a window reaches back to it", async () => {
+  const asks = { type: "approval_request", status: "waiting" };
+  const at = t3(conversation([{ said: ritas, steps: 90, after: [asks], status: "running" }]));
+  at.world.all.turnItems.pop();
+  await at.writtenIn("t");
+  const more = conversation([
+    { said: ritas, steps: 90, after: [asks] },
+    { said: { ...ritas, id: "second" } },
+    { said: { id: "typed" }, steps: 90 },
+  ]);
+  at.world.all = more;
+  assert.ok((await at.writtenIn("t"))!.messages.some(({ id }) => id === "second"));
+});
+
+test("the conversations an offered skill is judged by are read together", async () => {
+  const at = long();
+  const { began, whole } = slow(at);
+  const look = createOfferEvidence({
+    threadsNow: async () => ["a", "b", "c"].map((id) => ({ id })),
+    projection: whole as never,
+    ownerOf: async () => "ops",
+    rooms: async () => [],
+    readers: async () => [],
+    whose: async (_slug, ids) => new Map(ids.map((id) => [id, "owner"])),
+  });
+  const wanted = { title: "x", words: "x", threadId: "d", conversations: ["d", "e"], times: 1 };
+  const looked = look("ops", wanted);
+  await settled();
+  assert.deepEqual(
+    began.map(({ id }) => id),
+    ["a", "b", "c"],
+  );
+  for (const one of began.splice(0)) one.give();
+  for (let turn = 0; turn < 5; turn++) await settled();
+  assert.deepEqual(began.map(({ id }) => id).toSorted(), ["d", "e"]);
+  for (const one of began) one.give();
+  await looked;
 });
 
 test("a conversation that couldn't be read is tried again, never given up", async () => {

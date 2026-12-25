@@ -107,15 +107,17 @@ export const readWhole =
 
 /** The runs of a conversation and who sent its messages: the bot's own are left out. */
 export type Written = { runs: Run[]; messages: Message[] };
+/** What T3 adds to a window from before the rest of it: a request that waits, a stop. */
+const FROM_FURTHER: ReadonlySet<unknown> = new Set(["approval_request", "user_input_request", "run_interrupt_request"]);
 /** How many conversations are kept: what a long one said costs a second to read again. */
 const KEPT = 500;
 
 /**
  * Reads conversations whole for whoever decides by all of them. `all`: the conversation. `writtenIn`: who wrote in it, ever; that is
- * kept, and T3's window is added to it for as long as it reaches back to the newest message read before.
+ * kept, and T3's window is added to it for as long as it reaches back to the newest thing read before.
  *
  * A message waits at most `waitMs` for a whole read, and one that took longer or failed isn't waited for again for `restMs`: until then
- * the conversation is one nobody can tell about, at once. The read itself goes on, so a conversation that takes long is known the next
+ * the conversation is one nobody can tell about, at once. Whoever starts a session waits 5 s for all of it (`people-lock.mts`). The read itself goes on, so a conversation that takes long is known the next
  * time. With `alone`, nobody but the owner ever had an account here: nothing is decided by it, and T3 is asked for its window only.
  */
 export function createWholeThreads<T extends Seen>({
@@ -123,7 +125,7 @@ export function createWholeThreads<T extends Seen>({
   whole,
   alone = () => false,
   most = 3,
-  waitMs = 8_000,
+  waitMs = 3_000,
   restMs = 30_000,
   now = Date.now,
 }: {
@@ -135,7 +137,7 @@ export function createWholeThreads<T extends Seen>({
   restMs?: number;
   now?: () => number;
 }): { all: Read<T>; writtenIn: Read<Written | null> } {
-  type Known = { runs: Map<unknown, Run>; messages: Map<unknown, Message>; newest: unknown };
+  type Known = { runs: Map<unknown, Run>; messages: Map<unknown, Message>; newest: Item };
   const kept = new Map<string, Known>();
   const resting = new Map<string, number>();
   /** The reads that didn't start yet: what they give is no older than the question of whoever joins. */
@@ -147,12 +149,12 @@ export function createWholeThreads<T extends Seen>({
       runs.set(id, { id, ordinal, userMessageId, requestedAt });
     for (const { id, role, runId, scheduledTaskId, createdBy, creationSource } of seen?.messages ?? [])
       if (role !== "assistant") messages.set(id, { id, runId, scheduledTaskId, createdBy, creationSource });
-    // Only messages: T3 adds other items to a window from further back (a request that waits, a stop).
     const newest = (seen?.turnItems ?? [])
-      .filter((item) => item.type === "user_message" || item.type === "assistant_message")
+      .filter((item) => !FROM_FURTHER.has(item.type))
       .reduce<Item | null>((last, item) => (last && Number(last.ordinal) >= Number(item.ordinal) ? last : item), null);
     kept.delete(threadId);
-    if (typeof newest?.id === "string") kept.set(threadId, { runs, messages, newest: newest.id });
+    if (typeof newest?.id === "string")
+      kept.set(threadId, { runs, messages, newest: { id: newest.id, ordinal: newest.ordinal } });
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
     return { runs: [...runs.values()], messages: [...messages.values()] };
   };
@@ -203,7 +205,9 @@ export function createWholeThreads<T extends Seen>({
       if (!seen) return null;
       if (alone()) return { runs: [...(seen.runs ?? [])], messages: [...(seen.messages ?? [])] };
       const newest = kept.get(threadId)?.newest;
-      const goesOn = newest !== undefined && (seen.turnItems ?? []).some((item) => item.id === newest);
+      // In the same place: T3 may move one to the end, past what came since.
+      const goesOn =
+        newest && seen.turnItems?.some(({ id, ordinal }) => id === newest.id && ordinal === newest.ordinal);
       if (goesOn || fromTheStart(seen)) return add(threadId, seen);
       const all = await readAll(threadId);
       return all ? add(threadId, all) : null;

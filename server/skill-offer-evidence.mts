@@ -165,7 +165,9 @@ export function createOfferEvidence({
     // The conversation T3 recorded this very call in: a call going on now, or one that began a moment ago. An older one with the same
     // title is another offer, and says nothing of where this one is.
     const calls = new Set<string>();
-    for (const thread of (await threadsNow(slug).catch(() => [])).slice(0, 8)) {
+    const near = (await threadsNow(slug).catch(() => [])).slice(0, 8);
+    for (const { id } of near) void projectionOf(id); // At once: T3 slow with them all is waited for once
+    for (const thread of near) {
       const found = await projectionOf(thread.id);
       for (const item of found ? itemsOf(found) : [])
         if (
@@ -194,7 +196,8 @@ export function createOfferEvidence({
     );
     if (!recorded && answering) return { refuse: "private" };
     const whoseIs = async (id: string) => (await whose(slug, [id]).catch(() => null))?.get(id) ?? "unknown";
-    for (const id of ids) if (!roomOf(id) && (await whoseIs(id)) !== "owner") return { refuse: "private" };
+    const whoses = await Promise.all(ids.map((id) => (roomOf(id) ? "owner" : whoseIs(id))));
+    if (whoses.some((one) => one !== "owner")) return { refuse: "private" };
     for (const id of ids) if ((await ownerOf(id).catch(() => null)) !== slug) return { refuse: "not-yours" };
 
     const botDir = await botDirOf(slug).catch(() => null);
@@ -209,6 +212,7 @@ export function createOfferEvidence({
     const asked: string[] = [];
     let owners = false;
     let times = 0;
+    for (const id of ids) void projectionOf(id);
     for (const id of ids) {
       const found = await projectionOf(id);
       const room = roomOf(id);

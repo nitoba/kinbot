@@ -298,19 +298,21 @@ export function createLateWork({
     async function ofRun(threadId: string, run: LateRun, seen: LateProjection): Promise<Whose> {
       const messages = seen?.messages ?? [];
       const sent = scheduledIn(messages, run);
-      if (sent.length) {
-        const people = scheduled(sent, seen?.runs ?? [], threadId);
-        return people.length ? people : "owner";
-      }
+      const asked = messages.find((one) => one?.id === run.userMessageId);
+      // What came before all T3 gave may be anybody's, also a routine that went into this answer.
+      if (!asked) return everyone(threadId);
+      // T3 may put a routine into an answer already going: the answer is then also of whoever it was for.
+      const people = scheduled(sent, seen?.runs ?? [], threadId);
       const known = [run.id, run.userMessageId].find((id) => typeof id === "string" && recorded.has(id)) as string;
       if (known) {
         const who = recorded.get(known);
-        return who ? [{ ...who, threadId }] : "owner";
+        return orOwner(who ? [{ ...who, threadId }, ...people] : people);
       }
+      if (asked.scheduledTaskId) return orOwner(people);
       // Typed by the owner, the only one with T3's page. In a room's thread Kinbot writes too, and what it wrote may be forgotten. T3 has
       // what Kinbot sends as the user's as well, from the "server": that is nobody's word.
-      const asked = messages.find((one) => one?.id === run.userMessageId);
-      if (!roomOf.has(threadId) && asked?.createdBy === "user" && asked.creationSource !== "server") return "owner";
+      if (!roomOf.has(threadId) && asked.createdBy === "user" && asked.creationSource !== "server")
+        return orOwner(people);
       return everyone(threadId);
     }
 
@@ -318,22 +320,24 @@ export function createLateWork({
     async function ofThread(thread: LateThread): Promise<Whose> {
       const chain = chainOf(thread, byId);
       const helper = chain.find((id) => recorded.has(id));
-      if (helper) {
-        const who = recorded.get(helper);
-        return who ? [{ ...who, threadId: thread.id }] : "owner";
-      }
-      if (chain.some(orphan)) return UNKNOWN;
+      const who = helper && recorded.get(helper);
+      if (who) return [{ ...who, threadId: thread.id }];
+      if (!helper && chain.some(orphan)) return UNKNOWN;
       const root = chain.at(-1)!;
-      const seen = await seenOf(root);
+      const started = (item: { type?: unknown; childThreadId?: unknown } | null) =>
+        item?.type === "subagent" && item.childThreadId === chain.at(-2);
+      let seen = await seenOf(root);
+      // One the owner's answer in a room opened: a person's routine may have gone into that answer, however long ago.
+      if (helper && seen && !seen.turnItems?.some(started)) seen = await whole(root).catch(() => null);
       if (!seen) return UNKNOWN;
-      if (!alone && left?.lost && !(await accounted(root))) return UNKNOWN;
+      if (!helper && !alone && left?.lost && !(await accounted(root))) return UNKNOWN;
       let runs: readonly LateRun[] = going(thread, seen?.runs ?? []);
       if (chain.length > 1) {
         // A helper no room recorded, a routine's or the owner's: T3 says which run started it.
-        const from = seen?.turnItems?.find((item) => item?.type === "subagent" && item.childThreadId === chain.at(-2));
+        const from = seen.turnItems?.find(started);
         runs = (seen?.runs ?? []).filter((run) => from && run.id === from.runId);
       }
-      if (!runs.length) return everyone(root);
+      if (!runs.length) return helper ? "owner" : everyone(root);
       const found: GuestTurn[] = [];
       for (const run of runs) {
         const whose = await ofRun(root, run, seen);
@@ -386,6 +390,8 @@ export function createLateWork({
         line.push(up);
         up = now.byId.get(up)?.lineage?.parentThreadId;
       }
+      // All at once, so one that T3 is slow with isn't waited for after another.
+      if (now.concerned) for (const one of line) void now.writtenOf(one).catch(() => null);
       for (const one of line) {
         if (now.orphan(one) || now.recorded.get(one)) return "people";
         const room = now.roomOf.get(one);

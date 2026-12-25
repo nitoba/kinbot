@@ -55,6 +55,6 @@ export const setAsideChecks = (files: readonly SetAsideFile[]): HealthCheck[] =>
         tr(todo),
         KEEP.has(name) ? tr("health.aside.keep", { product: PRODUCT_NAME }) : tr("health.keys.done", { file: copy }),
       ],
-      needsYou: true,
+      needsYou: !KEEP.has(name), // there is nothing to do about it
     };
   });

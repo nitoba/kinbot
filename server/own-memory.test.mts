@@ -17,12 +17,14 @@ import { test } from "node:test";
 import type { MemoryEntry, MemorySource } from "../shared/memory-review.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
 import type { Evidence } from "./memory-evidence.mts";
-import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
+import { createOwnMemory, type Heard, type OwnMemory } from "./own-memory.mts";
 import { addText } from "./own-memory-files.mts";
 import { ownRoutineNotes } from "./own-memory-tools.mts";
 import { createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { routineProgressFile, saveRoutineProgress } from "./routine-progress.mts";
 import { testDir } from "./testdirs.mts";
+import { isSaving, savedIn } from "./memory-evidence.mts";
+import { createWholeThreads } from "./whole-thread.mts";
 
 const AUTO = { mode: "auto", showInChat: true } as const;
 const KEY = "a".repeat(64);
@@ -51,6 +53,8 @@ function setup() {
     away: false,
     /** The one conversation T3 doesn't tell about. */
     mute: null as string | null,
+    /** Instead of all of this, for a test with its own T3. */
+    tell: null as ((id: string) => Promise<Heard | null>) | null,
     /** How often it was asked, and how far the clock is ahead. */
     asked: 0,
     later: 0,
@@ -79,6 +83,7 @@ function setup() {
       isCommon: async (_slug, id) => id === "t-tidy",
       heard: async (_slug, id) => {
         record.asked += 1;
+        if (record.tell) return record.tell(id);
         if (record.away || record.mute === id) throw new Error("T3 is away");
         return PEOPLES.has(id) ? record : null;
       },
@@ -682,6 +687,51 @@ test("one conversation T3 never tells about holds the split for some minutes, no
   } finally {
     PEOPLES.delete("t-other");
   }
+});
+
+/** Long ago, before all that T3 gives when asked: one that takes its time to give the rest. */
+const whole = (id: string) => ({
+  runs: [{ id: "run", ordinal: 1, userMessageId: "first" }],
+  messages: [{ id: "first", role: "user" }],
+  turnItems: [
+    {
+      id: "saved",
+      ordinal: 1,
+      type: "dynamic_tool",
+      toolName: "memory_remember",
+      input: { text: `Said in ${id}` },
+    },
+    { id: "newest", ordinal: 2, type: "assistant_message" },
+  ],
+});
+test("the split of a bot with many slow conversations ends, with what each of them saved", async () => {
+  const s = await filled();
+  const rooms = Array.from({ length: 6 }, (_, n) => `t-slow-${n}`);
+  for (const id of rooms) await s.remember(`Said in ${id}`, id);
+  const own = s.open();
+  let reads = 0;
+  const { picked } = createWholeThreads({
+    window: async (id) => ({
+      ...whole(id),
+      turnItems: whole(id).turnItems.slice(1),
+    }),
+    whole: async (id) => {
+      reads++;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return whole(id);
+    },
+    pick: isSaving,
+    waitMs: 5,
+    restMs: 0,
+  });
+  s.record.tell = async (id) => (rooms.includes(id) ? savedIn((await picked(id)) as never) : null);
+  await assert.rejects(own.separate("atlas", []), /takes long/);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  s.record.later = 60_000;
+  await own.separate("atlas", []);
+  assert.equal(reads, rooms.length);
+  const common = texts((await s.common.snapshot(s.bot)).entries);
+  for (const id of rooms) assert.ok(common.includes(`Said in ${id}`), id);
 });
 
 test("in the bot's folder a routine's note stays only as Kinbot saved it", async () => {

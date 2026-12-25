@@ -226,6 +226,7 @@ export function gatewayInvocation(
         ? { T3_ENVIRONMENTS_FILE: path.join(root, "environments.json") }
         : {}),
       T3_TOKEN_FILE: path.join(root, "unused-token"),
+      TAILSCALE_PATH: "off", // Settings › Remote access showed this computer's own account and machines
       KINBOT_KEEP_AWAKE_DRY: "1", // (#299) "Keep the computer awake" can be on, and never holds this computer's sleep
       KINBOT_PROC_ROOT: path.join(root, "proc"), // (#160) A made-up process table: nothing runs until a test says so
       T3_SECRETS_DIR: path.join(root, "secrets"),

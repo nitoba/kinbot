@@ -128,9 +128,11 @@ async function gateway(root: string, t3Url = "http://127.0.0.1:1", allowGlobalCo
     async request(route: string, method = "GET", body?: unknown) {
       const response = await fetch(url + route, {
         method,
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(20_000), // as the fixture's: a busy Windows runner takes more than 5 s with nothing wrong
         headers: { "content-type": "application/json", ...(method === "GET" ? {} : { origin: url }) },
         body: body === undefined ? undefined : JSON.stringify(body),
+      }).catch((error: Error) => {
+        throw new Error(`${method} ${route}: ${error.message}`, { cause: error });
       });
       return { status: response.status, body: await response.json() };
     },

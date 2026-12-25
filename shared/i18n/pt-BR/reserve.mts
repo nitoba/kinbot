@@ -24,9 +24,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.plan.gone": "O {model} não está mais disponível. Os bots esperam o plano voltar.",
   "reserve.plan.signIn": "O {name} pediu para entrar de novo. Os bots esperam o plano voltar.",
   "reserve.hold": "A mensagem não foi enviada: este bot está trocando de modelo. Tente de novo daqui a pouco.",
-  "reserve.plan.noMeter":
-    "{name} é pago por uso e não diz quanto gasta enquanto responde, então um limite não seguraria. Escolha outro.",
-  "reserve.pick.noMeter": "Pago por uso, e um limite não seguraria",
+  "reserve.plan.noMeter": "Reserva pago por uso: ainda não disponível. Escolha outro.",
+  "reserve.pick.noMeter": "Reserva pago por uso: ainda não disponível",
   "reserve.plan.isolation":
     "Seus bots estão isolados, e o isolamento não cobre esta conta. Escolha outra conta do Claude.",
   "reserve.bots.count":
@@ -65,8 +64,6 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.pick.saving": "Salvando…",
   "reserve.paid.title": "{model} gasta dinheiro",
   "reserve.paid.text": "Os bots param de usar quando chegarem no limite do mês: {limit}.",
-  "reserve.paid.helpers":
-    "O Claude só diz quanto os ajudantes dele gastaram quando a resposta termina. Por isso os bots param com 15% do limite de sobra, e mesmo assim uma resposta com muitos ajudantes pode passar dele.",
   "reserve.paid.accept": "Aceitar até {limit}",
   "reserve.paid.change": "Mudar o limite",
   "reserve.paid.field": "Limite por mês",

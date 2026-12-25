@@ -30,7 +30,10 @@ const sideOf = (over: Partial<Parameters<typeof createMemorySide>[0]> = {}) =>
     whose: async (_slug, id) => (id === "lost" ? "unknown" : id === "persons" ? "people" : "owner"),
     mainOf: async () => "main",
     tidies: async () => ["task-tidy"],
-    projection: async (id) => ({ messages: [{ scheduledTaskId: id === "tidy" ? "task-tidy" : "task-other" }] }),
+    writtenIn: async (id) => ({
+      runs: [],
+      messages: [{ scheduledTaskId: id === "tidy" ? "task-tidy" : "task-other" }],
+    }),
     ...over,
   });
 
@@ -52,7 +55,7 @@ test("only a conversation of the owner's outside every room has the owner's part
     persons: "common",
     lost: null,
   });
-  assert.equal(await sideOf({ projection: async () => null })("atlas", "routine"), null, "one T3 can't show");
+  assert.equal(await sideOf({ writtenIn: async () => null })("atlas", "routine"), null, "one T3 can't show");
   await assert.rejects(sideOf({ threads: async () => Promise.reject(new Error("T3 is away")) })("atlas", "main"));
 });
 

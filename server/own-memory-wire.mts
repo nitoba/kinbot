@@ -12,6 +12,7 @@ import type { WhoseConversation } from "./late-work.mts";
 import { hintFor } from "./own-memory-hint.mts";
 import type { OwnMemory } from "./own-memory.mts";
 import { routineSave, type BoundTask } from "./room-routines.mts";
+import type { Written } from "./whole-thread.mts";
 
 const ROUTE = /^\/api\/own-memory\/([^/]+)\/(sides|split|start)$/u;
 const HINTS = /^\/api\/own-memory-hints\/([^/]+)$/u;
@@ -29,7 +30,7 @@ export function createMemorySide({
   whose,
   mainOf,
   tidies,
-  projection,
+  writtenIn,
 }: {
   threads: () => Promise<readonly { id: string; lineage?: { parentThreadId?: string | null } | null }[]>;
   /** Every conversation that is or was a bot's place in a room or a private chat. */
@@ -38,9 +39,8 @@ export function createMemorySide({
   mainOf: (slug: string) => Promise<string | null>;
   /** The routines that tidy the bot's memory. */
   tidies: (slug: string) => Promise<readonly string[]>;
-  projection: (
-    threadId: string,
-  ) => Promise<{ messages?: readonly { scheduledTaskId?: string | null }[] } | null | undefined>;
+  /** Everyone who wrote in a conversation, ever (whole-thread.mts): T3's own answer leaves out the older ones. */
+  writtenIn: (threadId: string) => Promise<Written | null>;
 }) {
   return async (slug: string, threadId: string): Promise<MemorySide | null> => {
     const all = new Map((await threads()).map((one) => [one.id, one]));
@@ -55,11 +55,9 @@ export function createMemorySide({
     if (answer !== "owner") return answer === "people" ? "common" : null;
     const tidy = new Set(await tidies(slug));
     if (!tidy.size || threadId === (await mainOf(slug))) return "mine";
-    const seen = await projection(threadId);
+    const seen = await writtenIn(threadId);
     if (!seen) return null;
-    return seen.messages?.some((message) => message?.scheduledTaskId && tidy.has(message.scheduledTaskId))
-      ? "common"
-      : "mine";
+    return seen.messages.some(({ scheduledTaskId: id }) => typeof id === "string" && tidy.has(id)) ? "common" : "mine";
   };
 }
 

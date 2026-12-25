@@ -1,6 +1,7 @@
 // The top of the conversation on a wide screen (frame 01 · Conversation): "Atlas › Production server ▾" with the
 // title opening the chat switcher, then the chips (the subagents running now; the model is in the composer), Open
 // computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
+import { ReserveChip, useReserveModel } from "./ReserveCard"; // (#423)
 import { clsx } from "clsx";
 import {
   ArchiveIcon,
@@ -179,6 +180,7 @@ export function ConversationHeader({
             {subagentLabel(shownSubagents)}
           </span>
         </Chip>
+        <ReserveChip threadId={threadId} />
         <DevServerChip bot={bot} />
         <ChatContextMeter bot={bot} threadId={threadId} />
         <button
@@ -234,7 +236,8 @@ export function PhoneHeader({
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
-  const line = statusText || phoneLine(chatLive(shell));
+  const reserve = useReserveModel(threadId);
+  const line = statusText || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine"));
   const startChat = async () => {
     if (creating) return;
     setCreating(true);
@@ -290,12 +293,13 @@ export function PhoneHeader({
           <span className="sr-only">{t("words.switchChatSr")}</span>
         </span>
         <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-muted">
-          <span className="truncate font-semibold" style={{ color: botTextColor(bot.color) }}>
+          <span className="kin-phone-bot truncate font-semibold" style={{ color: botTextColor(bot.color) }}>
             {bot.name}
           </span>
           {line && (
-            <span key={line} className="kin-swap kin-conv-status max-w-[60%] shrink-0 truncate">
-              · {line}
+            <span key={line} className="kin-swap kin-conv-status max-w-[80%] shrink-0 truncate">
+              <span className="kin-phone-dot">· </span>
+              {line}
             </span>
           )}
         </span>

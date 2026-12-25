@@ -5,6 +5,11 @@ import type { EN_ALERTS } from "../en/alerts.mts";
 export const PT_ALERTS: Record<keyof typeof EN_ALERTS, string> = {
   "when.today": "às {time}",
   "when.tomorrow": "amanhã às {time}",
+  "when.weekday": "{day}",
+  "when.date": "em {day}",
+  "when.until.today": "as {time}",
+  "when.until.tomorrow": "amanhã às {time}",
+  "when.until.day": "{day}",
   "when.day": "{day}",
   "when.soon": "em alguns minutos",
 

@@ -125,7 +125,7 @@ export type RequestRefusalCode =
 // Nothing here carries a thread id, a run id, a tool's input or output, a path, a prompt, a Vault value or an approval's details.
 
 /** How one bot's part of a turn stands. `skipped`: it was not asked (a person's message can't reach it: `reasons`). */
-export type ReplyStatus = "working" | "done" | "failed" | "stopped" | "skipped";
+export type ReplyStatus = "working" | "done" | "failed" | "stopped" | "skipped" | "waiting";
 
 /** What a step of the bot's work was, in words the page translates ("Read 3 files"). Never a name, a path or a command. */
 export type ProgressKind = "read" | "search" | "edit" | "command" | "web" | "agent" | "tool";
@@ -177,8 +177,9 @@ export type TurnReplyView = {
   /** Null when the bot made no tool call (or the room can't tell). */
   progress: ReplyProgress | null;
   files: RoomFileView[];
-  /** `done` with no words, `failed`/`stopped` and why: `passed` (nothing to add), `no-reply`, `timeout`. */
-  why?: "passed" | "no-reply" | "timeout";
+  /** `done` with no words, `failed`/`stopped` and why: `passed` (nothing to add), `no-reply`, `timeout`,
+   *  (#423) `plan` (its AI plan ran out: not now, another message later is answered). `waiting` and `plan`: it answers by itself then. */
+  why?: "passed" | "no-reply" | "timeout" | "plan";
   /** For `skipped`: `shareBlockers` words (`codex`, `windows`, `not-isolated`…). */
   reasons?: string[];
   /** It spoke because another bot brought it in: nobody waits for it. */
@@ -215,6 +216,8 @@ export type PersonMemberView = {
   avatarImage: string | null;
   status: "pending" | "ready" | "unavailable";
   removed?: boolean;
+  /** (#423) It answers in another model until its AI plan is back: never which one. */
+  otherModel?: boolean;
 };
 
 /** `GET /api/rooms/:id` for a person: `{ room: PersonRoomView }`. */

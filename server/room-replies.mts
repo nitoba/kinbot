@@ -17,6 +17,7 @@ import type {
 } from "../shared/room-people.mts";
 import { chainReply, isPass, recordedRoomReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import type { Room, RoomRun, RoomTurn } from "./rooms.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import { unquiet } from "../shared/prompt-words.mts";
 
 /** A bot's face, as the room's members show it. */
@@ -29,6 +30,8 @@ type Item = ReplyItem & {
   requestId?: unknown;
   /** A `user_input_request` row's questions. */
   questions?: unknown;
+  /** An `error` row's. */
+  failure?: { class?: unknown } | null;
 };
 type RunRow = ChainRun & { startedAt?: string | null; requestedAt?: string | null };
 /** One member thread as T3's projection gives it (`orchestration.getThreadProjection`). */
@@ -225,6 +228,8 @@ type Context = {
   faces: ReadonlyMap<string, Face>;
   mask: <T>(value: T) => T;
   now: number;
+  /** (#423) The run each thread keeps until its AI plan is back. */
+  waits?: ReadonlyMap<string, string>;
 };
 
 const threadOf = (room: Room, slug: string) =>
@@ -303,6 +308,12 @@ function replyOf(ctx: Context, turn: RoomTurn, run: RoomRun): TurnReplyView {
         why = undefined;
       }
     }
+    // (#423) Its AI plan ran out. Kept, it answers by itself when the plan is back; a person's isn't kept, and can be asked again.
+    if (status === "failed" && threadId) {
+      const last = continuedRun(read.runs, run.runId);
+      if (ctx.waits?.get(threadId) === last) [status, why] = ["waiting", "plan"];
+      else if (read.items.some((item) => item.runId === last && item.failure?.class === "usage_limit")) why = "plan";
+    }
     const running = status === "working";
     progress = reduceProgress(mine, running);
     if (running && !text) {
@@ -347,8 +358,9 @@ export function buildReplies(
   faces: ReadonlyMap<string, Face>,
   mask: <T>(value: T) => T = (value) => value,
   now = Date.now(),
+  waits?: ReadonlyMap<string, string>,
 ): Map<string, TurnReplyView[]> {
-  const ctx: Context = { room, reads, faces, mask, now };
+  const ctx: Context = { room, reads, faces, mask, now, ...(waits ? { waits } : {}) };
   const out = new Map<string, TurnReplyView[]>();
   for (const turn of room.turns) {
     const skipped = (turn.skipped ?? []).map((bot): TurnReplyView => ({
@@ -391,8 +403,11 @@ export function createRoomReplies({
   mask = (value) => value,
   ttlMs = 600,
   now = () => Date.now(),
+  waits,
 }: {
   rpc: Rpc;
+  /** (#423) The run each thread keeps until its AI plan is back. */
+  waits?: () => Promise<ReadonlyMap<string, string>>;
   faces: () => Promise<ReadonlyMap<string, Face>>;
   mask?: <T>(value: T) => T;
   ttlMs?: number;
@@ -428,7 +443,7 @@ export function createRoomReplies({
       const reads = new Map<string, ThreadRead | null>(
         await Promise.all(wanted.map(async (threadId) => [threadId, await readThread(threadId)] as const)),
       );
-      return buildReplies(room, reads, await faces(), mask, now());
+      return buildReplies(room, reads, await faces(), mask, now(), await waits?.());
     },
     /** The replies of one turn of a room as it is now. */
     async forTurn(room: Room, turnId: string): Promise<TurnReplyView[]> {

@@ -74,6 +74,8 @@ export type DmRoutesDeps = {
   engine: RoomEngine;
   replies: Pick<RoomReplies, "forRoom">;
   faces: () => Promise<ReadonlyMap<string, RosterFace>>;
+  /** (#423) The threads on their reserve model. */
+  away?: () => Promise<ReadonlySet<string>>;
   requests: RoomRequests;
   memory: PrivateMemory;
   rules: PrivateChatRules;
@@ -152,7 +154,9 @@ export function createDmRoutes(deps: DmRoutesDeps) {
   /** What a person is shown of their chat. */
   async function viewOf(chat: Room): Promise<PrivateChatView> {
     const mark = chat.privateChat!;
-    const shown = personRoom(chat, await deps.faces(), await deps.replies.forRoom(chat));
+    const shown = personRoom(chat, await deps.faces(), await deps.replies.forRoom(chat), {
+      away: await deps.away?.(),
+    });
     const title = chats.titleOf(chat);
     return {
       id: chat.id,

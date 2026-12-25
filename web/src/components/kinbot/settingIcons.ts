@@ -1,6 +1,7 @@
 // The icon at the start of each Settings row (the boards' icon tile). Keyed by the row's id in lib/kinbot/settingsModel.ts, so a
 // row that has no icon here is drawn without a tile instead of with a wrong one. Kinbot's own icons only.
 import {
+  ArrowLeftRightIcon,
   AudioLinesIcon,
   BellIcon,
   BotIcon,
@@ -97,6 +98,9 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "updates.auto": ClockIcon,
   "updates.t3": ServerIcon,
   "usage-stats.share": GaugeIcon,
+  "usage.reserve": ArrowLeftRightIcon,
+  "usage.reserveAt": GaugeIcon,
+  "usage.reserveBots": UsersIcon,
   "usage.unit": GaugeIcon,
   "usage.warn": BellIcon,
   "usage.pause": HandIcon,

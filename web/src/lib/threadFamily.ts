@@ -162,6 +162,10 @@ export function subagentStatus(status: string) {
       return t("words.workingState");
     case "waiting":
       return t("words.waiting");
+    case "plan-wait":
+      return t("reserve.waitLine");
+    case "plan-ask":
+      return t("reserve.askLine");
     case "completed":
       return t("words.doneState");
     case "failed":

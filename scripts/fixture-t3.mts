@@ -1,5 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
-import { windowOf } from "./t3-rules.mts";
+import { MAX_MESSAGE, wholeOf, windowOf } from "./t3-rules.mts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
@@ -17,6 +17,7 @@ import { UI_EXAMPLES } from "../shared/ui-examples.mts";
 import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
 import { HLL_SAMPLES, seedHoldLinksLocation } from "./fixture-hold-links-location.mts"; // (#301-#303)
 import { isScriptedTurn, playTurn } from "./fixture-turn.mts";
+import { seedReserve } from "./fixture-reserve.mts";
 import { CONTEXT_SAMPLES, seedContext } from "./fixture-context.mts"; // (#65) The context meter's states
 import { seedNeverSilent } from "./fixture-silent.mts"; // a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from "./fixture-shells.mts"; // Shells as the real T3 sends them
@@ -260,7 +261,10 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
                   ? []
                   : scenario === "bot-map"
                     ? BOT_MAP_SAMPLES
-                    : scenario === "routines" || scenario === "routine-triggers" || scenario === "spend"
+                    : scenario === "routines" ||
+                        scenario === "routine-triggers" ||
+                        scenario === "reserve" ||
+                        scenario === "spend"
                       ? ROUTINES_SAMPLES
                       : scenario === "skills"
                         ? SKILLS_SAMPLES
@@ -330,6 +334,7 @@ export async function startFakeT3(
     scenario === "room-discussions" ||
     scenario === "context" ||
     scenario === "showcase" ||
+    scenario === "reserve" ||
     scenario === "routine-triggers";
   const providerFx =
     scenario === PROVIDERS_SCENARIO ||
@@ -804,7 +809,7 @@ export async function startFakeT3(
         })
       : null;
   const routinesBase =
-    scenario === "routines" || scenario === "spend" || scenario === "routine-triggers"
+    scenario === "routines" || scenario === "spend" || scenario === "reserve" || scenario === "routine-triggers"
       ? seedRoutines({
           threads,
           items,
@@ -814,6 +819,7 @@ export async function startFakeT3(
           withTriggers: scenario === "routine-triggers",
         })
       : null; // The Routines page
+  const reserveFx = scenario === "reserve" ? seedReserve({ threads, items, runs, tasks: routinesBase!.tasks }) : null; // (#423) Plans near their end
   const spend = scenario === "spend" ? seedSpend({ base: routinesBase!, threads, runs }) : null; // Spend and caps
   const routines = spend ?? routinesBase;
   const conversation =
@@ -894,6 +900,7 @@ export async function startFakeT3(
       };
   }
   const receipts = new Map<string, { sequence: number }>();
+  const refused = new Set<string>(); // T3 keeps a refusal with its id
   const discussionRequests = new Map<string, FixtureRequest[]>(); // An approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<
     FixtureSocket,
@@ -931,7 +938,7 @@ export async function startFakeT3(
         })),
     );
   const serverConfig = () => ({
-    providers: [
+    providers: reserveFx?.providers() ?? [
       polished
         ? {
             instanceId: "fixture",
@@ -982,6 +989,7 @@ export async function startFakeT3(
       providerModelPreferences:
         scenario === "routines" ? { fixture: { hiddenModels: ["fixture-hidden"], modelOrder: [] } } : {},
       ...(spend ? { usagePriceOverrides: spend.priceOverrides } : {}),
+      ...(reserveFx ? { usagePriceOverrides: reserveFx.priceOverrides } : {}),
       snoozePresets: [
         { kind: "after", minutes: 60 },
         { kind: "after", minutes: 180 },
@@ -1361,6 +1369,11 @@ export async function startFakeT3(
         if (body?.patch) interactions.respond("server.updateSettings", { patch: body.patch });
         return json(res, 200, { fixtureOnly: true, down: settingsDown });
       }
+      if (reserveFx && url.pathname === "/fixture/reserve" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const buffer of req) chunks.push(buffer);
+        return json(res, 200, reserveFx.control(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+      }
       if (interactions && url.pathname === "/fixture/interactions/fail-once" && req.method === "POST") {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -1574,7 +1587,7 @@ export async function startFakeT3(
           // T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId))
             return fail(ws, id, "Unknown fixture thread", "ProjectionStoreThreadNotFoundError");
-          return exit(ws, id, windowOf(projection(payload.threadId)));
+          return exit(ws, id, windowOf(projection(payload.threadId), !reserveFx));
         }
         if (tag === "orchestration.subscribeThread") {
           if (!items.has(payload.threadId)) return fail(ws, id, "Unknown fixture thread");
@@ -1592,9 +1605,13 @@ export async function startFakeT3(
           return chunk(ws, id, {
             kind: "snapshot",
             snapshotSequence: sequence,
-            projection: projection(payload.threadId),
+            projection: reserveFx ? wholeOf(projection(payload.threadId)) : projection(payload.threadId),
           });
         }
+        if (tag === "orchestration.getTurnItem" && reserveFx)
+          return exit(ws, id, {
+            item: items.get(payload.threadId)?.find((item) => item.id === payload.itemId) ?? null,
+          });
         if (tag === "peerLinks.subscribeThread" && links) {
           const link = links.find(
             (entry) => entry.environmentId === payload.environmentId && entry.status === "reachable",
@@ -1700,6 +1717,7 @@ export async function startFakeT3(
             scenario === "context" ||
             scenario === "memory-review" ||
             scenario === "routines" ||
+            scenario === "reserve" ||
             scenario === "routine-triggers") &&
           tag === "orchestration.dispatchCommand" &&
           [
@@ -1763,6 +1781,7 @@ export async function startFakeT3(
             projectId: payload.projectId,
             title: payload.title,
             ...(roomsLike && payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}),
+            ...(reserveFx && payload.modelSelection ? { modelSelection: payload.modelSelection } : {}),
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId },
           };
           threads.push(thread);
@@ -1839,8 +1858,15 @@ export async function startFakeT3(
           const thread = threads.find((thread) => thread.id === payload.threadId);
           if (!thread) return fail(ws, id, "Unknown fixture thread");
           if (receipts.has(payload.commandId)) return exit(ws, id, receipts.get(payload.commandId));
+          if (refused.has(payload.commandId))
+            return fail(ws, id, "Refused before", "OrchestratorCommandPreviouslyRejectedError");
+          if (String(payload.text ?? "").length > MAX_MESSAGE) {
+            refused.add(payload.commandId);
+            return fail(ws, id, "The message is too long", "OrchestratorDispatchError");
+          }
           const now = new Date().toISOString();
           const threadRuns = runs.get(thread.id)!;
+          if (payload.modelSelection) thread.modelSelection = payload.modelSelection; // T3 moves the chat as it takes the message
           if (payload.type === "message.dispatch") {
             if (ui?.failsAnswer(payload.threadId, payload.messageId))
               return fail(ws, id, "Offline: the fixture drops this answer");
@@ -1894,6 +1920,7 @@ export async function startFakeT3(
                 attachments: payload.attachments ?? [],
                 ...(payload.freshContext === true ? { freshContext: true } : {}),
                 updatedAt: now,
+                ...(reserveFx ? { startedAt: now, completedAt: now } : {}),
               }),
             );
             if (Array.isArray(payload.attachments) && payload.attachments.length) {
@@ -1920,6 +1947,7 @@ export async function startFakeT3(
               latestUserMessageAt: now,
             }); // latestUserMessageAt, as T3 sets it
             avatars?.afterMessage(thread, payload.text, publish);
+            reserveFx?.answer(thread, run, payload.text, publish);
             if (contextFx) {
               if (contextFx.isCompact(payload.text)) contextFx.compact(thread, run.id, { publish });
               else contextFx.answer(thread, run.id, { publish });
@@ -1927,7 +1955,7 @@ export async function startFakeT3(
             if (isScriptedTurn(payload.text) && run.userMessageId === payload.messageId)
               playTurn(thread, run, entries, item, publish); // a whole turn, moment by moment
             // A room thread answers with a scripted line a moment later, so a room conversation can be seen.
-            if (roomsLike && thread.title.startsWith("#")) {
+            if (roomsLike && !reserveFx && thread.title.startsWith("#")) {
               const answered = run;
               // "...delegate..." scripts the shape the room has to follow: the run ends with a child
               // still out and a wake-up run, a moment later, carries the real answer.

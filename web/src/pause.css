@@ -448,8 +448,10 @@
       flex-direction: column;
     }
     @container kin-pause-foot (max-width: 240px) {
-      .kin-pause-foot > .kf-btn > svg {
-        display: none;
+      .kin-pause-foot > .kf-btn {
+        gap: 4px;
+        padding-inline: 4px;
+        font-size: 14px;
       }
     }
     /* What a row does goes under its words when they are long. */

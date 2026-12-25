@@ -27,6 +27,9 @@ test("app-receipt: a chat's receipt, and a press that puts the thing back in the
   assert.deepEqual([refused.status, refused.body.code], [409, "cant"]);
   const { google } = fixture.receiptApps!;
   assert.equal(google.events.get("dentist")!.status, "cancelled");
+  const [gym] = (await fixture.request("/api/receipts?thread=rcp-week")).body.lines;
+  assert.equal((await press(gym)).body.line.undo.state, "done");
+  assert.equal(google.events.get("gym")!.start.dateTime, gym.what.before.start.at, "a changed time goes back");
   assert.ok([...google.mails.values()].every(({ labelIds }) => labelIds.includes("UNREAD")));
   // It is still said after a restart.
   await fixture.restart();

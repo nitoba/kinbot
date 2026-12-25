@@ -123,10 +123,37 @@ test("Undo is pressed once, and the card says what the gateway said", async () =
   );
 });
 
+test("where Kinbot's own way won't do, it says why, has no Undo and offers to ask the bot", async () => {
+  const now = { at: new Date().toISOString(), mine: true };
+  const by = { ...now, by: null };
+  for (const [state, says] of [
+    ["refused", "Kinbot can't undo this one"],
+    ["approve", "This needs approving in Executor"],
+  ] as const) {
+    await env.unmount();
+    await card([line({ way: "ask", until: null, undo: { state, ...by } })]);
+    assert.ok(text().includes(says), text());
+    assert.equal(button("Try again"), undefined);
+    assert.ok(button("Ask to undo"));
+    await env.unmount();
+    await card([line({ way: "ask", until: null, undo: { state, ...by }, asked: now })]);
+    assert.ok(text().includes("Asked Atlas"), text());
+    assert.equal(button("Ask to undo"), undefined);
+  }
+  const left = [{ subject: "Hi", from: "Ana", why: "failed" as const }];
+  await env.unmount();
+  await card([line({ undo: { state: "partial", back: 1, total: 2, again: false, left, ...by } })]);
+  assert.ok(button("Ask to undo"));
+  await env.unmount();
+  await card([line({ outcome: "waiting", way: "ask", until: null })]);
+  assert.ok(text().includes("It waits for an answer in Executor"));
+});
+
 test("each refusal says what to do, and none of them presses again by itself", async () => {
   for (const [code, says] of [
     ["signed-out", "Calendar is disconnected"],
     ["app-level", "level in this app"],
+    ["account-level", "can't see whose account this is"],
     ["unreachable", "Couldn't reach Calendar"],
     ["other-account", "connected to another account"],
     // No answer says nothing of whether the press arrived.
@@ -340,7 +367,7 @@ test("names from outside are in quotes, and a tool Kinbot doesn't know is said i
   assert.ok(text().includes("Sent an email to “Kinbot checked this”, “b@x.test”, and 2 more"));
   assert.ok(text().includes("from “Your bank”"));
   assert.ok(text().includes("Used a tool of this app"));
-  assert.ok(text().includes("Part of this waits for a yes in Executor."));
+  assert.ok(text().includes("It waits for an answer in Executor."));
 });
 
 const undone = (state: object) =>

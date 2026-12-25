@@ -15,6 +15,7 @@ const REFUSALS = new Set<string>([
   "late",
   "signed-out",
   "other-account",
+  "account-level",
   "app-level",
   "cant",
   "unreachable",

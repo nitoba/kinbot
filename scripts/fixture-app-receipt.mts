@@ -6,13 +6,14 @@
 //   "Mudou depois"          somebody changed the event since: pressing Undo says so
 //   "Problemas"             not known, gone, no answer, an error; and an event whose app fails when pressed
 //   "Outra conta"           made in another account, not found, guests since, a tool Kinbot doesn't know, part of it waiting
+//   "Só com o bot"          Kinbot's own way was refused, needs approving in Executor, and a tool that asked something midway
 //   "Fora do prazo"         a day over
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ReceiptWhat } from "../shared/receipt.mts";
 import type { ToolFacts } from "../shared/tool-access.mts";
 import type { StoredLine } from "../server/receipt-store.mts";
-import { APP_TOOLS, fakeGoogle } from "../server/fake-google.mts";
+import { APP_TOOLS, fails, fakeGoogle } from "../server/fake-google.mts";
 import type { FixtureItem, FixtureModel, FixtureRun, FixtureSample, FixtureThread } from "./fixture-scenarios.mts";
 
 export const RECEIPT_SAMPLES: FixtureSample[] = [
@@ -82,7 +83,7 @@ export function receiptGoogle() {
     const tool = String(one.path).replace(/^tools\["[^"]+"\]\.|^tools\.[^.]+\./, "");
     // This one's app takes no change.
     if (one.input?.input?.path?.eventId === "broken" && tool.endsWith("Delete"))
-      return { ok: false, error: { kind: "ToolFailure", message: "The app answered 403" } };
+      return fails.app("DELETE /calendars/{calendarId}/events/{eventId}", 403, "Forbidden");
     return google.call(tool, one.input);
   };
   const mcp = (message: any): unknown => {
@@ -229,8 +230,8 @@ const TURNS: Turn[] = [
         back: back("gym", {
           kind: "event-changed",
           tool: `${CALENDAR}Patch`,
-          was: { start: { date: null, dateTime: GYM.was, timeZone: null }, end: span(GYM.was).end },
-          left: { start: { date: null, dateTime: GYM.is, timeZone: null }, end: span(GYM.is).end },
+          was: span(GYM.was),
+          left: span(GYM.is),
         }),
       },
       { app: { id: "", name: "" }, tool: "execute", toolTitle: "execute", what: PROGRAM, way: "ask" },
@@ -248,8 +249,8 @@ const TURNS: Turn[] = [
         back: back("dinner", {
           kind: "event-changed",
           tool: `${CALENDAR}Patch`,
-          was: { start: { date: null, dateTime: DINNER.was, timeZone: null } },
-          left: { start: { date: null, dateTime: DINNER.is, timeZone: null } },
+          was: { start: { dateTime: DINNER.was } },
+          left: { start: { dateTime: DINNER.is } },
         }),
       },
     ],
@@ -280,6 +281,24 @@ const TURNS: Turn[] = [
       { ...event("changed", "Churrasco", next(6, 13)), undo: undone({ state: "wider", why: "guests" }, 70) },
       { ...sheet, app: { id: "notas", name: "Notas" }, tool: "notes.create", what: { kind: "tool" } },
       { ...sheet, outcome: "paused", part: { index: 0, of: 2 }, requestId: "apr_1" },
+    ],
+  },
+  {
+    thread: "rcp-wont",
+    title: "Só com o bot",
+    ago: 80 * MINUTE,
+    task: "Ajeita os horários de sexta",
+    answer: "Sexta ajeitada.",
+    lines: [
+      { ...event("changed", "Natação", next(5, 8), next(5, 7)), way: "ask", undo: undone({ state: "refused" }, 70) },
+      { ...event("created", "Reunião da escola", next(5, 15)), way: "ask", undo: undone({ state: "approve" }, 70) },
+      {
+        ...event("created", "Entrega do sofá", next(5, 17)),
+        way: "ask",
+        outcome: "paused",
+        midway: true,
+        requestId: "elc_1",
+      },
     ],
   },
   {

@@ -12,9 +12,9 @@ const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 export function whenText(at: string, now = Date.now()): string {
   const time = clock(at);
   const days = Math.round((dayOf(Date.parse(at)) - dayOf(now)) / DAY);
-  if (days === 0) return t("receipt.today", { time });
-  if (days === 1) return t("receipt.tomorrow", { time });
-  return t("receipt.onDay", { day: fmt.date(new Date(at), "dayMonthLong"), time });
+  if (days === 0) return t("appReceipt.today", { time });
+  if (days === 1) return t("appReceipt.tomorrow", { time });
+  return t("appReceipt.onDay", { day: fmt.date(new Date(at), "dayMonthLong"), time });
 }
 
 const dateOf = ({ at, allDay }: ReceiptWhen) => new Date(allDay ? `${at}T12:00:00` : at);
@@ -32,51 +32,53 @@ export function eventWhen(when: ReceiptWhen | null | undefined): string {
 
 /** Each name or address in quotes of its own: a stranger's words, that could read as Kinbot's. */
 const people = (names: readonly string[], more: number) => {
-  const quoted = names.map((text) => t("receipt.quoted", { text }));
-  return fmt.list(more > 0 ? [...quoted, t("receipt.mail.more", { count: more })] : quoted);
+  const quoted = names.map((text) => t("appReceipt.quoted", { text }));
+  return fmt.list(more > 0 ? [...quoted, t("appReceipt.mail.more", { count: more })] : quoted);
 };
 
 /** What was done, as the line's title. */
 export function whatText({ what }: Pick<ReceiptLine, "what">): string {
   switch (what.kind) {
     case "event": {
-      if (!what.title) return t(`receipt.event.${what.did}No`);
+      if (!what.title) return t(`appReceipt.event.${what.did}No`);
       const { title, start, before } = what;
       if (what.did === "changed" && valid(start) && valid(before?.start) && before!.title === title) {
         const [from, to] = [dateOf(before!.start!), dateOf(start)];
         // Another time of the same day is the whole of it; another day says itself below.
         if (!start.allDay && !before!.start!.allDay && dayOf(+from) === dayOf(+to) && +from !== +to)
-          return t("receipt.event.changedTime", { title, from: fmt.date(from, "time"), to: fmt.date(to, "time") });
+          return t("appReceipt.event.changedTime", { title, from: fmt.date(from, "time"), to: fmt.date(to, "time") });
       }
-      return t(`receipt.event.${what.did}`, { title });
+      return t(`appReceipt.event.${what.did}`, { title });
     }
     case "mail-sent":
-      return what.to.length ? t("receipt.mail.sent", { to: people(what.to, what.more) }) : t("receipt.mail.sentNo");
+      return what.to.length
+        ? t("appReceipt.mail.sent", { to: people(what.to, what.more) })
+        : t("appReceipt.mail.sentNo");
     case "mail-draft":
-      return t("receipt.mail.draft");
+      return t("appReceipt.mail.draft");
     case "mail-marked":
-      return t(`receipt.mail.${what.did}`, { count: what.count });
+      return t(`appReceipt.mail.${what.did}`, { count: what.count });
     case "sheet":
-      return what.rows === null ? t("receipt.sheetNo") : t("receipt.sheet", { count: what.rows });
+      return what.rows === null ? t("appReceipt.sheetNo") : t("appReceipt.sheet", { count: what.rows });
     case "program":
-      return t("receipt.program");
+      return t("appReceipt.program");
     case "hidden":
-      return t(`receipt.hidden.${what.of}`);
+      return t(`appReceipt.hidden.${what.of}`);
     case "tool":
-      return t("receipt.tool");
+      return t("appReceipt.tool");
   }
 }
 
 /** Under it: the app, and what tells this one from another. */
 export function detailText({ what, app }: Pick<ReceiptLine, "what" | "app">): string {
-  if (what.kind === "program") return t("receipt.programWarn");
+  if (what.kind === "program") return t("appReceipt.programWarn");
   const said =
     what.kind === "event"
       ? eventWhen(what.start)
       : (what.kind === "mail-sent" || what.kind === "mail-draft") && what.subject
-        ? t("receipt.quoted", { text: what.subject })
+        ? t("appReceipt.quoted", { text: what.subject })
         : what.kind === "mail-marked" && what.from.length
-          ? t("receipt.mail.from", { who: people(what.from, Math.max(0, what.count - what.from.length)) })
+          ? t("appReceipt.mail.from", { who: people(what.from, Math.max(0, what.count - what.from.length)) })
           : "";
   return [app.name, said].filter(Boolean).join(" · ");
 }
@@ -84,9 +86,9 @@ export function detailText({ what, app }: Pick<ReceiptLine, "what" | "app">): st
 /** What the title says while it goes back, and once it is back. */
 export function backText({ what }: Pick<ReceiptLine, "what">, step: "doing" | "done"): string {
   if (what.kind === "event" && what.title)
-    return t(`receipt.${step}.${what.did}` as MessageKey, { title: what.before?.title || what.title });
-  if (what.kind === "mail-marked") return t(`receipt.${step}.mail`, { count: what.count });
-  return t(`receipt.${step}.other`);
+    return t(`appReceipt.${step}.${what.did}` as MessageKey, { title: what.before?.title || what.title });
+  if (what.kind === "mail-marked") return t(`appReceipt.${step}.mail`, { count: what.count });
+  return t(`appReceipt.${step}.other`);
 }
 
 /** "4 ações, sem pedir antes" */
@@ -94,7 +96,7 @@ export function countText(lines: readonly ReceiptLine[]): string {
   const programs = lines.filter(
     ({ what }) => what.kind === "program" || (what.kind === "hidden" && what.of === "program"),
   );
-  return t("receipt.count", { actions: lines.length - programs.length, programs: programs.length });
+  return t("appReceipt.count", { actions: lines.length - programs.length, programs: programs.length });
 }
 
 /** Whether a line may wait behind "See all": only one that went well, and that can go back or be asked about. */

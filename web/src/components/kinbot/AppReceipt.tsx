@@ -176,7 +176,7 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
   const again = () =>
     line.late ? null : (
       <Button onClick={() => void undoLine(line.id)} disabled={offline} icon={<RefreshCwIcon size={15} />}>
-        {t("receipt.again")}
+        {t("appReceipt.again")}
       </Button>
     );
   if (refused === "signed-out")
@@ -184,8 +184,8 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
       <Panel
         icon={<UnplugIcon size={18} />}
         tone="warn"
-        title={t("receipt.signedOut", { app })}
-        text={t("receipt.signedOutWhy", { when: whenText(line.until!) })}
+        title={t("appReceipt.signedOut", { app })}
+        text={t("appReceipt.signedOutWhy", { when: whenText(line.until!) })}
       >
         <Button
           look="warn"
@@ -194,7 +194,7 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
             openSettings("connectors");
           }}
         >
-          {t("receipt.connect", { app })}
+          {t("appReceipt.connect", { app })}
         </Button>
         {again()}
       </Panel>
@@ -204,8 +204,19 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
       <Panel
         icon={<LockIcon size={18} />}
         tone="warn"
-        title={t("receipt.level", { bot: bot.name })}
-        text={t("receipt.levelWhy", { bot: bot.name })}
+        title={t("appReceipt.level", { bot: bot.name })}
+        text={t("appReceipt.levelWhy", { bot: bot.name })}
+      >
+        {again()}
+      </Panel>
+    );
+  if (refused === "account-level")
+    return (
+      <Panel
+        icon={<LockIcon size={18} />}
+        tone="warn"
+        title={t("appReceipt.accountLevel", { bot: bot.name })}
+        text={t("appReceipt.accountLevelWhy", { bot: bot.name, app })}
       >
         {again()}
       </Panel>
@@ -215,11 +226,11 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
       <Panel
         icon={<UnplugIcon size={18} />}
         tone="warn"
-        title={t("receipt.otherAccount", { app })}
-        text={t("receipt.otherAccountWhy")}
+        title={t("appReceipt.otherAccount", { app })}
+        text={t("appReceipt.otherAccountWhy")}
       >
         <Button look="warn" onClick={() => openSettings("connectors")}>
-          {t("receipt.connect", { app })}
+          {t("appReceipt.connect", { app })}
         </Button>
         {again()}
       </Panel>
@@ -229,8 +240,8 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
       <Panel
         icon={refused === "unsure" ? <TriangleAlertIcon size={18} /> : <CircleAlertIcon size={18} />}
         tone={refused === "unsure" ? "warn" : "bad"}
-        title={refused === "unreachable" ? t("receipt.unreachable", { app }) : t(`receipt.${refused}Title`)}
-        text={t(refused === "unreachable" ? "receipt.unreachableWhy" : `receipt.${refused}`)}
+        title={refused === "unreachable" ? t("appReceipt.unreachable", { app }) : t(`appReceipt.${refused}Title`)}
+        text={t(refused === "unreachable" ? "appReceipt.unreachableWhy" : `appReceipt.${refused}`)}
       >
         {again()}
       </Panel>
@@ -241,8 +252,17 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
       <Panel
         icon={undo.why === "guests" ? <UsersIcon size={18} /> : <RepeatIcon size={18} />}
         tone="warn"
-        title={t(`receipt.wider.${undo.why}`)}
-        text={t(`receipt.wider.${undo.why}Why`)}
+        title={t(`appReceipt.wider.${undo.why}`)}
+        text={t(`appReceipt.wider.${undo.why}Why`)}
+      />
+    );
+  if (undo.state === "refused" || undo.state === "approve")
+    return (
+      <Panel
+        icon={undo.state === "approve" ? <LockIcon size={18} /> : <CircleAlertIcon size={18} />}
+        tone="warn"
+        title={t(`appReceipt.${undo.state}`)}
+        text={t(`appReceipt.${undo.state}Why`)}
       />
     );
   if (undo.state === "failed" || undo.state === "unknown" || undo.state === "missing")
@@ -258,8 +278,8 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
           )
         }
         tone={undo.state === "failed" ? "bad" : "warn"}
-        title={t(`receipt.${undo.state}`)}
-        text={t(`receipt.${undo.state}Why`, { app })}
+        title={t(`appReceipt.${undo.state}`)}
+        text={t(`appReceipt.${undo.state}Why`, { app })}
       >
         {again()}
       </Panel>
@@ -269,21 +289,21 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
       <Panel
         icon={<PencilIcon size={18} />}
         tone="warn"
-        title={undo.movedAt ? t("receipt.movedAt", { time: clock(undo.movedAt) }) : t("receipt.moved")}
+        title={undo.movedAt ? t("appReceipt.movedAt", { time: clock(undo.movedAt) }) : t("appReceipt.moved")}
         text={
           <>
-            {undo.overlap ? t("receipt.movedOverlap") : t("receipt.movedApart", { bot: bot.name })}
+            {undo.overlap ? t("appReceipt.movedOverlap") : t("appReceipt.movedApart", { bot: bot.name })}
             {open && line.what.kind === "event" && (
               <dl className="kin-rcp-change">
-                <dt>{t("receipt.movedLeft", { bot: bot.name })}</dt>
+                <dt>{t("appReceipt.movedLeft", { bot: bot.name })}</dt>
                 <dd>
-                  {[t("receipt.quoted", { text: line.what.title }), eventWhen(line.what.start)]
+                  {[t("appReceipt.quoted", { text: line.what.title }), eventWhen(line.what.start)]
                     .filter(Boolean)
                     .join(" · ")}
                 </dd>
-                <dt>{t("receipt.movedNow")}</dt>
+                <dt>{t("appReceipt.movedNow")}</dt>
                 <dd>
-                  {[t("receipt.quoted", { text: undo.now?.title ?? "" }), eventWhen(undo.now?.start)]
+                  {[t("appReceipt.quoted", { text: undo.now?.title ?? "" }), eventWhen(undo.now?.start)]
                     .filter(Boolean)
                     .join(" · ")}
                 </dd>
@@ -293,10 +313,10 @@ function UndoPanel({ line, bot, offline }: { line: ReceiptLine; bot: Who; offlin
         }
       >
         <Button look="warn" onClick={() => setOpen((value) => !value)} expanded={open}>
-          {t(open ? "receipt.movedHide" : "receipt.movedShow")}
+          {t(open ? "appReceipt.movedHide" : "appReceipt.movedShow")}
         </Button>
         <Button look="line" onClick={() => void undoLine(line.id, undo.seen)} disabled={offline}>
-          {t("receipt.movedAnyway")}
+          {t("appReceipt.movedAnyway")}
         </Button>
       </Panel>
     );
@@ -311,7 +331,7 @@ function AskButton({ line, ask, label, sent }: { line: ReceiptLine; ask: Ask; la
     try {
       // Only what Kinbot knows of the call goes in it: an app's own words would speak in the person's name.
       await ask.send(
-        t(line.what.kind === "mail-sent" ? "receipt.sentText" : "receipt.askText", {
+        t(line.what.kind === "mail-sent" ? "appReceipt.sentText" : "appReceipt.askText", {
           time: clock(line.at),
           app: line.app.name,
         }),
@@ -326,7 +346,7 @@ function AskButton({ line, ask, label, sent }: { line: ReceiptLine; ask: Ask; la
   };
   return (
     <Button onClick={() => void go()} disabled={busy} icon={<MessageSquareTextIcon size={15} />}>
-      {busy ? t("receipt.askSending") : label}
+      {busy ? t("appReceipt.askSending") : label}
     </Button>
   );
 }
@@ -339,12 +359,18 @@ function Program({ line }: { line: ReceiptLine }) {
   return (
     <>
       <Button look="line" onClick={() => setOpen((value) => !value)} expanded={open} icon={<TerminalIcon size={15} />}>
-        {t(open ? "receipt.programHide" : "receipt.programShow")}
+        {t(open ? "appReceipt.programHide" : "appReceipt.programShow")}
       </Button>
       {open && (
-        <div id={id} className="kin-rcp-code scroll-thin" tabIndex={0} role="region" aria-label={t("receipt.program")}>
-          {code ? <pre>{code}</pre> : <p>{t("receipt.programGone")}</p>}
-          {code && cut && <p>{t("receipt.programCut")}</p>}
+        <div
+          id={id}
+          className="kin-rcp-code scroll-thin"
+          tabIndex={0}
+          role="region"
+          aria-label={t("appReceipt.program")}
+        >
+          {code ? <pre>{code}</pre> : <p>{t("appReceipt.programGone")}</p>}
+          {code && cut && <p>{t("appReceipt.programCut")}</p>}
         </div>
       )}
     </>
@@ -359,15 +385,15 @@ function Left({ line }: { line: ReceiptLine }) {
   return (
     <>
       <Button look="line" onClick={() => setOpen((value) => !value)} expanded={open}>
-        {open ? t("receipt.leftHide") : t("receipt.leftShow", { count: left.length })}
+        {open ? t("appReceipt.leftHide") : t("appReceipt.leftShow", { count: left.length })}
       </Button>
       {open && (
         <ul className="kin-rcp-left">
           {left.map((one, index) => (
             <li key={index}>
-              <span>{one.subject ? t("receipt.quoted", { text: one.subject }) : t("receipt.noSubject")}</span>
+              <span>{one.subject ? t("appReceipt.quoted", { text: one.subject }) : t("appReceipt.noSubject")}</span>
               <span className="kin-rcp-left-why">
-                {[one.from, t(`receipt.leftWhy.${one.why}`)].filter(Boolean).join(" · ")}
+                {[one.from, t(`appReceipt.leftWhy.${one.why}`)].filter(Boolean).join(" · ")}
               </span>
             </li>
           ))}
@@ -376,6 +402,9 @@ function Left({ line }: { line: ReceiptLine }) {
     </>
   );
 }
+
+/** Undo tried, and no use trying again: what is left is asking the bot. */
+const WONT = new Set(["wider", "refused", "approve"]);
 
 function Line({
   line,
@@ -404,7 +433,11 @@ function Line({
   const late = line.way === "undo" && (line.late || refused === "late");
   const fresh = settled && !undo && !doing && (!refused || late) && line.mayUndo;
   // Undo tried and not done stays askable: once its day is over, or when Kinbot itself won't.
-  const stuck = undo?.state === "wider" || (late && !!undo && !["done", "gone", "doing"].includes(undo.state));
+  const stuck =
+    WONT.has(undo?.state ?? "") ||
+    refused === "account-level" ||
+    (partial !== null && !partial.again && partial.left.some((one) => one.why === "failed")) ||
+    (late && !!undo && !["done", "gone", "doing"].includes(undo.state));
   const mayAsk =
     !!ask && !line.asked && settled && !doing && line.mayUndo && (stuck || (fresh && (line.way === "ask" || late)));
   const askButton = mayAsk && (
@@ -413,16 +446,16 @@ function Line({
       icon={<MessageSquareTextIcon size={16} />}
       onClick={() => setAsking(true)}
       disabled={offline || asking}
-      label={t("receipt.askOf", { what })}
+      label={t("appReceipt.askOf", { what })}
     >
-      {t("receipt.ask")}
+      {t("appReceipt.ask")}
     </Button>
   );
   const sentMail = line.what.kind === "mail-sent";
   const leftWords = partial
     ? (["deleted", "changed", "missing", "failed"] as const).flatMap((why) => {
         const count = partial.left.filter((one) => one.why === why).length;
-        return count ? [t(`receipt.left.${why}`, { count })] : [];
+        return count ? [t(`appReceipt.left.${why}`, { count })] : [];
       })
     : [];
   return (
@@ -435,38 +468,38 @@ function Line({
           </p>
           {doing ? (
             <Status icon={<RefreshCwIcon size={14} />} tone="ok">
-              {t("receipt.doingNote")}
+              {t("appReceipt.doingNote")}
             </Status>
           ) : back ? (
             <Status icon={<CircleCheckIcon size={14} />} tone="ok">
               {undo.mine
-                ? t("receipt.done.mine", { time: clock(undo.at) })
-                : t("receipt.done.by", { name: undo.by ?? t("receipt.some"), time: clock(undo.at) })}
+                ? t("appReceipt.done.mine", { time: clock(undo.at) })
+                : t("appReceipt.done.by", { name: undo.by ?? t("appReceipt.some"), time: clock(undo.at) })}
             </Status>
           ) : partial ? (
             <Status icon={<CircleAlertIcon size={14} />} tone="warn">
-              {[t("receipt.partial", { back: partial.back, total: partial.total }), ...leftWords].join(" ")}
+              {[t("appReceipt.partial", { back: partial.back, total: partial.total }), ...leftWords].join(" ")}
             </Status>
           ) : undo?.state === "gone" || refused === "gone" ? (
             <Status icon={<CircleCheckIcon size={14} />}>
-              {t(undo?.state === "gone" ? "receipt.gone" : "receipt.notHere")}
+              {t(undo?.state === "gone" ? "appReceipt.gone" : "appReceipt.notHere")}
             </Status>
           ) : (
             <p className="kin-rcp-detail">{detailText(line)}</p>
           )}
           {place && <p className="kin-rcp-detail">{place}</p>}
-          {line.outcome === "sent" && <Status icon={<ClockIcon size={14} />}>{t("receipt.going")}</Status>}
+          {line.outcome === "sent" && <Status icon={<ClockIcon size={14} />}>{t("appReceipt.going")}</Status>}
           {(line.outcome === "unanswered" || line.outcome === "error" || line.outcome === "waiting") && (
             <Status icon={<TriangleAlertIcon size={14} />} tone="warn">
-              {t(`receipt.${line.outcome}`)}
+              {t(`appReceipt.${line.outcome}`)}
             </Status>
           )}
           {!line.mayUndo && line.way !== "none" && line.outcome === "done" && (
-            <Status icon={<LockIcon size={14} />}>{t("receipt.hiddenWhy")}</Status>
+            <Status icon={<LockIcon size={14} />}>{t("appReceipt.hiddenWhy")}</Status>
           )}
-          {line.asked && !undo && (
+          {line.asked && (!undo || stuck) && (
             <Status icon={<MessageSquareTextIcon size={14} />}>
-              {t("receipt.asked", { bot: bot.name, time: clock(line.asked.at) })}
+              {t("appReceipt.asked", { bot: bot.name, time: clock(line.asked.at) })}
             </Status>
           )}
         </div>
@@ -478,7 +511,7 @@ function Line({
               <Left line={line} />
               {partial.again && !line.late && line.mayUndo && !doing && (
                 <Button onClick={() => void undoLine(line.id)} disabled={offline}>
-                  {t("receipt.again")}
+                  {t("appReceipt.again")}
                 </Button>
               )}
               {askButton}
@@ -488,9 +521,9 @@ function Line({
               icon={<Undo2Icon size={16} />}
               onClick={() => void undoLine(line.id)}
               disabled={offline}
-              label={t("receipt.undoOf", { what })}
+              label={t("appReceipt.undoOf", { what })}
             >
-              {t("receipt.undo")}
+              {t("appReceipt.undo")}
             </Button>
           ) : askButton ? (
             askButton
@@ -499,43 +532,43 @@ function Line({
               type="button"
               className="kin-rcp-cant"
               aria-expanded={asking}
-              aria-label={t("receipt.cantOf", { what })}
+              aria-label={t("appReceipt.cantOf", { what })}
               onClick={() => setAsking((value) => !value)}
             >
               <LockIcon size={15} aria-hidden="true" />
-              {t("receipt.cant")}
+              {t("appReceipt.cant")}
             </button>
           ) : null}
         </div>
       </div>
-      {line.mayUndo && !doing && (line.way === "undo" || refused) && settled && (
+      {line.mayUndo && !doing && (line.way === "undo" || refused || WONT.has(undo?.state ?? "")) && settled && (
         <UndoPanel line={line} bot={bot} offline={offline} />
       )}
       {asking && mayAsk && ask && (
         <Panel
           icon={late ? <ClockIcon size={18} /> : <MessageSquareTextIcon size={18} />}
-          title={late ? t("receipt.late") : t("receipt.askTitle", { bot: bot.name })}
-          text={t(late ? "receipt.lateWhy" : "receipt.askWhy", { bot: bot.name })}
+          title={late ? t("appReceipt.late") : t("appReceipt.askTitle", { bot: bot.name })}
+          text={t(late ? "appReceipt.lateWhy" : "appReceipt.askWhy", { bot: bot.name })}
         >
           <AskButton
             line={line}
             ask={ask}
-            label={late ? t("receipt.lateAsk", { bot: bot.name }) : t("receipt.askGo")}
+            label={late ? t("appReceipt.lateAsk", { bot: bot.name }) : t("appReceipt.askGo")}
             sent={() => setAsking(false)}
           />
           <Button look="line" onClick={() => setAsking(false)}>
-            {t("receipt.askNo")}
+            {t("appReceipt.askNo")}
           </Button>
         </Panel>
       )}
       {asking && line.way === "none" && (
         <Panel
           icon={<LockIcon size={18} />}
-          title={t("receipt.cant")}
-          text={sentMail ? t("receipt.sentWhy", { bot: bot.name }) : t("receipt.cantWhy")}
+          title={t("appReceipt.cant")}
+          text={sentMail ? t("appReceipt.sentWhy", { bot: bot.name }) : t("appReceipt.cantWhy")}
         >
           {sentMail && ask && line.mayUndo && !line.asked && (
-            <AskButton line={line} ask={ask} label={t("receipt.sentAgain")} sent={() => setAsking(false)} />
+            <AskButton line={line} ask={ask} label={t("appReceipt.sentAgain")} sent={() => setAsking(false)} />
           )}
         </Panel>
       )}
@@ -569,22 +602,24 @@ export function ReceiptCard({
   const more = first.length < lines.length;
   const until = untilOf(lines);
   const foot = offline
-    ? t("receipt.offline")
+    ? t("appReceipt.offline")
     : until === "over"
-      ? t("receipt.untilOver")
+      ? t("appReceipt.untilOver")
       : until
-        ? t(more && phone ? "receipt.untilShort" : "receipt.until", { when: whenText(until.at) })
+        ? t(more && phone ? "appReceipt.untilShort" : "appReceipt.until", { when: whenText(until.at) })
         : null;
   return (
     <div className="kin-rcp fade-up" data-room={room ? "" : undefined} style={botTokens(bot.color)}>
       <section
         className={clsx("kin-rcp-card", !phone && !room && "kin-did-indent")}
-        aria-label={room ? t("receipt.titleRoom", { bot: bot.name }) : t("receipt.title")}
+        aria-label={room ? t("appReceipt.titleRoom", { bot: bot.name }) : t("appReceipt.title")}
       >
         <header className="kin-rcp-head">
           <ListChecksIcon size={20} aria-hidden="true" className="kin-rcp-head-icon" />
           <div className="min-w-0">
-            <h3 className="kin-rcp-title">{room ? t("receipt.titleRoom", { bot: bot.name }) : t("receipt.title")}</h3>
+            <h3 className="kin-rcp-title">
+              {room ? t("appReceipt.titleRoom", { bot: bot.name }) : t("appReceipt.title")}
+            </h3>
             <p className="kin-rcp-count">{countText(lines)}</p>
           </div>
         </header>
@@ -602,7 +637,7 @@ export function ReceiptCard({
                 aria-expanded={all}
                 onClick={() => setAll((value) => !value)}
               >
-                {all ? t("receipt.fewer") : t("receipt.all", { count: lines.length })}
+                {all ? t("appReceipt.fewer") : t("appReceipt.all", { count: lines.length })}
                 <ChevronDownIcon size={14} aria-hidden="true" className={clsx(all && "rotate-180")} />
               </button>
             )}
@@ -623,7 +658,7 @@ export function ReceiptCard({
 /** That there are older lines the answer has no room for: never one that can't be undone. */
 function More({ book }: { book: ReceiptBook }) {
   if (!book.more) return null;
-  return <p className="kin-rcp-sheet-note">{t("receipt.more", { count: book.more.count })}</p>;
+  return <p className="kin-rcp-sheet-note">{t("appReceipt.more", { count: book.more.count })}</p>;
 }
 
 /** Midnight here, as the day starts for the person. */
@@ -654,21 +689,21 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
   const place = (line: ReceiptLine) =>
     `${clock(line.at)} · ${t(
       line.threadId === null
-        ? "receipt.place.unknown"
+        ? "appReceipt.place.unknown"
         : line.threadId === threadId
-          ? "receipt.place.here"
+          ? "appReceipt.place.here"
           : line.roomId
-            ? "receipt.place.room"
-            : "receipt.place.other",
+            ? "appReceipt.place.room"
+            : "appReceipt.place.other",
     )}`;
-  const title = t("receipt.day", { bot: bot.name });
+  const title = t("appReceipt.day", { bot: bot.name });
   return (
     <>
       <button
         type="button"
         className={clsx("kin-rcp-day", !phone && "kin-did-indent")}
         onClick={() => setOpen(true)}
-        aria-label={t("receipt.dayOpen", { bot: bot.name, count: total })}
+        aria-label={t("appReceipt.dayOpen", { bot: bot.name, count: total })}
       >
         <ListChecksIcon size={18} aria-hidden="true" />
         <span className="min-w-0 flex-1">{title}</span>
@@ -678,13 +713,13 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
       {open && (
         <Modal onClose={() => setOpen(false)} title={title} className="kin-rcp-sheet w-[620px]">
           <div className="kin-rcp-sheet-body" style={botTokens(bot.color)}>
-            <p className="kin-rcp-sheet-sub">{t("receipt.daySub")}</p>
+            <p className="kin-rcp-sheet-sub">{t("appReceipt.daySub")}</p>
             {book === "failed" ? (
               <p role="alert" className="kin-rcp-sheet-note">
-                {t("receipt.dayFailed")}
+                {t("appReceipt.dayFailed")}
               </p>
             ) : total === 0 ? (
-              <p className="kin-rcp-sheet-note">{t("receipt.dayEmpty")}</p>
+              <p className="kin-rcp-sheet-note">{t("appReceipt.dayEmpty")}</p>
             ) : (
               <ul className="kin-rcp-lines kin-rcp-day-lines">
                 {lines.toReversed().map((line) => (
@@ -702,27 +737,27 @@ function DayRow({ bot, here, threadId }: { bot: Who; here: number; threadId: str
             )}
             {book && book !== "failed" && <More book={book} />}
             {elsewhere.length > 0 && (
-              <section className="kin-rcp-elsewhere" aria-label={t("receipt.elsewhere")}>
+              <section className="kin-rcp-elsewhere" aria-label={t("appReceipt.elsewhere")}>
                 <h3>
-                  <LockIcon size={14} aria-hidden="true" /> {t("receipt.elsewhere")}
+                  <LockIcon size={14} aria-hidden="true" /> {t("appReceipt.elsewhere")}
                 </h3>
                 <ul>
                   {elsewhere.map((one) => (
                     <li key={one.app}>
-                      <span>{one.app || t("receipt.program")}</span>
-                      <span>{t("receipt.elsewhereCount", { count: one.count })}</span>
+                      <span>{one.app || t("appReceipt.program")}</span>
+                      <span>{t("appReceipt.elsewhereCount", { count: one.count })}</span>
                     </li>
                   ))}
                 </ul>
-                <p>{t("receipt.elsewhereWhy")}</p>
+                <p>{t("appReceipt.elsewhereWhy")}</p>
               </section>
             )}
             {missing.map(([why, at]) => (
               <p key={why + at} className="kin-rcp-sheet-note" data-tone="warn">
-                {t(`receipt.${why}`, { when: whenText(at) })}
+                {t(`appReceipt.${why}`, { when: whenText(at) })}
               </p>
             ))}
-            <p className="kin-rcp-sheet-note">{t("receipt.dayLimits")}</p>
+            <p className="kin-rcp-sheet-note">{t("appReceipt.dayLimits")}</p>
           </div>
         </Modal>
       )}

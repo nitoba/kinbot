@@ -21,7 +21,8 @@ export const EN_REST_HEALTH2 = {
   "hd.t3Log": "Its working log has grown to {size}, and it should stay small.",
   "hd.t3Takes": "The engine's database takes {size}.",
   "hd.logFile": "{file}\nLog file: {size}",
-  "hd.g1": "{product} only looks at the size of its engine's files. It never opens, cleans or deletes them.",
+  "hd.g1":
+    "{product} only looks at the size of the files of its engine, which is T3 Code. It never opens, cleans or deletes them.",
   "hd.g2": "Delete the chats you don't need in T3 Code (archived chats still count).",
   "hd.g3":
     "T3 Code keeps the events of a deleted chat (T3 Code issue 17845), so the file may not shrink. If it doesn't, copy the file somewhere safe first, then ask T3 Code's support to compact it.",

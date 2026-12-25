@@ -8,7 +8,8 @@ export const PT_SERVER_ERRORS: Record<keyof typeof EN_SERVER_ERRORS, string> = {
   "srv.err.anAccessKeyOnlyWorksOn": "Uma chave de acesso só funciona neste computador.",
   "srv.err.anAccessKeyIsnTFor": "Uma chave de acesso não serve para uma página.",
   "srv.err.anAccessKeyCanTAnswer": "Uma chave de acesso não responde a um cartão.",
-  "srv.err.anAccessKeySendsOnlyFiles": "Uma chave de acesso só manda arquivos que acabou de enviar.",
+  "srv.err.anAccessKeySendsOnlyFiles":
+    "Com uma chave de acesso, envie primeiro o arquivo e só depois a mensagem com ele.",
   "srv.err.theSameFileIsInThe": "O mesmo arquivo está duas vezes na mensagem.",
   "srv.err.thisAccessKeySentTooMany": "Esta chave de acesso mandou mensagens demais. Espere um pouco.",
   "srv.err.theRoomHasnTAnsweredThis":

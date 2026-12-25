@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
+import { CATALOG } from "../../shared/i18n/catalog.mts";
 
 type Store = { getState: () => Record<string, unknown>; setState: (patch: object) => void };
 const env = await moduleEnv<{
@@ -490,12 +491,16 @@ test("the footer says whether T3 is connected, and the gear opens Settings", asy
   await seed({}, { connection: "open", settings: { userName: "Nitoba" } });
   await env.mount(h(mod.SidebarFooter));
   assert.ok(document.body.textContent!.includes("Nitoba"));
-  assert.ok(document.body.textContent!.includes("Kinbot's engine connected"));
+  assert.ok(document.body.textContent!.includes("Connected"));
+  assert.ok(document.querySelector('[title="Kinbot\'s engine connected"]'), "the whole words, under the pointer");
   assert.ok(document.querySelector(".kin-conn-dot")!.classList.contains("bg-success"));
   await seed({}, { connection: "connecting" });
-  assert.ok(document.body.textContent!.includes("Kinbot's engine connecting"));
+  assert.ok(document.body.textContent!.includes("Connecting…"));
   await seed({}, { connection: "closed" });
-  assert.ok(document.body.textContent!.includes("Kinbot's engine disconnected"));
+  assert.ok(document.body.textContent!.includes("Disconnected"));
+  for (const words of [CATALOG.en, CATALOG["pt-BR"]] as Record<string, string>[])
+    for (const state of ["open", "connecting", "closed"])
+      assert.ok(words[`sidebar.engine.${state}`]!.length <= 12, "room for 12 letters: a longer one loses the state");
   await env.click(document.querySelector('button[aria-label="Settings"]'));
   assert.equal(mod.useApp.getState().page, "settings", "Settings is a page");
 });

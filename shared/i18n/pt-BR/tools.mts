@@ -21,7 +21,7 @@ export const PT_TOOLS: Record<keyof typeof EN_TOOLS, string> = {
   "tools.import.noneText":
     "O Kinbot olhou no Claude Code, no Claude Desktop, no Cursor e no Codex. Tente Populares ou Colar JSON.",
   "tools.import.keysCopied":
-    "As chaves que você escolheu vão para o cofre das ferramentas. O Kinbot nunca mais as mostra.",
+    "As chaves que você escolheu ficam guardadas com as ferramentas. O Kinbot nunca mais as mostra.",
   "tools.import.keysStay":
     "As chaves ficam no outro aplicativo, a não ser que você as copie. Uma ferramenta sem a chave entra e diz o que falta.",
   "tools.import.run": "{count, plural, one {Importar # ferramenta} other {Importar # ferramentas}}",
@@ -68,7 +68,7 @@ export const PT_TOOLS: Record<keyof typeof EN_TOOLS, string> = {
   "tools.popular.folder": "Pasta que ela pode usar",
   "tools.popular.key": "Chave de {name}",
   "tools.popular.folderNote": "Ela pode ler e mudar os arquivos desta pasta, e de nenhum outro lugar.",
-  "tools.preset.brave-search.help": "Crie uma em brave.com/search/api. Ela fica no cofre das ferramentas.",
+  "tools.preset.brave-search.help": "Crie uma em brave.com/search/api. Ela fica guardada com as ferramentas.",
   "tools.popular.signIn": "Abre o login de {name} na primeira vez que um bot usar.",
   "tools.popular.requires": "Nada para configurar. Ela roda com {name}, que precisa estar instalado neste computador.",
   "tools.popular.nothing": "Nada para configurar.",
@@ -84,7 +84,7 @@ export const PT_TOOLS: Record<keyof typeof EN_TOOLS, string> = {
   "tools.paste.badName": "Letras minúsculas, números, - e _, começando com uma letra. Vai ficar {name}.",
   "tools.paste.valueFor": "Valor de {variable} em {name}",
   "tools.paste.needsValue": "falta o valor",
-  "tools.paste.toStore": "vai para o cofre das ferramentas",
+  "tools.paste.toStore": "fica guardada com as ferramentas",
   "tools.paste.reference": "uma variável deste computador: defina onde o Kinbot roda",
   "tools.paste.skipped": "{count, plural, one {# item ficou de fora} other {# itens ficaram de fora}}",
   "tools.paste.blank": "O que ficar em branco não entra: a ferramenta é adicionada sem isso e diz o que falta.",
@@ -200,8 +200,8 @@ export const PT_TOOLS: Record<keyof typeof EN_TOOLS, string> = {
   "tools.edit.removeFrom": "Remover de {name}",
   "tools.edit.test": "Testar",
   "tools.edit.verify": "Conferir e salvar",
-  "tools.edit.secrets": "As chaves vão para o cofre das ferramentas. O Kinbot nunca mais as mostra.",
-  "tools.edit.secretsOn": "As chaves vão para o cofre das ferramentas em {machine}. O Kinbot nunca mais as mostra.",
+  "tools.edit.secrets": "As chaves ficam guardadas com as ferramentas. O Kinbot nunca mais as mostra.",
+  "tools.edit.secretsOn": "As chaves ficam guardadas com as ferramentas em {machine}. O Kinbot nunca mais as mostra.",
   "tools.edit.whichBots": "Bots que podem usar",
   "tools.edit.saveFirst": "salve primeiro para mudar",
   "tools.edit.ownOne": "Usa sua própria versão de {name}",

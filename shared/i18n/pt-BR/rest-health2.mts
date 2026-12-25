@@ -25,7 +25,8 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "hd.t3Log": "O registro de trabalho dele cresceu para {size} e deveria ficar pequeno.",
   "hd.t3Takes": "O banco de dados do motor do Kinbot ocupa {size}.",
   "hd.logFile": "{file}\nArquivo de registro: {size}",
-  "hd.g1": "O {product} só olha o tamanho dos arquivos do motor dele. Ele nunca os abre, limpa ou apaga.",
+  "hd.g1":
+    "O {product} só olha o tamanho dos arquivos do motor dele, que é o T3 Code. Ele nunca os abre, limpa ou apaga.",
   "hd.g2": "Apague no T3 Code as conversas de que você não precisa (as arquivadas também contam).",
   "hd.g3":
     "O T3 Code guarda os eventos de uma conversa apagada (problema 17845 do T3 Code), então o arquivo pode não diminuir. Se não diminuir, copie o arquivo para um lugar seguro e peça ao suporte do T3 Code para compactá-lo.",

@@ -8,6 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { factsOf, fingerprint, isSafeCommand } from "../shared/approval-rules.mts";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
 import { notifyVerdict, quietUntil, type NotifyRules } from "../shared/notify-rules.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
 import type { ChannelId, ChannelStore, InboxRow } from "./channel-store.mts";
@@ -166,6 +167,8 @@ export type ChannelPorts = {
   /** (section 54) Whether a message waits for a paused bot ("gone": the owner took it away), and "Atlas is paused until …". */
   waiting?(slug: string, messageId: string): Promise<{ standing: "kept" | "gone" | null; line: string }>;
   projection(bot: ChannelBot, threadId: string): Promise<ThreadProjection>;
+  /** (#423) Whether an answer its AI plan stopped goes on by itself, now or when the plan is back. */
+  goesOn?(threadId: string, runId: string): Promise<{ waiting: boolean; when: string | null } | null>;
   respond(bot: ChannelBot, threadId: string, requestId: string, decision: "accept" | "decline"): Promise<void>;
   /** A received file put where the bot's conversation can take it; returns the message's attachment. */
   upload(bot: ChannelBot, file: { name: string; mime: string; bytes: Buffer }): Promise<unknown>;
@@ -901,7 +904,24 @@ export function createChannelHub({
     if (!projection) return;
     const runs = projection.runs ?? [];
     const items = projection.turnItems ?? [];
-    const run = runs.find((candidate) => candidate.userMessageId === row.messageId) ?? null;
+    const first = runs.find((candidate) => candidate.userMessageId === row.messageId) ?? null;
+    const last = first && continuedRun(runs, first.id); // (#423) an answer its AI plan stopped goes on in another run
+    const run = first && (runs.find((candidate) => candidate.id === last) ?? first);
+    const goesOn = run?.status === "failed" ? await ports.goesOn?.(row.threadId, run.id) : null;
+    if (goesOn) {
+      if (goesOn.waiting && !row.notes.includes("plan-wait")) {
+        store.markInbox(row.id, { notes: [...row.notes, "plan-wait"] });
+        say(
+          row.channel,
+          row.chatId,
+          goesOn.when
+            ? t("channels.planWaitUntil", { bot: bot.name, time: goesOn.when })
+            : t("channels.planWait", { bot: bot.name }),
+          { botSlug: bot.slug },
+        );
+      }
+      return;
+    }
     const age = now().getTime() - Date.parse(row.dispatchedAt ?? row.receivedAt);
     // Taken away by the owner while it waited. (One that went out is "gone" too, and T3 has its run by then.)
     if (!run && waits?.standing === "gone" && age > 60_000) return store.markInbox(row.id, { state: "done" });

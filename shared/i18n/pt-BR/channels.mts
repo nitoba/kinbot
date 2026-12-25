@@ -31,6 +31,10 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
     "O Kinbot não alcança o T3 Code agora. Sua mensagem está guardada e vai para **{bot}** assim que ele voltar.",
   "channels.gaveUp":
     "Sua mensagem não chegou a **{bot}** por um dia, então o Kinbot parou de tentar. Mande de novo quando o Kinbot voltar.",
+  "channels.planWaitUntil":
+    "O plano de IA de **{bot}** chegou no limite. Sua mensagem está guardada e segue sozinha {time}.",
+  "channels.planWait":
+    "O plano de IA de **{bot}** chegou no limite. Sua mensagem está guardada e segue sozinha quando o plano voltar.",
   "channels.slow": "**{bot}** ainda está trabalhando nisso. A resposta chega aqui quando estiver pronta.",
   "channels.tooLong": "**{bot}** não terminou em um dia.",
   "channels.runFailed": "A execução de **{bot}** falhou.",

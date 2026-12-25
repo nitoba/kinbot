@@ -14,7 +14,7 @@ import type { QuietPass } from "./chatStatus.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 import { t, getLocale } from "../i18n.ts";
 
-export type ChatState = "running" | "approval" | "question" | "failed";
+export type ChatState = "running" | "approval" | "question" | "failed" | "plan";
 export type ChatShell = ChatThread &
   Partial<
     Pick<
@@ -48,6 +48,8 @@ function stateOf(thread: ChatShell | undefined): ChatState | null {
   }
   const status = thread.activityRunStatus ?? thread.status ?? "idle";
   if (WORKING.includes(status) || status === "waiting") return "running";
+  if (status === "plan-wait") return "plan"; // (#423) its message waits for the AI plan
+  if (status === "plan-ask") return "question";
   return status === "failed" ? "failed" : null;
 }
 

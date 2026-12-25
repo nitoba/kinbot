@@ -27,6 +27,7 @@ export function createChannelPorts({
   mask,
   notifyPolicy,
   pause,
+  goesOn,
   locale,
   t,
   ffmpeg = "ffmpeg",
@@ -57,6 +58,8 @@ export function createChannelPorts({
   mask: (text: string) => string;
   /** (#316) The owner's notification rules, as `ChannelPorts.notifyPolicy` says. */
   notifyPolicy?: ChannelPorts["notifyPolicy"];
+  /** (#423) As `ChannelPorts.goesOn` says. */
+  goesOn?: ChannelPorts["goesOn"];
   locale: () => string;
   t: (key: MessageKey, params?: Params) => string;
   ffmpeg?: string;
@@ -148,5 +151,6 @@ export function createChannelPorts({
     mask,
     ...(notifyPolicy ? { notifyPolicy } : {}),
     ...(pause ? { waiting: pause.waiting } : {}),
+    ...(goesOn ? { goesOn } : {}),
   };
 }

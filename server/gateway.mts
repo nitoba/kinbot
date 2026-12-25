@@ -5467,7 +5467,7 @@ const ownMemory: OwnMemory = createOwnMemory({
       [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
     );
     if (!room) return null;
-    const found = await t3RecordOf(threadId);
+    const found = await wholeConversation(threadId); // what was saved long ago too, as a routine's note that waited for T3
     if (!found) return null;
     const whose = await whoseConversation(slug, threadId);
     if (whose !== "people" && whose !== "owner") throw new Error("Kinbot can't tell now whose a conversation is.");

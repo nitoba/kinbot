@@ -459,6 +459,32 @@ test("a T3 that takes long holds a message up once; the read goes on, and what i
   assert.equal(began.length, 1);
 });
 
+test("a conversation that always takes long is had whole once it came, with what was said since", async () => {
+  const at = long();
+  const { began, whole } = slow(at);
+  let time = 0;
+  const reads = createWholeThreads({ window: at.window, whole, waitMs: 5, restMs: 1000, now: () => time });
+  await assert.rejects(reads.all("t"), /takes long/);
+  began[0]!.give();
+  await settled();
+  assert.deepEqual(await reads.all("t"), at.world.all);
+  // It goes on, and the first message is still there.
+  at.world.all = conversation([
+    { said: { id: "typed" }, steps: 90 },
+    { said: { id: "since" }, steps: 30 },
+  ]);
+  time += 60_000;
+  assert.deepEqual(await reads.all("t"), at.world.all);
+  assert.equal(began.length, 1, "never asked for again");
+  // So much came that the window doesn't reach back to it: nothing is guessed.
+  at.world.all = conversation([
+    { said: { id: "typed" }, steps: 90 },
+    { said: { id: "since" }, steps: 300 },
+  ]);
+  await assert.rejects(reads.all("t"), /takes long/);
+  assert.equal(began.length, 2);
+});
+
 test("whoever starts a session has an answer before it stops waiting, also for a copy of a slow conversation", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const at = long();

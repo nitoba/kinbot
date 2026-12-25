@@ -109,8 +109,23 @@ export const readWhole =
 export type Written = { runs: Run[]; messages: Message[] };
 /** What T3 adds to a window from before the rest of it: a request that waits, a stop. */
 const FROM_FURTHER: ReadonlySet<unknown> = new Set(["approval_request", "user_input_request", "run_interrupt_request"]);
+const newestOf = (seen: Seen) =>
+  (seen?.turnItems ?? [])
+    .filter((item) => !FROM_FURTHER.has(item.type))
+    .reduce<Item | null>((last, item) => (last && Number(last.ordinal) >= Number(item.ordinal) ? last : item), null);
 /** How many conversations are kept: what a long one said costs a second to read again. */
 const KEPT = 500;
+/** How many are kept whole, and for how long after they were last asked for: only ones that took longer than anybody waited. */
+const KEPT_WHOLE = 2;
+const WHOLE_MS = 5 * 60_000;
+/** The parts of a conversation in their order, each with what a newer window says of it. */
+const joined = <P extends { id?: unknown; ordinal?: unknown }>(
+  old: readonly P[] | null | undefined,
+  seen: readonly P[] | null | undefined,
+) =>
+  [...new Map([...(old ?? []), ...(seen ?? [])].map((part) => [part.id, part])).values()].toSorted(
+    (a, b) => Number(a.ordinal ?? 0) - Number(b.ordinal ?? 0),
+  );
 
 /**
  * Reads conversations whole for whoever decides by all of them. `all`: the conversation. `writtenIn`: who wrote in it, ever; that is
@@ -118,7 +133,7 @@ const KEPT = 500;
  *
  * A message waits at most `waitMs` for a whole read, and one that took longer or failed isn't waited for again for `restMs`: until then
  * the conversation is one nobody can tell about, at once. Whoever starts a session waits 5 s for all of it (`people-lock.mts`). The read itself goes on, so a conversation that takes long is known the next
- * time. With `alone`, nobody but the owner ever had an account here: nothing is decided by it, and T3 is asked for its window only.
+ * time: what it gave is kept for a while, and T3's window added to it. With `alone`, nobody but the owner ever had an account here: nothing is decided by it, and T3 is asked for its window only.
  */
 export function createWholeThreads<T extends Seen>({
   window,
@@ -142,6 +157,35 @@ export function createWholeThreads<T extends Seen>({
   const resting = new Map<string, number>();
   /** The reads that didn't start yet: what they give is no older than the question of whoever joins. */
   const waiting = new Map<string, Promise<T>>();
+  /** What came after nobody waited for it any more. */
+  const late = new Map<string, { seen: NonNullable<T>; timer: ReturnType<typeof setTimeout> }>();
+  const drop = (threadId: string) => {
+    clearTimeout(late.get(threadId)?.timer);
+    late.delete(threadId);
+  };
+  const keepWhole = (threadId: string, seen: T) => {
+    drop(threadId);
+    if (!seen) return;
+    const timer = setTimeout(() => late.delete(threadId), WHOLE_MS);
+    timer.unref?.();
+    late.set(threadId, { seen, timer });
+    if (late.size > KEPT_WHOLE) drop(late.keys().next().value!);
+  };
+  /** All of a conversation kept whole, up to T3's window: one that reaches back to the newest thing it had, as in `writtenIn`. */
+  const goneOn = (threadId: string, seen: NonNullable<T>): T | null => {
+    const had = late.get(threadId)?.seen;
+    const newest = had && newestOf(had);
+    if (!newest || !seen.turnItems?.some(({ id, ordinal }) => id === newest.id && ordinal === newest.ordinal))
+      return null;
+    const all = {
+      ...seen,
+      runs: joined(had.runs, seen.runs),
+      messages: joined(had.messages, seen.messages),
+      turnItems: joined(had.turnItems, seen.turnItems),
+    };
+    keepWhole(threadId, all);
+    return all;
+  };
 
   const add = (threadId: string, seen: T): Written => {
     const { runs, messages } = kept.get(threadId) ?? { runs: new Map(), messages: new Map() };
@@ -149,9 +193,7 @@ export function createWholeThreads<T extends Seen>({
       runs.set(id, { id, ordinal, userMessageId, requestedAt });
     for (const { id, role, runId, scheduledTaskId, createdBy, creationSource } of seen?.messages ?? [])
       if (role !== "assistant") messages.set(id, { id, runId, scheduledTaskId, createdBy, creationSource });
-    const newest = (seen?.turnItems ?? [])
-      .filter((item) => !FROM_FURTHER.has(item.type))
-      .reduce<Item | null>((last, item) => (last && Number(last.ordinal) >= Number(item.ordinal) ? last : item), null);
+    const newest = newestOf(seen);
     kept.delete(threadId);
     if (typeof newest?.id === "string")
       kept.set(threadId, { runs, messages, newest: { id: newest.id, ordinal: newest.ordinal } });
@@ -170,7 +212,7 @@ export function createWholeThreads<T extends Seen>({
       .then(
         (seen) => {
           add(threadId, seen);
-          resting.delete(threadId);
+          if (resting.delete(threadId)) keepWhole(threadId, seen);
           return seen;
         },
         (error: unknown) => {
@@ -185,21 +227,25 @@ export function createWholeThreads<T extends Seen>({
     if (now() < (resting.get(threadId) ?? 0)) throw new Error("T3 didn't give the conversation a moment ago");
     resting.delete(threadId);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => {
+    const tooLong = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         resting.set(threadId, now() + restMs);
         reject(new Error("T3 takes long to give the conversation"));
       }, waitMs);
     });
     try {
-      return await Promise.race([waiting.get(threadId) ?? begin(threadId), late]);
+      return await Promise.race([waiting.get(threadId) ?? begin(threadId), tooLong]);
     } finally {
       clearTimeout(timer);
     }
   }
 
   return {
-    all: async (threadId) => (alone() ? window(threadId) : readWhole(window, readAll)(threadId)),
+    async all(threadId) {
+      const seen = await window(threadId);
+      if (!seen || alone() || fromTheStart(seen)) return seen;
+      return goneOn(threadId, seen) ?? readAll(threadId);
+    },
     async writtenIn(threadId) {
       const seen = await window(threadId);
       if (!seen) return null;

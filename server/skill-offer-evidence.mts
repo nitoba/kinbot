@@ -122,6 +122,7 @@ export function createOfferEvidence({
 }: {
   /** The bot's own conversations that run now, or finished a moment ago. */
   threadsNow: (slug: string) => Promise<{ id: string; title?: string | null }[]>;
+  /** All of a conversation (`readWhole`). */
   projection: (threadId: string) => Promise<Projection | null>;
   ownerOf: (threadId: string) => Promise<string | null>;
   /** Every room and private chat. */

@@ -12,6 +12,7 @@
 //
 // Verified against T3 Code's contract (OrchestrationV2ThreadProjection). A provider whose running turn carries no
 // `tokenUsage` is `reported: false`: its runs can only be judged when a turn finishes, and the app says so.
+import { scheduledIn } from "../shared/scheduled-message.mts";
 import type { Tokens } from "../shared/spend.mts";
 
 export type LiveTurn = { key: string; model: string; tokens: Tokens };
@@ -73,7 +74,7 @@ export function liveRunFromProjection(
   const run = (projection.runs ?? []).find((entry) => entry?.id === runId);
   if (!threadId || !run) return null;
   const message = (projection.messages ?? []).find((entry) => entry?.id === run.userMessageId);
-  const task = text(message?.scheduledTaskId);
+  const task = text(message ? message.scheduledTaskId : scheduledIn(run.userMessageId));
   const attempts = new Set((projection.attempts ?? []).filter((attempt) => attempt?.runId === runId).map((a) => a.id));
   const runModel = model(run.modelSelection?.model) ?? "unknown";
   const turns: LiveTurn[] = [];

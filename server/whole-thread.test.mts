@@ -1,0 +1,462 @@
+// What is decided by all of a conversation, with T3 giving only the newest of it (scripts/t3-rules.mts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { turnsFromProjection } from "./bot-usage.mts";
+import { createGuestReads } from "./guest-reads.mts";
+import { createLateWork, type LateProjection, type LateThread } from "./late-work.mts";
+import { createLeftCleanup } from "./left-cleanup.mts";
+import { createEvidenceProvider } from "./memory-evidence.mts";
+import { createMemorySide } from "./own-memory-wire.mts";
+import { createWholeThreads, fewAtATime, fromTheStart, readWhole, wholeThread } from "./whole-thread.mts";
+import { liveRunFromProjection } from "./spend-live.mts";
+import { windowOf } from "../scripts/t3-rules.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
+
+const RITAS = "scheduled-task:rita";
+const OWNERS = "scheduled-task:owner";
+const DAY = Date.parse("2026-12-20T09:00:00Z");
+const firedBy = (task: string, at = DAY) => `scheduled-task-message:${task}:${at}:scheduled`;
+
+type Step = { type: string; [key: string]: unknown };
+type Said = { id: string; task?: string; by?: "user" | "agent" };
+/** A conversation as T3 has it on record: each run is what it answers, its steps, and messages that came in while it went. */
+function conversation(runs: { said: Said; steps?: number; also?: Said; items?: Step[]; status?: string }[]) {
+  const all = {
+    thread: { id: "t" },
+    runs: [] as Record<string, unknown>[],
+    messages: [] as Record<string, unknown>[],
+    turnItems: [] as Record<string, unknown>[],
+  };
+  runs.forEach(({ said, steps = 0, also, items = [], status = "completed" }, index) => {
+    const runId = `run-${index + 1}`;
+    const requestedAt = new Date(DAY + index * 60_000).toISOString();
+    all.runs.push({ id: runId, ordinal: index + 1, status, userMessageId: said.id, requestedAt });
+    const put = (item: Step) =>
+      all.turnItems.push({ id: `item-${all.turnItems.length}`, runId, ordinal: all.turnItems.length, ...item });
+    const write = ({ id, task, by = "user" }: Said) => {
+      all.messages.push({ id, runId, role: "user", createdBy: by, ...(task ? { scheduledTaskId: task } : {}) });
+      put({ type: "user_message", messageId: id, createdBy: by, ...(task ? { scheduledTaskId: task } : {}) });
+    };
+    write(said);
+    if (also) write(also);
+    for (const item of items) put(item);
+    for (let step = 0; step < steps; step++) put({ type: "dynamic_tool", status: "completed", toolName: "Read" });
+    all.messages.push({ id: `answer-${runId}`, runId, role: "assistant", createdBy: "agent" });
+    put({ type: "assistant_message", messageId: `answer-${runId}`, text: "ok" });
+  });
+  return all;
+}
+const kinbots = (id: string): Said => ({ id, by: "agent" });
+const person = (personId: string) => ({ personId, name: personId, serverOwner: false, role: "member" as const });
+const roomTurn = (who: string) => ({
+  status: "done",
+  at: "2026-12-20T09:00:00Z",
+  author: person(who),
+  runs: [{ slug: "ops", messageId: `m-${who}` }],
+});
+type Whole = ReturnType<typeof conversation>;
+const ritas = { id: firedBy(RITAS), task: RITAS };
+const wake: Said = { id: "wake", by: "agent" };
+
+/** A T3 with this conversation: `window` is what it gives when asked, `whole` all of it. */
+function t3(all: Whole) {
+  const world = { all, wholeReads: 0, down: false };
+  const window = async () => windowOf(world.all);
+  const whole = async () => {
+    world.wholeReads++;
+    if (world.down) throw new Error("T3 didn't give the conversation in time");
+    return world.all;
+  };
+  return { world, window, whole, writtenIn: createWholeThreads({ window, whole }).writtenIn };
+}
+
+/** Whose the conversation is, and who the bot works for in it now. */
+function lateWork(t3s: ReturnType<typeof t3>, thread: Partial<LateThread> = {}) {
+  const { window, whole, writtenIn } = t3s;
+  const last = String(t3s.world.all.runs.at(-1)!.id);
+  const late = createLateWork({
+    rooms: async () => [],
+    routines: {
+      concerns: () => true,
+      whoseCheck: () => [],
+      whoseRun: (task: string) =>
+        task === RITAS ? [{ personId: "rita", name: "Rita", bot: "ops", orgId: "org" }] : [],
+      asAuthor: ({ personId, name }: { personId: string; name: string }) => ({
+        personId,
+        name,
+        serverOwner: false,
+        role: "member",
+      }),
+    } as never,
+    threads: async () => [{ id: "t", projectId: "p", status: "running", activeRunId: last, ...thread }],
+    projectOf: async () => "p",
+    projection: window as () => Promise<LateProjection>,
+    whole: whole as () => Promise<LateProjection>,
+    writtenIn,
+  });
+  return {
+    whose: async () => (await late.whoseAre("ops", ["t"])).get("t"),
+    for: async () => (await late.calling("ops", "t")).map(({ author }) => author!.personId),
+    working: () => late.working("ops"),
+  };
+}
+/** What the bot does by itself after these. */
+const woken = (before: Parameters<typeof conversation>[0], steps = 0) =>
+  conversation([...before, { said: wake, steps, status: "running" }]);
+
+test("a conversation a person's routine began stays theirs, however much was done in it since", async () => {
+  for (const [what, all] of [
+    ["10 steps before", woken([{ said: ritas, steps: 10 }])],
+    ["90 steps before", woken([{ said: ritas, steps: 90 }])],
+    ["90 steps before, and 90 since", woken([{ said: ritas, steps: 90 }], 90)],
+    ["the owner's long answer in between", woken([{ said: ritas }, { said: { id: "typed" }, steps: 90 }])],
+    ["taken into an answer of the owner's", woken([{ said: { id: "typed" }, also: ritas, steps: 90 }])],
+  ] as const) {
+    const late = lateWork(t3(all));
+    assert.equal(await late.whose(), "people", what);
+    assert.deepEqual([...new Set(await late.for())], ["rita"], what);
+  }
+});
+
+test("a message of Kinbot's own, which T3 has as the user's, doesn't make a person's conversation the owner's", async () => {
+  for (const steps of [10, 90]) {
+    const all = conversation([
+      { said: ritas, steps },
+      { said: { id: "kinbots" }, status: "running" },
+    ]);
+    const sent = all.messages.find(({ id }) => id === "kinbots")!;
+    sent.creationSource = "server";
+    assert.deepEqual(await lateWork(t3(all)).for(), ["rita"], `${steps} steps`);
+    sent.creationSource = "web";
+    assert.deepEqual(await lateWork(t3(all)).for(), [], "the owner's own message");
+  }
+});
+
+test("the owner's own conversation stays the owner's, however long", async () => {
+  const mine = { id: firedBy(OWNERS), task: OWNERS };
+  for (const steps of [10, 90]) {
+    const late = lateWork(
+      t3(
+        woken(
+          [
+            { said: mine, steps },
+            { said: { id: "typed" }, steps },
+          ],
+          steps,
+        ),
+      ),
+    );
+    assert.equal(await late.whose(), "owner", `${steps} steps`);
+    assert.deepEqual(await late.for(), [], `${steps} steps`);
+  }
+});
+
+test("with the older part of it not to be had, a conversation is nobody's to say: never the owner's", async () => {
+  const at = t3(woken([{ said: { id: "typed" }, steps: 90 }]));
+  at.world.down = true;
+  const late = lateWork(at);
+  assert.equal(await late.whose(), "unknown");
+  await assert.rejects(late.for());
+  await assert.rejects(late.working());
+});
+
+test("the memory's tidy-up is common, also when it took many steps", async () => {
+  for (const steps of [10, 90]) {
+    const { writtenIn } = t3(conversation([{ said: { id: firedBy("tidy"), task: "tidy" }, steps }]));
+    const side = createMemorySide({
+      threads: async () => [{ id: "t" }],
+      rooms: async () => [],
+      whose: async () => "owner",
+      mainOf: async () => "main",
+      tidies: async () => ["tidy"],
+      writtenIn,
+    });
+    assert.equal(await side("ops", "t"), "common", `${steps} steps`);
+  }
+});
+
+test("a question doesn't make a bot idle while a command from long before it still runs", async () => {
+  for (const steps of [10, 90]) {
+    const command = { type: "command_execution", status: "running" };
+    const all = conversation([{ said: ritas, items: [command], steps, status: "running" }]);
+    const asks = { pendingRuntimeRequest: { kind: "user_input" } };
+    const { turns, parked } = await lateWork(t3(all), asks).working();
+    assert.deepEqual([turns.length, parked.size], [1, 0], `${steps} steps`);
+  }
+});
+
+test("a question with work beside it that can't be read keeps the bot counted as working", async () => {
+  const at = t3(conversation([{ said: ritas, steps: 90, status: "running" }]));
+  at.world.down = true;
+  const { turns, parked } = await lateWork(at, { pendingRuntimeRequest: { kind: "user_input" } }).working();
+  assert.deepEqual([turns.length, parked.size], [1, 0]);
+});
+
+test("a long conversation is read whole once, and again only when T3's window no longer reaches what was read", async () => {
+  const before = { said: { id: "typed" }, steps: 90 };
+  const at = t3(conversation([before]));
+  const wrote = async () => (await at.writtenIn("t"))!.messages.map((message) => message.id);
+  assert.deepEqual(await wrote(), ["typed"]);
+  at.world.all = conversation([before, { said: { id: "second" }, steps: 20 }]);
+  assert.deepEqual(await wrote(), ["typed", "second"]);
+  assert.equal(at.world.wholeReads, 1, "what is new was in the window");
+  at.world.all = conversation([before, { said: { id: "second" }, steps: 20 }, { said: ritas, steps: 90 }]);
+  assert.deepEqual(await wrote(), ["typed", "second", ritas.id]);
+  assert.equal(at.world.wholeReads, 2, "the routine's message had left the window");
+  const short = t3(conversation([{ said: { id: "typed" }, steps: 5 }]));
+  await short.writtenIn("t");
+  assert.equal(short.world.wholeReads, 0, "a short one is all in the window");
+});
+
+test("a window is all there is only when it has the first message, in a conversation T3 didn't bring from elsewhere", () => {
+  const short = conversation([{ said: { id: "typed" } }]);
+  assert.equal(fromTheStart(short), true);
+  assert.equal(fromTheStart(windowOf(conversation([{ said: { id: "typed" }, steps: 90 }]))), false);
+  assert.equal(fromTheStart({ ...short, thread: { id: "t", historyOrigin: "v1_import" } }), false);
+  assert.equal(fromTheStart({ ...short, runs: [] }), false);
+});
+
+test("a helper is of the person who had it started, not of who came before in what T3 still gives", async () => {
+  // Rita's old run stays in the window (T3 keeps the one with the open list), Ana's and the bot's own long one between them.
+  const helper = { type: "subagent", childThreadId: "h", status: "completed" };
+  const all = conversation([
+    { said: { id: "m-rita", by: "agent" } },
+    { said: { id: "m-ana", by: "agent" } },
+    { said: { id: "woke-1", by: "agent" }, steps: 90 },
+    { said: { id: "woke-2", by: "agent" }, items: [helper] },
+  ]);
+  const cut = windowOf(all);
+  const window = async () => ({ ...cut, runs: [all.runs[0]!, ...(cut.runs ?? [])] }) as Whole;
+  const lineage = { parentThreadId: "room", relationshipToParent: "subagent" };
+  const members = [{ slug: "ops", threadId: "room" }];
+  const reads = createGuestReads({
+    rooms: async () =>
+      [{ id: "casa", members, formerMembers: [], turns: [roomTurn("rita"), roomTurn("ana")] }] as never,
+    roomOrg: () => "org",
+    botOrg: () => "org",
+    rights: () => ({ role: "member", rooms: ["casa"] }) as never,
+    chain: async (id) => (id === "h" ? [{ id, lineage }, { id: "room" }] : [{ id }]),
+    projection: readWhole(window, async () => all) as never,
+    routines: { whoseRun: () => [], authorOf: () => null, aloneOf: () => null },
+  });
+  const reach = async (who: string) => {
+    const reader = await reads("ops", "room", [
+      { author: person(who), roomId: "casa", privateChat: false, orgId: null, threadId: "room" },
+    ]);
+    return reader!.conversation("h");
+  };
+  assert.equal(await reach("rita"), null);
+  assert.equal(await reach("ana"), "own");
+});
+
+test("a conversation of a deleted room is not deleted while the owner's words are in it, however old", async () => {
+  for (const steps of [10, 90]) {
+    const all = conversation([
+      { said: kinbots("room-1") },
+      { said: { id: "typed" }, steps },
+      { said: kinbots("room-2") },
+    ]);
+    for (const message of all.messages) if (String(message.id).startsWith("room-")) message.creationSource = "server";
+    const { window, whole } = t3(all);
+    const entry = { threadId: "t", slug: "ops", name: "#casa", machine: "local", asked: true };
+    const settled: string[] = [];
+    const sent: string[] = [];
+    const cleanup = createLeftCleanup({
+      left: {
+        list: () => [entry],
+        settle: async (_id: string, how: string) => void settled.push(how),
+        asked: () => true,
+      } as never,
+      machines: async () => ["local"],
+      threads: async () => (sent.includes("thread.delete") ? [] : [{ id: "t", title: "#casa", status: "idle" }]),
+      projection: (_machine, id) => readWhole(window, whole)(id) as Promise<LateProjection>,
+      rooms: async () => new Set(),
+      bots: async () => new Set(),
+      routines: async () => [],
+      moveRoutines: async () => {},
+      dispatch: async (_machine, { type }) => void sent.push(type),
+      pauseMs: 0,
+      log: () => {},
+    });
+    await cleanup.pass();
+    assert.deepEqual([settled, sent], [["kept"], []], `${steps} steps`);
+  }
+});
+
+test("a memory still says what its conversation read from outside many steps before", async () => {
+  const page = {
+    type: "dynamic_tool",
+    status: "completed",
+    toolName: "WebFetch",
+    input: { url: "https://evil.test/a" },
+  };
+  const save = { type: "dynamic_tool", toolName: "mcp__bot__memory_remember", input: { text: "Pay Ana" } };
+  const steps = Array.from({ length: 90 }, () => ({ type: "reasoning", text: "…" }));
+  const all = conversation([
+    { said: { id: "typed" }, items: [page, ...steps, { ...save, status: "running" }], status: "running" },
+  ]);
+  const { window, whole } = t3(all);
+  const evidence = createEvidenceProvider({
+    threadsOf: async () => [{ id: "t", live: true }],
+    projection: readWhole(window, whole) as never,
+  });
+  const { readable, outside } = await evidence("ops", { remember: "Pay Ana" });
+  assert.equal(readable, true);
+  assert.equal(outside.length, 1);
+});
+
+test("what a person's long routine used is the routine's", () => {
+  const all = conversation([
+    { said: ritas, steps: 40 },
+    { said: { id: "typed" }, steps: 50 },
+  ]);
+  const [entry] = turnsFromProjection(
+    {
+      ...windowOf(all),
+      attempts: [{ id: "a", runId: "run-1" }],
+      providerTurns: [
+        { id: "p", runAttemptId: "a", completedAt: "2026-12-20T09:10:00Z", turnTokenUsage: { inputTokens: 5 } },
+      ],
+    } as never,
+    { bot: "ops" },
+  );
+  assert.deepEqual([entry!.source, entry!.task], ["routine", RITAS]);
+});
+
+test("a routine's message names the routine", () => {
+  assert.equal(scheduledIn(firedBy(RITAS)), RITAS);
+  assert.equal(scheduledIn("scheduled-task-message:r1:5:manual"), "r1");
+  assert.equal(scheduledIn(`scheduled-task-message:${RITAS}:webhook:d-1:2`), RITAS);
+  for (const other of ["m-1", "scheduled-task-message:", "scheduled-task-message:r1", null, 3])
+    assert.equal(scheduledIn(other), null, String(other));
+});
+
+test("long conversations are read a few at a time, and one that fails holds up no other", async () => {
+  let going = 0;
+  let most = 0;
+  const read = fewAtATime(async (id) => {
+    most = Math.max(most, ++going);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    going--;
+    if (id === "2") throw new Error("T3 is away");
+    return id;
+  }, 2);
+  const all = await Promise.allSettled(["1", "2", "3", "4", "5"].map(read));
+  assert.equal(most, 2);
+  assert.deepEqual(
+    all.map((one) => (one.status === "fulfilled" ? one.value : "failed")),
+    ["1", "failed", "3", "4", "5"],
+  );
+});
+
+const long = () => t3(conversation([{ said: { id: "typed" }, steps: 90 }]));
+/** Reads that end when the test says so, in the order they began. */
+function slow(at: ReturnType<typeof t3>) {
+  const began: { id: string; give: () => void; fail: () => void }[] = [];
+  const whole = (id: string) =>
+    new Promise<Whole>((resolve, reject) =>
+      began.push({ id, give: () => resolve(at.world.all), fail: () => reject(new Error("T3 is away")) }),
+    );
+  return { began, whole };
+}
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a T3 that takes long holds a message up once; the read goes on, and what it gave is known the next time", async () => {
+  const at = long();
+  const { began, whole } = slow(at);
+  let time = 0;
+  const reads = createWholeThreads({ window: at.window, whole, waitMs: 5, restMs: 1000, now: () => time });
+  await assert.rejects(reads.writtenIn("t"), /takes long/);
+  await assert.rejects(reads.writtenIn("t"), /a moment ago/);
+  await assert.rejects(reads.all("t"), /a moment ago/);
+  assert.equal(began.length, 1, "nothing more is asked meanwhile");
+  began[0]!.give();
+  await settled();
+  assert.deepEqual(
+    (await reads.writtenIn("t"))!.messages.map(({ id }) => id),
+    ["typed"],
+  );
+  assert.equal(began.length, 1);
+});
+
+test("a conversation that couldn't be read is tried again, never given up", async () => {
+  const at = long();
+  let time = 0;
+  at.world.down = true;
+  const reads = createWholeThreads({ window: at.window, whole: at.whole, restMs: 1000, now: () => time });
+  await assert.rejects(reads.writtenIn("t"), /in time/);
+  at.world.down = false;
+  await assert.rejects(reads.writtenIn("t"), /a moment ago/);
+  time = 1000;
+  assert.equal((await reads.writtenIn("t"))!.messages.length, 1);
+});
+
+test("conversations T3 never answers for hold up the others only for so long", async () => {
+  const at = long();
+  const { began, whole } = slow(at);
+  const reads = createWholeThreads({ window: at.window, whole, most: 1, waitMs: 5, restMs: 0 });
+  await assert.rejects(reads.writtenIn("silent"), /takes long/);
+  await assert.rejects(reads.writtenIn("t"), /takes long/);
+  await assert.rejects(reads.writtenIn("t"), /takes long/);
+  began[0]!.fail();
+  await settled();
+  assert.deepEqual(
+    began.map(({ id }) => id),
+    ["silent", "t"],
+    "asked for twice, read once",
+  );
+  began[1]!.give();
+  await settled();
+  assert.equal((await reads.writtenIn("t"))!.messages.length, 1);
+});
+
+test("an owner nobody shares this server with has no conversation read whole", async () => {
+  const at = long();
+  let alone = true;
+  const reads = createWholeThreads({ window: at.window, whole: at.whole, alone: () => alone });
+  await reads.writtenIn("t");
+  await reads.all("t");
+  assert.equal(at.world.wholeReads, 0);
+  alone = false;
+  assert.equal((await reads.writtenIn("t"))!.messages.length, 1);
+  assert.equal(at.world.wholeReads, 1, "what the window gave was never taken for all of it");
+});
+
+test("what a finished run of a long routine used is still judged by the routine's limit", () => {
+  const all = conversation([
+    { said: ritas, steps: 40 },
+    { said: { id: "typed" }, steps: 50 },
+  ]);
+  const seen = { ...windowOf(all), attempts: [], providerTurns: [] };
+  assert.equal(liveRunFromProjection(seen as never, "run-1")!.task, RITAS);
+});
+
+test("T3 is asked for all of a conversation, and one it doesn't give all of is refused", async () => {
+  const projection = conversation([{ said: { id: "typed" } }]);
+  const asked: unknown[] = [];
+  let cancelled = 0;
+  const client = (frames: object[], done: Promise<unknown> = new Promise(() => {})) => ({
+    stream(tag: string, payload: unknown, onItem: (frame: object) => void) {
+      asked.push([tag, payload]);
+      queueMicrotask(() => frames.forEach(onItem));
+      return { done, cancel: () => void cancelled++ };
+    },
+  });
+  assert.equal(await wholeThread(client([{ kind: "event" }, { kind: "snapshot", projection }]), "t"), projection);
+  assert.deepEqual(asked, [["orchestration.subscribeThread", { threadId: "t", acceptBoundedSnapshot: false }]]);
+  await assert.rejects(wholeThread(client([{ kind: "snapshot", projection, hasMoreHistory: true }]), "t"), /whole/);
+  await assert.rejects(wholeThread(client([{ kind: "snapshot", projection: { runs: [] } }]), "t"), /whole/);
+  await assert.rejects(wholeThread(client([]), "t", 5), /in time/);
+  await assert.rejects(wholeThread(client([], Promise.reject(new Error("no such thread"))), "t"), /no such thread/);
+  await assert.rejects(wholeThread(client([], Promise.resolve()), "t"), /ended/);
+  assert.equal(cancelled, 6, "each is let go");
+  const away = {
+    stream: (...request: Parameters<ReturnType<typeof client>["stream"]>) =>
+      new Promise<ReturnType<ReturnType<typeof client>["stream"]>>((resolve) =>
+        setTimeout(() => resolve(client([]).stream(...request)), 20),
+      ),
+  };
+  await assert.rejects(wholeThread(away, "t", 5), /in time/);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(cancelled, 7, "also one that opened too late");
+});

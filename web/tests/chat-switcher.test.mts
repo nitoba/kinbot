@@ -554,7 +554,7 @@ test("a long press on a chat opens its menu without opening the chat", async () 
     );
     await asleep(560);
   });
-  assert.deepEqual(menuItems(), ["Rename", "Pin to top", "Copy link", "Mark as read", "Archive", "Delete…"]);
+  assert.deepEqual(menuItems(), ["Rename", "Pin to top", "Copy link", "Mark as unread", "Archive", "Delete…"]);
   await click(row);
   assert.equal(useApp.getState().selectedThreadId, null, "the tap that ends a long press doesn't pick the chat");
   assert.ok(sheet(), "and the sheet stays open under its menu");

@@ -37,7 +37,7 @@ const BODY_TIMEOUT_MS = 30_000;
 /** Requests one bot may have open at once, streams included. */
 const MAX_OPEN_PER_BOT = 16;
 /** Kinbot's own requests for a bot, apart from the bot's: reads before a call of its (`ahead`), and what undoing takes. */
-const MAX_OWN = { ahead: 3, undo: 6 } as const;
+export const MAX_OWN = { ahead: 3, undo: 6 } as const;
 type Lane = keyof typeof MAX_OWN;
 /** Sessions remembered (`Mcp-Session-Id` → the bot that opened it); the oldest go first. */
 const MAX_SESSIONS = 10_000;

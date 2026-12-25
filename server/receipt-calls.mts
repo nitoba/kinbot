@@ -89,7 +89,8 @@ export function inputOf(input: unknown): { account: string | null; path: Json; q
  */
 export type CallEnd =
   | { state: "done"; value: unknown }
-  | { state: "error" }
+  /** `limited`: the app wants fewer requests for a while. */
+  | { state: "error"; limited?: true }
   | { state: "not-run" }
   | { state: "paused"; requestId: string; midway: boolean }
   | { state: "unanswered" };
@@ -144,6 +145,11 @@ export function appStatus(error: Json): number | null {
   const found = code === "ToolCallFailed" ? RESPONDED.exec(String(message)) : null;
   return found ? Number(found[1]) : null;
 }
+/** Whether the app is limiting requests, in Executor's own words. The sentence also names whose account it is: it goes nowhere. */
+export const isLimited = (error: Json) => {
+  const { code, message } = responseOf(error);
+  return code === "AppProviderFailed" && /\bis limiting requests\b/.test(String(message));
+};
 /** It ran, and what it answered didn't fit. */
 export const tooLarge = (error: Json) => {
   const { code, status } = responseOf(error);
@@ -155,7 +161,8 @@ function endOfOne(item: unknown): CallEnd {
   if (item.ok === true) return { state: "done", value: item.value };
   const error = object(item.error) ? item.error : {};
   if (neverRan(error)) return { state: "not-run" };
-  return tooLarge(error) ? { state: "done", value: null } : { state: "error" };
+  if (tooLarge(error)) return { state: "done", value: null };
+  return { state: "error", ...(isLimited(error) ? { limited: true as const } : {}) };
 }
 
 /** What Executor's result holds, wherever its client is told to look for it. */

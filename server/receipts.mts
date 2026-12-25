@@ -61,7 +61,7 @@ export type ReceiptDeps = {
   /** The conversations a call may come from (call-origin.mts); none when it can't be told, null when it may be a private chat. */
   origin: (slug: string, threadId?: string | null) => Promise<CallPlace[] | null>;
   /** Kinbot's own way back (receipt-undo.mts). */
-  undo?: Pick<ReceiptUndoer, "before" | "after" | "warm" | "knows">;
+  undo?: Pick<ReceiptUndoer, "before" | "after" | "warm" | "limited">;
   mailCard?: (slug: string, call: SeenCall) => ReturnType<MailCard>;
   mask?: (text: string) => string;
   now?: () => number;
@@ -287,6 +287,7 @@ export function createReceipts({
     } catch {
       return null;
     }
+    if (server === null) undo?.warm(slug, String(body));
     /** What waits for an answer, by its message's id. */
     const open = new Map<string, Draft[]>();
     /** Ids written on more than one message: an answer says nothing of which it is for. */
@@ -300,7 +301,6 @@ export function createReceipts({
       ids.add(key);
       if (message.method !== "tools/call") continue;
       const found = await drafts(slug, server, message.params, approved);
-      if (undo && server === null && found.some(({ call }) => call && undo.knows(call))) undo.warm(slug);
       if (!found.length) continue;
       open.set(key, [...(open.get(key) ?? []), ...found]);
       fresh.push(...found);
@@ -363,6 +363,7 @@ export function createReceipts({
       for (const one of open.get(key) ?? []) {
         const { end, tools } =
           "error" in message && turnedAway() ? { end: { state: "not-run" } as const } : one.end(message);
+        if (end.state === "error" && end.limited && one.call) undo?.limited(one.call);
         finish(one, end, tools);
       }
       open.delete(key);

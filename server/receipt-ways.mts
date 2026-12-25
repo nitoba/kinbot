@@ -85,6 +85,9 @@ export type UndoEnd =
   | { state: "refused" | "approve" }
   | { state: "unknown" };
 
+/** Waits a moment before a second look: what Google just took may not show at once. */
+export type Later = () => Promise<void>;
+
 /** Messages of one change that can be undone. */
 export const MAX_MAILS = 100;
 
@@ -272,6 +275,7 @@ export async function wayBack(
   before: Before | null,
   run: Run,
   has: (tool: string) => boolean,
+  later: Later,
 ): Promise<{ back: Back; what?: ReceiptWhat } | null> {
   const { account, path, body } = inputOf(call.input);
   const event = calendarTool(call.tool);
@@ -286,8 +290,15 @@ export async function wayBack(
     if (event === "Delete") {
       if (typeof path.eventId !== "string" || !known) return null;
       const tool = sibling(call.tool, "calendarEvents", "Get");
-      const [found] = await run([{ tool, path: { calendarId, eventId: path.eventId } }]);
-      const gone = found?.ok && object(found.value) ? found.value : null;
+      const look = async () => {
+        const [found] = await run([{ tool, path: { calendarId, eventId: path.eventId } }]);
+        return found?.ok && object(found.value) ? found.value : null;
+      };
+      let gone = await look();
+      if (gone && gone.status !== "cancelled") {
+        await later();
+        gone = await look();
+      }
       if (gone?.status !== "cancelled" || hasGuests(gone) || repeats(gone) || !gone.start) return null;
       if (object(gone.organizer) && gone.organizer.self !== true) return null;
       return {
@@ -328,19 +339,26 @@ export async function wayBack(
   // Gmail moves others by itself for what goes to the trash or to spam, or comes from there: all are compared. Elsewhere only what
   // was asked: a label somebody else moved meanwhile isn't the bot's.
   const all = mail.endsWith("rash") || asked.some((label) => label === "TRASH" || label === "SPAM");
-  const now = await readMails(
-    call.tool,
-    before.mails.map(({ id }) => id),
-    run,
-  );
-  const mails = before.mails.flatMap(({ labels, ...one }, index): LabelMail[] => {
-    const after = now[index]?.labels;
-    if (!after) return [];
-    const its = [...new Set(all ? [...labels, ...after] : asked)].filter((label) => !FIXED.has(label));
-    const added = its.filter((label) => after.includes(label) && !labels.includes(label));
-    const removed = its.filter((label) => labels.includes(label) && !after.includes(label));
-    return added.length || removed.length ? [{ ...one, added, removed }] : [];
-  });
+  const moved = async () => {
+    const now = await readMails(
+      call.tool,
+      before.mails.map(({ id }) => id),
+      run,
+    );
+    return before.mails.flatMap(({ labels, ...one }, index): LabelMail[] => {
+      const after = now[index]?.labels;
+      if (!after) return [];
+      const its = [...new Set(all ? [...labels, ...after] : asked)].filter((label) => !FIXED.has(label));
+      const added = its.filter((label) => after.includes(label) && !labels.includes(label));
+      const removed = its.filter((label) => labels.includes(label) && !after.includes(label));
+      return added.length || removed.length ? [{ ...one, added, removed }] : [];
+    });
+  };
+  let mails = await moved();
+  if (!mails.length) {
+    await later();
+    mails = await moved();
+  }
   if (!mails.length) return null;
   const sibs = sibling(call.tool, "gmailUsers", "MessagesBatchModify");
   const first = mails[0]!;
@@ -391,6 +409,8 @@ async function change(run: Run, calls: readonly AppCall[]): Promise<Told> {
   const why = not.find((one) => one.why)?.why;
   return { all: not.every((one) => one.refused) ? "refused" : "unsure", ...(why ? { why } : {}) };
 }
+/** Whether it may have been done all the same, and only not show yet. */
+const maybe = ({ all, why }: Told) => all !== "refused" && !why;
 /** What is said when nothing went back: whether to try again is any use, or it isn't known. */
 const notBack = ({ all, why }: Told): UndoEnd =>
   why === "input"
@@ -399,7 +419,7 @@ const notBack = ({ all, why }: Told): UndoEnd =>
       ? { state: "approve" }
       : { state: all === "refused" ? "failed" : "unknown" };
 
-async function undoEvent(back: EventBack, run: Run, seen: string | null): Promise<UndoEnd> {
+async function undoEvent(back: EventBack, run: Run, seen: string | null, later: Later): Promise<UndoEnd> {
   const event = await readEvent(back, run);
   if (event === undefined) return { state: "failed" }; // Nothing was sent yet
   if (event === null) return { state: "missing" };
@@ -432,10 +452,15 @@ async function undoEvent(back: EventBack, run: Run, seen: string | null): Promis
         },
   ]);
   // Whatever it answered, what counts is what there is now.
-  const after = await readEvent(back, run);
-  if (after && isBack(back, after)) return { state: "done" };
+  let after = await readEvent(back, run);
   // It was there a moment ago, and the app took the deletion.
-  if (after === null && back.kind === "event-made" && told.all === "taken") return { state: "done" };
+  const went = () =>
+    after ? isBack(back, after) : after === null && back.kind === "event-made" && told.all === "taken";
+  if (!went() && maybe(told)) {
+    await later();
+    after = await readEvent(back, run);
+  }
+  if (went()) return { state: "done" };
   // Not back yet isn't "nothing changed", unless the app surely said no.
   return after ? notBack(told) : { state: "unknown" };
 }
@@ -453,7 +478,7 @@ function standing(mail: LabelMail, now: Mail | null): Standing {
   return asLeft.some(Boolean) ? "changed" : "back";
 }
 
-async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Promise<UndoEnd> {
+async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run, later: Later): Promise<UndoEnd> {
   const { mails, tool } = back;
   const read = () =>
     readMails(
@@ -478,14 +503,20 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
       : ids.map((id) => ({ tool: sibling(tool, "gmailUsers", "MessagesModify"), path: { userId: "me", id }, body })),
   );
   const told: Told = changes.length ? await change(run, changes) : { all: "taken" };
-  const after = changes.length ? await read() : now;
+  let after = changes.length ? await read() : now;
+  const stand = (found: (Mail | null)[]) =>
+    mails.map((mail, index) => (first[index] === "changed" ? "changed" : standing(mail, found[index]!)));
+  if (changes.length && maybe(told) && (!after || stand(after).includes("left"))) {
+    await later();
+    after = await read();
+  }
   if (!after) return { state: "unknown" };
-  const last = mails.map((mail, index) => (first[index] === "changed" ? "changed" : standing(mail, after[index]!)));
+  const last = stand(after);
   const done = last.filter((one) => one === "back").length;
   if (done === mails.length) return { state: "done" };
   if (last.every((one) => one === "missing")) return { state: "missing" };
   // Still as the bot left them: only a no of the app's says they won't go back in a moment.
-  if (last.includes("left") && told.all !== "refused" && !told.why) return { state: "unknown" };
+  if (last.includes("left") && maybe(told)) return { state: "unknown" };
   if (last.every((one) => one === "left")) return notBack(told);
   return {
     state: "partial",
@@ -510,5 +541,5 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
  * Undoes a change, or says why not. It may be asked again whatever the last time said: it reads first, and what is back already isn't
  * done twice. `seen`: the version of a moved thing the person was shown and chose to undo all the same.
  */
-export const undoIt = (back: Back, run: Run, seen: string | null = null): Promise<UndoEnd> =>
-  back.kind === "labels" ? undoLabels(back, run) : undoEvent(back, run, seen);
+export const undoIt = (back: Back, run: Run, seen: string | null, later: Later): Promise<UndoEnd> =>
+  back.kind === "labels" ? undoLabels(back, run, later) : undoEvent(back, run, seen, later);

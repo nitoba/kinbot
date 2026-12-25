@@ -1,18 +1,19 @@
 // A made-up Google Calendar and Gmail behind Executor, for the receipt's tests and its fixture. No kinder than the real ones: what they
 // take is written from Google's public definition of each API (calendar v3 rev. 20261216, gmail v1), and how a call fails is Executor's
-// own way of saying it (UsefulSoftwareCo/executor, branch v2, b96e676f). A change here changes what the next read says.
+// own way of saying it (UsefulSoftwareCo/executor, branch v2, b96e676f). A change here changes what the next read says. The calendar's
+// tool paths, the account every call names and the words of the rate limit are as a real account gave them on 2026-12-25.
 import type { ToolFacts } from "../shared/tool-access.mts";
 
 type Json = Record<string, any>;
 const reads = (name: string) => ({ name, readOnly: true, annotations: { readOnlyHint: true } });
 export const APP_TOOLS: Record<string, ToolFacts[]> = {
   agenda: [
-    reads("api.events.calendarEventsGet"),
-    reads("api.events.calendarEventsList"),
-    { name: "api.events.calendarEventsInsert", title: "Create event" },
-    { name: "api.events.calendarEventsPatch", title: "Change event" },
-    { name: "api.events.calendarEventsUpdate" },
-    { name: "api.events.calendarEventsDelete", title: "Delete event" },
+    reads("api.calendars.calendarEventsGet"),
+    reads("api.calendars.calendarEventsList"),
+    { name: "api.calendars.calendarEventsInsert", title: "Create event" },
+    { name: "api.calendars.calendarEventsPatch", title: "Change event" },
+    { name: "api.calendars.calendarEventsUpdate" },
+    { name: "api.calendars.calendarEventsDelete", title: "Delete event" },
     reads("api.calendars.calendarCalendarsGet"),
   ],
   gmail: [
@@ -64,6 +65,15 @@ export const fails = {
           502,
           `The app's API call failed: ${request} responded with HTTP ${status} (application/json; charset=UTF-8, 210 bytes), which matches no error with a message in the API's OpenAPI document. It stated: ${JSON.stringify(stated)} (code: ${status}).`,
         ),
+  /** Google's own limit, which comes as a 403. Its sentence names whose account it is. */
+  limited: (account: string) =>
+    failure(
+      "AppProviderFailed",
+      502,
+      `Google Calendar is limiting requests for account “${account}” (HTTP 403) while calling a tool. The service reported 403: "Rate Limit Exceeded".`,
+    ),
+  /** No account was named. */
+  noAccount: () => failure("AppAccountRequired", 409, "Choose the account to call this tool with."),
   /** No answer came from the app's API. */
   silent: (request: string) =>
     failure("ToolCallFailed", 502, `The app's API call failed: ${request} failed before a response arrived.`),
@@ -214,8 +224,15 @@ export function fakeGoogle() {
     ];
     return { id, threadId: mail.threadId, labelIds: [...mail.labelIds], payload: { headers } };
   };
-  /** Whose account the apps are connected to, and what the calendar leaves out of an answer. */
-  const state = { account: "me@x.test", omit: false };
+  /**
+   * Whose account the apps are connected to, and what the calendar leaves out of an answer; `slow`: how many reads of an event still
+   * say what it was before its last change; `quota`: how many calls it takes in five seconds.
+   */
+  const state = { account: "me@x.test", omit: false, slow: 0, quota: Infinity };
+  /** Changes that don't show yet: what an event was, for as many reads as `slow` says. */
+  const unseen = new Map<string, { was: Json; reads: number }>();
+  /** When it was asked lately: more than `quota` in five seconds is too many. */
+  let asked: number[] = [];
 
   function calendar(name: string, { path: at, body }: Json): Json {
     const id = String(at.eventId);
@@ -231,7 +248,12 @@ export function fakeGoogle() {
     const method = { Get: "GET", Patch: "PATCH", Update: "PUT", Delete: "DELETE" }[name.slice("calendarEvents".length)];
     const old = events.get(id);
     if (!old) return fails.app(`${method} ${one}`, 404);
-    if (name.endsWith("Get")) return done(structuredClone(old));
+    if (name.endsWith("Get")) {
+      const late = unseen.get(id);
+      if (late && late.reads-- > 0) return done(structuredClone(late.was));
+      return done(structuredClone(old));
+    }
+    if (state.slow) unseen.set(id, { was: structuredClone(old), reads: state.slow });
     if (name.endsWith("Delete")) {
       if (old.status === "cancelled") return fails.app(`${method} ${one}`, 410, "Resource has been deleted");
       change(id, { status: "cancelled" });
@@ -290,8 +312,11 @@ export function fakeGoogle() {
     change,
     relabel,
     call(tool: string, given: Json): Json {
-      const input = given?.input ?? given ?? {};
       const name = tool.split(".").at(-1)!;
+      if (/^(calendar|gmail|sheets)/.test(name) && !given?.accountId) return fails.noAccount();
+      asked = asked.filter((at) => at > Date.now() - 5_000);
+      if (asked.push(Date.now()) > state.quota) return fails.limited(state.account);
+      const input = given?.input ?? {};
       const refused = refusedInput(name, input);
       if (refused.length) return fails.input(refused);
       if (name === "gmailUsersGetProfile") return done({ emailAddress: state.account });

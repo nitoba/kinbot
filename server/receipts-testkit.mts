@@ -38,7 +38,10 @@ export async function fakeExecutor(t: TestContext) {
     batch: unknown[] | null;
     client: string;
     room: number;
-  } = { on: null, asks: null, batch: null, client: "", room: 64 };
+    /** How long an answer takes, by the calls in its message, and a session to open. */
+    pace: ((paths: string[]) => number) | null;
+    openMs: number;
+  } = { on: null, asks: null, batch: null, client: "", room: 64, pace: null, openMs: 0 };
   const open = new Set<Running>();
   const waiting = new Map<string, Running>();
   let asked = 0;
@@ -117,6 +120,7 @@ export async function fakeExecutor(t: TestContext) {
       res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n\n`);
     };
     if (message.method === "initialize") {
+      await pause(state.openMs);
       const id = `s${++sessions}`;
       clients.set(id, String(message.params?.clientInfo?.name ?? ""));
       res.setHeader("mcp-session-id", id);
@@ -135,7 +139,10 @@ export async function fakeExecutor(t: TestContext) {
     const say = (body: Json) => answer({ structuredContent: body });
     if (message.params?.name === "resume") return say(resume(message.params.arguments));
     if (message.params?.name !== "call") return say({ status: "completed", execution: { ok: true, value: null } });
-    say(call(message.params.arguments.calls));
+    const { calls: given } = message.params.arguments;
+    const said = call(given);
+    await pause(state.pace?.([given].flat().map((one: Json) => String(one?.path))) ?? 0);
+    say(said);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -152,7 +159,19 @@ export async function fakeExecutor(t: TestContext) {
   };
 }
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * What a real Executor and Google took, measured on 2026-12-25 with everything open: 0.6 s to read one event and 1.5 s for 30; 1.2 s to
+ * change one, 3.7 s for 20.
+ */
+export const REAL_PACE = (paths: string[]) =>
+  paths.every((one) => one.endsWith("Get")) ? 570 + 31 * paths.length : 1_070 + 130 * paths.length;
+
 export const PLACE: CallPlace = { threadId: "chat-1", rooms: [], privateChat: false };
+
+/** Every call names its account, as Executor wants. */
+const named = (one: Json): Json =>
+  one.input?.accountId ? one : { ...one, input: { accountId: "acc", input: one.input ?? {} } };
 
 export async function setup(
   t: TestContext,
@@ -160,9 +179,10 @@ export async function setup(
     old = ["atlas"],
     dir: given,
     beforeMs = 5_000,
+    quietMs = 100,
     maxOpenPerBot,
     ...more
-  }: { old?: string[]; dir?: string; beforeMs?: number; maxOpenPerBot?: number } & Partial<
+  }: { old?: string[]; dir?: string; beforeMs?: number | null; quietMs?: number; maxOpenPerBot?: number } & Partial<
     Pick<ReceiptDeps, "origin" | "facts" | "mailCard" | "now" | "mask">
   > = {},
 ) {
@@ -205,7 +225,10 @@ export async function setup(
       return found.ok ? found.level : "no";
     },
     tools: async (_slug, app) => (APP_TOOLS[app] ?? []).map((one) => one.name),
-    beforeMs,
+    // `null`: the limits there are.
+    ...(beforeMs === null ? {} : { beforeMs: () => beforeMs }),
+    quietMs,
+    laterMs: 20,
     log: (line) => logged.push(line),
     ...(more.now ? { now: more.now } : {}),
     ...(more.mask ? { mask: more.mask } : {}),
@@ -252,8 +275,11 @@ export async function setup(
     const data = /^data: (.*)$/m.exec(text)?.[1] ?? text;
     return { status: response.status, answer: data ? JSON.parse(data) : null };
   }
-  const tool = (name: string, args: unknown, { bot = "atlas", signal }: { bot?: string; signal?: AbortSignal } = {}) =>
-    send(bot, { jsonrpc: "2.0", id: ++next, method: "tools/call", params: { name, arguments: args } }, signal);
+  const tool = (name: string, asked: any, { bot = "atlas", signal }: { bot?: string; signal?: AbortSignal } = {}) => {
+    const { calls } = asked ?? {};
+    const args = name === "call" ? { calls: Array.isArray(calls) ? calls.map(named) : named(calls) } : asked;
+    return send(bot, { jsonrpc: "2.0", id: ++next, method: "tools/call", params: { name, arguments: args } }, signal);
+  };
   const call = (toolPath: string, input: unknown = {}, bot = "atlas") =>
     tool("call", { calls: { path: `tools.${toolPath}`, input } }, { bot });
   /** The bot's lines, once `ready` says they are as they will be. */

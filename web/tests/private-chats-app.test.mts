@@ -2,6 +2,7 @@
 // part of "46 · Aprovações, uso e ajustes · estados"): the "A sós" section of the sidebar and what it lists, the conversation with its banner, the
 // first time, a memory the bot asks to keep, an approval it raises (for the person and for an admin), a closed chat, a reached limit,
 // the long list, the states of loading and error, and the admin's switches. The page asks only what the gatekeeper opens to a person.
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
@@ -771,4 +772,18 @@ test("a card open when the rule moves follows it with no reload: the buttons go 
     reads,
     "told by the channel, not read again",
   );
+});
+
+test("on a computer the list is beside the conversation, and what stands alone is in the middle", async () => {
+  const css = readFileSync(new URL("../src/people.css", import.meta.url), "utf8");
+  const rule = /^\.private-chat \{([^}]*)\}/mu.exec(css)![1]!;
+  assert.match(rule, /display: flex/);
+  assert.match(rule, /flex-direction: row/);
+  assert.match(rule, /flex: 1/, "as wide as the page");
+  const of = (selector: string) => css.slice(css.indexOf(`\n${selector} {`)).split("}")[0]!;
+  assert.match(of(".people-room-flow"), /minmax\(0, 1fr\)/, "a long link stays inside");
+  assert.match(of(".people-room-flow"), /overflow-wrap: break-word/, "and goes on in the next line");
+  assert.match(of(".people-composer"), /minmax\(\s*0,\s*1fr\s*\)/);
+  assert.match(of(".private-pane"), /width: clamp\(/, "the list gives way");
+  assert.match(css, /@container private-col \(max-width: 480px\)[\s\S]*?h1 \{\s*flex-direction: column/, "two lines");
 });

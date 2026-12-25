@@ -742,10 +742,11 @@ test("a memory that was in two parts is this computer's alone from then on, put 
   await own.separate("atlas", []);
   assert.equal(own.kept("atlas"), true);
   await own.join("atlas");
-  assert.deepEqual([own.apart("atlas"), own.kept("atlas")], [false, true]);
+  assert.deepEqual([own.apart("atlas"), own.kept("atlas"), own.wasInTwo("atlas")], [false, true, true]);
   assert.deepEqual([s.open().kept("atlas"), s.open().kept("other")], [true, false]);
   writeFileSync(path.join(s.keys, "bot-memory", "kept-here.json"), "{");
   assert.equal(s.open().kept("other"), true, "with no telling which, none leaves");
+  assert.equal(s.open().wasInTwo("other"), false, "and nobody is told it of each of them");
   writeFileSync(path.join(s.keys, "bot-memory", "kept-here.json"), '["atlas"]');
   const last = s.open();
   await last.forget("atlas");

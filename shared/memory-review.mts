@@ -109,6 +109,8 @@ export type MemoryReader = {
 export type MemorySplit = {
   /** `separating` and `joining` are on their way; `failed` stopped on it, and nobody's conversation has any of it until it goes on. */
   phase: "separating" | "separate" | "joining" | "failed";
+  /** It is being put together: with `failed`, that is what stopped. */
+  joining?: boolean;
   at: string;
   /** Who came in when it was split. */
   who: string[];
@@ -192,6 +194,8 @@ export type MemoryReview = {
   split?: MemorySplit;
   /** Only to the server's owner: the linked computers that keep this bot's memory to themselves, by name. */
   elsewhere?: string[];
+  /** Only to the server's owner: nothing of this bot's memory goes to the linked computers or comes from them, though it is one again. */
+  onlyHere?: boolean;
 };
 
 export type MemoryReviewEvent = {

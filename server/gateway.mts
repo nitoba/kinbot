@@ -5532,6 +5532,8 @@ const memoryReview = createMemoryReview({
     asks: askedByOwner,
     split: (slug) => ownMemoryWire.split(slug),
     elsewhere: async (slug) => memoryElsewhere.of(slug, (await nodeSync.status()).peers),
+    onlyHere: async (slug) =>
+      ownMemory.wasInTwo(slug) && !ownMemory.apart(slug) && (await nodeSync.status()).peers.length > 0,
   },
   keysDir,
   privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },

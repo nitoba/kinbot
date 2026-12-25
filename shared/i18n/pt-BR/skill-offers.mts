@@ -96,6 +96,7 @@ export const PT_OFFERS: Record<keyof typeof EN_OFFERS, string> = {
   "offer.sheet.file": "Ver o arquivo como será salvo",
   "offer.sheet.changes": "O que muda em “{name}”",
   "offer.sheet.noChanges": "Nada muda.",
+  "offer.sheet.moved": "mudou de lugar",
   "offer.sheet.edit": "Editar o texto",
   "offer.sheet.editDone": "Pronto",
   "offer.sheet.teach": "{count, plural, one {Ensinar a {bot}} other {Ensinar a # bots}}",

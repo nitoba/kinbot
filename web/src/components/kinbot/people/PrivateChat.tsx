@@ -249,7 +249,7 @@ function Conversation({
           </h1>
           <span className="private-pill" title={t("private.only")}>
             <LockIcon size={12} aria-hidden="true" />
-            {t("private.pill")}
+            <span>{t("private.pill")}</span>
           </span>
           {narrow && (
             <IconButton

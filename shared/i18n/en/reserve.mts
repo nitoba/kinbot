@@ -168,7 +168,7 @@ export const EN_RESERVE = {
   "reserve.reply.again": "{name} stopped and only goes on if you want it to.",
   "reserve.reply.asks": "{name} stopped in the middle of an action. Look at it before going on.",
   "reserve.phoneWait": "waiting for the plan",
-  "reserve.phoneLine": "on the reserve, {model}",
+  "reserve.phoneLine": "on reserve",
   "reserve.room.on": "{names} {count, plural, one {is} other {are}} on the reserve",
   "reserve.room.waiting": "{names} {count, plural, one {waits} other {wait}} for the plan to come back {when}.",
   "reserve.room.waitingNoTime": "{names} {count, plural, one {waits} other {wait}} for the plan to come back.",

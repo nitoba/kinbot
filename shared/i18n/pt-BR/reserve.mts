@@ -170,7 +170,7 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.reply.again": "{name} parou e só continua se você quiser.",
   "reserve.reply.asks": "{name} parou no meio de uma ação. Confira antes de continuar.",
   "reserve.phoneWait": "esperando o plano",
-  "reserve.phoneLine": "no reserva, {model}",
+  "reserve.phoneLine": "no reserva",
   "reserve.room.on": "{names} {count, plural, one {está} other {estão}} no reserva",
   "reserve.room.waiting": "{names} {count, plural, one {espera} other {esperam}} o plano voltar {when}.",
   "reserve.room.waitingNoTime": "{names} {count, plural, one {espera} other {esperam}} o plano voltar.",

@@ -237,7 +237,7 @@ export function PhoneHeader({
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
   const reserve = useReserveModel(threadId);
-  const line = statusText || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine", { model: reserve }));
+  const line = statusText || phoneLine(chatLive(shell)) || (reserve && t("reserve.phoneLine"));
   const startChat = async () => {
     if (creating) return;
     setCreating(true);
@@ -293,12 +293,13 @@ export function PhoneHeader({
           <span className="sr-only">{t("words.switchChatSr")}</span>
         </span>
         <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-muted">
-          <span className="truncate font-semibold" style={{ color: botTextColor(bot.color) }}>
+          <span className="kin-phone-bot truncate font-semibold" style={{ color: botTextColor(bot.color) }}>
             {bot.name}
           </span>
           {line && (
-            <span key={line} className="kin-swap kin-conv-status max-w-[60%] shrink-0 truncate">
-              · {line}
+            <span key={line} className="kin-swap kin-conv-status max-w-[80%] shrink-0 truncate">
+              <span className="kin-phone-dot">· </span>
+              {line}
             </span>
           )}
         </span>

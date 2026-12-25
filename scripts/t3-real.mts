@@ -105,6 +105,16 @@ async function inside(root: string, app: string) {
   });
   let failed = 0;
   try {
+    // A key is asked for only once it answers: before, the program that makes one takes the home for itself, and the server gives up.
+    await until(
+      "T3 answers",
+      () =>
+        fetch(`http://127.0.0.1:${PORT}/`).then(
+          () => true,
+          () => false,
+        ),
+      60_000,
+    );
     // It answers 503 while it starts, and a key made then isn't one it knows.
     const t3Client = await until(
       "T3 is ready",

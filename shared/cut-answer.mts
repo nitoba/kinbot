@@ -43,7 +43,9 @@ const APPS: [RegExp, string, string][] = [
   [/outlook/iu, "Outlook", "https://outlook.live.com/mail/0/sentitems"],
 ];
 /** Where a person looks whether a call went through. */
-export function appOf(app: string | undefined): { name: string; url: string } | null {
+export function appOf({ app, action = "" }: Partial<CutCall> = {}): { name: string; url: string } | null {
+  if (app && /outlook/iu.test(app) && /event/iu.test(action))
+    return { name: "Outlook", url: "https://outlook.live.com/calendar/" };
   const found = app ? APPS.find(([is]) => is.test(app)) : undefined;
   return found ? { name: found[1], url: found[2] } : null;
 }

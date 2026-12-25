@@ -5,6 +5,7 @@ import path from "node:path";
 import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
 import type { Money } from "../shared/plan-usage.mts";
 import type { Rate } from "../shared/spend.mts";
+import type { Said } from "./cut-calls.mts";
 import type { CutNote } from "./reserve-continue.mts";
 import {
   readReserve,
@@ -97,8 +98,8 @@ export type ReserveState = {
   owed: Record<string, true>;
   /** The last run of a conversation whose calls were told to the model that took over. */
   told: Record<string, string>;
-  /** (section 54) The run whose one open call the person asked to be made again: it stays asked if the answer is cut once more. */
-  redo: Record<string, string>;
+  /** (section 54) What the person said of the one call a run had left open, by conversation and run: it holds if the answer is cut again. */
+  said: Record<string, Said>;
   /** How many ids of a message T3 refused: it keeps a refusal with its id for ever, so the next try has a new one. */
   refused: Record<string, number>;
   events: Record<string, ReserveEvent[]>;
@@ -139,7 +140,12 @@ function readState(raw: unknown): ReserveState {
     took: ids(saved.took),
     owed: Object.fromEntries(Object.keys((saved.owed as object) ?? {}).map((id) => [id, true as const])),
     told: ids(saved.told),
-    redo: ids(saved.redo),
+    said: Object.fromEntries(
+      Object.entries((saved.said as object) ?? {}).map(([id, runs]) => [
+        id,
+        Object.fromEntries(Object.entries((runs as object) ?? {}).filter(([, one]) => one === "went" || one === "not")),
+      ]),
+    ),
     refused: Object.fromEntries(
       Object.entries((saved.refused as object) ?? {}).filter(([, count]) => typeof count === "number"),
     ),

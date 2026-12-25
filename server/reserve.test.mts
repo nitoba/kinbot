@@ -415,7 +415,7 @@ test("an app call nobody knows the end of is never gone past alone", async (t) =
   assert.deepEqual(w.t3.threads.get("t1")!.modelSelection, OPUS, "and nothing moved meanwhile");
   w.plan("claude", 100, START + 90 * HOUR);
   await w.reserve.resume("t1");
-  assert.match(w.t3.sent.get(continueId("r1"))!.text, /Never repeat them/u);
+  assert.match(w.t3.sent.get(continueId("r1"))!.text, /gmail.*Nobody knows whether it went through\. Never repeat it/u);
 });
 
 test("plan and reserve both out: kept once, sent once when one is back; cancelled, never", async (t) => {
@@ -679,6 +679,21 @@ test("an answer stopped twice still names the app calls of its first half", asyn
   await w.tick(2 * HOUR + 60_000);
   assert.equal(w.t3.sent.size, 2);
   assert.match(w.t3.sent.get(continueId("r2"))!.text, /don't make these calls again[^]*gmail\.send.*sent 42/u);
+});
+
+test("the person asked for an e-mail to be sent again and the plan ends first: the reserve hears that they did", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [{ ...call("r1", "mcp__gmail__send_email"), input: { to: "ana@example.com" } }];
+  w.t3.runs = [{ id: "r1", status: "interrupted" }];
+  await w.change({ status: "interrupted", latestRunId: "r1", activeRunId: null });
+  await w.reserve.goOnCut("t1", "r1", { why: "you", said: "not" });
+  assert.match(w.t3.sent.get(continueId("r1"))!.text, /ana@example\.com.*Make it now, once/u);
+  w.t3.runs.push({ id: "r2", userMessageId: continueId("r1") });
+  await w.stops("r2");
+  const { text, model } = w.t3.sent.get(continueId("r2"))!;
+  assert.deepEqual(model, GPT, "it goes on by itself, on the reserve");
+  assert.match(text, /ana@example\.com.*The person had asked for it to be made again, and nothing shows that it was/u);
+  assert.doesNotMatch(text, /Nobody knows whether/u);
 });
 
 test("what a helper did counts: its calls are named, and one that was cut waits for a person", async (t) => {
@@ -957,7 +972,10 @@ test("P1: a person writes on an answer cut in the middle of an app call: the oth
   await w.reserve.beforeWork("t1");
   const [, note] = notes(w)[0]!;
   assert.deepEqual(note.model, GPT);
-  assert.match(note.text, /Nobody knows whether these calls went through: gmail\.send_email.*Never repeat them/u);
+  assert.match(
+    note.text,
+    /"app":"gmail","action":"send_email".*Nobody knows whether it went through\. Never repeat it/u,
+  );
   await w.reserve.beforeWork("t1");
   assert.equal(notes(w).length, 1, "once");
 });
@@ -974,7 +992,7 @@ test("P1: the same after 'Cancel the message', and with what was done, by an ans
   await w.ask();
   await w.reserve.beforeWork("t1");
   assert.deepEqual(notes(w)[0]![1].model, GPT);
-  assert.match(notes(w)[0]![1].text, /gmail\.send_email.*sent 42[^]*notion\.create/u);
+  assert.match(notes(w)[0]![1].text, /gmail\.send_email.*sent 42[^]*"app":"notion","action":"create"/u);
 });
 
 test("P1: a note T3 doesn't take holds the message, and a list that can't be read keeps the model", async (t) => {

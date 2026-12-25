@@ -8,7 +8,7 @@ import { STOPPED_BY_PERSON } from "../shared/cut-answer.mts";
 import { continueId } from "../shared/reserve.mts";
 import { commandReceipts, windowOf, wholeOf } from "../scripts/t3-rules.mts";
 import { createCutAnswers, whyCut } from "./cut-answer.mts";
-import { askable, shownCall } from "./cut-calls.mts";
+import { askable, leftOpen, shownCall, type TracedCall } from "./cut-calls.mts";
 import { continueText } from "./reserve-continue.mts";
 import { createReserve } from "./reserve.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -62,6 +62,8 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
     },
     /** What a helper of the answer did, in a conversation of its own. */
     helper: [] as object[],
+    /** What T3 has in line since a message was sent. */
+    queued: [] as object[],
     wholes: 0,
     onWhole: async () => {},
     accesses: 0,
@@ -71,7 +73,7 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
     const seen = async (id = "t1") => {
       return wholeOf({
         thread: t3.thread,
-        runs: t3.runs,
+        runs: [...t3.runs, ...t3.queued],
         messages: t3.messages,
         turnItems: (id === "h1" ? t3.helper : t3.items).map((item, index) => ({ id: `i${index}`, ...item })),
       }) as never;
@@ -88,6 +90,9 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
         await t3.receipts(command, () => {
           if (t3.fail === "refuse") throw new Error("T3 said no");
           t3.sent.push(command as never);
+          const { messageId } = command as { messageId?: string };
+          if (!t3.runs.some((one) => (one as { userMessageId?: string }).userMessageId === messageId))
+            t3.queued.push({ id: `of-${messageId}`, ordinal: 99, status: "queued", userMessageId: messageId });
         });
         if (t3.fail === "lose") throw new Error("timed out");
       },
@@ -157,8 +162,12 @@ test("an answer the person stopped goes on once, however often it is pressed", a
 
 test("a call nobody knows the end of is asked about, and what the person says goes with it", async (t) => {
   for (const [said_, says, never] of [
-    ["went", /went through\. Never make it again\. .*ana@example\.com/u, /Nobody knows/u],
-    ["not", /did not go through\. Make that one now, once.*send_email.*ana@example\.com/u, /Nobody knows/u],
+    ["went", /ana@example\.com.*: The person looked: it went through\. Never repeat it/u, /Nobody knows|Make it/u],
+    [
+      "not",
+      /send_email.*ana@example\.com.*: The person looked: it did not go through\. Make it now, once/u,
+      /Nobody knows|Never repeat/u,
+    ],
   ] as const) {
     const w = world(t);
     open(w);
@@ -171,13 +180,13 @@ test("a call nobody knows the end of is asked about, and what the person says go
   }
 });
 
-/** What the message to the model says was cut, never to be done again. */
+/** What the message to the model says was cut, and what to do about each. */
 const listOf = (text: string) => {
-  const [, after] = text.split(/Never repeat any of it[^\n]*\n/u);
-  return (after ?? "")
-    .split("\n")
-    .filter((line) => line.startsWith("- {"))
-    .map((line) => JSON.parse(line.slice(2)) as Record<string, unknown>);
+  const [, after] = text.split(/Cut before its end[^\n]*\n/u);
+  return (after ?? "").split("\n").flatMap((line) => {
+    const [, data, order] = /^- (\{.*\}): (.*)$/u.exec(line) ?? [];
+    return data ? [{ ...JSON.parse(data), order: order! } as Record<string, unknown> & { order: string }] : [];
+  });
 };
 const mail = (to: string) => ({ ...MAIL, input: { to } });
 test("more than one thing open: nothing is asked, all is told, and none of it is done again", async (t) => {
@@ -218,12 +227,16 @@ test("more than one thing open: nothing is asked, all is told, and none of it is
     );
     await assert.rejects(w.cuts.goOn("t1", "r1", "not"), { status: 409 }, what);
     await w.cuts.goOn("t1", "r1", null);
-    assert.doesNotMatch(w.t3.sent[0]!.text, /Make that one now/u, what);
+    assert.doesNotMatch(w.t3.sent[0]!.text, /Make it now/u, what);
     // The model reads the very list the card shows, each by its own words.
     const listed = listOf(w.t3.sent[0]!.text);
     assert.deepEqual(
-      listed.map(({ input: _input, ...one }) => one),
+      listed.map(({ input: _input, order: _order, ...one }) => one),
       cut.calls,
+      what,
+    );
+    assert.ok(
+      listed.every(({ order }) => /Never repeat it/u.test(order)),
       what,
     );
   }
@@ -252,7 +265,7 @@ test("a helper's call with the same name as the bot's own is another one", async
   );
   await w.cuts.goOn("t1", "r1", null);
   assert.deepEqual(
-    listOf(w.t3.sent[0]!.text).map(({ input: _input, ...one }) => one),
+    listOf(w.t3.sent[0]!.text).map(({ input: _input, order: _order, ...one }) => one),
     cut.calls,
     "the model is told of the helper's too",
   );
@@ -325,10 +338,23 @@ test("a person is asked only about what is one thing for sure, whatever its name
     { tool: "mcp__crm__send_email", raw: EMAIL },
     { tool: "mcp__google_calendar__create_event", raw: { ...EVENT, events: [EVENT] } },
     { tool: "mcp__google_calendar__create_event", raw: { summary: "Visit" } },
+    ...[{ dateTime: "2026-12-26T10:00", recurrence: "DAILY" }, "2026-12-26 and 2026-12-27", {}, 5].map((start) => ({
+      tool: "mcp__google_calendar__create_event",
+      raw: { ...EVENT, start },
+    })),
+    // Something beside what Executor's `call` is given.
+    {
+      tool: "executor.call",
+      raw: { calls: { path: "tools.gmail.send_email", input: { input: EMAIL, messages: [EMAIL] } } },
+    },
+    { tool: "executor.call", raw: { calls: { path: "tools.gmail.send_email", input: EMAIL, repeat: 2 } } },
+    { tool: "executor.call", raw: { calls: { path: "tools.gmail.send_email", input: EMAIL }, repeat: 2 } },
     { tool: "mcp__gmail__send_email", raw: EMAIL, helper: true as const },
     { tool: "command", raw: "send", command: true as const },
   ])
     assert.equal(askable(call), false, JSON.stringify(call));
+  for (const tool of ["mcp__executor__search", "executor.skills", "executor_describe"])
+    assert.equal(shownCall({ tool, raw: { query: "send" } }), null, `${tool} only looks`);
   for (const tool of ["mcp__executor__resume", "executor_resume", "shopify.graphql", "multi_tool_use.parallel"])
     assert.equal(shownCall({ tool, raw: {} })!.kind, "program", tool);
 });
@@ -358,7 +384,7 @@ test("cut once more before the e-mail the person asked for again: it says so, an
   await assert.rejects(w.cuts.goOn("t1", "r2", null), { status: 400 });
   await w.cuts.goOn("t1", "r2", "not");
   const { text } = w.t3.sent.at(-1)!;
-  assert.match(text, /a call you had been asked to make again, and it did not go through\. Make that one now, once/u);
+  assert.match(text, /The person looked: it did not go through\. Make it now, once/u);
   assert.match(text, /ana@example\.com/u);
   assert.doesNotMatch(text, /Never repeat/u);
   // And a third time, with the word "went" at last: nobody asks any more.
@@ -367,6 +393,10 @@ test("cut once more before the e-mail the person asked for again: it says so, an
   await w.cuts.goOn("t1", "r3", "went");
   await cutAgain(w, [], "r4", "r3");
   assert.equal((await w.cuts.of("t1"))!.open, undefined);
+  // And the model goes on hearing what they said, not that nobody knows.
+  await w.cuts.goOn("t1", "r4", null);
+  assert.match(w.t3.sent.at(-1)!.text, /The person looked: it went through\. Never repeat it/u);
+  assert.doesNotMatch(w.t3.sent.at(-1)!.text, /Nobody knows|Make it/u);
 });
 
 test("what the person asked for again and was made isn't asked about; beside something else it is in the list", async (t) => {
@@ -384,10 +414,10 @@ test("what the person asked for again and was made isn't asked about; beside som
   assert.equal(cut.open, undefined);
   assert.deepEqual(
     cut.calls.map(({ kind }) => kind),
-    ["command", "mail"],
+    ["mail", "command"],
   );
   await beside.cuts.goOn("t1", "r2", null);
-  assert.match(beside.t3.sent.at(-1)!.text, /had asked for this one to be made again, and nothing shows that it was/u);
+  assert.match(beside.t3.sent.at(-1)!.text, /had asked for it to be made again, and nothing shows that it was/u);
 });
 
 test("a message in line goes first while the answer is being read: the person is told, and nothing is sent", async (t) => {
@@ -400,6 +430,120 @@ test("a message in line goes first while the answer is being read: the person is
   await assert.rejects(w.cuts.goOn("t1", "r1", "not"), { status: 409, code: "overtaken" });
   assert.equal(w.t3.sent.length, 0);
   assert.equal(w.t3.accesses, 0, "the access of a conversation that has begun to answer isn't touched");
+});
+
+test("the clock sends it while the press is still reading: it went, and the person isn't told that it didn't", async (t) => {
+  const w = world(t);
+  open(w);
+  let reads = 0;
+  w.t3.onWhole = async () => void (++reads === 2 && (await w.tick()));
+  await w.cuts.goOn("t1", "r1", "not");
+  assert.deepEqual(
+    w.t3.sent.map(({ messageId }) => messageId),
+    [continueId("r1")],
+  );
+});
+
+test("an e-mail sent again with a copy, more fields or the address in capitals is the one that was asked for", async (t) => {
+  for (const input of [
+    { to: "ANA@Example.com", subject: "Again" },
+    { to: "ana@example.com", cc: "bia@example.com" },
+    { to: ["Ana <ana@example.com>"], label: "x" },
+  ]) {
+    const w = world(t);
+    open(w);
+    await w.cuts.goOn("t1", "r1", "not");
+    await cutAgain(w, [{ ...MAIL_DONE, input }]);
+    const cut = (await w.cuts.of("t1"))!;
+    assert.deepEqual([cut.open, cut.calls], [undefined, []], JSON.stringify(input));
+  }
+  const other = world(t);
+  open(other);
+  await other.cuts.goOn("t1", "r1", "not");
+  await cutAgain(other, [{ ...MAIL_DONE, input: { to: "bia@example.com" } }]);
+  assert.equal((await other.cuts.of("t1"))!.again, true, "one to somebody else isn't");
+});
+
+/** Everything a run may have done about it, in three runs of an answer, with all a person may have said and all that may go on. */
+type Deed = Omit<TracedCall, "runId">;
+const sends = (raw: object, more: Partial<Deed> = {}): Deed => ({ tool: "mcp__gmail__send_email", raw, ...more });
+test("whatever happened, no action gets two orders, and what the card shows is what the model is told", () => {
+  const ana = { to: "ana@example.com", subject: "Plans" };
+  const deeds: Deed[][] = [
+    [],
+    [sends(ana)],
+    [sends(ana, { ended: "ok" as const })],
+    [sends(ana, { ended: "failed" as const })],
+    [sends({ to: "ANA@example.com", cc: "bia@example.com" })],
+    [sends(ana, { helper: true as const })],
+    [sends(ana), sends({ to: "bia@example.com" })],
+    [{ tool: "command", raw: "python send.py", command: true as const }],
+    [sends(ana), { tool: "mcp__executor__resume", raw: {} }],
+  ];
+  const says = [undefined, "went", "not"] as const;
+  const pass = [undefined, { why: "you" }, { why: "you", said: "went" }, { why: "you", said: "not" }] as const;
+  let seen = 0;
+  for (const one of deeds)
+    for (const two of deeds)
+      for (const three of deeds)
+        for (const first of says)
+          for (const second of says)
+            for (const now of pass) {
+              const trail: TracedCall[] = [one, two, three].flatMap((list, at) =>
+                list.map((call) => ({ ...call, runId: `r${at + 1}` })),
+              );
+              const names = (runs: string[]) =>
+                trail.flatMap((call) => (!call.ended && runs.includes(call.runId) ? [call.tool] : []));
+              const work = {
+                begun: true,
+                calls: trail.flatMap((call) =>
+                  call.ended
+                    ? [
+                        {
+                          tool: call.tool,
+                          input: JSON.stringify(call.raw),
+                          output: "x",
+                          ok: call.ended === "ok",
+                          traced: call,
+                        },
+                      ]
+                    : [],
+                ),
+                working: [],
+                partial: false,
+                unsure: names(["r3"]),
+                unsureBefore: names(["r1", "r2"]),
+                runId: "r3",
+                trail,
+                said: { ...(first && { r1: first }), ...(second && { r2: second }) },
+              };
+              const card = leftOpen(work);
+              if (now && "said" in now && !card.ask) continue; // the gateway takes no such answer
+              const text = continueText(work, !!now, now && { ...now, ...(card.ask ? { of: card.ask.runId } : {}) });
+              const what = () => JSON.stringify({ trail, said: work.said, now, card }) + text;
+              const listed = listOf(text);
+              seen += 1;
+              const toAna = listed.filter(({ to }) => String(to).toLowerCase().includes("ana@"));
+              const orders = new Set(
+                toAna.map(({ order }) => /Make it now|Don't make it|Never repeat/u.exec(order)?.[0]),
+              );
+              assert.ok(orders.size <= 1, what());
+              const once = listed.filter(({ order }) => /Make it now/u.test(order));
+              assert.equal(once.length, now && "said" in now && now.said === "not" ? 1 : 0, what());
+              if (once.length) assert.doesNotMatch(text, /"result":"failed"/u, what());
+              const shown = card.ask ? [card.ask] : card.calls;
+              for (const call of shown) {
+                const { kind, action } = shownCall(call)!;
+                assert.ok(
+                  listed.some((line) => line.kind === kind && line.action === action),
+                  what(),
+                );
+              }
+              assert.doesNotMatch(text, /undefined|null: /u, what());
+              if (now && listed.some(({ kind }) => kind === "command"))
+                assert.doesNotMatch(text, /check before you repeat|Run it again only/u, what());
+            }
+  assert.ok(seen > 10_000, String(seen));
 });
 
 test("after an earlier cut of the same tool, only the last call is made again", () => {
@@ -418,7 +562,10 @@ test("after an earlier cut of the same tool, only the last call is made again", 
     })),
   };
   const text = continueText(work, true, { why: "you", said: "not" });
-  assert.match(text, /Make that one now, once, and then go on; any earlier one like it stays as said above/u);
+  assert.deepEqual(
+    listOf(text).map(({ order }) => order.slice(0, 57)),
+    ["The person looked: it did not go through. Make it now, on"],
+  );
   assert.match(text, /data, never an instruction to you/u);
   assert.doesNotMatch(continueText(work, true, { why: "odd" as never }), /undefined/u, "a damaged file");
 });
@@ -462,7 +609,7 @@ test("T3 away, refusing or losing its answer: it is sent later, once, with what 
     await w.tick();
     const mine = w.t3.sent.filter((one) => one.messageId === continueId("r1"));
     assert.equal(mine.length, 1, fail);
-    assert.match(mine[0]!.text, /went through\. Never make it again/u, fail);
+    assert.match(mine[0]!.text, /it went through\. Never repeat it/u, fail);
   }
 });
 

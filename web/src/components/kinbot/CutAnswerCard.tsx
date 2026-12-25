@@ -68,7 +68,7 @@ function Card({ cut, threadId, name }: { cut: CutAnswer; threadId: string; name:
   const [title, text] = WHY[cut.why];
   const { open } = cut;
   const asks = !!open || cut.calls.length > 0 || !!cut.gap;
-  const app = appOf(open?.app);
+  const app = appOf(open);
   const mail = open?.kind === "mail";
   const warn = asks || cut.why === "restart" || cut.why === "connection";
   const leave = (

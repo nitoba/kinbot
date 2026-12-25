@@ -2,16 +2,22 @@
 // e-mail was going to, and what of it a person can be asked about. Read from T3's record of it, which the bot wrote: names and
 // addresses only, and nothing that doesn't look like one.
 //
-// `leftOpen` is the one place that says what was left open. The card (cut-answer.mts) and the message to the model
-// (reserve-continue.mts) both read it, so the model is told of everything the card promises not to repeat.
+// `openRows` is the one table of it: each action, what is known of it, what the person said, and the one thing to do. The card
+// (cut-answer.mts, through `leftOpen`) and the message to the model (reserve-continue.mts) both read it, so the model is told of
+// everything the card promises not to repeat, and never two things of one action.
 import { A_GAP, A_HELPER } from "../shared/reserve.mts";
 import { classifyTool } from "../shared/tool-access.mts";
-import type { CutCall } from "../shared/cut-answer.mts";
+import type { CutCall, CutSaid } from "../shared/cut-answer.mts";
 
 /** A call, `raw` being what it was given, as T3 has it. */
 export type OpenCall = { tool: string; raw: unknown; command?: true; helper?: true };
 /** One of an answer's calls, in their order. `ended`: how, when it has a result; one without may have happened. */
-export type TracedCall = OpenCall & { runId: string; ended?: "ok" | "failed" };
+export type TracedCall = OpenCall & {
+  runId: string;
+  ended?: "ok" | "failed";
+  /** Of an answer before this one, that somebody wrote on top of. */
+  past?: true;
+};
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,8 +45,16 @@ const EXECUTOR = /^(?:mcp__)?(?:[\w-]*_)?executor[\w-]*?(?:__|[_.:])([a-z]+)$/iu
 /** An app at the start of a name with nothing but `_` between it and the action, as OpenCode writes them. */
 const APP_FIRST = /^((?:google_?)?(?:gmail|calendar)|gcal|outlook)_(.+)$/iu;
 
-/** The app and the action a call names, and what it gave them. Null: several, or it can't be told. */
-function target({ tool, raw }: OpenCall): { app?: string; action: string; args: unknown } | null {
+/** Those of them that only look at what there is (tool-gate.mts). */
+const EXECUTOR_READS = new Set(["search", "skills", "describe"]);
+/** What may stand beside an app tool's `input`: whose account it is. */
+const WHOSE = /^(?:account|connection)_?id$/iu;
+
+/**
+ * The app and the action a call names, and what it gave them. Null: several, or it can't be told. `odd`: something else was given
+ * beside that, and nobody knows what it does.
+ */
+function target({ tool, raw }: OpenCall): { app?: string; action: string; args: unknown; odd?: boolean } | null {
   const args = parsed(raw);
   const own = EXECUTOR.exec(tool);
   if (own) {
@@ -53,7 +67,11 @@ function target({ tool, raw }: OpenCall): { app?: string; action: string; args: 
     const [, inner, rest] = /^(?:tools\.)?([^.]+)\.(.+)$/u.exec(path) ?? [];
     if (!inner || !rest) return null;
     const given = parsed(one.input);
-    return { app: inner, action: rest, args: record(given) && "input" in given ? parsed(given.input) : given };
+    const odd =
+      Object.keys(args as object).length > 1 || Object.keys(one).some((key) => key !== "path" && key !== "input");
+    if (!record(given) || !("input" in given)) return { app: inner, action: rest, args: given, odd };
+    const beside = Object.entries(given).some(([key, value]) => key !== "input" && !(WHOSE.test(key) && plain(value)));
+    return { app: inner, action: rest, args: parsed(given.input), odd: odd || beside };
   }
   const parts = tool
     .replace(/^mcp__/u, "")
@@ -66,9 +84,10 @@ function target({ tool, raw }: OpenCall): { app?: string; action: string; args: 
 
 const ADDRESS = /^[\w.+-]{1,64}@[\w.-]{3,120}$/u;
 const SHOWN = 3;
+const alike = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const PLACES = /^(?:to|cc|bcc)(?:_?(?:recipients?|emails?|addresses))?$|^recipients?(?:_?emails?)?$/iu;
-/** Everybody an e-mail goes to, copies and hidden copies too. Null when a recipient isn't an address: it may be a list of people. */
-function people(args: Record<string, unknown>): string[] | null {
+/** Everybody an e-mail goes to, copies and hidden copies too. `odd`: a recipient isn't an address, and may be a list of people. */
+function people(args: Record<string, unknown>, places = PLACES): { found: string[]; odd: boolean } {
   const found: string[] = [];
   let odd = false;
   const take = (value: unknown): void => {
@@ -79,11 +98,11 @@ function people(args: Record<string, unknown>): string[] | null {
       const address = (/<([^<>]+)>\s*$/u.exec(piece)?.[1] ?? piece).trim();
       if (!address) continue;
       if (!ADDRESS.test(address)) odd = true;
-      else if (!found.includes(address)) found.push(address);
+      else if (!found.some((one) => alike(one, address))) found.push(address);
     }
   };
-  for (const [key, value] of Object.entries(args)) if (PLACES.test(key)) take(value);
-  return odd || !found.length ? null : found;
+  for (const [key, value] of Object.entries(args)) if (places.test(key)) take(value);
+  return { found, odd };
 }
 
 const plain = (value: unknown) => value === null || ["string", "number", "boolean"].includes(typeof value);
@@ -99,20 +118,35 @@ const EVENT_MAKES = /^(?:create|insert|add)_?(?:calendar_?)?event$/iu;
 const EVENT_WORDS =
   /^(?:summary|title|subject|description|body|location|start|end|(?:start|end)_?(?:date_?)?time|time_?zone|calendar_?id|user_?id|account_?id|all_?day)$/iu;
 const EVENT_PARTS = /^(?:start|end|attendees|guests)$/iu;
+const MOMENT = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?$/u;
+/** One moment, written as calendars do: a text, or `{ dateTime, timeZone }`. */
+const moment = (value: unknown): boolean =>
+  record(value)
+    ? Object.entries(value).every(([key, one]) =>
+        key === "timeZone"
+          ? typeof one === "string"
+          : /^date(?:Time)?$/u.test(key) && typeof one === "string" && MOMENT.test(one),
+      ) &&
+      ("date" in value || "dateTime" in value)
+    : typeof value === "string" && MOMENT.test(value.trim());
+const titleOf = (args: Record<string, unknown>) =>
+  [args.summary, args.title, args.subject].find((one): one is string => typeof one === "string" && !!one.trim());
 
 /** The one e-mail (and who it goes to) or the one event that what was given shows for sure. Null for anything else, and in doubt. */
-function oneThing({ app, action, args }: NonNullable<ReturnType<typeof target>>): { to?: string[] } | null {
-  if (!app || !record(args)) return null;
+function oneThing({ app, action, args, odd }: NonNullable<ReturnType<typeof target>>): { to?: string[] } | null {
+  if (!app || !record(args) || odd) return null;
   if (MAIL_APP.test(app) && MAIL_SENDS.test(action)) {
     const to = people(args);
-    return to && only(args, MAIL_WORDS, new RegExp(`${PLACES.source}|^attachments$`, "iu")) ? { to } : null;
+    const sure = to.found.length > 0 && !to.odd;
+    return sure && only(args, MAIL_WORDS, new RegExp(`${PLACES.source}|^attachments$`, "iu")) ? { to: to.found } : null;
   }
+  const times = Object.entries(args).filter(([key]) => /^(?:start|end)/iu.test(key));
   const event =
     EVENT_APP.test(app) &&
     EVENT_MAKES.test(action) &&
-    [args.summary, args.title, args.subject].some((one) => typeof one === "string" && one.trim()) &&
-    Object.keys(args).some((key) => /^start/iu.test(key)) &&
-    !Array.isArray(args.start);
+    titleOf(args) &&
+    times.some(([key]) => /^start/iu.test(key)) &&
+    times.every(([, value]) => moment(value));
   return event && only(args, EVENT_WORDS, EVENT_PARTS) ? {} : null;
 }
 
@@ -124,6 +158,7 @@ export function shownCall(call: OpenCall): CutCall | null {
     const text = typeof given === "string" ? given : record(given) ? String(given.command ?? given.cmd ?? "") : "";
     return { kind: "command", action: line(text, 160), ...helper };
   }
+  if (EXECUTOR_READS.has(EXECUTOR.exec(call.tool)?.[1] ?? "")) return null;
   const at = target(call);
   if (!at || words(at.action).some((word) => MANY.test(word)))
     return {
@@ -155,6 +190,72 @@ export function askable(call: OpenCall): boolean {
   return !!at && !!oneThing(at);
 }
 
+const TO = /^(?:to|recipients?)/iu;
+/**
+ * Whether `later` is that same thing made again: the same event, or an e-mail to the same people, however their addresses are written
+ * and whatever else was added (a copy, a field). Its words may have changed.
+ */
+function remade(later: OpenCall, asked: OpenCall): boolean {
+  const [a, b] = [target(later), target(asked)];
+  if (!a?.app || !b?.app || !alike(a.app, b.app) || !alike(a.action, b.action)) return false;
+  if (!record(a.args) || !record(b.args)) return false;
+  if (EVENT_MAKES.test(b.action)) return alike(titleOf(a.args)?.trim() ?? "", titleOf(b.args)?.trim() ?? "?");
+  const who = people(b.args, TO).found;
+  const all = people(a.args).found;
+  return who.length > 0 && who.every((one) => all.some((other) => alike(one, other)));
+}
+
+/** What the person said of the one call each run had left open (reserve-store.mts). */
+export type Said = Readonly<Record<string, Exclude<CutSaid, null>>>;
+export type OpenRow = {
+  call: TracedCall;
+  shown: CutCall;
+  /** By nobody; or what the person found when they looked. */
+  known: "unknown" | "went" | "not";
+  /** `ask`: they had asked for it to be made again, and nothing shows that it was. `reads`: again only if it just reads. */
+  order: "never" | "reads" | "once" | "ask";
+};
+const WEIGHT = { never: 0, reads: 0, ask: 1, once: 2 };
+
+/**
+ * Everything of these runs that was cut before its end, one row for each. `now`: what the person said just now, and of which run's call.
+ * `promised`: they were shown a card that says nothing is repeated, commands included.
+ */
+export function openRows(
+  { runId, trail, said = {} }: { runId: string; trail: readonly TracedCall[]; said?: Said },
+  { now, promised = false }: { now?: { runId: string; said: Exclude<CutSaid, null> }; promised?: boolean } = {},
+): OpenRow[] {
+  // A person is asked only about the one thing a run left open: what they said is of no other.
+  const left = new Map<string, number>();
+  for (const call of trail) if (!call.ended && shownCall(call)) left.set(call.runId, (left.get(call.runId) ?? 0) + 1);
+  const rows = trail.flatMap((call, at): OpenRow[] => {
+    const shown = call.ended ? null : shownCall(call);
+    if (!shown) return [];
+    const just = now?.runId === call.runId;
+    const known =
+      (left.get(call.runId) === 1 &&
+        askable(call) &&
+        (just ? now!.said : call.runId === runId ? undefined : said[call.runId])) ||
+      "unknown";
+    // Made since, or made again and cut in the middle: that one says it.
+    const since = () =>
+      trail.slice(at + 1).some((one) => one.runId !== call.runId && one.ended !== "failed" && remade(one, call));
+    if (known === "not" && !just && since()) return [];
+    const order = known === "not" ? (just ? "once" : "ask") : call.command && !promised ? "reads" : "never";
+    return [{ call, shown, known, order }];
+  });
+  // One order for one thing: an older try of what is made now, or is asked about, says nothing beside it.
+  return rows.filter(
+    (row) =>
+      !rows.some(
+        (one) => WEIGHT[one.order] > WEIGHT[row.order] && (remade(one.call, row.call) || remade(row.call, one.call)),
+      ),
+  );
+}
+/** Whether a call that failed is the one that is made again now: it isn't told among those never to make. */
+export const madeAgain = (rows: readonly OpenRow[], call: TracedCall) =>
+  call.ended === "failed" && rows.some((row) => row.order === "once" && remade(call, row.call));
+
 export type LeftOpen = {
   /** The only thing left, when a person can go and see about it. */
   ask?: TracedCall;
@@ -164,41 +265,20 @@ export type LeftOpen = {
   calls: TracedCall[];
   /** There may be more that isn't listed. */
   gap: boolean;
-  /** Among `calls`, the one the person had asked for again. */
-  owed?: TracedCall;
 };
-/** What makes one of them the same thing made again: its words may have changed, who it goes to or what it is called not. */
-function thing(call: OpenCall): string {
-  const at = target(call);
-  const one = at && oneThing(at);
-  if (!one) return "";
-  const args = at.args as Record<string, unknown>;
-  return JSON.stringify([at.app, at.action, one.to?.toSorted() ?? [args.summary ?? args.title ?? args.subject]]);
-}
-
-/** What an answer left open when it was cut. `redo`: the run whose call the person asked to be made again (reserve-store.mts). */
-export function leftOpen({
-  runId,
-  trail,
-  unsure,
-  redo,
-}: {
+/** What a person is told of when an answer was cut: what it left open, and what they had asked for and is still to be seen. */
+export function leftOpen(work: {
   runId: string;
   trail: readonly TracedCall[];
   unsure: readonly string[];
-  redo?: string;
+  said?: Said;
 }): LeftOpen {
-  const here = trail.filter((call) => call.runId === runId && !call.ended && shownCall(call));
-  const gap = unsure.some((tool) => tool === A_GAP || tool === A_HELPER);
-  const asked =
-    redo && redo !== runId ? trail.find((one) => one.runId === redo && !one.ended && askable(one)) : undefined;
-  // Made since, or made again and cut in the middle: that one says it.
-  const owed =
-    asked &&
-    !trail.slice(trail.indexOf(asked) + 1).some((one) => one.ended !== "failed" && thing(one) === thing(asked));
-  const calls = owed ? [...here, asked] : here;
-  const [one] = calls;
-  if (calls.length === 1 && !gap && askable(one!))
-    return { ask: one!, ...(owed ? { again: true as const } : {}), calls: [], gap };
-  return { calls, gap, ...(owed ? { owed: asked } : {}) };
+  const rows = openRows(work, { promised: true }).filter(
+    ({ call, order }) => call.runId === work.runId || (order === "ask" && !call.past),
+  );
+  const gap = work.unsure.some((tool) => tool === A_GAP || tool === A_HELPER);
+  const [one] = rows;
+  if (rows.length === 1 && !gap && askable(one!.call))
+    return { ask: one!.call, ...(one!.order === "ask" ? { again: true as const } : {}), calls: [], gap };
+  return { calls: rows.map(({ call }) => call), gap };
 }

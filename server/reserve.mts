@@ -194,6 +194,8 @@ const hold = (why: string) => Object.assign(new Error(why), { status: 409, code:
 const UNREAD_LOOKS = 2;
 /** An answer goes on by itself this many times; stopped again, a person says. */
 const TIMES_ALONE = 2;
+/** The runs of a conversation whose answer about a cut call is remembered. */
+const SAID_KEPT = 20;
 /** After this many sends T3 didn't take, over at least this long (T3 may only be restarting), a kept message waits for a person instead of being on its way for ever. */
 const FAILED_SENDS = 6;
 const STUCK_MS = 10 * 60_000;
@@ -686,8 +688,10 @@ export function createReserve(deps: ReserveDeps) {
     await store.change((state) => {
       state.stopped.push(runId);
       state.took[threadId] = runId;
-      if (cut?.said === "not") state.redo[threadId] = cut.of ?? runId;
-      else if (cut?.said === "went") delete state.redo[threadId];
+      if (cut?.said)
+        state.said[threadId] = Object.fromEntries(
+          [...Object.entries(state.said[threadId] ?? {}), [cut.of ?? runId, cut.said] as const].slice(-SAID_KEPT),
+        );
       const before = state.kept[threadId];
       const again = before?.runId === runId && before.going ? before : null;
       state.kept[threadId] = {
@@ -804,7 +808,7 @@ export function createReserve(deps: ReserveDeps) {
       });
       left.push(...helpersIn(seen));
     }
-    return stoppedWork(projection, runId, helpers, runIds, threadId, (await store.state()).redo[threadId]);
+    return stoppedWork(projection, runId, helpers, runIds, threadId, (await store.state()).said[threadId]);
   }
   /** The calls told whole, with what they returned: T3 leaves nearly every output out of a conversation, and gives it one by one. */
   async function withOutputs(work: StoppedWork): Promise<StoppedWork> {
@@ -1459,7 +1463,7 @@ export function createReserve(deps: ReserveDeps) {
                 state.took,
                 state.owed,
                 state.told,
-                state.redo,
+                state.said,
               ])
                 delete map[id];
             });
@@ -1733,8 +1737,14 @@ export function createReserve(deps: ReserveDeps) {
           throw Object.assign(new Error("This conversation starts over at its next message."), { status: 409 });
         return toSend(threadId, owner.slug, runId, true, cut);
       });
-      // A message in line went first: what the person said was about an answer that isn't the last one any more.
-      if (!sent)
+      // The clock may have sent it while this one was still reading (`tick`): then it went, with what the person said.
+      const taken = async () => {
+        const seen = await deps.projection(threadId);
+        if (!seen) throw new Error("whether it went can't be read");
+        return !!seen.runs?.some((run) => run.userMessageId === continueId(runId));
+      };
+      // Else a message in line went first: what the person said was about an answer that isn't the last one any more.
+      if (!sent && !(await taken()))
         throw Object.assign(new Error("Another message went first, so this wasn't sent."), {
           status: 409,
           code: "overtaken",

@@ -107,6 +107,11 @@ test("asked for again and cut once more: the card says so, with the same buttons
   assert.deepEqual(labels(), ["Conferir no Gmail", "Não saiu, enviar", "Saiu, continuar"]);
 });
 
+test("an event of Outlook's is looked for in its calendar", async () => {
+  await show({ open: { kind: "tool", app: "outlook", action: "create_event" } });
+  assert.match(document.querySelector<HTMLAnchorElement>(".kin-cut-look")!.href, /outlook\.live\.com\/calendar/u);
+});
+
 test("another message went first: the person reads that this wasn't sent", async () => {
   await show({ open: { kind: "mail", app: "gmail", action: "send_email", to: ["ana@example.com"] } });
   fails = "overtaken";

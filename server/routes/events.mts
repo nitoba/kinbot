@@ -19,6 +19,7 @@ export type GatewayEventName =
   | "call-approvals" // a call waits for a person, was answered, or was refused (call-approvals.mts, "Acesso fino")
   | "skill-offers" // a bot offers to learn something, or the owner answered (skill-offers.mts)
   | "tool-access" // a bot's levels changed (tool-access.mts)
+  | "bot-pauses" // a bot was paused or is back, or what waited for it changed (bot-pause.mts)
   | "helper-requests"; // a bot asked for a helper bot, or the owner answered (helper-requests.mts);  memory reviews (memory-review.mts, #66); Always allow and Never rules (approval-rules.mts); the first-run guide (onboarding.mts); failures dismissed from Needs you (needs-dismissed.mts); a routine's runs changed (routine-history.mts)
 
 /** Whether an event is for a stream that may not see everything (an access key's). */

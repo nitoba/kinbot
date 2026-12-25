@@ -25,6 +25,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.fileFailed": "O app de mensagens não entregou “{name}”, então ele não foi. Mande pelo Kinbot.",
   "channels.voiceEmpty": "Não ouvi nenhuma palavra nesse áudio.",
   "channels.voiceFailed": "Não consegui escrever esse áudio: {reason}",
+  "channels.paused": "{line} Sua mensagem ficou guardada.",
   "channels.late": "Você mandou isto às {at}, com o Kinbot desligado. **{bot}** recebeu agora.",
   "channels.held":
     "O Kinbot não alcança o T3 Code agora. Sua mensagem está guardada e vai para **{bot}** assim que ele voltar.",

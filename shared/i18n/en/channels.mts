@@ -23,6 +23,7 @@ export const EN_CHANNELS = {
   "channels.fileFailed": "The messaging app couldn't hand over “{name}”, so it didn't go. Send it in Kinbot instead.",
   "channels.voiceEmpty": "I couldn't hear any words in that voice note.",
   "channels.voiceFailed": "I couldn't write down that voice note: {reason}",
+  "channels.paused": "{line} Your message is kept.",
   "channels.late": "You sent this at {at} while Kinbot was away. **{bot}** has it now.",
   "channels.held":
     "Kinbot can't reach T3 Code right now. Your message is kept and goes to **{bot}** as soon as it's back.",

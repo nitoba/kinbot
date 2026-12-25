@@ -22,6 +22,7 @@ export function createEnvironmentPool({
   resolveEnvironment,
   createClient = (target) => new T3Client({ baseUrl: target.baseUrl, token: target.token, timeoutMs: 20_000 }),
   fetcher = fetch,
+  gate,
 }: {
   /** Existing local T3 client connector (preserves gateway's shared local socket and profile checks). */
   localConnect: () => Promise<T3Client>;
@@ -30,6 +31,8 @@ export function createEnvironmentPool({
   resolveEnvironment: (environmentId: string | null | undefined) => Promise<EnvironmentTarget>;
   createClient?: ClientFactory;
   fetcher?: FetchFn;
+  /** Asked before a call that would start a bot's work on another machine (bot-pause-gate.mts); this one's client has its own. */
+  gate?: (environmentId: string, tag: string, payload: Record<string, any>) => Promise<void>;
 }) {
   type Slot = {
     target: EnvironmentTarget;
@@ -85,6 +88,7 @@ export function createEnvironmentPool({
       const current = slot;
       const promise = (async () => {
         const client = createClient(current.target);
+        if (gate) client.gate = (tag, payload) => gate(key, tag, payload);
         await client.connect();
         client.ws?.addEventListener("close", () => {
           if (current.client === client) current.client = null;

@@ -42,5 +42,30 @@ function inUse(file: string): boolean {
   }
 }
 
+/**
+ * What a version from before the pauses would do with the ones there are: it never switches their routines on again, and sends none
+ * of the messages that wait. Empty when `target` knows of them, or no bot is paused.
+ */
+export function pausesWarning(target: string, appDir: string): string {
+  if (existsSync(path.join(target, "server", "bot-pause.mts"))) return "";
+  try {
+    const { bots, kept } = JSON.parse(readFileSync(path.join(appDir, "bot-pauses.json"), "utf8"));
+    const held = Object.entries(bots as Record<string, { phase?: string; off?: unknown[] }>)
+      .filter(([, one]) => one.phase === "paused" || one.off?.length)
+      .map(([slug]) => slug);
+    if (!held.length && !kept?.length) return "";
+    return `Careful: ${[
+      ...(held.length
+        ? [
+            `the routines of ${held.join(", ")} are off for a pause, and that version doesn't know to switch them on again: bring the bot back first`,
+          ]
+        : []),
+      ...(kept?.length ? [`${kept.length} message(s) kept for a paused bot are only sent by this version`] : []),
+    ].join("; and ")}.`;
+  } catch {
+    return "";
+  }
+}
+
 export const limitsWarning = (version: string, ignored: readonly string[]) =>
   `Careful: ${version} is from before the limits you set, and ignores them. While it runs, ${ignored.join("; and ")}. They are kept, and hold again when you update.`;

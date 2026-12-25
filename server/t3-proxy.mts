@@ -28,6 +28,7 @@ import {
 } from "./preview-gate.mts";
 import { PAGE_KEY_HEADER } from "./page-key.mts";
 import type { T3Watch } from "./action-log-t3.mts";
+import type { PageGate } from "./bot-pause-gate.mts";
 
 /** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
 export type TextMask = {
@@ -333,7 +334,10 @@ export async function upgradeT3(
     sessionOf = () => "none",
     mask,
     watch,
+    gate,
   }: {
+    /** (section 54) What the page may start: a paused bot's messages are kept instead. */
+    gate?: PageGate;
     /** (stage 4) Told what the page asks and what T3 answers, for the action log; one per connection. */
     watch?: (environmentId: string | null) => T3Watch;
     /** (#67) Masks a secret in a frame T3 sends to the page. */
@@ -423,9 +427,24 @@ export async function upgradeT3(
           );
         return;
       }
-      watched?.fromPage(asText);
-      if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, msg, MAX_UPSTREAM_BUFFERED_BYTES);
-      else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(msg, messageBytes(msg))) client.terminate();
+      const forward = (out: RawData | string, words: string) => {
+        watched?.fromPage(words);
+        if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, out, MAX_UPSTREAM_BUFFERED_BYTES);
+        else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(out, messageBytes(out)))
+          client.terminate();
+      };
+      const asked = gate?.(route.environmentId, asText);
+      if (!asked) return forward(msg, asText);
+      void asked.then(
+        ({ pass, answers }) => {
+          if (client.readyState === WebSocket.OPEN) for (const answer of answers) client.send(answer);
+          if (pass !== null) forward(pass, pass);
+        },
+        (error: Error) => {
+          console.error("pause gate:", error.message);
+          client.terminate(); // nothing was sent: the page connects again and sees that
+        },
+      );
     });
     upstream.on("message", (data, isBinary) => {
       const text = isBinary ? null : data.toString();

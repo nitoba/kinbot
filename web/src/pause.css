@@ -231,7 +231,7 @@
     height: 46px;
   }
   .kin-pause-date .kin-time-field {
-    padding-inline: 40px 36px;
+    padding-inline: 40px 36px !important; /* its clock and its arrow */
   }
   .kin-pause-date > p {
     grid-column: 1 / -1;
@@ -329,10 +329,8 @@
       flex-direction: column;
     }
     @container kin-pause-foot (max-width: 240px) {
-      .kin-pause-foot > .kf-btn {
-        gap: 4px;
-        padding-inline: 4px;
-        font-size: 14px;
+      .kin-pause-foot > .kf-btn > svg {
+        display: none;
       }
     }
     /* What a row does goes under its words when they are long. */

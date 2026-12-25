@@ -7,7 +7,7 @@ export type ComposerStatusInput = {
   /** The conversation has a request waiting on the user: "approval" or "question". */
   asking: "approval" | "question" | null;
   working: boolean;
-  /** Messages queued behind the active run. */
+  /** Messages whose turn comes by itself; one T3 holds since a stop or a failure isn't one of them. */
   queued: number;
   /** Messages kept on this device because T3 can't be reached; null while it can. */
   offlineQueued?: number | null;

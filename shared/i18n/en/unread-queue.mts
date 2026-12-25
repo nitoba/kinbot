@@ -5,6 +5,7 @@ export const EN_UNREAD_QUEUE = {
   "unread.nothing": "There is nothing to read here yet",
   "unread.failed": "Couldn't change it. Try again.",
   "queue.now": "Send now",
+  "queue.held": "{from}Kept in line: it only goes with “Send now” or after your next message",
   "queue.edit": "Edit",
   "queue.remove": "Remove",
   "queue.sending": "Sending…",

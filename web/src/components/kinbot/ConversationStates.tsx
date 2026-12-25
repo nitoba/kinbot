@@ -267,7 +267,7 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
         const label = (
           <>
             <ClockIcon size={12} aria-hidden="true" />
-            {t("convStates.inLine", { from, name: bot.name })}
+            {t(run.queueHeld ? "queue.held" : "convStates.inLine", { from, name: bot.name })}
           </>
         );
         // The person's own message: sent now, changed or taken out. What a routine or another bot sent isn't theirs to change.

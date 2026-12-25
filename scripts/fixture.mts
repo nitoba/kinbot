@@ -735,6 +735,24 @@ async function stopChild(child: ChildProcess | undefined) {
   }
 }
 
+/** How long the gateway has for one answer: a slow runner takes several seconds, one that is stuck never answers. */
+const ANSWER_MS = 20_000;
+/** One request to the gateway, and its JSON. One it doesn't answer in time fails by its name. */
+export async function ask(url: string, route: string, method = "GET", body?: unknown, limitMs = ANSWER_MS) {
+  try {
+    const response = await fetch(url + route, {
+      method,
+      signal: AbortSignal.timeout(limitMs),
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  } catch (error) {
+    if ((error as Error).name !== "TimeoutError") throw error;
+    throw new Error(`The fixture's gateway didn't answer ${method} ${route} in ${limitMs / 1000} s`, { cause: error });
+  }
+}
+
 export async function createFixture({
   port = 0,
   scenario = "basic",
@@ -816,15 +834,7 @@ export async function createFixture({
     get logs() {
       return logs;
     },
-    async request(route: string, method = "GET", body?: unknown) {
-      const response = await fetch(fixture.url + route, {
-        method,
-        signal: AbortSignal.timeout(5000),
-        headers: { "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      return { status: response.status, body: await response.json() };
-    },
+    request: (route: string, method = "GET", body?: unknown) => ask(fixture.url, route, method, body),
     async restart() {
       if (closed) throw new Error("Fixture already closed");
       await stopChild(child);

@@ -230,6 +230,9 @@
     width: 100%;
     height: 46px;
   }
+  .kin-pause-date .kin-time-field {
+    padding-inline: 40px 36px;
+  }
   .kin-pause-date > p {
     grid-column: 1 / -1;
     font-size: 13px;

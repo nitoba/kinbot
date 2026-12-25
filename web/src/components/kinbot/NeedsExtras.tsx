@@ -163,7 +163,7 @@ export function useNeedsExtras(): NeedsExtra[] {
       extras.push({
         id: extraId("offer", offer.id),
         kind: "offer",
-        title: t("offer.push.title", { bot: offer.bot.name }),
+        title: t(offer.instructions ? "offer.push.instructions" : "offer.push.title", { bot: offer.bot.name }),
         subtitle: offer.text.title,
         at: offer.createdAt,
         card: <SkillOfferCard offer={offer} />,

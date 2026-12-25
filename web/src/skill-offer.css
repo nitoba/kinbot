@@ -366,6 +366,28 @@
   .kin-learn-tick {
     color: var(--bot-text);
   }
+  /* A change to the instructions: every line, in a box that scrolls. */
+  .kin-learn-lines {
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .kin-learn-means {
+    margin: 4px 0 0;
+    color: var(--fg-muted);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .kin-learn-from {
+    display: flex;
+    gap: 9px;
+    margin: 10px 0 0;
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .kin-learn-from > svg {
+    flex: none;
+    margin-top: 2px;
+  }
   .kin-learn-heard {
     flex: none;
     padding: 0 22px 14px;

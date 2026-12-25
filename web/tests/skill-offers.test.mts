@@ -76,6 +76,12 @@ test("the chat shows the offer the gateway made, and nothing for one it refused 
     entries([item(`{"offered":true,"offerId":"${ID}"}`)]).map((entry: any) => [entry.kind, entry.offerId]),
     [["skill-offer", ID]],
   );
+  const instructions = { toolName: "mcp__bot__self_change_instructions" };
+  assert.deepEqual(
+    entries([item(`{"changed":false,"waiting":true,"offerId":"${ID}"}`, instructions)]).map((entry: any) => entry.kind),
+    ["skill-offer"],
+    "a change that waits is its card, never a change that was made",
+  );
   assert.deepEqual(entries([item('{"offered":false,"note":"…"}')]), []);
   assert.equal(
     entries([item(`{"offerId":"${ID}"}`, { toolName: "mcp__other__skill_offer" })]).some(
@@ -143,4 +149,10 @@ test("a yes from See first carries the file as it was drawn, and one from the ca
   assert.deepEqual(sent[0].body.bots, ["atlas", "financas"]);
   assert.deepEqual(sent[0].body.heard, ["atlas"], "who the page said may hear it");
   assert.deepEqual(sent[1].body, { hash: "h" });
+});
+
+test("Undo of instructions that changed since has words of its own", () => {
+  assert.match(page.offerError({ code: "stale-instructions" }), /As instruções mudaram depois.*aba Instruções/);
+  assert.match(page.offerError({ code: "stale" }), /A habilidade mudou/);
+  assert.match(page.offerError({ code: "waiting" }), /Responda a ela primeiro/);
 });

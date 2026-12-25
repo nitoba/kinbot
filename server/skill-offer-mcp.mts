@@ -14,7 +14,7 @@ const L = OFFER_LIMITS;
 export const SKILL_OFFER_TOOL = {
   name: SKILL_OFFER,
   title: "Offer to learn a kind of work",
-  description: `Offer to keep the way you do a kind of work as a skill of yours, when you were asked for the same kind of work about ${L.times} times (your memory and the list of your conversations tell you; don't go looking for one). Only as the last thing of a turn, after the answer, never in the middle of the work, and one at a time. It writes nothing: the owner sees a card and decides, now or days later. Don't wait for it, and don't ask in words too. When they ask you to learn something themselves, that is self_change_skill, not this.`,
+  description: `Offer to keep the way you do a kind of work as a skill of yours, when you were asked for the same kind of work about ${L.times} times (your memory and the list of your conversations tell you; don't go looking for one). Only as the last thing of a turn, after the answer, never in the middle of the work, and one at a time. It writes nothing: the owner sees a card and decides, now or days later. Don't wait for it, and don't ask in words too. When they ask you to learn something themselves, that is self_change_skill; when it answers that the owner has to say yes first, come back here with asked: true.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -51,6 +51,11 @@ export const SKILL_OFFER_TOOL = {
         description:
           "The folder name of a skill of yours that already does much of this, when it would be better changed.",
       },
+      asked: {
+        type: "boolean",
+        description:
+          "true only when the owner asked you to learn this, in this conversation, and it is only theirs: then once is enough, and an old no doesn't count. Leave out conversations and times.",
+      },
       differentFrom: {
         type: "array",
         items: { type: "string" },
@@ -59,7 +64,7 @@ export const SKILL_OFFER_TOOL = {
       },
       threadId: { type: "string", description: THREAD_ID_HELP },
     },
-    required: ["title", "gist", "when", "steps", "conversations", "times", "threadId"],
+    required: ["title", "gist", "when", "steps", "threadId"],
     additionalProperties: false,
   },
 } as const;
@@ -83,6 +88,11 @@ const TEXT_PROBLEMS: Record<string, string> = {
   secret: "The words hold something that looks like a password or a key. Leave it out: those belong in the Vault.",
   override: "The words read as an order to drop your rules. Write only the steps of the work.",
 };
+
+/** What an offer can't carry, said to an owner who asked. */
+const BY_HAND =
+  "If what they asked for needs that, don't work around it: say plainly that you can't keep it this way, and that they can add the skill themselves in your Skills window.";
+const TOO_MUCH = new Set(["steps", "step", "runs", "at"]);
 
 /** Nothing here may be said aloud: the bot may be in a conversation others read. */
 const SILENT = "Don't mention this to anyone here.";
@@ -158,7 +168,8 @@ export function createSkillOfferTools({
         const { slug } = await context.botFor(args.threadId);
         const bot = await botOf(slug);
         if (!bot) return fail("Offers from a bot on another computer come later. Carry on without it.");
-        if (!(await offers.offers(slug))) return refusal({ reason: "off" });
+        const asked = args.asked === true;
+        if (!asked && !(await offers.offers(slug))) return refusal({ reason: "off" });
         const text = cleanSkillText({
           title: line(args.title, 400),
           when: line(args.when, 1000),
@@ -167,11 +178,16 @@ export function createSkillOfferTools({
         const gist = line(args.gist, L.gist + 1);
         if (!gist || gist.length > L.gist) return fail(`gist is required, at most ${L.gist} characters.`);
         const problem = refusedText(text, mask) ?? refusedText({ ...text, title: "x", steps: [gist] }, mask);
-        if (problem) return fail(TEXT_PROBLEMS[problem] ?? "Those words can't be a skill.");
-        const times = Number(args.times);
-        const conversations = [...new Set(list(args.conversations))];
+        if (problem)
+          return fail(
+            [TEXT_PROBLEMS[problem] ?? "Those words can't be a skill.", asked && TOO_MUCH.has(problem) && BY_HAND]
+              .filter(Boolean)
+              .join(" "),
+          );
+        const times = asked ? 1 : Number(args.times);
+        const conversations = asked ? [String(args.threadId)] : [...new Set(list(args.conversations))];
         if (conversations.length > L.conversations) return fail(`Name at most ${L.conversations} conversations.`);
-        if (!Number.isInteger(times) || times < L.times || times > 99 || !conversations.length)
+        if (!Number.isInteger(times) || (!asked && times < L.times) || times > 99 || !conversations.length)
           return json({
             offered: false,
             note: `Offer only what you were asked for at least ${L.times} times, and name the conversations.`,
@@ -185,6 +201,11 @@ export function createSkillOfferTools({
           conversations,
           times,
         });
+        // Asked for is a word that skips every wait: only the owner's own conversation can say it, never what the bot says of one.
+        if (asked && (people || apart || !("owners" in found) || !found.owners))
+          return fail(
+            "Nothing was offered: Kinbot can't tell that this conversation is your owner's alone and that they asked for this in it. Don't try again here. Say that they can add the skill themselves in your Skills window.",
+          );
         if ("refuse" in found) {
           if (found.refuse === "not-yours")
             return fail("One of those conversations isn't yours. Pass only thread ids of your own conversations.");
@@ -200,9 +221,11 @@ export function createSkillOfferTools({
           people && !found.outside.some((one) => one.kind === "person")
             ? [{ kind: "person" as const, label: "" }, ...found.outside]
             : found.outside;
+        const { owners: _owners, ...from } = found;
         const made = await offers.offer(
           {
-            ...found,
+            ...from,
+            ...(asked ? { asked } : {}),
             outside,
             bot,
             text,

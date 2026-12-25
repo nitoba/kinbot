@@ -20,6 +20,7 @@ export const EN_CHANGES = {
   "chg.label": "{bot} changed itself: {summary}",
   "chg.tool.done": "Changed itself",
   "chg.tool.live": "Changing itself",
+  "chg.tool.asks": "Needs your yes to change itself",
   "chg.didMeta": "Undo",
   "appc.title": "Connect {app}",
   "appc.connect": "Connect",

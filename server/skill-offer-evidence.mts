@@ -38,7 +38,10 @@ export type OfferRoom = {
   }>;
 };
 
-export type OfferFound = Pick<SkillOffer, "sources" | "outside" | "place" | "since">;
+export type OfferFound = Pick<SkillOffer, "sources" | "outside" | "place" | "since"> & {
+  /** T3 has this very call on record in a conversation of the owner's alone, no room, and answering what the owner typed. */
+  owners: boolean;
+};
 /** `private`: a person's private chat is in it, whose words are nobody else's. */
 export type OfferLook = OfferFound | { refuse: "private" | "not-yours" } | { refuse: "too-few"; inRoom: boolean };
 
@@ -144,8 +147,14 @@ export function createOfferEvidence({
       threadId: string;
       conversations: readonly string[];
       times: number;
+      /** Which call this is, when it isn't an offer of a skill. */
+      call?: { name: string; matches: (input: Item | null) => boolean };
     },
   ): Promise<OfferLook> {
+    const { name, matches } = wanted.call ?? {
+      name: SKILL_OFFER,
+      matches: (input: Item | null) => said(input?.title) === said(wanted.title),
+    };
     const held = new Map<string, Promise<Projection | null>>();
     const projectionOf = (id: string) => {
       const found = held.get(id) ?? read(id);
@@ -159,7 +168,7 @@ export function createOfferEvidence({
       const found = await projectionOf(thread.id);
       for (const item of found ? itemsOf(found) : [])
         if (
-          isBotCall(item, SKILL_OFFER, (input) => said(input?.title) === said(wanted.title)) &&
+          isBotCall(item, name, matches) &&
           (LIVE.has(String(item.status ?? "")) || now() - Date.parse(String(item.startedAt ?? "")) < JUST_NOW_MS)
         )
           calls.add(thread.id);
@@ -197,6 +206,7 @@ export function createOfferEvidence({
     outside.push(...(remembers ? await remembers.handed(wanted.words) : [{ kind: "unknown" as const, label: "" }]));
     const sources: SkillOffer["sources"] = [];
     const asked: string[] = [];
+    let owners = false;
     let times = 0;
     for (const id of ids) {
       const found = await projectionOf(id);
@@ -219,14 +229,12 @@ export function createOfferEvidence({
       outside.push(...context.outside.map(({ outside: kind, label }) => ({ kind, label })));
       // A routine's run and another bot's message ask for nothing in the owner's name.
       const scheduled = new Set((found.messages ?? []).filter((one) => one?.scheduledTaskId).map((one) => one.id));
+      const typed = (item: Item) => fromPerson(item) && !scheduled.has(item.messageId ?? item.id);
+      const written = itemsOf(found).filter((item: Item) => item.type === "user_message");
+      if (id === recorded) owners = !room && written.length > 0 && typed(written.at(-1)!);
       const requests = room
         ? askedInRoom(room, slug)
-        : itemsOf(found)
-            .filter(
-              (item: Item) =>
-                item.type === "user_message" && fromPerson(item) && !scheduled.has(item.messageId ?? item.id),
-            )
-            .map((item: Item) => String(item.startedAt ?? item.createdAt ?? item.updatedAt ?? ""));
+        : written.filter(typed).map((item: Item) => String(item.startedAt ?? item.createdAt ?? item.updatedAt ?? ""));
       times += requests.length;
       const at = requests.at(-1);
       if (at) asked.push(at);
@@ -243,6 +251,7 @@ export function createOfferEvidence({
     return {
       sources,
       outside: distinct(outside),
+      owners,
       place: { threadId, roomId: place?.id ?? null, people: Boolean(place) && mayRead?.length !== 0 },
       since: asked.length === ids.length && ids.length >= wanted.times ? (asked.toSorted()[0] ?? null) : null,
     };

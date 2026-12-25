@@ -70,8 +70,8 @@ export function chatLive(thread: LiveShell | undefined, phrase?: string | null, 
 }
 
 /** A chat where the bot offers to learn something (section 51) says so, when it has nothing more pressing to say. */
-export const withOffer = (live: ChatLive): ChatLive =>
-  live.kind ? live : { ...live, kind: "offer", line: t("offer.line") };
+export const withOffer = (live: ChatLive, instructions = false): ChatLive =>
+  live.kind ? live : { ...live, kind: "offer", line: t(instructions ? "offer.instructions.line" : "offer.line") };
 
 /** The chats of a bot, as the header needs them: which one is selected and what each one is doing. */
 export type BotLine = { text: string; tone: "working" | "waiting" | "failed" | "idle" };

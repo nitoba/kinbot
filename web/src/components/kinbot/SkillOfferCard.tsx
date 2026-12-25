@@ -24,7 +24,6 @@ import {
   isOpen,
   learnedTitle,
   learnOffer,
-  offerError,
   outsideKind,
   reopenOffer,
   sourcesLine,
@@ -38,24 +37,11 @@ import { richButton } from "./richButton";
 import { IconTile, RichBody, RichCard, RichFooter, RichHeader, Settle } from "./RichCard";
 import { ShimmerText } from "./Shimmer";
 import { SkillOfferSheet } from "./SkillOfferSheet";
+import { InstructionOffer } from "./InstructionOfferCard";
+import { useAnswer } from "./useAnswer";
 
 /** How long a room, or Needs you, still shows what became of an offer; the chat it was made in keeps it where it was. */
 const SETTLED_MS = 10 * 60_000;
-
-/** One press at a time, and in words why it didn't go through. */
-function useAnswer() {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const run = (name: string, work: () => Promise<unknown>) => {
-    if (busy) return;
-    setBusy(name);
-    setError(null);
-    work()
-      .catch((cause: unknown) => setError(offerError(cause)))
-      .finally(() => setBusy(null));
-  };
-  return { busy, error, run };
-}
 
 /** The head's words and tile, and what the main button does: they follow what there is to say first about this offer. */
 function headOf(offer: SkillOffer) {
@@ -223,14 +209,20 @@ function SettledOffer({ offer }: { offer: SkillOffer }) {
             </IconTile>
           }
           title={
-            learned
-              ? learnedTitle(offer.text.title)
-              : t(offer.state === "undone" ? "offer.undone.title" : "offer.declined.title")
+            offer.instructions
+              ? learned
+                ? offer.text.title
+                : t(offer.state === "undone" ? "offer.undone.title" : "offer.instructions.declined")
+              : learned
+                ? learnedTitle(offer.text.title)
+                : t(offer.state === "undone" ? "offer.undone.title" : "offer.declined.title")
           }
           subtitle={
-            learned
-              ? t("offer.learned.text", { bots: fmt.list(offer.learned.map((one) => one.name)) })
-              : t(offer.state === "undone" ? "offer.undone.text" : "offer.declined.text", { bot })
+            offer.instructions
+              ? t(learned ? "offer.instructions.done" : "offer.instructions.same", { bot })
+              : learned
+                ? t("offer.learned.text", { bots: fmt.list(offer.learned.map((one) => one.name)) })
+                : t(offer.state === "undone" ? "offer.undone.text" : "offer.declined.text", { bot })
           }
         />
         <RichBody>
@@ -249,9 +241,11 @@ function SettledOffer({ offer }: { offer: SkillOffer }) {
           <div className="kin-learn-back">
             {learned ? (
               <>
-                <button type="button" className={richButton("soft")} onClick={() => setSkills(true)}>
-                  {t("offer.learned.see")}
-                </button>
+                {!offer.instructions && (
+                  <button type="button" className={richButton("soft")} onClick={() => setSkills(true)}>
+                    {t("offer.learned.see")}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={richButton("outline")}
@@ -278,7 +272,13 @@ function SettledOffer({ offer }: { offer: SkillOffer }) {
 export function SkillOfferCard({ offer, here = null }: { offer: SkillOffer; here?: string | null }) {
   return (
     <Settle stateKey={offer.state}>
-      {isOpen(offer) ? <OpenOffer offer={offer} here={here} /> : <SettledOffer offer={offer} />}
+      {!isOpen(offer) ? (
+        <SettledOffer offer={offer} />
+      ) : offer.instructions ? (
+        <InstructionOffer offer={offer} />
+      ) : (
+        <OpenOffer offer={offer} here={here} />
+      )}
     </Settle>
   );
 }

@@ -24,8 +24,8 @@ import {
 } from "./fixture-scenarios.mts";
 import { startFakeExecutor } from "./fixture-executor.mts";
 import { seedToolHomes } from "./fixture-tool-homes.mts";
-import { seedDidFiles } from "./fixture-did.mts";
-import { receiptGoogle, seedReceipts } from "./fixture-app-receipt.mts"; // (#64) The files "What I did" checks against the disk
+import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did" checks against the disk
+import { receiptGoogle, seedReceipts } from "./fixture-app-receipt.mts"; // (section 53) What the bots did in their apps, with Undo
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";

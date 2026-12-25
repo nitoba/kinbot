@@ -310,3 +310,10 @@ test("a group's name finds its sections, and a password is found in the Vault", 
     assert.ok(ids("advanced").includes(id) && ids("Adv").includes(id), id);
   assert.ok(ids("password").includes("vault"));
 });
+
+const usageRows = (query: string, env: Env) => [...(searchSettings(query, env).rows.get("usage") ?? [])];
+test("(#423) a search finds the reserve model before anyone uses it, and its rows only once somebody does", () => {
+  assert.deepEqual(usageRows("reserve model", EVERYTHING), ["usage.reservePlans"]);
+  assert.deepEqual(usageRows("switch when the plan", EVERYTHING), []);
+  assert.deepEqual(usageRows("switch when the plan", { ...EVERYTHING, reserve: true }), ["usage.reserveAt"]);
+});

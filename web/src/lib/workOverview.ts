@@ -8,6 +8,7 @@ const active = new Set(["pending", "preparing", "queued", "starting", "running",
 const terminal: Record<string, "Completed" | "Failed" | "Cancelled" | undefined> = {
   completed: "Completed",
   failed: "Failed",
+  "plan-ask": "Failed", // (#423) an answer cut in the middle of an app call needs the person
   cancelled: "Cancelled",
   interrupted: "Cancelled",
   rolled_back: "Cancelled",

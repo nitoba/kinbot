@@ -133,3 +133,55 @@ test("a bot stopped by its plan's limit is one plain push, and no 'the run faile
   assert.equal(sent[0]!.body, "Atlas is back at 6:40 PM. Nothing was lost.");
   assert.equal(sent[0]!.topic, "problem");
 });
+
+test("(#423) an answer that goes on in the reserve model is no news on the phone", async () => {
+  let handler: ((event: unknown) => void) | null = null;
+  const client = {
+    stream(_tag: string, _payload: unknown, onItem: (event: unknown) => void) {
+      if (_tag === "orchestration.subscribeShell") handler = onItem;
+      return { done: new Promise<void>(() => {}), cancel: () => {} };
+    },
+  };
+  const bot = {
+    slug: "atlas",
+    name: "Atlas",
+    projectId: "p",
+    mainThreadId: "main",
+    notifications: true,
+    hidden: false,
+  };
+  const sent: { title: string; body: string; tag: string; topic?: string }[] = [];
+  const notifier = createPushNotifier({
+    connect: async () => client as never,
+    bots: async () => [bot as never],
+    send: async (payload) => void sent.push(payload),
+    retryMs: 60_000,
+    log: () => {},
+    now: () => new Date(at("2026-12-11T15:00:00")),
+    timeZone: async () => ZONE,
+    handled: async (threadId, runId) => threadId === "main" && runId === "r1",
+  });
+  void notifier.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  const thread = {
+    id: "main",
+    projectId: "p",
+    status: "running",
+    activityRunStatus: "running",
+    pendingRuntimeRequest: null,
+  };
+  handler!({ kind: "snapshot", snapshot: { threads: [thread] } });
+  handler!({
+    kind: "thread.updated",
+    thread: {
+      ...thread,
+      status: "failed",
+      activityRunStatus: "failed",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet" },
+      limitRecovery: { runId: "r1", resetAt: new Date(at("2026-12-11T18:40:00")).toISOString(), autoResume: true },
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  notifier.stop();
+  assert.equal(sent.length, 0);
+});

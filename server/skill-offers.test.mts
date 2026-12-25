@@ -21,6 +21,7 @@ import { createSelfChanges } from "./self-changes.mts";
 import { skillSubject } from "./self-change-mcp.mts";
 import type { WhoseConversation } from "./late-work.mts";
 import { createOfferEvidence, ownChats, type OfferRoom } from "./skill-offer-evidence.mts";
+import { continueId, NOTE_PREFIX } from "../shared/reserve.mts";
 import { createSkillOfferTools, SKILL_OFFER_TOOL } from "./skill-offer-mcp.mts";
 import type { MemorySources } from "./skill-offer-memory.mts";
 import { sameWork } from "./skill-offer-same.mts";
@@ -376,7 +377,7 @@ const offered = (title: string) => ({
   status: "running",
   input: { title },
 });
-type Chat = { items: object[]; title?: string } | null;
+type Chat = { items: object[]; title?: string; runs?: object[] } | null;
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const clean: MemorySources = { lines: [], blocks: new Set() };
 
@@ -400,7 +401,9 @@ function evidence(
     threadsNow: async () => Object.keys(chats).map((id) => ({ id })),
     projection: async (id) => {
       const chat = chats[id];
-      return chat ? { thread: { id, title: chat.title ?? id }, runs: [run(`${id}-r`)], turnItems: chat.items } : null;
+      return chat
+        ? { thread: { id, title: chat.title ?? id }, runs: chat.runs ?? [run(`${id}-r`)], turnItems: chat.items }
+        : null;
     },
     ownerOf: async (id) => (id.startsWith("theirs") ? "someone" : "atlas"),
     rooms: async () => rooms,
@@ -420,6 +423,34 @@ const ask = (conversations: string[], times = 3) => ({
 });
 const quiet = { a: { items: [message("confere")] }, b: { items: [message("confere")] } };
 const calling = { items: [message("confere"), offered(TEXT.title)] };
+
+test("an answer that went on after its AI plan stopped is no new request, and still answers whose it was", async () => {
+  const kinbots = (messageId: string) =>
+    message("[Kinbot] …", { messageId, createdBy: "agent", creationSource: "server" });
+  const goesOn = (asked: object) => ({
+    items: [
+      message("confere", { messageId: "m1", ...asked }),
+      kinbots(continueId("r1")),
+      kinbots(continueId("r2")),
+      offered(TEXT.title),
+    ],
+    runs: [
+      { ...run("r1"), userMessageId: "m1" },
+      { ...run("r2"), userMessageId: continueId("r1") },
+      { ...run("r3"), userMessageId: continueId("r2") },
+    ],
+  });
+  const counted = { items: [message("confere"), kinbots(continueId("x")), kinbots(`${NOTE_PREFIX}x`)] };
+  assert.deepEqual(
+    await evidence({ a: counted, c: calling })("atlas", ask(["a"], 3)),
+    { refuse: "too-few", inRoom: false },
+    "one request each, whatever Kinbot sent after it",
+  );
+  const owner = await evidence({ c: goesOn({}) })("atlas", ask([], 1));
+  assert.equal("owners" in owner && owner.owners, true);
+  const routine = await evidence({ a: quiet.a, c: goesOn({ scheduledTaskId: "task" }) })("atlas", ask(["a"], 1));
+  assert.equal("owners" in routine && routine.owners, false);
+});
 
 test("an offer is placed where T3 recorded its call, and its conversations are the bot's own, with that many requests", async () => {
   const look = evidence({ ...quiet, c: calling, d: { items: [message("oi")] } });

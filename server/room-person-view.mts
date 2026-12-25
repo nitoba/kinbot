@@ -8,7 +8,12 @@ import type { Room, RoomMember } from "./rooms.mts";
 /** A bot as the page draws it; `known` is false for a member whose bot no longer exists. */
 export type RosterFace = { name: string; label?: string; color?: string; shape?: string; avatarImage?: string | null };
 
-function memberOf(member: RoomMember, roster: ReadonlyMap<string, RosterFace>, removed = false): PersonMemberView {
+function memberOf(
+  member: RoomMember,
+  roster: ReadonlyMap<string, RosterFace>,
+  removed = false,
+  away?: ReadonlySet<string>,
+): PersonMemberView {
   const bot = roster.get(member.slug);
   return {
     slug: member.slug,
@@ -19,6 +24,7 @@ function memberOf(member: RoomMember, roster: ReadonlyMap<string, RosterFace>, r
     avatarImage: bot?.avatarImage ?? null,
     status: roster.has(member.slug) ? member.status : "unavailable",
     ...(removed ? { removed: true } : {}),
+    ...(member.threadId && away?.has(member.threadId) ? { otherModel: true } : {}),
   };
 }
 
@@ -37,7 +43,15 @@ export function personRoom(
   room: Room,
   roster: ReadonlyMap<string, RosterFace>,
   replies: ReadonlyMap<string, TurnReplyView[]> | null,
-  { admin = false, rules }: { admin?: boolean; rules?: { membersApprove: boolean; privateChatsOff: boolean } } = {},
+  {
+    admin = false,
+    rules,
+    away,
+  }: {
+    admin?: boolean;
+    rules?: { membersApprove: boolean; privateChatsOff: boolean };
+    /** (#423) The threads on their reserve model. */ away?: ReadonlySet<string>;
+  } = {},
 ): PersonRoomView & { management?: RoomManagement } {
   return {
     id: room.id,
@@ -48,7 +62,7 @@ export function personRoom(
     createdAt: room.createdAt,
     ...(room.parentId ? { parentId: room.parentId } : {}),
     settings: { mode: room.settings.mode, lead: room.settings.lead },
-    members: room.members.map((member) => memberOf(member, roster)),
+    members: room.members.map((member) => memberOf(member, roster, false, away)),
     formerMembers: room.formerMembers.map((member) => memberOf(member, roster, true)),
     turns: room.turns.map((turn) => personTurn(room, turn, replies?.get(turn.id) ?? [])),
     ...(admin

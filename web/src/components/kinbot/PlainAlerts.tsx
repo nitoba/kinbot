@@ -13,6 +13,7 @@ import {
   knownProvider,
   limitChatLine,
   limitHomeLine,
+  limitedRun,
   limitOf,
   limitTitle,
   providerName,
@@ -21,6 +22,9 @@ import { quietUntil, readNotifyRules } from "../../../../shared/notify-rules.mts
 import { spokenTime, spokenWhen } from "../../../../shared/spoken-time.mts";
 import { Pill } from "../ui";
 import { Card, Tile, type CardTone } from "./finish";
+import type { ReserveView } from "../../../../shared/reserve.mts";
+import { useReserve } from "../../lib/kinbot/reserve";
+import { limitTaken } from "../../lib/kinbot/reserveWaits";
 
 /** One alert: what happened, one line, one action. The chat's sits in the conversation; Home's leads the page. */
 export function Alert({
@@ -93,8 +97,9 @@ export function LimitNotice({ bot, threadId }: { bot: Bot; threadId: string }) {
   const providers = useApp((state) => state.providers);
   const zone = useApp((state) => zoneOf(state.settings));
   const now = useMinute();
+  const taken = useReserve((state) => !!thread && limitTaken(state.view, threadId, limitedRun(thread)));
   const limit = limitOf(thread);
-  if (!thread || !limit) return null;
+  if (!thread || !limit || taken) return null; // (#423) the reserve's card says what happens
   const locale = getLocale();
   return (
     <Alert
@@ -186,14 +191,14 @@ export function AppQuotaNote({ error, where, bot }: { error: string; where: stri
 export const isAppQuota = (error: string | null, where: string | null) => !!appQuotaOf(error, where, Date.now());
 
 /** The bots whose conversations wait for a plan, grouped by provider, soonest back first. */
-function limits(threads: Record<string, ThreadShell>, bots: Record<string, Bot>) {
+function limits(threads: Record<string, ThreadShell>, bots: Record<string, Bot>, reserve: ReserveView | null) {
   const byThread = new Map<string, Bot>();
   for (const bot of Object.values(bots)) if (bot.mainThreadId && !bot.hidden) byThread.set(bot.mainThreadId, bot);
   const groups = new Map<string, { instanceId: string; resetAt: number | null; bots: string[] }>();
   for (const thread of Object.values(threads)) {
     const limit = limitOf(thread);
     const bot = byThread.get(thread.id);
-    if (!limit || !bot || thread.archivedAt) continue;
+    if (!limit || !bot || thread.archivedAt || limitTaken(reserve, thread.id, limitedRun(thread))) continue;
     const instanceId = thread.modelSelection?.instanceId ?? "";
     const group = groups.get(instanceId) ?? { instanceId, resetAt: limit.resetAt, bots: [] };
     if (limit.resetAt !== null && (group.resetAt === null || limit.resetAt > group.resetAt))
@@ -217,7 +222,8 @@ export function HomeAlerts({ needs }: { needs: number }) {
   const locale = getLocale();
   const zone = zoneOf(settings);
   const quiet = quietUntil(readNotifyRules(settings?.notify), now, zone);
-  const stopped = limits(threads, bots);
+  const reserve = useReserve((state) => state.view);
+  const stopped = limits(threads, bots, reserve);
   if (!offline && !stopped.length && quiet === null) return null;
   return (
     <div className="kin-alerts flex flex-col gap-3">

@@ -615,7 +615,7 @@ test("a search keeps its words while another section is picked, and Escape or ×
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     $$("[data-section]", nav).map((b) => b.dataset.section),
-    ["general", "voice", "bots", "models", "room-router"], // Voice's service row says "model"
+    ["general", "voice", "bots", "models", "usage", "room-router"], // Voice's service row and the reserve model say "model"
   );
   await click($("[data-section=models]", nav));
   assert.equal(row("models.default").dataset.match, "true");
@@ -654,7 +654,7 @@ test("a search says politely how much it found, as the words change", async () =
   await type(labeled<HTMLInputElement>("Search settings")!, "theme");
   assert.equal(searchSummary()!.textContent, "2 settings in 1 section");
   await type(labeled<HTMLInputElement>("Search settings")!, "model");
-  assert.equal(searchSummary()!.textContent, "8 settings in 5 sections");
+  assert.equal(searchSummary()!.textContent, "9 settings in 6 sections");
   await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
   assert.equal(searchSummary()!.textContent, "", "no results has its own status");
 });

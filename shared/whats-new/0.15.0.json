@@ -1,0 +1,60 @@
+{
+  "important": true,
+  "date": "2026-12-24",
+  "items": [
+    {
+      "icon": "sparkles",
+      "title": {
+        "en": "Bots offer to learn what you repeat",
+        "pt-BR": "Os bots se oferecem para aprender o que você repete"
+      },
+      "text": {
+        "en": "After about three times of the same work, a bot asks whether to keep the way of doing it as a skill. You read the steps, change them if you like, and choose which bots learn. Nothing is saved without your yes.",
+        "pt-BR": "Depois de umas três vezes o mesmo trabalho, o bot pergunta se pode guardar o jeito de fazer como uma habilidade. Você lê os passos, muda o que quiser e escolhe quais bots aprendem. Nada é salvo sem o seu sim."
+      }
+    },
+    {
+      "icon": "wand-sparkles",
+      "title": {
+        "en": "Bring your own skills",
+        "pt-BR": "Traga as suas habilidades"
+      },
+      "text": {
+        "en": "In a bot's Skills, “From your computer” shows what you have in Claude Code and Codex, says what each one can run, and copies the ones you pick. The originals stay where they are.",
+        "pt-BR": "Em Habilidades de um bot, “Do seu computador” mostra as que você tem no Claude Code e no Codex, diz o que cada uma pode executar e copia as que você escolher. As originais ficam onde estão."
+      }
+    },
+    {
+      "icon": "shield-check",
+      "title": {
+        "en": "Commands hidden in a skill now show",
+        "pt-BR": "Comandos escondidos numa habilidade agora aparecem"
+      },
+      "text": {
+        "en": "The store finds commands written inside a skill's text and programs with no extension, and asks for one more yes before adding or updating it.",
+        "pt-BR": "A loja acha comandos escritos no meio do texto de uma habilidade e programas sem extensão, e pede mais um sim antes de adicionar ou atualizar."
+      }
+    },
+    {
+      "icon": "key-round",
+      "title": {
+        "en": "Shared bots ask before changing themselves",
+        "pt-BR": "Bots compartilhados perguntam antes de se mudar"
+      },
+      "text": {
+        "en": "A bot other people talk to waits for your yes before it writes a skill or changes its instructions, and shows who may hear it. Bots only you use stay as they were.",
+        "pt-BR": "Um bot com quem outras pessoas falam espera o seu sim antes de criar uma habilidade ou mudar as próprias instruções, e mostra quem pode ouvir. Os bots que só você usa continuam como eram."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "Undoing a skill no longer erases a change made to it in only one place.",
+      "pt-BR": "Desfazer uma habilidade não apaga mais uma mudança feita nela depois."
+    },
+    {
+      "en": "Skill update notices are in Portuguese for those who use Kinbot in Portuguese.",
+      "pt-BR": "Os avisos de atualização de habilidades aparecem em português para quem usa o Kinbot em português."
+    }
+  ]
+}

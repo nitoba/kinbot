@@ -536,6 +536,7 @@ import { createProviderAccounts } from "./provider-accounts.mts";
 import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
+import { createMemoryFromOthers } from "./memory-from-others.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
@@ -1376,7 +1377,18 @@ const memoryElsewhere = createMemoryElsewhere({
   file: path.join(appDir, "machines", "memory-elsewhere.json"),
   changed: (slug) => events.emit("memory", { slug, action: "synced" }),
 });
+/** What the other computers sent of a bot's memory: a line that still waits here isn't taken from them (memory-from-others.mts). */
+const memoryFromOthers = createMemoryFromOthers({
+  dir: path.join(keysDir, "memory-from-others"),
+  beforeWrite: checkKeys,
+  botOf: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
+  },
+  ledgerOf: (bot) => memoryReview.ledger.snapshot(bot),
+});
 const nodeSync = createNodeSync({
+  fromOthers: memoryFromOthers,
   apart: (slug) => ownMemory.kept(slug),
   // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.
   offer: async (slug, text) => {
@@ -7580,6 +7592,7 @@ async function removeBotWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
+  void memoryFromOthers.forget(slug).catch(() => {});
   void skillOffers.forget(slug).catch(() => {}); // nor what it offered to learn, and the answers
   void computerSkills.records.forget(slug).catch(() => {}); // nor where its copied skills came from
   void ownMemory.forget(slug).catch((error: Error) => console.warn(`[memory] ${error.message}`));
@@ -7604,6 +7617,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
+  void memoryFromOthers.forget(slug).catch(() => {});
   void skillOffers.forget(slug).catch(() => {});
   void computerSkills.records.forget(slug).catch(() => {});
   organizationsLink.forgetBot(slug);

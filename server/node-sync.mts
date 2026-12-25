@@ -15,6 +15,7 @@ import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { raisesDefaultToFull } from "../shared/access-level.mts";
 import { safeOrigin } from "./machines.mts";
+import type { MemoryFromOthers } from "./memory-from-others.mts";
 import { writeInside } from "./safe-write.mts";
 import { readWhole } from "./written-over.mts";
 
@@ -95,6 +96,7 @@ export function isAllowedSyncPath(rel: string): boolean {
   return false;
 }
 
+const MEMORY_FILE = /^([^/]+)\/memory\/MEMORY\.md$/u;
 /** Whose instructions or memory a path is; null for anything else of a bot's, which is synced all the same. */
 export function memoryPathOf(rel: string): string | null {
   return /^([^/]+)\/(?:AGENTS\.md|memory\/.+)$/u.exec(rel)?.[1] ?? null;
@@ -161,6 +163,7 @@ export function createNodeSync({
   apart = () => false,
   offer = async () => null,
   onApart = () => {},
+  fromOthers = null,
   fetcher = fetch,
   now = Date.now,
 }: {
@@ -180,6 +183,8 @@ export function createNodeSync({
   offer?: (slug: string, text: string) => Promise<string | null>;
   /** Told, at each sync, which bots a peer keeps so. */
   onApart?: (peer: ClusterPeer, slugs: readonly string[]) => void;
+  /** A bot's memory as it came, and what goes to the others of the one here (memory-from-others.mts). */
+  fromOthers?: Pick<MemoryFromOthers, "took" | "given"> | null;
   fetcher?: FetchFn;
   now?: () => number;
 }) {
@@ -313,6 +318,18 @@ export function createNodeSync({
     return { clusterId: cfg.clusterId, peer, synced };
   }
 
+  /** A file as the other computers may have it. Only a bot's memory isn't what is on the disk. */
+  async function sentFile(rel: string): ReturnType<typeof hashFile> {
+    const file = await hashFile(resolveSyncTarget(botsRoot, vaultFile, rel));
+    const slug = MEMORY_FILE.exec(rel)?.[1];
+    if (!file || !slug || !fromOthers) return file;
+    const text = file.bytes.toString("utf8");
+    const given = await fromOthers.given(slug, text);
+    if (given === text) return file;
+    const bytes = Buffer.from(given);
+    return { ...file, bytes, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  }
+
   /** Build a manifest of all portable replicated files on this node. */
   async function manifest(): Promise<SyncFileEntry[]> {
     await beforeManifest?.();
@@ -339,8 +356,7 @@ export function createNodeSync({
 
     const entries: SyncFileEntry[] = [];
     for (const rel of relPaths) {
-      const full = resolveSyncTarget(botsRoot, vaultFile, rel);
-      const hashed = await hashFile(full);
+      const hashed = await sentFile(rel);
       if (!hashed) continue;
       if (!hashed.size && rel.endsWith("/last-context.md")) continue; // nothing said yet (people-lock.mts makes it)
       let epoch: number | undefined;
@@ -394,8 +410,7 @@ export function createNodeSync({
   async function readSyncFile(rel: string): Promise<SyncFile | null> {
     if (!isAllowedSyncPath(rel)) throw failure("Forbidden sync path", 403);
     if (keptHere(rel) && rel.endsWith("/AGENTS.md")) return offered(rel.split("/")[0]!);
-    const full = resolveSyncTarget(botsRoot, vaultFile, rel);
-    const hashed = await hashFile(full);
+    const hashed = await sentFile(rel);
     if (keptHere(rel)) return null; // asked after the read: a split that began meanwhile counts
     return hashed ? { bytes: hashed.bytes, mtimeMs: hashed.mtimeMs, sha256: hashed.sha256 } : null;
   }
@@ -437,7 +452,7 @@ export function createNodeSync({
   }
 
   async function writeIncomingFile(full: string, rel: string, bytes: Buffer, mtimeMs: number, epoch?: number) {
-    const local = await hashFile(full);
+    const local = await sentFile(rel);
     if (keptHere(rel)) return false; // an older Kinbot still sends its own
     let localEpoch: number | undefined;
     if (local && rel.endsWith("/.bot/bot.json")) {
@@ -455,6 +470,8 @@ export function createNodeSync({
     );
     if (!shouldWrite) return false;
     await mkdir(path.dirname(full), { recursive: true });
+    const memoryOf = MEMORY_FILE.exec(rel)?.[1];
+    if (memoryOf) await fromOthers?.took(memoryOf, bytes.toString("utf8"));
     // The sender's time even then: a newer one would push this machine's default back to it.
     const time = new Date(mtimeMs);
     if (rel.endsWith("/AGENTS.md") || rel.endsWith("/.bot/last-context.md")) {

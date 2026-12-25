@@ -1,6 +1,8 @@
 # O recibo do que um bot mudou nos apps
 
-Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway vê de verdade, porque o recibo não promete mais do que isso. Lido no código do Kinbot e no do Executor (público, UsefulSoftwareCo/executor, 1.6.12) em 2026-12-24; nada foi conferido com uma conta real do Google.
+Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway vê de verdade, porque o recibo não promete mais do que isso. Lido no código do Kinbot, no do Executor (público, UsefulSoftwareCo/executor, branch `v2`, commit `b96e676f`, a linha 2.0 ainda em teste) e na definição pública das APIs do Google, em 2026-12-24. **Nada foi conferido com uma conta real do Google.**
+
+**Executor mais antigo.** O 1.6.12, o último da linha 1, não tem a ferramenta `call`: ali o bot só usa os apps por programa (`execute`). O recibo mostra uma linha por programa, com o aviso de que não é conferido e com "Pedir para desfazer". Não há "Desfazer" em nenhuma linha, porque o Kinbot não sabe o que cada programa mudou e não tem como chamar a volta.
 
 ## O que o gateway vê passar
 
@@ -15,6 +17,20 @@ Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway v�
 - **Um programa é uma linha só**, com o aviso de que não é conferido. Ele só fica de fora quando o Executor respondeu e a lista dele tem apenas ferramentas que só leem. Sem a lista, ou com um nome desconhecido nela, o programa aparece.
 - **Aprovado não entra.** Só conta como aprovado o sim dado no Kinbot (`call-approvals.mts`). Um "aceito" que o bot devolve ao Executor é palavra do bot, e a ação entra no recibo.
 - **De qual conversa.** Para os servidores MCP, o T3 diz. O Executor não diz: vale a conversa em que o bot está trabalhando (`call-origin.mts`). Se são duas ao mesmo tempo, a ação não é posta em nenhuma: aparece só em "Tudo o que o bot fez hoje", para o dono do servidor.
+
+## Quando uma chamada dá errado
+
+O Executor diz o erro com um nome e um número dele. O número que o app respondeu só aparece no texto, depois de "responded with HTTP".
+
+| O Executor responde | O recibo |
+| --- | --- |
+| `InputInvalid`, `ToolBlocked`, `ToolApprovalRequired`, `ToolKindMismatch`, `AppAccountRequired`, `ToolNotRunYet`, ferramenta que não existe, sem lugar (`capacity-exceeded`), um não da pessoa | sem linha: é certo que nada rodou |
+| `ToolCallFailed`, com qualquer número do app, ou um nome que o Kinbot não conhece | "deu erro": pode ter mudado algo no caminho |
+| `ToolResultTooLarge` (413) | feito: a ferramenta terminou, só a resposta não coube |
+| `approval-required`, numa chamada só | sem linha até a resposta: ainda não rodou |
+| `input-required` | a linha fica à vista, esperando: a ferramenta já tinha começado quando perguntou |
+
+Um número sozinho nunca tira uma linha, porque os apps também mandam os deles.
 
 ## O que as ferramentas devolvem
 

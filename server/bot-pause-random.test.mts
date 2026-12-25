@@ -347,6 +347,7 @@ async function play(seed: number, steps: number) {
       await chatApp();
       await here.pause.resume("atlas").catch(() => {});
       await here.pause.tick();
+      await here.pause.settle("atlas"); // after what it began about the routines, however slow the disk is
       await breathe(20);
       if (saysYes) for (const { id } of await waits()) await here.pause.answer("atlas", id).catch(() => {});
       await here.pause.pump("atlas");

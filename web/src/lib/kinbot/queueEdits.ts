@@ -33,7 +33,7 @@ async function settle(bot: Pick<Bot, "slug" | "mainThreadId">, runId: string, to
   asking.delete(runId);
   const words = useQueueEdits.getState().edits[runId]?.draft.trim(); // none: its "Save" was answered meanwhile
   keepEdit(runId, null);
-  if (!words || words === (text ?? was).trim()) return;
+  if (!words || words === was.trim() || words === text?.trim()) return; // nothing was changed, or it went
   const composer = chatDraft(bot, threadId);
   const before = composer.getSnapshot().text.trim();
   composer.setText(before ? `${before}\n\n${words}` : words);

@@ -70,6 +70,14 @@ test("a change that was saved, though its answer was lost, isn't put in the comp
   assert.equal(written(), "Three rooms, with a view", "written on after the save: that isn't lost");
 });
 
+test("a message changed elsewhere while this one's edit was only open: nothing comes back", async () => {
+  now = { r1: "Four rooms" };
+  edit("r1", "Two rooms", "Two rooms");
+  await leaves();
+  assert.equal(written(), "");
+  assert.equal(toast(), null);
+});
+
 test("with no word from T3, the change is kept and nobody says whether it went", async () => {
   now = {};
   edit("r1", "Two rooms", "Three rooms");

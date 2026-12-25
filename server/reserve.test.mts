@@ -912,6 +912,20 @@ test("people are never answered on a reserve the isolation doesn't cover, not ev
   assert.deepEqual(await w.ask(), OPUS);
 });
 
+test("people are answered when it goes back with their message, with what was done told first", async (t) => {
+  const over = { covered: undefined as string[] | undefined, people: ["t1"] };
+  const w = await world(t, {}, over);
+  w.plan("claude", 95);
+  assert.deepEqual(await w.ask(), GPT);
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: GPT }];
+  over.covered = ["claude"]; // the isolation was turned on
+  await w.ask();
+  await w.reserve.beforeWork("t1");
+  assert.deepEqual(notes(w)[0]![1].model, OPUS);
+  assert.deepEqual((await w.store.state()).moves, {});
+});
+
 test("a conversation that has to start over never goes on from what was said there: not now, nor kept", async (t) => {
   let over = true;
   const w = await world(t, { at: 100 }, { startsOver: () => over });

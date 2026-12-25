@@ -17,8 +17,9 @@ import {
   type RoutineEndRule,
   type RoutineEndView,
 } from "../shared/routine-end.mts";
-import { firstRead, readObject } from "./first-read.mts";
+import { DamagedFile, firstRead, readObject } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
+import { setAside } from "./set-aside.mts";
 
 /** One look at a run of a routine, however often it is read (`routine-history.mts`). */
 export type SeenRun = {
@@ -48,6 +49,8 @@ type End = {
   phase: RoutineEndPhase;
   /** When its last run was let go, while T3 hasn't said how it ended. */
   waits?: number;
+  /** One of those that ran at the end worked. */
+  worked?: true;
   /** "Run it again" was pressed on a last run that failed: that run by hand counts. */
   again?: number;
   endedAt?: string;
@@ -63,11 +66,16 @@ const UNSEEN_MS = 10 * 60_000;
 const FORGET_MS = 2 * 60_000;
 const fail = (message: string, status: number) => Object.assign(new Error(message), { status });
 
+const take = (saved: Partial<State> | null): State => {
+  if (saved && (!saved.ends || typeof saved.ends !== "object")) throw new DamagedFile("not a file of routines' ends");
+  return { version: 1, ends: saved?.ends ?? {} };
+};
 const countable = (end: End) => (end.rule.type === "times" ? end.rule.times - end.counted.length : Infinity);
 
-const viewOf = ({ rule, counted, phase, notify, endedAt }: End): RoutineEndView => ({
+const viewOf = ({ rule, counted, phase, notify, endedAt }: End, running = 0): RoutineEndView => ({
   rule,
   done: counted.length,
+  ...(running ? { running } : {}),
   phase,
   notify,
   ...(endedAt ? { endedAt } : {}),
@@ -105,11 +113,20 @@ export function createRoutineEnds({
   const load = firstRead(
     () => state,
     async () => {
-      // One that can't be read throws: nothing is saved over it, and what holds a routine off isn't let go.
-      const saved = (await readObject(file)) as Partial<State> | null;
-      return (state = { version: 1, ends: saved?.ends ?? {} });
+      // One that can't be read now throws, and nothing is saved over it. A damaged one never will be: it is put aside, and the copy
+      // of the last save takes its place.
+      try {
+        state = take(await readObject(file));
+      } catch (error) {
+        if (!(error instanceof DamagedFile)) throw error;
+        log(`routine end: ${path.basename(file)} is damaged; kept as ${setAside(file)}`);
+        state = take(await readObject(copy).catch(() => null));
+        await save();
+      }
+      return state;
     },
   );
+  const copy = `${file}.last`;
   let chain: Promise<unknown> = Promise.resolve();
   const serial = <T,>(does: () => Promise<T>): Promise<T> => {
     const next = chain.then(does, does);
@@ -118,7 +135,9 @@ export function createRoutineEnds({
   };
   const save = async () => {
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600);
+    const text = `${JSON.stringify(state, null, 2)}\n`;
+    await replaceFile(file, text, 0o600);
+    await replaceFile(copy, text, 0o600).catch(() => {});
     onChange();
   };
 
@@ -149,6 +168,7 @@ export function createRoutineEnds({
     end.phase = phase;
     delete end.waits;
     delete end.again;
+    delete end.worked;
     if (phase === "over") end.endedAt = new Date(now()).toISOString();
     await save(); // before it is told, so it is told once
     await tell(id, end, task);
@@ -194,6 +214,7 @@ export function createRoutineEnds({
     if (!run.over) {
       if (!mine.has(run.runId) && !end.counted.includes(run.runId)) {
         mine.set(run.runId, at);
+        onChange(); // the last date counts it
         await look(run.taskId, end);
       }
       return;
@@ -202,6 +223,7 @@ export function createRoutineEnds({
     if (end.counted.includes(run.runId)) return;
     const worked = WORKED.has(run.status);
     if (worked) {
+      if (end.phase !== "on") end.worked = true;
       end.counted.push(run.runId);
       await save();
     } else if (!known && end.phase === "on") return; // an old failure, read again
@@ -211,7 +233,9 @@ export function createRoutineEnds({
       delete end.waits;
       if (byHand) delete end.again;
       if (runningOf(run.taskId)) return;
-      if (worked && (end.rule.type === "day" || countable(end) <= 0)) return finish(run.taskId, end, "over", task);
+      // Two that overlapped at the end: enough of them worked, whichever ended last.
+      const enough = end.rule.type === "day" ? worked || end.worked : countable(end) <= 0;
+      if (enough) return finish(run.taskId, end, "over", task);
       if (!worked && end.phase !== "failed") return finish(run.taskId, end, "failed", task);
       if (!worked) return save();
     }
@@ -266,14 +290,20 @@ export function createRoutineEnds({
     /** Every look at a run (`createRoutineHistory`'s `onRun`). */
     noticeRun: (run: SeenRun) =>
       serial(() => consider(run)).catch((error: Error) => log(`routine end: ${error.message}`)),
-    /** Whether its end keeps a routine off: whoever would switch it on asks. In doubt, it does. */
+    /**
+     * Whether its end keeps a routine off: whoever would switch it on asks. While the file can't be read the copy beside it answers;
+     * with neither, no routine is held: most have no end, and one that has goes off again once it is read.
+     */
     async holds(id: string): Promise<boolean> {
-      const found = await load().catch(() => null);
-      return !found || (found.ends[id] !== undefined && found.ends[id].phase !== "on");
+      const found = await load().catch(async () => (await readObject(copy).catch(() => null)) as Partial<State> | null);
+      const phase = found?.ends?.[id]?.phase;
+      return phase !== undefined && phase !== "on";
     },
     async views(): Promise<Record<string, RoutineEndView>> {
       const { ends } = await load();
-      return Object.fromEntries(Object.entries(ends).map(([id, end]) => [id, viewOf(end)]));
+      return Object.fromEntries(
+        Object.entries(ends).map(([id, end]) => [id, viewOf(end, end.phase === "on" ? runningOf(id) : 0)]),
+      );
     },
 
     /** Sets when it ends, or takes the end away (`null`). A routine its end had stopped goes on again. */

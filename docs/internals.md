@@ -719,7 +719,7 @@ Rules worth keeping:
 
 ### When a routine ends (section 54)
 
-T3 runs a routine for ever, so `server/routine-end.mts` keeps the end beside it (`routine-ends.json`, by T3's id): a last day, on the clock of the zone T3 runs routines in, or a number of times. `shared/routine-end.mts` has the rule and the last date (`lastRun`), which the app and the gateway read the same way, over changes of daylight saving.
+T3 runs a routine for ever, so `server/routine-end.mts` keeps the end beside it (`routine-ends.json`, by T3's id, with a copy of the last save that takes its place when it is damaged; a routine with no end is never held by it): a last day, on the clock of the zone T3 runs routines in, or a number of times. `shared/routine-end.mts` has the rule and the last date (`lastRun`), which the app and the gateway read the same way, over changes of daylight saving.
 
 - **What counts:** a run the clock or an event started, let go after the end was set, that worked (`completed`, or a quiet `passed`). Each once: the runs' ids are kept, and `routine-history.mts` hands every look at a run to `noticeRun`, after a restart too. A run by hand, a failure, a skipped or missed slot don't count.
 - **It goes off as its last run begins** (written down first, then `scheduledTasks.setEnabled`), or a one-minute routine would begin another. If that run fails, the routine waits: "Run it again" (which counts) or "End as it is".

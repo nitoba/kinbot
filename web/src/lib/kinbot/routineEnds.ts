@@ -1,6 +1,12 @@
 // When routines end (server/routine-end.mts): the calls, the store with what the gateway says, and the words.
 import { create } from "zustand";
-import { lastRun, type EndingTask, type RoutineEndRule, type RoutineEndView } from "../../../../shared/routine-end.mts";
+import {
+  lastRun,
+  taken,
+  type EndingTask,
+  type RoutineEndRule,
+  type RoutineEndView,
+} from "../../../../shared/routine-end.mts";
 import { clockWords } from "../../../../shared/when-words.mts";
 import { apiRequest } from "../api";
 import { getLocale, t } from "../i18n.ts";
@@ -65,7 +71,7 @@ export function endLines(end: RoutineEndView, task: EndingTask, zone: string): {
   const { rule } = end;
   const title =
     rule.type === "day" ? t("end.rowDay", { day: shortDay(rule.day) }) : t("end.rowTimes", { count: rule.times });
-  const last = task.enabled ? lastRun(rule, end.done, task, zone) : null;
+  const last = task.enabled ? lastRun(rule, taken(end), task, zone) : null;
   const done = rule.type === "times" ? t("end.rowDone", { done: end.done, count: rule.times }) : "";
   return {
     title,

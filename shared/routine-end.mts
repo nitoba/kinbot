@@ -19,11 +19,15 @@ export type RoutineEndView = {
   rule: RoutineEndRule;
   /** The scheduled runs that worked since the end was set. */
   done: number;
+  /** Those under way now: none of them is the next, so the last date counts them as done until they fail. */
+  running?: number;
   phase: RoutineEndPhase;
   notify: boolean;
   endedAt?: string;
 };
 
+/** How many of its times are taken: those done, and those under way until they fail. */
+export const taken = ({ done, running = 0 }: Pick<RoutineEndView, "done" | "running">) => done + running;
 export const MAX_TIMES = 1_000;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** How far ahead a last day is counted run by run. */

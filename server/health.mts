@@ -127,7 +127,7 @@ export async function serviceChecks(d: SourceDeps): Promise<HealthCheck[]> {
 }
 
 export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
-  const base = { id: "t3", group: "kinbot", title: "T3 Code" } as const;
+  const base = { id: "t3", group: "kinbot", title: tr("words.engine") } as const;
   let version: string | null;
   try {
     const served = (await d.t3Config())?.environment?.serverVersion;

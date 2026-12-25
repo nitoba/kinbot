@@ -661,7 +661,7 @@ export function createRepoNotices({
   findings?: typeof repoFindings;
 }) {
   /** `links`: the row of the links in the folder that lead out of it. */
-  type Seen = { folder: RepoFolder; root: string; repo: FoundRepo; findings: Finding[]; links?: true };
+  type Seen = { folder: RepoFolder; root: string; repo: FoundRepo; findings: Finding[]; order: number; links?: true };
   /** What of one bot's folder is out of its place, or wasn't looked at. */
   type Rest = { folder: RepoFolder; elsewhere: string[]; unread: string[]; big: boolean; left: Map<string, string> };
   type Pass = { seen: Map<string, Seen>; rest: Map<string, Rest>; done: Promise<void> };
@@ -706,15 +706,15 @@ export function createRepoNotices({
           root,
           links.map(({ at }) => at),
         );
-        seen.set(id, { folder, root, repo: { at: ".", git: "." }, findings, links: true });
+        seen.set(id, { folder, root, repo: { at: ".", git: "." }, findings, order: -1, links: true });
       }
       const budget = wholeBudget();
-      const todo = repos.map((repo) => ({ id: idOf(root, repo), repo }));
+      const todo = repos.map((repo, order) => ({ id: idOf(root, repo), repo, order }));
       for (const { id, repo } of todo) mine.left.set(id, path.join(root, repo.at));
       mine.left.delete(folder.dir);
       const work = async () => {
         for (let one = todo.shift(); one; one = todo.shift()) {
-          const { id, repo } = one;
+          const { id, repo, order } = one;
           if (budget.bytes <= 0 || budget.says <= 0) {
             mine.left.delete(id);
             mine.big = true;
@@ -724,7 +724,7 @@ export function createRepoNotices({
             repo.at === "." || repo.at.split(path.sep)[0] === REPOS_DIR || repo.git.includes(`.git${path.sep}`);
           if (folder.own && !inPlace && (await fs.lstat(path.join(root, repo.git)).catch(() => null)))
             mine.elsewhere.push(path.join(root, repo.at));
-          seen.set(id, { folder, root, repo, findings: await findingsOf(root, repo, budget) });
+          seen.set(id, { folder, root, repo, order, findings: await findingsOf(root, repo, budget) });
           mine.left.delete(id);
         }
       };
@@ -749,6 +749,7 @@ export function createRepoNotices({
   function rowsOf(seen: Iterable<[string, Seen]>, known: Accepted): Row[] {
     const told = new Set<string>(); // a worktree and its repository share their files: said once
     return [...seen]
+      .toSorted(([, a], [, b]) => a.order - b.order) // as they were found, never as they were looked at: a row stays the same
       .flatMap(([id, one]): Row[] => {
         const news = one.findings
           .filter((finding) => {

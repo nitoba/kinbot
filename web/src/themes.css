@@ -251,6 +251,7 @@ html {
     min-width: 0;
     min-height: 38px;
     flex: 1;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 7px 5px 1px;

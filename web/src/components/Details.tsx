@@ -24,6 +24,7 @@ import {
 } from "../icons";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
+import { BotReserveRow } from "./kinbot/ReserveBot"; // (#423)
 import { AccessSection } from "./kinbot/AccessLevel";
 import { CodingWorkRows } from "./MachinesPane";
 import { BotExportDialog } from "./BotArchive";
@@ -529,6 +530,7 @@ function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) 
             note={tr("details.modelHint")}
           />
         </div>
+        <BotReserveRow bot={bot} />
       </Section>
     </div>
   ); // The Model picker's title and sentence (delivery 8)
@@ -786,7 +788,7 @@ function DetailsTab({
           }
         >
           {tasks.length === 0 ? (
-            <div className={clsx("kf-card", routinesOnly && "flex min-h-[calc(100dvh-322px)] items-center")}>
+            <div className={clsx("kf-card", routinesOnly && "flex min-h-[calc(var(--screen-h)-322px)] items-center")}>
               <div className="details-empty">
                 <Tile size={44}>
                   <ClockIcon size={22} />

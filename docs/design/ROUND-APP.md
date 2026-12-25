@@ -112,7 +112,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 - [ ] Depende de: nada.
 - [ ] Arquivos: `web/src/lib/push.ts`, `web/src/lib/notification.ts`, `server/push.mts`, eventos em `server/*`, componente fork do pedido, testes.
 - [ ] A mudança: o pedido de permissão sai do primeiro envio de mensagem e vai para um passo claro ("Avisar quando um bot precisar de você") com botão "Testar". Notifica: pedido de aprovação/pergunta, trabalho concluído com o app em segundo plano, rotina que falhou, gateway que caiu e voltou. Clicar abre a conversa certa. Respeita "não notificar enquanto estou olhando" (presença, que já existe).
-- [ ] O que se vê: com o app fechado e o navegador aberto, uma notificação do sistema "Notas Fiscais IBS quer rodar um comando"; clicar abre a conversa.
+- [ ] O que se vê: com o app fechado e o navegador aberto, uma notificação do sistema "Notas Fiscais quer rodar um comando"; clicar abre a conversa.
 - [ ] Verificação:
   - [ ] **Unit:** cada evento gera uma notificação com título, corpo e link; presença ativa suprime.
   - [ ] **Live:** nesta máquina, com o PWA fechado e o Chromium aberto, um bot de teste pede aprovação e a notificação aparece no GNOME; clicar abre a conversa. Firefox: anotar o que acontece.

@@ -104,7 +104,7 @@ export const EN_CONNECTORS = {
 
   "connectors.sync.button": "{count, plural, one {Sync to # machine} other {Sync to # machines}}",
   "connectors.sync.syncing": "Syncing…",
-  "connectors.sync.title": "Push these tools to all online paired machines via T3 settings",
+  "connectors.sync.title": "Push these tools to all online paired machines",
   "connectors.sync.done": "{count, plural, one {Synced tools to # machine.} other {Synced tools to # machines.}}",
   "connectors.sync.doneWithSecrets":
     "{count, plural, one {Synced tools to # machine.} other {Synced tools to # machines.}} Enter secrets for: {missing}.",

@@ -85,7 +85,7 @@ test("Bot Map keeps counts on failure, deduplicates replay, and reloads its curs
   assert.equal(reads.filter((read) => read.threadId === "main-b").at(-1)?.afterSequence, 9);
 });
 
-test("T3 thread reads stop at catch-up and accept a full snapshot fallback", async () => {
+test("Conversation reads stop at catch-up and accept a full snapshot fallback", async () => {
   const { readBotMapThread } = await import("./bot-map.mts");
   const message = { id: "turn-item", messageId: "message", type: "user_message", senderThreadId: "sender" };
   const event = (sequence: number, payload = message) => ({

@@ -31,7 +31,7 @@ export const MentionMenu = memo(function MentionMenu({
       id={id}
       role="listbox"
       aria-label={t("mention.suggestions")}
-      className="pop-in scroll-thin absolute bottom-full left-0 right-0 z-30 mb-2 max-h-[min(240px,40dvh)] overflow-y-auto rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+      className="pop-in scroll-thin absolute bottom-full left-0 right-0 z-30 mb-2 max-h-[min(240px,calc(var(--screen-h)*0.4))] overflow-y-auto rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
     >
       {bots.length === 0 && !extra ? (
         <div className="px-3 py-2 text-[13px] text-muted select-none" role="status">

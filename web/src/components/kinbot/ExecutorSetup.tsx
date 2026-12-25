@@ -28,11 +28,11 @@ const CLOUD_TOKENS = "https://app.executor.sh/account/tokens";
 
 function Step({ n, children, aside }: { n: number; children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-md:items-baseline">
       <span aria-hidden="true" className="w-3 shrink-0 text-[12px] text-text-subtle tabular-nums">
         {n}
       </span>
-      <span className="min-w-0 flex-1 basis-[220px] text-[13px]">{children}</span>
+      <span className="min-w-0 flex-1 basis-[220px] max-sm:basis-[calc(100%-2rem)] text-[13px]">{children}</span>
       {aside}
     </div>
   );

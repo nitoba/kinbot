@@ -21,7 +21,7 @@ export const EN_BOTS = {
   "details.appApprovalFailed": "Couldn't change app approval",
   "details.connectedApps": "Connected apps",
   "details.autoApproval": "Automatic app approval",
-  "details.newSessions": "Applies to new sessions. T3 permissions still decide what this Bot may run.",
+  "details.newSessions": "Applies to new sessions. Permissions still decide what this Bot may run.",
   "details.executorAll":
     "Executor approves every connected app write for {name}, without asking. All apps, not one tool.",
   "details.executorAsks":
@@ -37,7 +37,7 @@ export const EN_BOTS = {
   "words.thisMachine": "This machine",
   "details.destination": "Destination machine",
   "details.continueHere": "Continue here",
-  "details.handoff": "Move this Bot's conversation and workspace via T3 Thread Handoff",
+  "details.handoff": "Move this Bot's conversation and workspace to another computer",
   "words.moving": "Moving…",
   "words.move": "Move",
   "details.inherit": "Default ({machine})",
@@ -96,7 +96,7 @@ export const EN_BOTS = {
   "details.pausedWebhook": "Paused. Webhook deliveries will not dispatch work.",
   "details.pausedSchedule": "Paused. Scheduled runs are off; Test still dispatches work.",
   "details.serverClock":
-    "Uses the T3 server’s clock and daylight saving rules. Changing your display timezone does not change this schedule.",
+    "Uses the Kinbot server’s clock and daylight saving rules. Changing your display timezone does not change this schedule.",
   "details.whereRuns": "Where it runs",
   "details.ownModel": "Use its own model…",
   "details.modelRoutine": "Model for this routine",
@@ -248,7 +248,7 @@ export const EN_BOTS = {
   "avatarObject.witch-hat": "Witch Hat",
   "avatar.mainBot": "Main Bot",
   "avatar.botCreator": "Bot Creator",
-  "avatar.t3": "T3 avatar",
+  "avatar.t3": "The project's icon",
   "avatar.shapeLabel": "{shape} shape",
   "avatarEd.flat": "Flat",
   "avatarEd.fluffy": "Fluffy",
@@ -335,7 +335,7 @@ export const EN_BOTS = {
   "newBotUi.step": "Step {step} of 2",
   "newBotUi.pickFace": "Pick a face. You can change everything later.",
   "newBotUi.enough": "A role and a model are enough to start. Instructions are optional.",
-  "newBotUi.existing": "Use an existing T3 project",
+  "newBotUi.existing": "Use an existing project",
   "newBotUi.importLabel": "Import a Bot file",
   "newBotUi.importButton": "Import a bot file",
   "words.next": "Next",
@@ -358,9 +358,9 @@ export const EN_BOTS = {
   "deleteBot.archiveInstead": "Archive instead",
   "adoptUi.listFailed": "Couldn't list your projects.",
   "adoptUi.title": "Make a bot from a project",
-  "adoptUi.pick": "Pick a T3 project. It keeps its folder and becomes a bot with a face.",
+  "adoptUi.pick": "Pick a project. It keeps its folder and becomes a bot with a face.",
   "adoptUi.loading": "Loading projects",
-  "adoptUi.allBots": "Every T3 project on this machine is a bot already.",
+  "adoptUi.allBots": "Every project on this machine is a bot already.",
   "adoptUi.unreadable": "Projects that can't become a bot",
   "adoptUi.homeFolder":
     "This project is your home folder, or a folder that holds it. A bot can change everything in its own folder, your other programs' settings included. Pick a project folder inside your home folder instead.",
@@ -550,6 +550,7 @@ export const EN_BOTS = {
   "newBotUi.templates.coders": "For coders",
   "newBotUi.templates.scratch": "From scratch",
   "newBotUi.templates.routines": "Comes with {count} routines, off until you turn them on.",
+  "newBotUi.templates.create": "Create the {name} bot",
   "newBotUi.templates.routinesFailed":
     "{name} is ready, but its routines couldn't be made now. Add them from Routines.",
 } as const;

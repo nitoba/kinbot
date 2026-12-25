@@ -58,7 +58,7 @@ export const PT_SIGNIN: Record<keyof typeof EN_SIGNIN, string> = {
     "{provider} não aceitou {expected} como o lugar para trazer você de volta. Entre pelo computador.",
   "sheet.fail.thisAddress": "este endereço",
   "sheet.fail.delivery":
-    "{provider} aceitou o login, mas o T3 Code não o recebeu. Veja se o T3 Code está rodando e tente de novo.",
+    "{provider} aceitou o login, mas o motor do Kinbot não o recebeu. Veja em Saúde se ele está respondendo e tente de novo.",
   "sheet.fail.unreachable": "O Kinbot não conseguiu falar com {provider}. Veja a conexão e tente de novo.",
   "sheet.fail.refused": "{provider} recusou o login. Nada foi conectado: tente de novo.",
   "sheet.fail.changed": "O endereço deste app mudou enquanto você entrava, então nada foi conectado. Tente de novo.",

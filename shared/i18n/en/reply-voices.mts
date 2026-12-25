@@ -39,8 +39,9 @@ export const EN_REPLY_VOICES = {
   "rv.lost.download": "Download",
   "rv.unsupported":
     "This T3 Code has no local voices yet. Update it to hear the replies in a natural voice; until then, the browser's voice reads them.",
-  "rv.noLanguage": "T3 Code has no voice in {language} yet, so the browser's voice reads replies in {language}.",
-  "rv.down.title": "T3 Code didn't answer",
+  "rv.noLanguage":
+    "Kinbot's engine has no voice in {language} yet, so the browser's voice reads replies in {language}.",
+  "rv.down.title": "Kinbot's engine didn't answer",
   "rv.down.text": "The voices live there. Until it's back, the browser's voice reads the replies.",
   "rv.loading": "Loading the voices",
   "rv.bots.title": "A voice for each bot",

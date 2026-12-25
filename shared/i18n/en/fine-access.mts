@@ -127,7 +127,7 @@ export const EN_FINE_ACCESS = {
   "tools.notReady.apps":
     "Executor isn't answering, so Kinbot can't write down which apps the bots already have, and the new one would come in with no limit. Nothing was connected. Try again in a moment.",
   "tools.notReady.servers":
-    "T3 Code isn't answering, so Kinbot can't write down which servers the bots already have, and a new one would come in with no limit. Nothing was changed. Try again in a moment.",
+    "Kinbot's engine isn't answering, so there is no way to write down which servers the bots already have, and a new one would come in with no limit. Nothing was changed. Try again in a moment.",
   "tools.saveFailed": "Couldn't save. Try again.",
   "tools.saved": "Saved",
 
@@ -233,7 +233,8 @@ export const EN_FINE_ACCESS = {
   "tools.always.remove": "Remove",
   "tools.always.removeLabel": "Remove “always” for {tool} to {recipient}",
   "tools.oldRules.title": "Older “Always allow” rules",
-  "tools.oldRules.text": "For what T3 asks (commands, files and its own tools), with no limit of recipient or amount.",
+  "tools.oldRules.text":
+    "For what the bot asks (commands, files and its own tools), with no limit of recipient or amount.",
   "orgLog.vault.useApproved": "{actor} approved a use of {item} by {bot} on {site}",
   "orgLog.vault.useDenied": "{actor} refused a use of {item} by {bot} on {site}",
   "call.vault.signIn": "{bot} wants to sign in to {title}",

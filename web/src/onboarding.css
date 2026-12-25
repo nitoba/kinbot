@@ -1583,3 +1583,15 @@ li[data-status="locked"] .kin-ob-step-title {
     transform: scale(1.6);
   }
 }
+
+/* A narrow phone with the largest text: the name of the guide and the last two bots leave their room to the rest. */
+.kin-ob-top,
+.kin-crew {
+  container-type: inline-size;
+}
+@container (max-width: 270px) {
+  .kin-ob-top-title,
+  .kin-crew-floor > .kin-crew-bot:nth-last-child(-n + 2) {
+    display: none;
+  }
+}

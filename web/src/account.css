@@ -451,6 +451,14 @@
 .acc-link:focus-visible {
   color: var(--fg);
 }
+/* A finger's 44 px: its ::after is the line under it. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .acc-link::before {
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    content: "";
+  }
+}
 .acc-link:hover:not(:disabled)::after,
 .acc-link:focus-visible::after {
   transform: none;
@@ -2299,12 +2307,46 @@ button.acc-row:active .acc-pillbtn {
 .acc-set[data-narrow] .acc-hero-chips {
   display: none;
 }
+/* The buttons share a line, as tall as each other; the colours have the next. */
 .acc-set[data-narrow] .acc-hero-side {
+  display: flex;
   width: 100%;
-  grid-auto-flow: column;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
+}
+.acc-set[data-narrow] :is(.acc-go, .acc-ghost, .acc-danger) {
+  height: 44px;
+}
+.acc-set[data-narrow] .acc-hero-edit > * {
+  flex: 1;
+}
+/* As `.kf-row` on a phone: what is beside the words goes under when it leaves them no room. */
+.acc-set[data-narrow] .acc-row:not(button) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.acc-set[data-narrow] .acc-row-text {
+  flex: 999 1 min(160px, calc(100% - 52px));
+}
+.acc-set[data-narrow] .acc-row-text span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.acc-set[data-narrow] .acc-dots {
+  display: flex;
+  justify-content: space-between;
+  padding: 0;
+}
+.acc-set[data-narrow] .acc-dots button {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+.acc-set[data-narrow] .acc-dots button::after {
+  position: absolute;
+  inset: -8px;
+  content: "";
 }
 .acc-set[data-narrow] .acc-hero-crown {
   left: 52px;
@@ -2337,6 +2379,7 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-set[data-narrow] .acc-end {
   position: static;
+  min-width: 44px;
   border: 0;
   padding: 0 4px;
 }
@@ -2721,4 +2764,36 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-ob[data-narrow] .acc-setup-main .kin-ob-lede {
   margin-bottom: 14px;
+}
+
+@media (max-width: 700px) {
+  .acc-invite-actions,
+  .acc-dialog-actions {
+    flex-wrap: wrap;
+  }
+  .acc-dialog {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .acc-invite-home > .acc-invite-text,
+  .acc-dialog {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.acc-set[data-narrow] .acc-hero-mail {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* "Copy" beside a command, "Back" under a card: words with a finger's room around them. */
+@media (max-width: 760px) {
+  .acc-command > button {
+    position: relative;
+  }
+  .acc-command > button::after {
+    position: absolute;
+    inset: -8px;
+    content: "";
+  }
 }

@@ -296,7 +296,7 @@ function fakeT3(
     archived?: SessionThread[];
     /** The conversations people read or write. */
     people?: string[];
-    /** The ones T3 didn't answer for. */
+    /** The ones Kinbot's engine didn't answer for. */
     unknown?: string[];
     running?: T3Session[];
     sessions?: () => Promise<T3Session[]>;
@@ -480,7 +480,7 @@ test("a session that became people's with no message of Kinbot's ends when it is
   );
 });
 
-test("a conversation T3 didn't answer for keeps what it has running; a message ends its session only when it is quiet", async () => {
+test("a conversation Kinbot's engine didn't answer for keeps what it has running; a message ends its session only when it is quiet", async () => {
   const over = {
     threads: withAlpha({ pendingBackgroundTasks: [{}] }),
     running: [session("t-alpha", "aaaa/bot/hidden")],

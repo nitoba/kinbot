@@ -337,7 +337,7 @@ export function SearchDialog() {
   return (
     <Modal
       onClose={() => openDialog(null)}
-      className="search-dialog mt-[-16vh] w-[640px]"
+      className="search-dialog mt-[calc(var(--screen-h)*-0.16)] w-[640px]"
       backdropClassName="kin-search-backdrop"
     >
       {/* Blur and dim, so the palette is the focus */}
@@ -427,7 +427,7 @@ export function SearchDialog() {
         style={{ order: 2 }}
         role="listbox"
         aria-label={t("search.results")}
-        className="search-results scroll-thin max-h-[min(440px,56vh)] overflow-y-auto px-2 pb-2"
+        className="search-results scroll-thin max-h-[min(440px,calc(var(--screen-h)*0.56))] overflow-y-auto px-2 pb-2"
       >
         {loading && (
           <p role="status" className="px-3 py-2.5 text-[13px] text-muted">

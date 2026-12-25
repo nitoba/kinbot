@@ -1,5 +1,5 @@
 // Round 6a of the visual audit, the Needs you page (frames g9JD5T, Uu6TU, aH5JU, Mb3DK, PVCls). Driven as a
-// person does it: the page mounted in happy-dom with the Work overview's rows handed in and T3 answered by the test.
+// person does it: the page mounted in happy-dom with the Work overview's rows handed in and Kinbot's engine answered by the test.
 // No assertion compares a DOM element itself (a failing one once used 12 GB); they read text, attributes and counts.
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -770,7 +770,7 @@ test("offline, the approval can't be answered: Approve and Decline are off, with
   assert.ok(approve.disabled, "Approve is off");
   const decide = [...approval.querySelectorAll<HTMLButtonElement>("button[data-decision]")];
   assert.ok(decide.length >= 2 && decide.every((button) => button.disabled), "every decision is off");
-  assert.match(approval.textContent!, /Can't reach T3 Code\. Approve when it's back/, "and it says why");
+  assert.match(approval.textContent!, /Can't reach Kinbot's engine\. Approve when it's back/, "and it says why");
   await armed();
   await press("Enter", document.getElementById("needs-prod")!);
   await press("Escape");
@@ -786,7 +786,7 @@ test("back online, the same approval answers again and the reason goes", async (
   });
   const approval = detail().querySelector(".kin-approval")!;
   assert.ok(!(env.buttonNamed(/^Approve and run/, approval) as HTMLButtonElement).disabled);
-  assert.ok(!approval.textContent!.includes("Can't reach T3 Code"));
+  assert.ok(!approval.textContent!.includes("Can't reach Kinbot's engine"));
 });
 
 // ---- #58: a routine's missed run waits on you, like a failed one ----

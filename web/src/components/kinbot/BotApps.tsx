@@ -605,7 +605,7 @@ export function BotAppsPage({
           title={t("tools.first.title", { bot: bot?.name ?? slug })}
           label={t("tools.first.title", { bot: bot?.name ?? slug })}
           onClose={() => setFirstLimit(null)}
-          className="w-[min(460px,94vw)]"
+          className="w-[min(460px,calc(var(--screen-w)*0.94))]"
         >
           <p className="p-5 text-[13.5px] leading-6 text-muted" data-first-limit="">
             {t("tools.first.text", { app: firstLimit.app.name })}

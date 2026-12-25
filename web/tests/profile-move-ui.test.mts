@@ -102,7 +102,7 @@ test("before anything starts, the pane says what goes, what stays behind, and ho
   assert.match(text(), /3 vault items/);
   assert.match(text(), /5\.0 MB of files to copy/);
   assert.match(text(), /A new organization is made with the profile's name/, "the three promised points");
-  assert.match(text(), /Conversations stay in the profile's T3 Code/);
+  assert.match(text(), /Conversations stay in the profile/);
   assert.match(text(), /mine works in a project folder of your own/);
   const input = document.querySelector<HTMLInputElement>("input.org-input")!;
   assert.equal(input.value, "Acme");
@@ -115,13 +115,13 @@ test("before anything starts, the pane says what goes, what stays behind, and ho
   );
 });
 
-test("routines the profile's T3 didn't answer for are said, not counted as none", async () => {
+test("routines the profile's engine didn't answer for are said, not counted as none", async () => {
   answer = () =>
     Response.json({ move: null, preview: preview({ routines: null, notes: [{ code: "routines-unreadable" }] }) });
   await env.mount(pane());
   await wait();
   assert.doesNotMatch(text(), /No routines/);
-  assert.match(text(), /T3 Code didn't answer/);
+  assert.match(text(), /profile's engine didn't answer/);
   assert.match(text(), /Routines weren't read/);
 });
 

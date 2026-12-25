@@ -28,7 +28,7 @@ export function NotificationsNudge() {
           dismissNudge();
           setHidden(true);
         }}
-        className="absolute top-2 right-2 grid size-7 place-items-center rounded-full text-text-subtle hover:bg-hover"
+        className="kf-hit absolute top-2 right-2 grid size-7 place-items-center rounded-full text-text-subtle hover:bg-hover"
       >
         <XIcon size={14} aria-hidden="true" />
       </button>

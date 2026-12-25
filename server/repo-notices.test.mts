@@ -547,6 +547,25 @@ test(
   },
 );
 
+test("a file two repositories share is said in the same row, whichever is looked at first", onLinux, async (t) => {
+  const l = setup(t);
+  const dir = l.make("repos/tool");
+  git(dir, "worktree", "add", "-q", "../tree");
+  hook(path.join(dir, ".git/hooks/pre-commit"), "#!/bin/sh\n");
+  const said = new Set<string | undefined>();
+  for (const last of ["repos/tool", "repos/tree"]) {
+    const notices = createRepoNotices({
+      ...l.options,
+      findings: async (root, repo, budget) => {
+        if (repo.at === last) await new Promise((resolve) => setTimeout(resolve, 200));
+        return repoFindings(root, repo, budget);
+      },
+    });
+    for (const row of await notices.checks()) said.add(row.place);
+  }
+  assert.equal(said.size, 1);
+});
+
 test("a hundred repositories are a few rows and one that counts the rest", onLinux, async (t) => {
   const l = setup(t);
   for (let n = 0; n < 100; n++) hook(path.join(l.make(`repos/r${n}`), ".git/hooks/pre-commit"), "#!/bin/sh\n");

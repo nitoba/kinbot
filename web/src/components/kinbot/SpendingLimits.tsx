@@ -114,7 +114,9 @@ export function SpendingLimits({ bots }: { bots: readonly Bot[] }) {
             <div className="flex min-w-0 items-start gap-3.5">
               <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} />
               <div className="min-w-0 flex-1">
-                <div className="mb-2 truncate text-[14.5px] leading-5 font-semibold text-bot-text">{bot.name}</div>
+                <div className="kf-two mb-2 truncate text-[14.5px] leading-5 font-semibold text-bot-text">
+                  {bot.name}
+                </div>
                 <CapEditor capKey={botCapKey(bot.slug)} name={bot.name} unit="a month" quiet />
               </div>
             </div>

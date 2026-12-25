@@ -46,7 +46,7 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const serverDir = path.join(repo, "server");
 const sharedDir = path.join(repo, "shared");
 const staticDir = path.join(repo, "web", "dist");
-// The version the gateway reports (package.json), for the release-notes scenario's releases.
+// The version the gateway reports (package.json), for the made-up releases.
 const packageVersion: string = JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")).version;
 
 // Node's permission model forbids fsync even for an allowed FileHandle. On macOS,
@@ -127,7 +127,6 @@ export function gatewayInvocation(
   executorPort?: number,
   {
     git = false,
-    releases = false,
     allowGlobalConfig = false,
     executorEnv,
     healthLimits,
@@ -136,7 +135,6 @@ export function gatewayInvocation(
     machineBwrap,
   }: {
     git?: boolean;
-    releases?: boolean;
     allowGlobalConfig?: boolean;
     executorEnv?: Record<string, string>;
     healthLimits?: string;
@@ -241,13 +239,9 @@ export function gatewayInvocation(
       KINBOT_TELEMETRY_URL: "http://127.0.0.1:9/v1/ping",
       // Look at linked machines every second, so an outage shows within a test's time.
       KINBOT_MACHINE_POLL_MS: "1000",
-      // The release-notes scenario's fake releases, from the fake T3; otherwise GitHub's real list.
       ...(filesDir ? { KINBOT_WHATS_NEW_DIR: filesDir } : {}), // (#200) The What's new scenario's own files
-      ...(releases
-        ? {
-            KINBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}`,
-          }
-        : {}),
+      // The fake T3 has the list of releases: never GitHub's, whose slow minutes failed tests that only read the version.
+      KINBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}`,
       ...(executorPort === undefined
         ? {}
         : {
@@ -743,6 +737,24 @@ async function stopChild(child: ChildProcess | undefined) {
   }
 }
 
+/** How long the gateway has for one answer: a slow runner takes several seconds, one that is stuck never answers. */
+const ANSWER_MS = 20_000;
+/** One request to the gateway, and its JSON. One it doesn't answer in time fails by its name. */
+export async function ask(url: string, route: string, method = "GET", body?: unknown, limitMs = ANSWER_MS) {
+  try {
+    const response = await fetch(url + route, {
+      method,
+      signal: AbortSignal.timeout(limitMs),
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  } catch (error) {
+    if ((error as Error).name !== "TimeoutError") throw error;
+    throw new Error(`The fixture's gateway didn't answer ${method} ${route} in ${limitMs / 1000} s`, { cause: error });
+  }
+}
+
 export async function createFixture({
   port = 0,
   scenario = "basic",
@@ -824,15 +836,7 @@ export async function createFixture({
     get logs() {
       return logs;
     },
-    async request(route: string, method = "GET", body?: unknown) {
-      const response = await fetch(fixture.url + route, {
-        method,
-        signal: AbortSignal.timeout(5000),
-        headers: { "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      return { status: response.status, body: await response.json() };
-    },
+    request: (route: string, method = "GET", body?: unknown) => ask(fixture.url, route, method, body),
     async restart() {
       if (closed) throw new Error("Fixture already closed");
       await stopChild(child);
@@ -844,7 +848,6 @@ export async function createFixture({
         {
           executorEnv: { ...executorEnv, ...skills?.env, ...(appUrl ? { APP_URL: appUrl } : {}) },
           git: scenario === "adopt" || scenario === "connectors" || scenario === "skills",
-          releases: scenario === "release-notes" || scenario === "whats-new",
           ...(scenario === "whats-new" ? { whatsNewFiles: whatsNewDir(root) } : {}),
           allowGlobalConfig,
           ...(scenario === "health" ? { healthLimits: HEALTH_LIMITS } : {}),
@@ -1275,6 +1278,10 @@ async function main() {
   if (scenario === "spend")
     console.log(
       "Scenario: spend. The routines scenario plus token usage with prices from the fake T3 (Atlas is about $14 this month; Dev is on a model with no price), plan limits for two providers and none for Claude. Set a cap with PUT /api/spend/caps/bot%3Aatlas.",
+    );
+  if (scenario === "reserve")
+    console.log(
+      'Scenario: reserve (#423). The routines scenario\'s bots on Claude near its limit, Codex with room and Gemini paid by use. Atlas has a chat "Viagem para Floripa". A message with "limite" stops at the plan\'s limit. POST /fixture/reserve {"claude": 92, "codex": 41, "resetsInMinutes": 137, "codexSignedOut": false} on the fake T3 changes what the plans say.',
     );
   if (scenario === "routines")
     console.log(

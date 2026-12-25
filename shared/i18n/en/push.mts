@@ -42,8 +42,8 @@ export const EN_PUSH = {
   "push.orgSpend.brokenBody":
     "The file was kept aside as {file}. Until the limits are set again in Settings › Team usage (each organization's own) or you put the file back with Kinbot stopped, people can't talk to the bots; you still can.",
   "push.missed": "Missed its scheduled run.",
-  "push.t3Lost": "Lost the connection to T3. Your bots wait until it is back.",
-  "push.t3Back": "Connected to T3 again. Your bots are back to work.",
+  "push.t3Lost": "Lost the connection to Kinbot's engine. Your bots wait until it is back.",
+  "push.t3Back": "Connected to Kinbot's engine again. Your bots are back to work.",
   "push.restarted": "Kinbot stopped unexpectedly and is running again.",
   "push.expires": "Waiting for you. Expires in {minutes} min.",
   "push.test": "Notifications work. This is a test.",

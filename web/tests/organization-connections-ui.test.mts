@@ -130,7 +130,7 @@ test("Settings › Organization says what apps an organization has", async () =>
   );
   await env.mount(h(mod.OrganizationSection));
   await settle();
-  assert.match(text(), /Executor connected · 2 MCP servers/);
+  assert.match(text(), /Executor connected\s· 2 MCP servers/);
   assert.match(text(), /Claude \(Company\)/);
   await env.unmount();
 

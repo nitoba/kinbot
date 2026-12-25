@@ -170,7 +170,7 @@ export function FileCard({
         onClick={onOpen}
         aria-label={t("words.openFile", { name })}
         title={name}
-        className="flex min-w-0 flex-1 items-center gap-[10px] rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent"
+        className="self-stretch flex min-w-0 flex-1 items-center gap-[10px] rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent"
       >
         <FileGlyph kind={kind} />
         <span className="min-w-0">

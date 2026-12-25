@@ -27,7 +27,7 @@ export const PT_REST_ROUTINES: Record<keyof typeof EN_REST_ROUTINES, string> = {
   "rd.destination": "O destino desta rotina não dá para editar aqui. Edite esta rotina no T3 Code.",
   "rd.needsProjectModel": "Este bot precisa de um projeto e de um modelo antes de ganhar uma rotina.",
   "rd.signingSecret": "Digite um segredo de assinatura para a verificação HMAC.",
-  "rd.needsT3Project": "Este bot precisa de um projeto no T3 Code para a rotina ter uma conversa própria.",
+  "rd.needsT3Project": "Este bot precisa de um projeto para a rotina ter uma conversa própria.",
   "rd.noConversation": "Esta rotina não tem conversa.",
   "rd.alreadyChat": "Esta rotina já é executada no chat.",
   "rd.botNoConversation": "Este bot ainda não tem conversa.",

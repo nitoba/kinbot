@@ -123,7 +123,7 @@ function WayCard({
         <Tile size={44} tint={on ? "bot" : undefined}>
           {icon}
         </Tile>
-        <div className="kf-row-copy flex-[1_1_200px]">
+        <div className="kf-row-copy flex-[1_1_160px]">
           <div className="kf-row-title text-[15px] font-semibold">
             {title}
             {badge}

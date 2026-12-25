@@ -898,7 +898,13 @@ test("while it adds, the five steps show what is done, what is running and what 
   );
   assert.deepEqual(
     steps.map((li) => li.querySelector("strong")!.textContent),
-    ["Fetched from GitHub", "Checked", "Copying into Atlas's folders", "Recording it", "Telling T3 about it"],
+    [
+      "Fetched from GitHub",
+      "Checked",
+      "Copying into Atlas's folders",
+      "Recording it",
+      "Telling Kinbot's engine about it",
+    ],
   );
   assert.match(steps[3].textContent!, /skills-lock\.json/);
   assert.ok(polls >= 2, "the job is read until it ends");

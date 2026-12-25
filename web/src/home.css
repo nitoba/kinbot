@@ -198,6 +198,19 @@
   outline-offset: 2px;
 }
 
+/* With the largest text a third of a phone is narrower than a name: two across, and a last one alone has the row. */
+.home-bots {
+  container: home-bots / inline-size;
+}
+@container home-bots (max-width: 270px) {
+  .home-bots > .kin-three > * {
+    grid-column: span 3;
+  }
+  .home-bots > .kin-three > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ---- Rows (a request, a bot at work, a chat) ---- */
 .home-rows {
   display: flex;
@@ -668,6 +681,15 @@
 .home-today-empty .home-row-action {
   margin-right: 0;
 }
+@media (max-width: 760px) {
+  .home-today-empty {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .home-today-empty > .flex-1 {
+    flex: 999 1 190px;
+  }
+}
 
 /* On a phone the line runs down: the dot, the routine and its bot, and the time at the right. */
 .home-tl-narrow {
@@ -825,4 +847,9 @@
 }
 .needs-extra-tile {
   margin-top: 2px;
+}
+
+/* The glow of the box to ask in is wider than the page's column: it never makes the page slide. */
+.home-page > .scroll-thin {
+  overflow-x: hidden;
 }

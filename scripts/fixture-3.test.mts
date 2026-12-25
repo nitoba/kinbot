@@ -1181,7 +1181,7 @@ test("the gateway never writes through a link a Bot planted in its own folder", 
 
 // a Bot can write its own folder, so a project folder that holds the Bots folder (and the gateway's
 // .botapp: access levels, settings, the session secret) can't become one.
-test("a T3 project whose folder holds the Bots folder is never offered or adopted", { timeout: 30000 }, async () => {
+test("a Project whose folder holds the Bots folder is never offered or adopted", { timeout: 30000 }, async () => {
   const fixture = await createFixture({ scenario: "adopt" });
   try {
     const listed = await fixture.request("/api/adoptable-projects");
@@ -1244,7 +1244,7 @@ test("a bot that already works in the home folder keeps working, and Health says
 
 // The gateway checks a Bot's folder itself before writing into it, so a project whose folder is a link
 // would never work as a Bot; it isn't offered, and adopting it is refused before anything is written.
-test("a T3 project whose folder is a link is never offered or adopted", { timeout: 30000 }, async () => {
+test("a Project whose folder is a link is never offered or adopted", { timeout: 30000 }, async () => {
   const fixture = await createFixture({ scenario: "adopt" });
   try {
     const listed = await fixture.request("/api/adoptable-projects");
@@ -1291,7 +1291,7 @@ test(
 // a project whose folder can't be read (macOS answers EPERM for Documents and the like without Full Disk Access;
 // here a folder with no permissions) is refused on its own: the list and the other projects keep working.
 test(
-  "a T3 project whose folder can't be read is refused alone, and the others are still offered",
+  "a Project whose folder can't be read is refused alone, and the others are still offered",
   { timeout: 30000, skip: process.platform === "win32" || process.getuid?.() === 0 },
   async () => {
     const fixture = await createFixture({ scenario: "adopt" });
@@ -1327,7 +1327,7 @@ test(
 
 // The adoption guard compares real paths, so a link above a project's folder can't hide that the folder
 // holds the Bots folder or the data folder, or that it is a Bot's own folder.
-test("a T3 project reached through a linked folder is judged by its real path", { timeout: 30000 }, async () => {
+test("a Project reached through a linked folder is judged by its real path", { timeout: 30000 }, async () => {
   const fixture = await createFixture({ scenario: "adopt" });
   try {
     const ids = ["project-via-link-home", "project-via-link-data", "project-via-link-bot"];

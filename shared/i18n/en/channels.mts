@@ -14,20 +14,23 @@ export const EN_CHANNELS = {
   "channels.voiceNoFfmpeg":
     "Kinbot needs ffmpeg on this computer to read voice notes. Install it, then send the voice note again.",
   "channels.voiceUnreadable": "the recording couldn't be read.",
-  "channels.voice.busy": "T3 Code is busy with another recording. Send it again in a moment.",
-  "channels.voice.noModel": "T3 Code has no speech model ready. Pick one in Kinbot, Settings › Voice.",
+  "channels.voice.busy": "Kinbot's engine is busy with another recording. Send it again in a moment.",
+  "channels.voice.noModel": "Kinbot's engine has no speech model ready. Pick one in Kinbot, Settings › Voice.",
   "channels.voice.oldT3": "this T3 Code can't write down speech yet. Update it, then try again.",
-  "channels.voice.http": "T3 Code answered {status}.",
-  "channels.voice.noText": "T3 Code gave no transcript.",
+  "channels.voice.http": "Kinbot's engine answered {status}.",
+  "channels.voice.noText": "Kinbot's engine gave no transcript.",
   "channels.fileTooBig": "“{name}” is too big to pass on (20 MB at most). Send it in Kinbot instead.",
   "channels.fileFailed": "The messaging app couldn't hand over “{name}”, so it didn't go. Send it in Kinbot instead.",
   "channels.voiceEmpty": "I couldn't hear any words in that voice note.",
   "channels.voiceFailed": "I couldn't write down that voice note: {reason}",
   "channels.late": "You sent this at {at} while Kinbot was away. **{bot}** has it now.",
   "channels.held":
-    "Kinbot can't reach T3 Code right now. Your message is kept and goes to **{bot}** as soon as it's back.",
+    "Kinbot can't reach its engine right now. Your message is kept and goes to **{bot}** as soon as it's back.",
   "channels.gaveUp":
     "Your message couldn't reach **{bot}** for a day, so Kinbot stopped trying. Send it again when Kinbot is back.",
+  "channels.planWaitUntil": "**{bot}** is out of AI plan for now. Your message is kept and goes by itself {time}.",
+  "channels.planWait":
+    "**{bot}** is out of AI plan for now. Your message is kept and goes by itself when the plan is back.",
   "channels.slow": "**{bot}** is still working on this. The answer comes here when it's ready.",
   "channels.tooLong": "**{bot}** didn't finish within a day.",
   "channels.runFailed": "**{bot}**'s run failed.",
@@ -45,7 +48,7 @@ export const EN_CHANNELS = {
   "channels.declined": "Not now. **{bot}** was told.",
   "channels.buttonUsed": "Already answered",
   "channels.answerGone": "That request was answered or changed meanwhile.",
-  "channels.answerFailed": "The answer didn't reach T3 Code.",
+  "channels.answerFailed": "The answer didn't reach Kinbot's engine.",
   "channels.openLink": "Open it in Kinbot (the link works once): {link}",
   "channels.quiet.title":
     "{count, plural, one {# thing waited for you in the quiet hours} other {# things waited for you in the quiet hours}}",

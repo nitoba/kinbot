@@ -1,6 +1,7 @@
 // The menu under "Always for Atlas" ("04 · Needs you · Always menu"): each choice is two lines with an icon, its
 // title above what it does, and it opens right-aligned under the button. Full access is amber. AccessLevel.tsx builds
 // the choices; this file only draws and places them.
+import { pageRect, pageWindow } from "../../lib/kinbot/pageUnits";
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -19,7 +20,7 @@ export type AlwaysChoice = {
 
 export function AlwaysPopover({
   choices,
-  anchor,
+  anchor: button,
   onClose,
 }: {
   choices: AlwaysChoice[];
@@ -27,17 +28,18 @@ export function AlwaysPopover({
   anchor: DOMRect;
   onClose: () => void;
 }) {
+  const [anchor] = useState(() => pageRect(button));
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: anchor.right, top: anchor.bottom + 6 });
   useTopLayer(box);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const left = Math.max(8, Math.min(anchor.right - el.offsetWidth, window.innerWidth - el.offsetWidth - 8));
+    const left = Math.max(8, Math.min(anchor.right - el.offsetWidth, pageWindow().width - el.offsetWidth - 8));
     const below = anchor.bottom + 6;
     // On a phone the button sits at the screen's bottom: open above it when there's no room below.
     const top =
-      below + el.offsetHeight > window.innerHeight - 8 ? Math.max(8, anchor.top - 6 - el.offsetHeight) : below;
+      below + el.offsetHeight > pageWindow().height - 8 ? Math.max(8, anchor.top - 6 - el.offsetHeight) : below;
     setPlace({ left, top });
   }, [anchor]);
   useEffect(() => {
@@ -64,7 +66,7 @@ export function AlwaysPopover({
       role="menu"
       aria-label={t("approval.always")}
       style={place}
-      className="app-menu pop-in fixed z-[60] w-[min(340px,calc(100vw-16px))] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+      className="app-menu pop-in fixed z-[60] max-h-[calc(var(--screen-h)-16px)] overflow-y-auto w-[min(340px,calc(var(--screen-w)-16px))] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
     >
       {choices.map((choice, index) => (
         <div key={choice.label}>

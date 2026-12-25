@@ -4,6 +4,11 @@ export const EN_ALERTS = {
   // ---- When (shared/spoken-time.mts)
   "when.today": "at {time}",
   "when.tomorrow": "tomorrow at {time}",
+  "when.weekday": "on {day}",
+  "when.date": "on {day}",
+  "when.until.today": "{time}",
+  "when.until.tomorrow": "tomorrow at {time}",
+  "when.until.day": "{day}",
   "when.day": "on {day}",
   "when.soon": "in a few minutes",
 

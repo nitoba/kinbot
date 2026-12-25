@@ -334,7 +334,7 @@ export function DeleteModel({ model, onClose }: { model: VoiceModel; onClose: ()
   const heading = t("dm.del.title", { name: model.name });
   const text = t(model.active ? "dm.del.active" : "dm.del.other", { size: size(model.size) });
   return (
-    <Modal label={heading} onClose={onClose} className="kin-dm-delete w-[min(460px,94vw)]">
+    <Modal label={heading} onClose={onClose} className="kin-dm-delete w-[min(460px,calc(var(--screen-w)*0.94))]">
       <div className="kin-dm-delete-body">
         <span aria-hidden="true" className="kin-dm-delete-icon">
           <TrashIcon size={18} />

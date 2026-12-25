@@ -68,7 +68,7 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
       {/* the team card's "See" scrolls here and focuses this box */}
       <button
         onClick={() => selectThread(bot, child.id)}
-        className="max-w-full truncate px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline"
+        className="max-w-full truncate px-2.5 pt-1 max-md:min-h-11 text-left text-[12.5px] text-muted hover:underline"
       >
         <span className="block min-w-0 truncate">{t("run.from", { name })}</span>
       </button>

@@ -259,7 +259,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
       label={title}
       onClose={close}
       onBack={!busy && title !== t("profiles.manage") && title !== t("profiles.choose") ? manage : undefined}
-      className="w-[min(94vw,610px)]"
+      className="w-[min(calc(var(--screen-w)*0.94),610px)]"
     >
       <div className="space-y-4 px-5 pt-1 pb-5">
         {error && <ErrorNote>{error}</ErrorNote>}

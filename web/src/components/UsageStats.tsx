@@ -179,7 +179,11 @@ export function UsageStatsPrompt() {
     }
   };
   return (
-    <Modal onClose={() => void done(false)} title={t("usageUi.ask")} className="w-[min(520px,94vw)]">
+    <Modal
+      onClose={() => void done(false)}
+      title={t("usageUi.ask")}
+      className="w-[min(520px,calc(var(--screen-w)*0.94))]"
+    >
       <div className="px-5 pb-5">
         <p className="text-[13.5px] text-muted">{summary()}</p>
         <p className="mt-2 text-[13px] text-muted">

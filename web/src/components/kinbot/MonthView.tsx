@@ -20,6 +20,7 @@ import { focusKeepAwake } from "../../lib/kinbot/routineChecks";
 import { weekdayName, type RoutineView } from "../../lib/kinbot/routines";
 import {
   dayEnd,
+  dayStart,
   keptOf,
   daySum,
   monthSpan,
@@ -240,7 +241,7 @@ export function MonthView({
       cards={byDay[day]!}
       record={record(day)}
       trimmed={views.filter(
-        (view) => (month.trimmed[view.id] ?? 0) >= dayEnd(span.days[day]!, zone) && (!bot || view.bot.slug === bot),
+        (view) => (month.trimmed[view.id] ?? 0) > dayStart(span.days[day]!, zone) && (!bot || view.bot.slug === bot),
       )}
       since={(id) => month.trimmed[id]!}
       zone={zone}
@@ -413,7 +414,7 @@ function Grid({
                 </span>
                 <span className="mo-said">
                   {said}
-                  {cards.length > 0 && gap === "some" && ` · ${t("month.noRecord")}`}
+                  {cards.length > 0 && gap === "some" && ` · ${t("month.partRecord")}`}
                 </span>
               </>
             )}
@@ -440,7 +441,7 @@ function DayRuns({
   head: WeekDayHead;
   cards: readonly WeekCard[];
   record: Kept;
-  /** The routines whose runs of this day are no longer kept. */
+  /** The routines whose runs of this day are no longer kept, or not all of them. */
   trimmed: readonly RoutineView[];
   since: (id: string) => number;
   zone: string;
@@ -478,14 +479,23 @@ function DayRuns({
       {record === "some" &&
         trimmed.map((view) => (
           <p key={view.id} className="text-[12.5px] leading-[18px] text-muted">
-            {t("month.beforeOne", {
-              title: view.title,
-              day: new Date(since(view.id)).toLocaleDateString(getLocale(), {
-                timeZone: zone,
-                day: "numeric",
-                month: "long",
-              }),
-            })}
+            {since(view.id) < dayEnd(head, zone)
+              ? t("month.fromHour", {
+                  title: view.title,
+                  time: new Date(since(view.id)).toLocaleTimeString(getLocale(), {
+                    timeZone: zone,
+                    hour: "numeric",
+                    minute: "2-digit",
+                  }),
+                })
+              : t("month.beforeOne", {
+                  title: view.title,
+                  day: new Date(since(view.id)).toLocaleDateString(getLocale(), {
+                    timeZone: zone,
+                    day: "numeric",
+                    month: "long",
+                  }),
+                })}
           </p>
         ))}
     </>

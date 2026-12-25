@@ -140,4 +140,10 @@ test("a day from before one routine's record isn't a day with nothing", () => {
   assert.equal(kept(4, ["daily"]), "all");
   assert.equal(kept(6, ["hourly", "daily"]), "all");
   assert.equal(kept(20, ["hourly", "daily"]), "all", "still to come");
+  // Its record begins half way through the 5th.
+  const half = { oldest: at(1), trimmed: { hourly: at(4) + 14 * 3_600_000 } };
+  const kept5 = (ids: string[]) => keptOf(days[4]!, ZONE, half, ids);
+  assert.equal(kept5(["hourly", "daily"]), "some");
+  assert.equal(kept5(["hourly"]), "some", "what is kept of it is shown, and that it isn't all");
+  assert.equal(keptOf(days[3]!, ZONE, half, ["hourly"]), "none");
 });

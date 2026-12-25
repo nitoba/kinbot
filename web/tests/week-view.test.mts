@@ -138,5 +138,6 @@ test("an answer that isn't a week is an error, never an empty week", () => {
   assert.deepEqual(parseWeek({ tasks: {}, oldest: "2026-12-01T00:00:00.000Z" }), {
     rows: {},
     oldest: Date.parse("2026-12-01T00:00:00.000Z"),
+    trimmed: {},
   });
 });

@@ -107,6 +107,9 @@ export function monthSpan(now: number, zone: string, offset: number): WeekSpan &
   };
 }
 
+/** The instant a day begins, on the zone's clock. */
+export const dayStart = ({ year, month, day }: Pick<WeekDayHead, "year" | "month" | "day">, zone: string) =>
+  instantIn(`${new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10)}T00:00`, zone);
 /** The instant a day ends, on the zone's clock. */
 export const dayEnd = ({ year, month, day }: Pick<WeekDayHead, "year" | "month" | "day">, zone: string) =>
   instantIn(`${new Date(Date.UTC(year, month, day + 1)).toISOString().slice(0, 10)}T00:00`, zone);
@@ -123,10 +126,9 @@ export function weekOffset(now: number, zone: string, day: Pick<WeekDayHead, "ye
 /** From when a routine will run again, and its last run where it ends. Null: it has none to come. */
 export type Plan = { from: number; last: number };
 
-/** What is to come of a routine: from now; from the end of its bot's pause; and up to its own end. */
 /**
- * How much of a past day is still kept: "none" when the day is from before every routine's record, "some" when it is for one or more of
- * them (a routine that runs every hour keeps a week of runs). A day like that with nothing in it isn't a day with no runs.
+ * How much of a past day is still kept: "none" when the day is from before every routine's record, "some" when it is, whole
+ * or in part, for one or more of them (a routine that runs every hour keeps a week of runs). A day like that with nothing in it isn't a day with no runs.
  */
 export function keptOf(
   head: WeekDayHead,
@@ -138,9 +140,10 @@ export function keptOf(
   const end = dayEnd(head, zone);
   const gone = ids.filter((id) => (record.trimmed[id] ?? 0) >= end).length;
   if (end <= record.oldest || (gone > 0 && gone === ids.length)) return "none";
-  return gone ? "some" : "all";
+  return ids.some((id) => (record.trimmed[id] ?? 0) > dayStart(head, zone)) ? "some" : "all";
 }
 
+/** What is to come of a routine: from now; from the end of its bot's pause; and up to its own end. */
 export function planOf(
   { task, enabled }: Pick<RoutineView, "task" | "enabled">,
   {

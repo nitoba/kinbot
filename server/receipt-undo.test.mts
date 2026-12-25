@@ -282,10 +282,15 @@ test("Kinbot stopping in the middle of an undo leaves it unknown, and does nothi
   const kit = await setup(t);
   await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
   const [line] = await kit.lines(undoable);
-  kit.executor.state.on = (message: any) =>
-    kit.executor.state.client === "kinbot-undo" && /Delete/.test(JSON.stringify(message.params)) ? "hang" : null;
-  void kit.undo.press("atlas", line!.id, BRUNO, null).catch(() => {});
-  await kit.lines(([one]) => one?.undo?.state === "doing");
+  // Once the app has it, that it was being undone is on the disk, and not only in memory.
+  await new Promise<void>((sent) => {
+    kit.executor.state.on = (message: any) => {
+      if (kit.executor.state.client !== "kinbot-undo" || !/Delete/.test(JSON.stringify(message.params))) return null;
+      sent();
+      return "hang";
+    };
+    void kit.undo.press("atlas", line!.id, BRUNO, null).catch(() => {});
+  });
   const again = await createReceiptStore({ dir: path.join(kit.dir, "receipts") }).read("atlas");
   assert.equal(again.lines[0]!.undo!.state, "unknown");
   assert.ok(again.lines[0]!.back, "and it can still be pressed");

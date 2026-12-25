@@ -869,7 +869,16 @@ test("an app that wants fewer requests isn't read ahead for some seconds, and wh
       ? { isError: true, content: [{ type: "text", text: "limiting requests for account “me@x.test”" }] }
       : null;
   assert.equal(stateOf(await kit.undo.press("atlas", all[3]!.id, BRUNO, null)), "unreachable");
+  // Also in the look after a change, which fails for nobody but the log.
+  let looks = 0;
+  state.on = () =>
+    state.client === "kinbot-undo" && looks++
+      ? { isError: true, content: [{ type: "text", text: "limiting requests for account “me@x.test”" }] }
+      : null;
   await kit.call(calendar("Delete"), { path: at("ev") });
+  const until = Date.now() + 5_000;
+  while (!kit.logged.some((text) => text.includes("Executor didn't answer")) && Date.now() < until) await pause(10);
+  assert.ok(looks > 1, "it looked after the change");
   state.on = null;
   await kit.settled();
   const kept = await fs.readFile(path.join(kit.dir, "receipts", "atlas.json"), "utf8");

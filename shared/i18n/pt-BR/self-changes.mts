@@ -22,6 +22,7 @@ export const PT_CHANGES: Record<keyof typeof EN_CHANGES, string> = {
   "chg.label": "{bot} mudou algo nele mesmo: {summary}",
   "chg.tool.done": "Mudou algo nele mesmo",
   "chg.tool.live": "Mudando algo nele mesmo",
+  "chg.tool.asks": "Precisa do seu sim para mudar algo nele mesmo",
   "chg.didMeta": "Desfazer",
   "appc.title": "Conectar o {app}",
   "appc.connect": "Conectar",

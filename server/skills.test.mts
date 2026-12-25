@@ -393,3 +393,48 @@ test("where tells, per bot, whether it has the skill and at which commit", async
     { slug: "beta", has: false, commit: null, upToDate: false },
   ]);
 });
+
+test("a version that starts to run commands as it is opened asks and says so; the one a bot has goes on as it was", async (t) => {
+  const l = lab(t);
+  const quiet = { files: { "SKILL.md": skillMd("today", "Says the day") } };
+  const first = commitRepo(l.base, "a/skills", { today: quiet });
+  const alpha = l.bot("alpha");
+  const jobs = l.jobs();
+  assert.equal((await l.store.permissionsOf("a/skills", "today", first)).inline, false);
+  await finished(jobs, jobs.start({ repo: "a/skills", skill: "today", sha: first, bots: [alpha] }));
+  const loud = {
+    files: { "SKILL.md": `${skillMd("today", "Says the day")}\nNow: !\`date\`\n`, tool: "#!/bin/sh\nls\n" },
+  };
+  const next = commitRepo(l.base, "a/skills", { today: loud });
+  assert.deepEqual(await l.store.permissionsOf("a/skills", "today", next), {
+    inline: true,
+    hooks: false,
+    allowedTools: null,
+    unread: null,
+  });
+  assert.deepEqual((await l.store.diff("alpha", alpha.cwd, "today", next)).notes, [
+    "New: it runs commands as soon as it is opened, without asking.",
+    "New: one script was added.",
+  ]);
+  const { runs } = await l.store.detail({ repo: "a/skills", skill: "today", sha: next });
+  assert.deepEqual([runs.inline, runs.scripts.names], [["SKILL.md"], ["tool"]]);
+  // Said yes to, it is there as any other: listed, and as it came.
+  await finished(jobs, jobs.start({ repo: "a/skills", skill: "today", sha: next, bots: [alpha] }));
+  const [installed] = await l.store.installed("alpha", alpha.cwd);
+  assert.deepEqual([installed!.name, installed!.origin, installed!.modified], ["today", "store", false]);
+});
+
+test("a command past the first 400 files, or the first megabyte of a text, is never passed over in silence", async (t) => {
+  const l = lab(t);
+  const many = Object.fromEntries(Array.from({ length: 401 }, (_, i) => [`a/${String(i).padStart(3, "0")}.md`, "x"]));
+  const sha = commitRepo(l.base, "a/skills", {
+    many: { files: { "SKILL.md": skillMd("many", "Many files"), ...many, "z/last.md": "!`id`" } },
+    long: { files: { "SKILL.md": skillMd("long", "A long text"), "more.md": `${"x\n".repeat(600_000)}!\`id\`\n` } },
+  });
+  const [past, late] = [
+    await l.store.permissionsOf("a/skills", "many", sha),
+    await l.store.permissionsOf("a/skills", "long", sha),
+  ];
+  assert.deepEqual([past.inline, past.unread], [false, { files: [], many: true }]);
+  assert.deepEqual([late.inline, late.unread], [false, { files: ["more.md"], many: false }]);
+});

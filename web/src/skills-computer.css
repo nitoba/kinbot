@@ -1,0 +1,441 @@
+/* "From your computer" in a bot's Skills window (SkillsComputer.tsx, SkillsComputerReview.tsx, SkillsOriginal.tsx; boards RPKn6 and
+ * j27tZj, and the phone of section 51): the rows that are marked, the foot that says where they go, and the check before the copy.
+ * The window, its header, search and rows' marks are the store's (skills.css). Tokens only. */
+@layer components {
+  .kin-comp {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-comp-apps {
+    flex: none;
+  }
+  .kin-comp-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 22px 20px;
+  }
+  .kin-comp-state {
+    padding: 22px;
+  }
+  .kin-comp-list,
+  .kin-comp-items,
+  .kin-comp-runs,
+  .kin-comp-files,
+  .kin-comp-missed {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .kin-comp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .kin-comp-row {
+    display: flex;
+    min-height: 66px;
+    align-items: center;
+    gap: 13px;
+    padding: 10px 14px;
+    border: 1.5px solid var(--edge);
+    border-radius: 16px;
+    background: var(--surface-raised);
+    cursor: pointer;
+    transition:
+      border-color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out;
+  }
+  .kin-comp-row[data-on] {
+    border-color: var(--success);
+    background: color-mix(in srgb, var(--success) var(--tint-fill, 12%), var(--surface-raised));
+  }
+  .kin-comp-row[data-off] {
+    cursor: default;
+  }
+  .kin-comp-row[data-off] :is(.kin-skill-mark, .kin-check, strong) {
+    opacity: 0.55;
+  }
+  .kin-comp-row:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .kin-comp-row:not([data-on], [data-off]):hover {
+      border-color: var(--edge-hover);
+    }
+  }
+  .kin-comp-copy {
+    min-width: 0;
+    flex: 1;
+  }
+  .kin-comp-copy > * {
+    display: block;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-comp-copy > strong {
+    color: var(--fg);
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .kin-comp-facts {
+    display: flex;
+    max-width: 46%;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .kin-comp-warn {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 7px;
+    color: var(--warn-text);
+    line-height: 17px;
+  }
+  .kin-comp-warn > svg {
+    flex: none;
+  }
+  .kin-comp-app {
+    flex: none;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--surface-tile);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+  }
+  .kin-comp-more {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 5px;
+    color: var(--success-text);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .kin-comp-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 9px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--hairline);
+    background: var(--surface-inset);
+  }
+  .kin-comp-said {
+    min-width: 0;
+    flex: 1;
+  }
+  .kin-comp-said > * {
+    display: block;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .kin-comp-said > strong {
+    color: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .kin-comp-bot {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+  }
+  .kin-comp-bot > small {
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  [role="option"] .kin-comp-bot > small {
+    display: none;
+  }
+  .kin-comp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .kin-skill-none > .kin-comp-actions {
+    justify-content: center;
+    margin-top: 12px;
+  }
+
+  /* ---- The check ---- */
+  .kin-comp-review {
+    display: flex;
+    max-height: min(760px, calc(var(--screen-h) - 48px));
+    flex-direction: column;
+  }
+  .kin-comp-body {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+  }
+  .kin-comp-items {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .kin-comp-item {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    padding: 14px;
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    background: var(--surface-raised);
+    transition: opacity var(--motion-fast) ease-out;
+  }
+  .kin-comp-item[data-tone="warn"] {
+    border-color: var(--warn);
+  }
+  .kin-comp-item[data-tone="danger"] {
+    border-color: var(--danger);
+  }
+  .kin-comp-item[data-left] .kin-comp-item-head {
+    opacity: 0.55;
+  }
+  .kin-comp-item-head {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+  }
+  .kin-comp-item-head > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .kin-comp-item-head :is(strong, span:not(.kin-skill-mark)) {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .kin-comp-item-head > div > span:not(.kin-skill-mark) {
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+  }
+  .kin-comp-runs {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kin-comp-runs li {
+    display: flex;
+    gap: 9px;
+    color: var(--success-text);
+    font-size: 13px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .kin-comp-runs li > span:first-child {
+    display: grid;
+    height: 18px;
+    flex: none;
+    place-items: center;
+  }
+  .kin-comp-runs li[data-tone="warn"] {
+    color: var(--warn-text);
+  }
+  .kin-comp-runs li[data-tone="danger"] {
+    color: var(--danger-text);
+  }
+  .kin-comp-files {
+    max-height: 170px;
+    overflow-y: auto;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--surface-inset);
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+  }
+  .kin-comp-missed {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .kin-comp-missed li {
+    display: flex;
+    gap: 9px;
+    padding: 11px 13px;
+    border: 1px solid color-mix(in srgb, var(--danger) 60%, var(--edge));
+    border-radius: 14px;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .kin-comp-missed svg {
+    flex: none;
+    margin-top: 1px;
+    color: var(--danger-text);
+  }
+  .kin-comp-missed strong {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .kin-comp-done {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .kin-comp-done > span {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    place-items: center;
+    border-radius: 14px;
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .kin-comp-done[data-tone="danger"] > span {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kin-comp-done h3 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 23px;
+  }
+  .kin-comp-done p {
+    margin: 1px 0 0;
+    color: var(--fg-muted);
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .kin-comp-review-foot {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    gap: 9px;
+    padding: 13px 18px;
+    border-top: 1px solid var(--hairline);
+  }
+  .kin-comp-original > div.kin-comp-actions {
+    flex: none;
+  }
+
+  @media (max-width: 760px) {
+    .kin-comp-scroll {
+      padding: 14px 16px 18px;
+    }
+    /* The box, the mark, and one column with the words and, under them, where it is from and what it brings. */
+    .kin-comp-row {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr);
+      gap: 3px 12px;
+      padding: 13px 12px;
+    }
+    .kin-comp-row > :is(.kin-check, .kin-skill-mark) {
+      grid-row: 1 / 3;
+      align-self: center;
+    }
+    .kin-comp-row > :is(.kin-comp-copy, .kin-comp-facts) {
+      grid-column: 3;
+    }
+    .kin-comp-copy > span {
+      display: -webkit-box;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+    .kin-comp-facts {
+      max-width: none;
+      flex-direction: row-reverse;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 3px 10px;
+    }
+    .kin-comp-app {
+      padding: 0;
+      background: none;
+      font-weight: 600;
+    }
+    .kin-comp-foot {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+      padding: 12px 16px max(14px, env(safe-area-inset-bottom));
+    }
+    .kin-comp-said > strong {
+      display: none;
+    }
+    .kin-comp-go,
+    .kin-comp-review-foot > * {
+      height: 48px;
+    }
+    .kin-comp-review-foot > * {
+      flex: 1;
+    }
+    .kin-comp-review {
+      max-height: calc(var(--screen-h) - 48px);
+    }
+    .kin-comp-item .kin-comp-actions > *,
+    .kin-comp-original .kin-comp-actions > * {
+      height: 44px;
+    }
+    .kin-comp-original {
+      flex-wrap: wrap;
+    }
+    .kin-comp-original > div {
+      flex-basis: calc(100% - 60px);
+    }
+    .kin-comp-original > div.kin-comp-actions {
+      padding-left: 52px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .kin-comp-list > li,
+    .kin-comp-items > li {
+      animation: kin-skill-rise var(--motion-in) var(--ease-kin) backwards;
+    }
+    .kin-comp-list > li:nth-child(2) {
+      animation-delay: 25ms;
+    }
+    .kin-comp-list > li:nth-child(3) {
+      animation-delay: 50ms;
+    }
+    .kin-comp-list > li:nth-child(n + 4) {
+      animation-delay: 75ms;
+    }
+    .kin-comp-done > span {
+      animation: kin-pop-in var(--motion-in) var(--ease-kin);
+    }
+  }
+}
+/* The bot it goes to: the choice wears its face (unlayered, over the select's own box). */
+.kin-comp-to {
+  min-height: 42px;
+  flex: none;
+  padding-inline: 13px;
+  border-radius: 12px;
+}
+/* A phone's page is one bot's, and its button says whose: neither the choice of bot nor the filter by app is there. */
+@media (max-width: 760px) {
+  .kin-comp-to,
+  .kin-comp .kin-comp-apps {
+    display: none;
+  }
+}

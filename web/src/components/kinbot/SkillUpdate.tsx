@@ -3,10 +3,12 @@
 // the audits say now. "Update" adds the new commit the way an add does; "Not now" leaves things as they are.
 import { ArrowRightIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useState } from "react";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 import {
   getDetail,
   getDiff,
+  powersOf,
+  unreadOf,
   verdictWords,
   type Detail,
   type Diff,
@@ -18,9 +20,7 @@ import { Modal, Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
 import { Outcome } from "./SkillAdd";
 import { SkillProgress } from "./SkillProgress";
-import { Note } from "./SkillsParts";
-
-const MARK = { added: "+", removed: "−", changed: "~" } as const;
+import { FileChanges, Note } from "./SkillsParts";
 
 export function SkillUpdate({
   slug,
@@ -99,6 +99,9 @@ export function SkillUpdate({
 
   const files = diff?.files ?? [];
   const audit = diff?.audit;
+  const power = to && detail ? powersOf(detail.runs) : [];
+  const unread = to && detail ? unreadOf(detail.runs) : null;
+  const strong = power.length > 0 || unread !== null;
   return (
     <Modal
       onClose={onClose}
@@ -125,28 +128,7 @@ export function SkillUpdate({
         ) : (
           !problem && <Skeleton width={200} height={14} />
         )}
-        {diff && (
-          <pre className="kin-skill-diff" aria-label={t("skills.update.filesLabel")}>
-            {files.length === 0
-              ? t("skills.update.nothing")
-              : files.map((file, index) => (
-                  <span
-                    key={file.path}
-                    className="kin-skill-diff-line"
-                    style={{ "--n": index } as React.CSSProperties}
-                    data-change={file.change}
-                  >
-                    {MARK[file.change]} {file.path}
-                    {"  "}
-                    {file.change === "added"
-                      ? t("skills.update.new")
-                      : file.change === "removed"
-                        ? t("skills.update.removed")
-                        : `+${file.added} -${file.removed}`}
-                  </span>
-                ))}
-          </pre>
-        )}
+        {diff && <FileChanges files={files} />}
         {diff?.notes.map((note) => (
           <Note key={note} tone="warn" icon={<ShieldAlertIcon size={14} />}>
             {note}
@@ -154,6 +136,16 @@ export function SkillUpdate({
         ))}
         {audit && (
           <p className="kin-skill-quiet">{t("skills.update.audit", { verdict: verdictWords(audit.verdict) })}</p>
+        )}
+        {power.length > 0 && (
+          <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
+            {t("skills.update.power", { what: fmt.list(power) })}
+          </Note>
+        )}
+        {unread && (
+          <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
+            {t("skills.update.partial", { what: unread })}
+          </Note>
         )}
         {problem && (
           <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
@@ -171,6 +163,7 @@ export function SkillUpdate({
           </Pill>
           {to && (
             <Pill
+              variant={strong ? "soft" : "primary"}
               disabled={!detail || !diff || install.phase === "starting"}
               onClick={() =>
                 detail &&
@@ -182,12 +175,13 @@ export function SkillUpdate({
                   bots: [slug],
                   confirm:
                     (bot as { model?: { instanceId?: string } } | undefined)?.model?.instanceId?.includes("codex") ||
+                    strong ||
                     audit?.verdict === "medium" ||
                     audit?.verdict === "high",
                 })
               }
             >
-              {t("skills.update")}
+              {t(strong ? "skills.update.anyway" : "skills.update")}
             </Pill>
           )}
         </div>

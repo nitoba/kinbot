@@ -765,6 +765,8 @@
   font-size: 12px;
 }
 .kin-skill-diff {
+  max-height: 300px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   margin: 0;

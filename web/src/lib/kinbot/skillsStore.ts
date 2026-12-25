@@ -1,7 +1,7 @@
 // (#120) The skills store as the app sees it: the gateway's routes (server/skills-routes.mts), their shapes,
 // and the few words the screens share ("48k installs", "4 days ago", the five steps of an add).
 import { plainText } from "../../../../shared/plain-text.mts";
-import { getLocale, t } from "../i18n.ts";
+import { fmt, getLocale, t } from "../i18n.ts";
 
 export type Hit = {
   repo: string;
@@ -22,12 +22,21 @@ export type Audit = {
 };
 
 export type Runs = {
-  scripts: { count: number; language: string | null; examples: string[]; names: string[] };
+  scripts: {
+    count: number;
+    language: string | null;
+    examples: string[];
+    names: string[];
+  };
+  /** Texts that run a command as they are opened; a gateway from before this says nothing. */
+  inline?: string[];
   hooks: boolean;
   allowedTools: string | null;
   network: boolean;
   /** Kinbot couldn't read all of it; a gateway from before this says nothing. */
   partial?: boolean;
+  /** What wasn't read; a gateway from before this only says that something wasn't. */
+  unread?: { files: string[]; many: boolean };
 };
 
 export type Detail = {
@@ -79,7 +88,8 @@ export type Job = {
 export type InstalledSkill = {
   name: string;
   description: string;
-  origin: "store" | "hand";
+  /** `computer`: copied from the owner's own skills of Claude Code or Codex. */
+  origin: "store" | "hand" | "computer";
   modified: boolean;
   repo: string | null;
   commit: string | null;
@@ -107,7 +117,7 @@ export type Diff = {
   audit: Audit | null;
 };
 
-export type Confirmation = { kind: "codex" | "risk" | "permissions"; slug?: string; verdict?: string };
+export type Confirmation = { kind: "codex" | "risk" | "permissions" | "unread"; slug?: string; verdict?: string };
 export class StoreError extends Error {
   status: number;
   code: string | null;
@@ -252,20 +262,40 @@ export function stepsOf(
   ].map((step) => ({ ...step, state: job.steps[step.id] }));
 }
 
+/** What a skill does without the bot, or its owner, being asked first: each needs a yes of its own before it is added or updated. */
+export const powersOf = (runs: Runs): string[] => [
+  ...(runs.inline?.length ? [t("skills.add.power.inline")] : []),
+  ...(runs.hooks ? [t("skills.add.power.hooks")] : []),
+  ...(runs.allowedTools ? [t("skills.add.power.tools", { tools: runs.allowedTools })] : []),
+];
+
+/** What of a skill nobody read, in words, or null when all of it was: a command may be there, so it needs a yes of its own. */
+export function unreadOf({ partial, unread }: Pick<Runs, "partial" | "unread">): string | null {
+  if (!partial) return null;
+  const files = (unread?.files ?? []).map(plainText);
+  const more = files.length - 3;
+  const said = [
+    ...files.slice(0, 3),
+    ...(more > 0 ? [t("skills.unread.more", { count: more })] : []),
+    ...(unread?.many ? [t("skills.unread.many")] : []),
+  ];
+  return said.length ? fmt.list(said) : t("skills.unread.some");
+}
+
 /** A skill's name as an icon: the few the design shows, then a plain puzzle piece. */
 export function iconKey(
   name: string,
 ): "file" | "table" | "palette" | "mail" | "bulb" | "money" | "code" | "globe" | "pen" | "puzzle" {
   const n = name.toLowerCase();
-  if (/pdf|doc|word|report|markdown|text/.test(n)) return "file";
-  if (/xls|sheet|table|csv|excel|data/.test(n)) return "table";
+  if (/pdf|doc|word|report|markdown|text|contrat|relat[oó]rio/.test(n)) return "file";
+  if (/xls|sheet|table|csv|excel|data|planilha|tabela/.test(n)) return "table";
   if (/design|frontend|ui|css|art|canvas|theme/.test(n)) return "palette";
   if (/mail|inbox|triage|gmail/.test(n)) return "mail";
   if (/brain|idea|plan|think|research/.test(n)) return "bulb";
   if (/nfse|invoice|finance|tax|nota|fiscal|money|budget/.test(n)) return "money";
   if (/code|git|test|debug|review|dev|build/.test(n)) return "code";
   if (/web|browser|http|site|scrape|search/.test(n)) return "globe";
-  if (/write|blog|copy|edit|slide|ppt/.test(n)) return "pen";
+  if (/write|blog|copy|edit|slide|ppt|escrev|traduz/.test(n)) return "pen";
   return "puzzle";
 }
 

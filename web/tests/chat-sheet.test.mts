@@ -69,6 +69,7 @@ const bundle = await buildOnce({
              export { ChatSwitcher } from ${JSON.stringify(`${src}components/kinbot/ChatSwitcher.tsx`)};
              export { SheetUndo } from ${JSON.stringify(`${src}components/kinbot/SheetUndo.tsx`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { onUnreadKey } from ${JSON.stringify(`${src}lib/kinbot/unread.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
@@ -88,6 +89,7 @@ const {
   ChatSwitcher,
   SheetUndo,
   useApp,
+  onUnreadKey,
   t3,
 } = await import(pathToFileURL(testEntry).href);
 const css = await readFile(new URL("../src/foundations.css", import.meta.url), "utf8");
@@ -611,7 +613,7 @@ test("Copy link says so when the clipboard refuses", async () => {
   assert.equal(useApp.getState().toast, "Couldn't copy the link.");
 });
 
-test("Mark as read uses the read state: it visits an unread chat, and is off for one with nothing new", async () => {
+test("Mark as read visits an unread chat; a read one is marked as unread, and one never answered has nothing to mark", async () => {
   await open();
   await rightClick(rowButton("Choose a monitor"));
   assert.ok(!(menuItem("Mark as read") as HTMLButtonElement).disabled, "the monitor chat has news");
@@ -621,7 +623,23 @@ test("Mark as read uses the read state: it visits an unread chat, and is off for
     [["thread.visit", "monitor"]],
   );
   await rightClick(rowButton("Compare VPS providers"));
-  assert.ok((menuItem("Mark as read") as HTMLButtonElement).disabled, "nothing new there");
+  assert.ok((menuItem("Mark as unread") as HTMLButtonElement).disabled, "it was never answered");
+  await press("Escape");
+  const { threads } = useApp.getState();
+  const at = "2026-01-01T10:00:00.000Z";
+  useApp.setState({
+    threads: {
+      ...threads,
+      vps: { ...threads.vps, latestRunCompletedAt: at, lastVisitedAt: "2026-01-02T10:00:00.000Z" },
+    },
+  } as never);
+  dispatched.length = 0;
+  await rightClick(rowButton("Compare VPS providers"));
+  await click(menuItem("Mark as unread"));
+  assert.deepEqual(
+    dispatched.map(({ type, threadId }) => [type, threadId]),
+    [["thread.mark-unread", "vps"]],
+  );
 });
 
 test("Delete… on an open chat asks first, then archives and deletes it", async () => {
@@ -738,4 +756,57 @@ test("a tap on the menu in its first moments is the lifting finger's: it picks n
   });
   await click(menuItem("Delete…"));
   assert.ok(document.querySelector("[data-bot-modal]"), "a tap after the moment counts");
+});
+
+const pressU = async (target: Element, init: object = {}) => {
+  const event = new window.KeyboardEvent("keydown", { key: "u", bubbles: true, cancelable: true, ...init });
+  Object.defineProperty(event, "target", { value: target });
+  onUnreadKey(event);
+  await flush();
+  return event.defaultPrevented;
+};
+
+test("U marks as unread the row with the focus, else the chat on screen; in a field it is a letter", async () => {
+  const at = "2026-01-01T10:00:00.000Z";
+  const read = { latestRunCompletedAt: at, lastVisitedAt: "2026-01-02T10:00:00.000Z" };
+  const { threads } = useApp.getState();
+  useApp.setState({
+    page: null,
+    selectedThreadId: "vps",
+    threads: { ...threads, vps: { ...threads.vps, ...read }, monitor: { ...threads.monitor, ...read } },
+  } as never);
+  const focusedRow = document.createElement("div");
+  focusedRow.dataset.unreadChat = "monitor";
+  focusedRow.innerHTML = "<button></button>";
+  const field = document.createElement("textarea");
+  const editor = document.createElement("div");
+  editor.setAttribute("contenteditable", "true");
+  document.body.append(focusedRow, field, editor);
+  dispatched.length = 0;
+  for (const target of [field, editor]) assert.equal(await pressU(target), false);
+  for (const init of [
+    { ctrlKey: true },
+    { metaKey: true },
+    { altKey: true },
+    { shiftKey: true },
+    { repeat: true },
+    { key: "i" },
+  ])
+    assert.equal(await pressU(document.body, init), false);
+  const dialog = document.createElement("div");
+  dialog.setAttribute("aria-modal", "true");
+  document.body.append(dialog);
+  assert.equal(await pressU(document.body), false, "a dialog is over the chat");
+  dialog.remove();
+  assert.deepEqual(dispatched, []);
+  assert.equal(await pressU(focusedRow.firstElementChild!), true);
+  assert.equal(await pressU(document.body), true);
+  assert.deepEqual(
+    dispatched.map(({ type, threadId }) => [type, threadId]),
+    [
+      ["thread.mark-unread", "monitor"],
+      ["thread.mark-unread", "vps"],
+    ],
+  );
+  for (const element of [focusedRow, field, editor]) element.remove();
 });

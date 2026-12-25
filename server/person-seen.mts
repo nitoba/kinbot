@@ -39,11 +39,12 @@ export function createPersonSeen({ file, now = Date.now }: { file?: string; now?
   };
   return {
     get: (personId: string) => queued(async () => ({ ...(await read())[personId] })),
-    /** The person looked at the room just now. */
-    mark: (personId: string, roomId: string) =>
+    /** The person looked at the room just now; or, marking it unread, as if they last looked at `at`. */
+    mark: (personId: string, roomId: string, at?: string) =>
       queued(async () => {
         const all = await read();
-        const mine = { ...all[personId], [roomId]: new Date(now()).toISOString() };
+        const seenAt = at ?? new Date(now()).toISOString();
+        const mine = { ...all[personId], [roomId]: seenAt };
         const newest = Object.entries(mine)
           .toSorted((a, b) => b[1].localeCompare(a[1]))
           .slice(0, MAX_ROOMS);
@@ -55,7 +56,7 @@ export function createPersonSeen({ file, now = Date.now }: { file?: string; now?
           await fs.mkdir(path.dirname(file), { recursive: true });
           await replaceFile(file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
         }
-        return newest[0]![1];
+        return seenAt;
       }),
     /** A person who is gone: what they looked at goes with them. */
     forget: (personId: string) =>

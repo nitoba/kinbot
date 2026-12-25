@@ -195,6 +195,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
       data-status={state}
       data-tone={line.tone}
       data-bot-slug={bot.slug}
+      data-unread-chat={bot.mainThreadId ?? undefined}
       data-dragging={dragging || undefined}
       {...(dragProps && section !== undefined ? dragProps(bot.slug, section) : {})}
       onKeyDown={movable ? onKeyDown : undefined}

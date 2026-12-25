@@ -2,7 +2,7 @@ import { forgetRoomAside } from "../lib/kinbot/composerField";
 import { revokeAssetHandles } from "../lib/assetCopies";
 import { clearRoomDraft } from "../lib/roomDrafts";
 import { inPersonMode } from "../lib/kinbot/people/mode";
-import { markHomeSeen } from "../lib/kinbot/people/roomRequests";
+import { markHomeSeen, markHomeUnread } from "../lib/kinbot/people/roomRequests";
 import { isPrivateId, viewPrivate } from "../lib/kinbot/people/privateChats";
 import {
   createRoom as createRoomApi,
@@ -144,14 +144,36 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
 // What was seen before this visit, for the channel's "New since" divider. Only the paths that open the room call it.
 const openSeen = (id: string) => noteSeen(id, get().roomSeen[id]);
 
-export function markRoomSeen(id: string) {
-  const roomSeen = { ...get().roomSeen, [id]: new Date().toISOString() };
+/** A room marked unread while it is open, with the news it had: it stays unread until it is opened again, or more comes. */
+let leftUnread: { id: string; at: string | null } | null = null;
+
+function saveSeen(roomSeen: Record<string, string>) {
   try {
     localStorage.setItem("kinbot.rooms.seen", JSON.stringify(roomSeen));
   } catch {
     /* private mode */
   }
   set({ roomSeen });
+}
+
+/** Marks a room unread: its last news is to read again. Whether there was any. */
+export async function markRoomUnread(id: string): Promise<boolean> {
+  const room = get().rooms[id];
+  const last = room && (room.lastAttentionAt === undefined ? room.lastActivityAt : room.lastAttentionAt);
+  if (inPersonMode()) await markHomeUnread(id);
+  else if (!last) return false;
+  leftUnread = { id, at: last ?? null };
+  const before = Date.parse(last ?? "") - 1;
+  if (Number.isFinite(before)) saveSeen({ ...get().roomSeen, [id]: new Date(before).toISOString() });
+  return true;
+}
+
+/** `refreshed`: the open room was read again, rather than opened. */
+export function markRoomSeen(id: string, refreshed = false) {
+  if (refreshed && leftUnread?.id === id && leftUnread.at === (get().rooms[id]?.lastAttentionAt ?? null)) return;
+  if (leftUnread?.id === id) leftUnread = null;
+  const roomSeen = { ...get().roomSeen, [id]: new Date().toISOString() };
+  saveSeen(roomSeen);
   if (inPersonMode()) markHomeSeen(id); // the gateway keeps what a person saw (Início's unread), not this device
 }
 
@@ -189,7 +211,7 @@ export async function loadRoom(id: string, quiet = false) {
     }));
     // A reply that arrives while the room is open has been seen; leaving the room must not mark
     // the row unread for something the user just read.
-    if (get().selectedRoom === id) markRoomSeen(id);
+    if (get().selectedRoom === id) markRoomSeen(id, true);
     void writeRoom(room);
   } catch (error) {
     if (get().selectedRoom !== id || superseded()) return;

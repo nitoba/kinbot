@@ -10,6 +10,7 @@ import "./dialogs.css"; // The dialogs around a conversation
 import "./rooms.css";
 import "./composer.css"; // The composer: the place to write, its tools and Send
 import "./dictation.css"; // Local dictation: the models, the offer over the composer, the microphone's notes
+import "./queued.css"; // A message in line: its buttons, and its words while they are changed
 import "./questions.css"; // The bot's question that rises from behind the composer (#227)
 import "./scroll-strip.css";
 import "./fine-access.css"; // "Acesso fino": a bot's apps and tools, and the approval of one call

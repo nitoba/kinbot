@@ -76,10 +76,7 @@ export function SheetChats({
     [bot],
   );
 
-  const menu = useChatMenu(bot, {
-    archive,
-    unread: (chat) => !!chats.lives[chat.threadId]?.unread,
-  });
+  const menu = useChatMenu(bot, { archive });
 
   // The search box is always there (frame AdBRU draws it over a bot's lone Main); "New" beside it only once the bot has chats.
   const searching = !!query.trim();

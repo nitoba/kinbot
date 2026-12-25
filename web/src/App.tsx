@@ -1,3 +1,4 @@
+import { onUnreadKey } from "./lib/kinbot/unread";
 import { useWatchSpend } from "./lib/kinbot/spendStore";
 import { textScale, useDeviceTextSize } from "./lib/kinbot/textSize";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -177,7 +178,11 @@ function useShortcuts() {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onUnreadKey); // U marks the chat or room as unread
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onUnreadKey);
+    };
   }, []);
 }
 

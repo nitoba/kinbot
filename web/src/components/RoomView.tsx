@@ -1,3 +1,4 @@
+import { SKIPPED_PAUSED } from "../../../shared/bot-pause.mts";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
@@ -196,6 +197,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           id: `event:${turn.id}:interrupted`,
           at: turn.at,
           text: t("roomView.restarted"),
+        });
+      for (const one of (turn.skipped ?? []).filter(({ reasons }) => reasons.includes(SKIPPED_PAUSED)))
+        rows.push({
+          kind: "event",
+          id: `event:${turn.id}:paused:${one.slug}`,
+          at: turn.at,
+          text: `${t("pause.others", { name: nameOf(one.slug) })}. ${t("pause.roomKept")}`,
         });
       // (#423) One whose message is kept until its AI plan is back waits: the card above the composer says until when.
       const waitOf = (run: { slug: string; runId?: string | null }) => {

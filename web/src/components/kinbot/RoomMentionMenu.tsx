@@ -1,5 +1,6 @@
 // The @ picker of a room, in two sections: the bots "In #infra" and the ones "Not in #infra", which an @ adds to the
 // room ("Adds to room"). The keys walk one list: the members first, then the others.
+import { usePauses } from "../../lib/kinbot/pauseStore";
 import { useMemo } from "react";
 import { clsx } from "clsx";
 import { Avatar } from "../Avatar";
@@ -36,9 +37,11 @@ export function RoomMentionMenu({
     () => activityRows({ members, discussions: discussions ?? [], shells: threads }),
     [members, discussions, threads],
   );
-  /** The second line of a member: what it is doing, or Ready. */
+  const paused = usePauses((s) => s.notices);
+  /** The second line of a member: what it is doing, that it is paused, or Ready. */
   const statusOf = (slug: string) => {
     const member = members.find((candidate) => candidate.slug === slug);
+    if (slug in paused) return t("pause.lineOpen");
     return member ? memberStatus(member, rows, roomName).text : "";
   };
   const row = (bot: RoomMentionBot, index: number) => {

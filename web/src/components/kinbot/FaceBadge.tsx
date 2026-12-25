@@ -55,7 +55,7 @@ export function FaceBadge({
   surface?: FaceSurface;
   ready?: boolean;
   silent?: boolean;
-  /** Says why a "paused" chip is paused; any other kind keeps its own label. */
+  /** Says why a "paused" chip is paused, or until when a bot sleeps; any other kind keeps its own label. */
   label?: string;
 }) {
   const diameter = badgeDiameter(size);
@@ -85,7 +85,11 @@ export function FaceBadge({
       key={view.kind}
       {...(silent
         ? { "aria-hidden": true }
-        : { role: "img", "aria-label": (view.kind === "paused" && label) || FACE_BADGE_LABEL[view.kind] })}
+        : {
+            role: "img",
+            "aria-label":
+              ((view.kind === "paused" || view.kind === "sleeping") && label) || FACE_BADGE_LABEL[view.kind],
+          })}
       className="kin-face-badge"
       data-kind={view.kind}
       data-surface={surface}

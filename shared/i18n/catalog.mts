@@ -24,6 +24,8 @@ import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
 import { EN_QUESTIONS } from "./en/questions.mts";
 import { PT_QUESTIONS } from "./pt-BR/questions.mts";
+import { EN_PAUSE } from "./en/pause.mts";
+import { PT_PAUSE } from "./pt-BR/pause.mts";
 import { EN_SPEND } from "./en/spend.mts";
 import { PT_SPEND } from "./pt-BR/spend.mts";
 import { EN_PLAN } from "./en/plan.mts";
@@ -191,6 +193,7 @@ export const EN = {
   ...EN_REQUESTS,
   ...EN_QUESTIONS,
   ...EN_ROUTINES,
+  ...EN_PAUSE,
   ...EN_SPEND,
   ...EN_PLAN,
   ...EN_RESERVE,
@@ -279,6 +282,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REQUESTS,
   ...PT_QUESTIONS,
   ...PT_ROUTINES,
+  ...PT_PAUSE,
   ...PT_SPEND,
   ...PT_PLAN,
   ...PT_RESERVE,

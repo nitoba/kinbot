@@ -628,6 +628,10 @@ import { readStartedEmpty } from "./keys-kept.mts";
 import { findAbove } from "./above-folders.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
+import { botGone } from "./bot-pause-owner.mts";
+import { createBotPauseWire } from "./bot-pause-wire.mts"; // (section 54) Pausing a whole bot
+import { createBotPauseRoutes } from "./bot-pause-routes.mts";
+import type { PauseTask } from "./bot-pause-types.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createReserve } from "./reserve.mts"; // The reserve model (#423)
@@ -1297,6 +1301,7 @@ const environmentPool = createEnvironmentPool({
   localDescriptor,
   localId: localEnvironmentId,
   resolveEnvironment,
+  gate: (...asked) => botPause.guard(...asked), // (section 54) a paused bot starts nothing on another machine either
 });
 /** (#289, #316) The owner's notification rules, the zone they are read in, and whether `bot` is muted: what the push and the chat channels both ask. */
 async function notifyPolicy(bot?: string | null) {
@@ -1831,6 +1836,38 @@ const teamSpend = {
   live: (...args: Parameters<typeof orgSpend.gate.live>) => orgSpend.gate.live(...args),
   orgOf: (roomId: string) => organizationsLink.store()?.roomOrganization(roomId) ?? null,
 };
+// (section 54) Pausing a whole bot: every way of starting its work asks this first.
+const {
+  pause: botPause,
+  pageGate,
+  ...pauseLinks
+} = createBotPauseWire({
+  file: path.join(appDir, "bot-pauses.json"),
+  gone: (slug) => botGone(cfg.botsRoot, slug),
+  owner: {
+    bots: () => listBots(),
+    rooms: () => threadRooms(),
+    threadsOn: (machine) => shellThreads(false, machine ?? "local"),
+    tasksOn: async (machine) => (await usageRoutines(machine ?? "local")) as unknown as PauseTask[],
+    taskOwner: async (task, bots) =>
+      routineOwner(task, bots as Bot[], await routinePrefs.get(task.id).catch(() => null)),
+    environmentOf: (slug) => environmentOfBot(slug),
+  },
+  call: (machine, tag, payload) => environmentPool.call(machine, tag, payload),
+  dispatch: (machine, command) => environmentPool.dispatch(machine, command),
+  withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  engineOf: (roomId) => (PRIVATE_CHAT_ID.test(roomId) ? privateEngine : roomEngine),
+  runTask: async (id) =>
+    routineTriggers.has(id) ? routineTriggers.runNow(id) : t3Adapter.call("scheduledTasks.runNow", { id }),
+  mayResume: async (id) => routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  zone: async () => routineZoneNow ?? (await spendToday()).zone,
+  locale: () => ownerLocale(),
+  t: (key, params) => tr(key, params),
+  onChange: () => events.emit("bot-pauses"),
+  log: (line) => console.log(line),
+});
+/** Whether nothing holds a routine: its bot's pause, or a spend limit. */
+const routineFree = async (id: string) => (await botPause.mayRun(id)) && (await spendGuard.mayRun(id)).ok;
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 /** The room's requests and who hears them: made with the people (below), after the engine that pushes through it. */
 let roomRequests: ReturnType<typeof createRoomRequests>;
@@ -1939,6 +1976,7 @@ const roomEngine = createRoomEngine({
     done: (...of) => startsOver.done(...of),
   },
   spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
+  paused: pauseLinks.inRoom,
   goOn: (...stopped) => reserve.goOn(...stopped), // (#423)
   carry: (threadId) => reserve.carry(threadId),
   rooms,
@@ -2258,7 +2296,7 @@ const routineAuthors = createRoutineAuthors({
       (error: Error) => console.error("push: missed run", error.message),
     );
   },
-  mayResume: async (id) => (await spendGuard.mayRun(id)).ok,
+  mayResume: routineFree,
   stopRuns: async (ids) => {
     const projects = new Set(routineTasks.filter((task) => ids.has(task.id)).map((task) => String(task.projectId)));
     const client = await t3rpc();
@@ -2414,7 +2452,7 @@ const routineTriggers = createRoutineTriggers({
     return task.threadId ? withThreadAccess(slug, task.threadId, send) : send();
   },
   mayRun: async (id) => {
-    if (!routineAuthors.mayRun(id) || !(await spendGuard.mayRun(id)).ok) return false;
+    if (!routineAuthors.mayRun(id) || !(await routineFree(id))) return false;
     await reserve.beforeRoutine(id); // (#423) it starts right after this
     return true;
   },
@@ -2496,6 +2534,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
+    botPause.noticeTasks(tasks as PauseTask[]);
     keepAwake.noticeTasks(tasks);
     void dashboard.noticeTasks(tasks).catch(() => {});
     reserve.noticeTasks(tasks);
@@ -4740,6 +4779,7 @@ const t3Link = createSharedConnection<T3Client>({
       beforeRequest: checkProfileT3,
       timeoutMs: T3_CONNECT_TIMEOUT_MS,
     });
+    c.gate = (tag, payload) => botPause.guard(null, tag, payload);
     await c.connect();
     c.timeoutMs = undefined;
     return withOrigins(c); // (#423) an answer that went on keeps the run it began with in every read of its conversation
@@ -6726,6 +6766,24 @@ const themeRoutes = createThemeRoutes({
       if (current.themeId === id) await writeJson(settingsPath, { ...current, themeId: "" });
     }),
 });
+const botPauseRoutes = createBotPauseRoutes({
+  pause: botPause,
+  send,
+  readBody,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  botExists: async (slug) => (await getBot(slug)) !== null,
+  personSees: async (req) => {
+    const scope = gateScopeOf(req);
+    if (!scope) return askedByPerson(req) ? () => false : null;
+    const { personId } = scope.principal;
+    const seen = new Set<string>();
+    for (const room of await rooms.list())
+      if (await scope.mayOpenRoom(listedRoom(room))) for (const { slug } of room.members) seen.add(slug);
+    for (const chat of (await privateChatsRef.current?.list()) ?? [])
+      if (chat.privateChat?.personId === personId) seen.add(chat.privateChat.slug);
+    return (slug) => seen.has(slug) || can(botRights(personId, slug), "bots.manage", slug);
+  },
+});
 const spendRoutes = createSpendRoutes({
   guard: spendGuard,
   send,
@@ -7327,6 +7385,7 @@ const channelHub = createChannelHub({
       return exposure.landingOnly ? null : remoteAppOrigin(appUrl);
     },
     mask: (text) => masker.maskNotice(text),
+    pause: pauseLinks.channels,
     notifyPolicy, // (#316) the same quiet hours and muted bots as the push
     goesOn: async (threadId, runId) => {
       const kept = await reserve.goesOn(threadId, runId); // (#423)
@@ -8072,7 +8131,11 @@ const webhookRoutes = () =>
     },
     // A routine a spend cap holds, or (custom roles) one paused with its author's access, never runs from a webhook; any other reaches T3.
     mayRun: async (id) =>
-      routineAuthors.mayRun(id) ? spendGuard.mayRun(id) : { ok: false as const, why: "author" as const },
+      !(await botPause.mayRun(id))
+        ? { ok: false as const, why: "paused" as const }
+        : routineAuthors.mayRun(id)
+          ? spendGuard.mayRun(id)
+          : { ok: false as const, why: "author" as const },
     recordAudit,
     send,
   }));
@@ -8454,6 +8517,7 @@ const privateEngine = createRoomEngine({
   // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
   spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
+  paused: pauseLinks.inRoom,
   notify: notifyPrivateChat,
   startsOver,
   withAccess: withThreadAccess,
@@ -8624,7 +8688,7 @@ const roleRoutines = createRoleRoutines({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   mayRun: async (id) => {
-    if (!(await spendGuard.mayRun(id)).ok) return false;
+    if (!(await routineFree(id))) return false;
     await reserve.beforeRoutine(id); // (#423) it starts right after this
     return true;
   },
@@ -9611,6 +9675,7 @@ const server = http.createServer(async (req, res) => {
     if (await channelRoutes.handle(req, res, url)) return;
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
+    if (await botPauseRoutes(req, res, url)) return;
     if (await planUsageRoutes.handle(req, res, url)) return;
     if (await reserveRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
@@ -9876,6 +9941,7 @@ server.on("upgrade", async (req, socket, head) => {
     streams: previewStreams,
     sessionOf: sessionKeyOf,
     mask: masker,
+    gate: pageGate, // (section 54) a paused bot's messages are kept, and nothing of it starts
     watch: actionLogWire.t3Watch, // (stage 4) the owner's approvals and routines, for the action log
   });
 });
@@ -10064,6 +10130,8 @@ function makeAlertPost() {
     }),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+    keep: async (slug, threadId, command) =>
+      botPause.keepCommand(slug, null, await environmentForThread(threadId), command),
   });
 }
 const outageAlerts = createOutageAlerts({
@@ -10226,9 +10294,11 @@ const pushNotifier = createPushNotifier({
     approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]);
     expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]);
     spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]);
+    botPause.noticeShell(event as Parameters<typeof botPause.noticeShell>[0]);
   }, // a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 notifyMissed = (task, slot) => pushNotifier.missed(task, slot);
+botPause.start();
 if (!remoteOnly) {
   pushNotifier.start();
   routineHistoryRoutes.start();

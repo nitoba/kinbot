@@ -4,6 +4,7 @@
 // A voice note is written down by the T3 Code on this computer only, so the audio never leaves it.
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
 import { audioFormat, decodeAudio, speechLanguage, transcribeWithT3 } from "./channel-voice.mts";
+import { isBotPaused } from "./bot-pause-gate.mts";
 import type { ChannelBot, ChannelPorts } from "./channels.mts";
 
 type Target = { baseUrl: string; token: string };
@@ -25,6 +26,7 @@ export function createChannelPorts({
   remoteBase,
   mask,
   notifyPolicy,
+  pause,
   goesOn,
   locale,
   t,
@@ -37,6 +39,16 @@ export function createChannelPorts({
   pool: {
     call: <T = unknown>(environmentId: string | null, tag: string, payload: object) => Promise<T>;
     dispatch: (environmentId: string | null, command: object) => Promise<unknown>;
+  };
+  /** (section 54) Keeps a message for a bot that is paused; null when it isn't, and the message goes out. */
+  pause?: {
+    keep: (
+      slug: string,
+      channel: string,
+      environmentId: string | null,
+      command: Record<string, unknown>,
+    ) => Promise<void>;
+    waiting: NonNullable<ChannelPorts["waiting"]>;
   };
   /** A machine's T3 address and token (null: this computer's). */
   target: (environmentId: string | null) => Promise<Target>;
@@ -69,23 +81,27 @@ export function createChannelPorts({
       const threadId = bot.mainThreadId;
       if (!threadId) throw new Error("the bot has no conversation");
       const env = await where(bot);
-      await withAccess(bot.slug, threadId, () =>
-        pool.dispatch(env, {
-          // The same id each time: a retry after a lost answer is the same command, not a second message.
-          commandId: message.messageId,
-          type: "message.dispatch",
-          threadId,
-          messageId: message.messageId,
-          text: message.text,
-          attachments: message.attachments,
-          // The owner's own message, as the app sends it (rooms' "agent"/"server" would make it a bot's).
-          createdBy: "user",
-          creationSource: "web",
-          deliveryIntent: "auto",
-          explicitQueue: true,
-          dispatchMode: { type: "queue_after_active" },
-        }),
-      );
+      const command = {
+        // The same id each time: a retry after a lost answer is the same command, not a second message.
+        commandId: message.messageId,
+        type: "message.dispatch",
+        threadId,
+        messageId: message.messageId,
+        text: message.text,
+        attachments: message.attachments,
+        // The owner's own message, as the app sends it (rooms' "agent"/"server" would make it a bot's).
+        createdBy: "user",
+        creationSource: "web",
+        deliveryIntent: "auto",
+        explicitQueue: true,
+        dispatchMode: { type: "queue_after_active" },
+      };
+      try {
+        await withAccess(bot.slug, threadId, () => pool.dispatch(env, command));
+      } catch (error) {
+        if (!pause || !isBotPaused(error)) throw error;
+        await pause.keep(bot.slug, message.channel, env, command);
+      }
     },
     async projection(bot, threadId) {
       return pool.call(await where(bot), "orchestration.getThreadProjection", { threadId });
@@ -134,6 +150,7 @@ export function createChannelPorts({
     t,
     mask,
     ...(notifyPolicy ? { notifyPolicy } : {}),
+    ...(pause ? { waiting: pause.waiting } : {}),
     ...(goesOn ? { goesOn } : {}),
   };
 }

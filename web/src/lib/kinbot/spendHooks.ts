@@ -4,6 +4,11 @@ import { useMemo } from "react";
 import { botCapKey, budgetNeeds, isCapPaused, pauseText, type BudgetNeed, type CapView } from "./spend";
 import { useSpend } from "./spendStore";
 import { useApp } from "../../store";
+import type { AvatarState } from "../character";
+import { t } from "../i18n";
+import { PAUSED_STATE, type FaceBadgeKind } from "./faceBadge";
+import { whenText } from "./pause";
+import { usePauses } from "./pauseStore";
 import { CHAT_TAG } from "../../../../shared/bot-chat.mts";
 
 /** The bot a thread belongs to: its main conversation, or a chat in its project (an adopted project holds only tagged chats). */
@@ -27,20 +32,25 @@ export function useBudgetPausedBot(slug: string | null | undefined): CapView | n
   });
 }
 
-/** The cap that paused the bot this thread belongs to, or null. */
-export function useBudgetPausedThread(threadId: string | null | undefined): CapView | null {
-  // The thread's owner changes rarely; reading it inside the selector keeps a face from re-rendering on every item.
-  const slug = useApp(() => botOfThread(threadId) ?? "");
-  return useBudgetPausedBot(slug);
-}
-
 /**
  * What a face wears while the budget has stopped its bot, or null when it isn't stopped: the resting pose is the same, the
  * badge says why in words (a budget limit, a run that made no progress, a run that read a lot and wrote nothing).
  */
-export function usePausedFace(threadId: string | null | undefined): { label: string } | null {
-  const cap = useBudgetPausedThread(threadId);
-  return isCapPaused(cap) ? { label: pauseText(cap.state.cause) } : null;
+export function usePausedFace(
+  threadId: string | null | undefined,
+  slug?: string | null,
+): { label: string; state: AvatarState; badge: FaceBadgeKind } | null {
+  const own = useApp(() => slug ?? botOfThread(threadId) ?? "");
+  const cap = useBudgetPausedBot(own);
+  // (section 54) A bot somebody paused sleeps, once the work it was left to finish is done.
+  const until = usePauses((s) => (s.bots[own]?.finishing.length ? undefined : s.notices[own]?.until));
+  if (until !== undefined)
+    return {
+      label: until ? t("pause.line", { when: whenText(until) }) : t("pause.lineOpen"),
+      state: "sleeping",
+      badge: "sleeping",
+    };
+  return isCapPaused(cap) ? { label: pauseText(cap.state.cause), state: PAUSED_STATE, badge: "paused" } : null;
 }
 
 const NO_NEEDS: BudgetNeed[] = [];

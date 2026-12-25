@@ -15,7 +15,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronLeftIcon, LockIcon, PlusIcon, SendIcon, SquareIcon, TrashIcon } from "../../../icons";
-import { Avatar } from "../../Avatar";
+import { PersonBotFace } from "../PauseCard";
 import { DateSep } from "../../Cards";
 import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
@@ -162,7 +162,7 @@ function FirstTime({ slug, narrow, onBack }: { slug: string; narrow: boolean; on
         </IconButton>
       )}
       <div className="private-first-card">
-        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={72} />
+        <PersonBotFace slug={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={72} />
         <h1>{t("private.first.title", { bot: bot.name })}</h1>
         <p>{t("private.first.text")}</p>
         <div className="private-suggestions">
@@ -349,7 +349,9 @@ function Pane({
       aria-label={t("private.list.label", { name: bot?.name ?? "" })}
     >
       <div className="private-hero">
-        {bot && <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={44} />}
+        {bot && (
+          <PersonBotFace slug={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={44} />
+        )}
         <div>
           <b>{bot?.name ?? chat.slug}</b>
           <span>

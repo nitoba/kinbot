@@ -88,6 +88,9 @@ import { NotFoundPage } from "./PersonPages";
 import { RoomRemoved } from "./AccessNotices";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 import { followPersonRoom, refreshPerson } from "../../../store/personSlice";
+import { SKIPPED_PAUSED } from "../../../../../shared/bot-pause.mts";
+import { usePauses } from "../../../lib/kinbot/pauseStore";
+import { PausedForPeople, PersonBotFace } from "../PauseCard";
 import { loadCallApprovals } from "../../../lib/kinbot/callApprovals";
 import { CallRequests } from "../CallApprovalCard";
 
@@ -95,7 +98,7 @@ export type Row =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
   | { kind: "reply"; id: string; at: string; member: MemberView | null; name: string; reply: TurnReply }
   | { kind: "answering"; id: string; at: string; members: MemberView[] }
-  | { kind: "skipped"; id: string; at: string; bots: { name: string; reasons: string[] }[] }
+  | { kind: "skipped"; id: string; at: string; bots: { slug?: string; name: string; reasons: string[] }[] }
   | { kind: "request"; id: string; at: string; card: RequestCard };
 
 /** The channel's rows: each message, the bots that skipped it, what the members said back, who is answering now, and the requests in time order. */
@@ -116,6 +119,7 @@ export function personRows(
         id: `s:${turn.id}`,
         at: turn.at,
         bots: turn.skipped.map((bot: SkippedBot) => ({
+          slug: bot.slug,
           name: bySlug.get(bot.slug)?.name ?? bot.slug,
           reasons: bot.reasons,
         })),
@@ -242,7 +246,15 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
             ring={1.5}
             faces={room.members.slice(0, 4).map((member) => ({
               key: member.slug,
-              face: <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={22} />,
+              face: (
+                <PersonBotFace
+                  slug={member.slug}
+                  shape={member.shape}
+                  color={member.color}
+                  picture={member.avatarImage}
+                  size={22}
+                />
+              ),
             }))}
           />
           <span className="max-sm:hidden">
@@ -428,22 +440,27 @@ export function Answering({ members }: { members: MemberView[] }) {
 }
 
 /** "Contas a pagar doesn't answer guests: it can't be shared yet." under a person's message, one line per bot. */
-export function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] }) {
+export function Skipped({ bots }: { bots: { slug?: string; name: string; reasons: string[] }[] }) {
+  const notices = usePauses((state) => state.notices);
   return (
     <ul className="people-skipped" data-testid="skipped">
       {bots.map((bot) => (
         <li key={bot.name}>
-          {lostWriter([bot]) ??
-            (bot.reasons.every(isLimitReason)
-              ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
-                t("teamUsage.skipped.line", {
-                  bot: bot.name,
-                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-                })
-              : t("people.skipped.line", {
-                  bot: bot.name,
-                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-                }))}
+          {bot.reasons.includes(SKIPPED_PAUSED) && (
+            <PausedForPeople bots={[{ name: bot.name, until: bot.slug ? notices[bot.slug]?.until : null }]} />
+          )}
+          {!bot.reasons.includes(SKIPPED_PAUSED) &&
+            (lostWriter([bot]) ??
+              (bot.reasons.every(isLimitReason)
+                ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
+                  t("teamUsage.skipped.line", {
+                    bot: bot.name,
+                    reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                  })
+                : t("people.skipped.line", {
+                    bot: bot.name,
+                    reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                  })))}
         </li>
       ))}
     </ul>

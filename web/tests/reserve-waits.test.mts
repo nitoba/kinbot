@@ -112,10 +112,11 @@ test("one the person cancelled was stopped by them: nothing went wrong", () => {
   assert.deepEqual([thread.status, chatLive(thread).kind], ["interrupted", null]);
 });
 
-test("one that waited too long failed again, and is listed as such", () => {
+test("one that waited too long needs the person, and nothing went wrong", () => {
   const expired = view(undefined, { events: [{ id: "wait:r1", kind: "expired", runId: "r1" }] });
   const thread = withWaits({ main: shown(WAITS) }, expired, "").main!;
-  assert.deepEqual([thread.status, thread.lastErrorClass], ["failed", "usage_limit"]);
+  assert.deepEqual([thread.status, chatLive(thread).kind, thread.lastErrorClass], ["plan-ask", "question", null]);
+  assert.notEqual(phoneLine(chatLive(thread)), "algo deu errado");
 });
 
 test("a limit the reserve deals with is said by its card alone", () => {

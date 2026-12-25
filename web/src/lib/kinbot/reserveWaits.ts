@@ -13,7 +13,9 @@ const kept = (view: Waits, thread: ThreadShell): "plan-wait" | "plan-ask" | "int
   const here = view?.threads[thread.id];
   if (here?.waiting?.runId === thread.latestRunId) return asksPerson(here!.waiting!) ? "plan-ask" : "plan-wait";
   const last = here?.events.at(-1);
-  return last?.kind === "cancelled" && last.runId === thread.latestRunId ? "interrupted" : null;
+  if (!last || !("runId" in last) || last.runId !== thread.latestRunId) return null;
+  // One that waited too long didn't go wrong either: it is the person's to write again.
+  return last.kind === "cancelled" ? "interrupted" : last.kind === "expired" ? "plan-ask" : null;
 };
 
 /** The threads as the app shows them, or the same object when nothing changes. `ask`: what one that needs a person says. */

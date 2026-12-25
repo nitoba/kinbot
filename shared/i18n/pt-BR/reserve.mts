@@ -154,8 +154,7 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.alreadySent": "A mensagem já foi enviada.",
   "reserve.card.failed.notAllowed": "Este bot não pode usar esse modelo. Nada da conversa se perdeu.",
   "reserve.card.failed.needsLimit": "Ele é pago por uso e está sem limite. Nada da conversa se perdeu.",
-  "reserve.card.failed.noMeter":
-    "Ele é pago por uso e não diz quanto gasta enquanto responde, então o seu limite não seguraria. Nada da conversa se perdeu.",
+  "reserve.card.failed.noMeter": "Reserva pago por uso: ainda não disponível. Nada da conversa se perdeu.",
   "reserve.card.failed.noCost":
     "Agora não dá para ver quanto ele já gastou no mês, então nada foi gasto. Nada da conversa se perdeu.",
   "reserve.card.failed.refused": "A troca não foi aceita agora. Nada da conversa se perdeu.",
@@ -165,7 +164,7 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.back.gone": "O {model} não está mais disponível.",
   "reserve.card.back.notAllowed": "{bot} não pode mais usar o {model}.",
   "reserve.card.back.needsLimit": "O {model} agora é pago por uso e está sem limite.",
-  "reserve.card.back.noMeter": "O {model} não diz quanto gasta enquanto responde, então o seu limite não seguraria.",
+  "reserve.card.back.noMeter": "Reserva pago por uso: ainda não disponível.",
   "reserve.card.back.noCost": "Agora não dá para ver quanto o {model} já gastou no mês, então ele não é usado.",
   "reserve.askBadge": "Confira",
   "reserve.reply.again": "{name} parou e só continua se você quiser.",

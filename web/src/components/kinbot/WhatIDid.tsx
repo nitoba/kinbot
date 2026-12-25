@@ -208,6 +208,8 @@ function TurnBlock({
   const plan = useReserve((state) => {
     const here = state.view?.threads[threadId];
     if (!here || !run) return undefined;
+    const last = here.events.at(-1);
+    if (last?.kind === "expired" && last.runId === run.id) return "asks" as const;
     if (here.waiting?.runId === run.id) return asksPerson(here.waiting) ? ("asks" as const) : ("waits" as const);
     return here.events.some(
       (event) => "runId" in event && event.runId === run.id && !["cancelled", "expired"].includes(event.kind),

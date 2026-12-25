@@ -152,8 +152,7 @@ export const EN_RESERVE = {
   "reserve.card.alreadySent": "It was already sent.",
   "reserve.card.failed.notAllowed": "This bot may not use it. Nothing of the conversation was lost.",
   "reserve.card.failed.needsLimit": "It is paid by use and has no limit set. Nothing of the conversation was lost.",
-  "reserve.card.failed.noMeter":
-    "It is paid by use and doesn't say what it spends while it answers, so your limit wouldn't hold it. Nothing of the conversation was lost.",
+  "reserve.card.failed.noMeter": "Reserve paid by use: not available yet. Nothing of the conversation was lost.",
   "reserve.card.failed.noCost":
     "What it spent this month can't be read now, so nothing was spent. Nothing of the conversation was lost.",
   "reserve.card.failed.refused": "The switch wasn't taken now. Nothing of the conversation was lost.",
@@ -163,7 +162,7 @@ export const EN_RESERVE = {
   "reserve.card.back.gone": "{model} isn't available any more.",
   "reserve.card.back.notAllowed": "{bot} may not use {model} any more.",
   "reserve.card.back.needsLimit": "{model} is paid by use now and has no limit set.",
-  "reserve.card.back.noMeter": "{model} doesn't say what it spends while it answers, so your limit wouldn't hold it.",
+  "reserve.card.back.noMeter": "Reserve paid by use: not available yet.",
   "reserve.card.back.noCost": "What {model} spent this month can't be read now, so it isn't used.",
   "reserve.askBadge": "Look at it",
   "reserve.reply.again": "{name} stopped and only goes on if you want it to.",

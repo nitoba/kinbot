@@ -6,7 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ANA, browser } from "../server/account-testkit.mts";
+import { ANA, browser, organizationsOf } from "../server/account-testkit.mts";
 import { filesMark } from "../server/people-lock.mts";
 import { createFixture } from "./fixture.mts";
 
@@ -65,7 +65,7 @@ test(
       const owner = browser(fixture.url);
       const token = new URL(link.stdout.trim().split("\n")[0]!).hash.split("=")[1];
       assert.equal((await owner.post("/api/account", { ...ANA, token })).status, 201);
-      const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+      const org = (await organizationsOf(owner))[0]!.id;
       const made = await owner.post("/api/rooms", { name: "obra", members: ["alpha", "beta"] });
       assert.equal(made.status, 201, JSON.stringify(made.body));
       const room = made.body.room.id as string;

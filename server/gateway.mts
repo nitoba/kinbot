@@ -537,8 +537,8 @@ import { createProviderAccounts } from "./provider-accounts.mts";
 import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
-import { createMemoryFromOthers } from "./memory-from-others.mts";
 import { createMemoryLedger } from "./memory-ledger.mts";
+import { createMemoryLines } from "./memory-sync-lines.mts";
 import { settleMemory } from "./memory-write.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
@@ -1387,18 +1387,15 @@ const memoryElsewhere = createMemoryElsewhere({
   file: path.join(appDir, "machines", "memory-elsewhere.json"),
   changed: (slug) => events.emit("memory", { slug, action: "synced" }),
 });
-/** What the other computers sent of a bot's memory: a line that still waits here isn't taken from them (memory-from-others.mts). */
-const memoryFromOthers = createMemoryFromOthers({
-  dir: path.join(keysDir, "memory-from-others"),
-  beforeWrite: checkKeys,
-  botOf: async (slug) => {
-    const bot = await getBot(slug).catch(() => null);
-    return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
-  },
-  ledgerOf: (bot) => memoryReview.ledger.snapshot(bot),
-});
 const nodeSync = createNodeSync({
-  fromOthers: memoryFromOthers,
+  lines: createMemoryLines({
+    botOf: async (slug) => {
+      const bot = await getBot(slug);
+      return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
+    },
+    ledgerOf: (bot) => memoryReview.ledger.snapshot(bot),
+    takes: async (slug) => (await memoryReview.settings.get(slug)).mode !== "off",
+  }),
   apart: (slug) => ownMemory.kept(slug),
   // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.
   offer: async (slug, text) => {
@@ -4289,7 +4286,8 @@ async function createBot(input: NewBot) {
 }
 async function createBotUnlocked(
   input: NewBot,
-  seed?: (bot: Bot) => Promise<void>,
+  /** What it comes with. Its memory is in its place before anybody can see the bot: it is what its ledger begins with. */
+  seed?: { memory: string; install: (bot: Bot) => Promise<void> },
   origin?: { createdBy: string; brief?: string },
   writers: BotWriters = { name: null, label: null },
 ) {
@@ -4314,7 +4312,7 @@ async function createBotUnlocked(
     await fs.mkdir(path.join(dir, "library"), { recursive: true });
     const mem = path.join(dir, "memory", "MEMORY.md");
     // Made only where nothing is, a link included (an existence check follows one, and the write would too)
-    await createFileOnce(mem, `# ${input.name} memory\n\n`);
+    await createFileOnce(mem, seed ? seed.memory : `# ${input.name} memory\n\n`, seed ? 0o600 : 0o644);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
     await bornWith(slug, input, writers);
@@ -4389,9 +4387,9 @@ async function createBotUnlocked(
       }).catch(() => {});
       return updated;
     }
-    // Skills and memory land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
+    // Skills land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
     if (seed) {
-      await seed(bot);
+      await seed.install(bot);
       importingSlugs.delete(slug);
     }
     await provisioner?.runNow();
@@ -5825,6 +5823,16 @@ const profileMove = createProfileMove({
       file: path.join(profilePlaces(profileRoot, homedir(), id).appDir, "person-marks.json"),
     });
     for (const { from, to, was, now } of words) await personMarks.made(to, now, theirs.writer(from, was));
+  },
+  // What the profile's bots read of its shared memory, the organization's read here; a line nobody had checked there waits here too.
+  carryShared: async (id, file, body) => {
+    const theirs = profilePlaces(profileRoot, homedir(), id);
+    const dir = path.join(theirs.keysDir, "memory-ledger");
+    const shared = path.join(theirs.appDir, "shared-memory.md");
+    const judge = existsSync(path.join(dir, "_shared.json"))
+      ? await createMemoryLedger({ dir, sharedFile: shared }).judgeShared()
+      : (text: string) => text;
+    await memoryReview.ledger.adoptSharedLocked(judge(body), "", file);
   },
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
@@ -7751,7 +7759,6 @@ async function removeBotWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
-  void memoryFromOthers.forget(slug).catch(() => {});
   void skillOffers.forget(slug).catch(() => {}); // nor what it offered to learn, and the answers
   void computerSkills.records.forget(slug).catch(() => {}); // nor where its copied skills came from
   void ownMemory.forget(slug).catch((error: Error) => console.warn(`[memory] ${error.message}`));
@@ -7776,7 +7783,6 @@ async function releaseAdoptedWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
-  void memoryFromOthers.forget(slug).catch(() => {});
   void skillOffers.forget(slug).catch(() => {});
   void computerSkills.records.forget(slug).catch(() => {});
   organizationsLink.forgetBot(slug);
@@ -9749,18 +9755,19 @@ const server = http.createServer(async (req, res) => {
             avatarImage: preview.avatarImage,
             instructions: preview.instructions,
           },
-          async (bot) => {
-            const install = async (rel: string, data: Buffer) => {
-              const dest = path.join(bot.workspaceRoot, ...rel.split("/"));
-              await fs.mkdir(path.dirname(dest), { recursive: true });
-              const temp = `${dest}.import-${randomUUID()}`;
-              await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
-              await archiveRename(temp, dest);
-            };
-            await install("memory/MEMORY.md", Buffer.from(preview.memory));
-            for (const [name, data] of files)
-              if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
-                await install(name, data);
+          {
+            memory: preview.memory,
+            install: async (bot) => {
+              for (const [name, data] of files) {
+                if (![".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
+                  continue;
+                const dest = path.join(bot.workspaceRoot, ...name.split("/"));
+                await fs.mkdir(path.dirname(dest), { recursive: true });
+                const temp = `${dest}.import-${randomUUID()}`;
+                await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
+                await archiveRename(temp, dest);
+              }
+            },
           },
           undefined,
           // A name typed now is the owner's; the archive's, whoever's it says.

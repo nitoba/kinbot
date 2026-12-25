@@ -15,7 +15,7 @@
 // finished with `resume`, or taken back with `undo` while the profile exists: the copies go (bots to the trash), the profile is
 // restored, and nothing it held was ever changed.
 import { randomBytes } from "node:crypto";
-import { existsSync, promises as fs } from "node:fs";
+import { existsSync, promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { withoutHome } from "./bot-homes.mts";
 import { withoutTrusted } from "./bot-settings.mts";
@@ -137,6 +137,8 @@ export type MoveDeps = {
   /** ("Acesso fino") The moved logins that asked before each use in the profile ask here too. */
   carryVaultAsks?: (profileId: string, ids: readonly string[]) => Promise<void>;
   /** (custom roles) Whose words of a bot or a room these are (`person-marks.mts`), before they are here. */
+  /** The profile's shared memory is at `file` now: what of it was checked there counts as checked here. */
+  carryShared?: (profileId: string, file: string, body: string) => Promise<void>;
   carryWords?: (
     profileId: string,
     words: readonly { from: string; to: string; was: string; now: string }[],
@@ -754,6 +756,8 @@ export function createProfileMove(deps: MoveDeps) {
         const file = orgSharedMemoryFile(deps.appDir, orgId);
         await fs.mkdir(path.dirname(file), { recursive: true });
         if (!existsSync(file)) await replaceFile(file, body, 0o644);
+        // Not when somebody wrote one here meanwhile: that one has its own.
+        if (readFileSync(file, "utf8") === body) await deps.carryShared?.(journal.profile.id, file, body);
       }
       journal.memory = true;
       await writeJournal(journal);

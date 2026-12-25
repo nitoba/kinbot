@@ -51,6 +51,7 @@ import {
   readMemoryNote,
   readTombstones,
 } from "./memory.mts";
+import { markOf } from "./memory-sync-lines.mts";
 import { lookAtAll, oneWriter, readMemory, replaceMemory, type MemoryTarget } from "./memory-write.mts";
 
 export { appendLine, dropLines, memoryLines, replaceLine } from "./memory-doc.mts";
@@ -72,6 +73,8 @@ type LedgerFile = {
    */
   notes: string[];
   threads: Record<string, ThreadFlag>;
+  /** What an edit made another line of, by hash (`markOf`), and when: another computer is told that it is gone (memory-sync-lines.mts). */
+  gone?: Record<string, number>;
 };
 
 /** As read: a ledger from before blocks (or notes) were judged has none (`null`), and takes the files as they are, once. */
@@ -108,6 +111,7 @@ const KEEP_MOVED = 2000;
 const KEEP_BLOCKS = 500;
 const KEEP_NOTES = 5000;
 const KEEP_THREADS = 200;
+const KEEP_CORRECTED = 500;
 
 const withNewline = (text: string) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
 const ownScope = (entry: MemoryEntry) => entry.scope !== "shared";
@@ -157,6 +161,12 @@ export function withThreadFlags(threads: Record<string, ThreadFlag>, evidence: E
   return { ...evidence, outside: dedupe(outside) };
 }
 
+/** `key` was made into another line at `at`. */
+const corrected = (ledger: LedgerFile, key: string, into: string, at: string) => {
+  if (key === into) return;
+  const { [markOf(key)]: _before, ...gone } = ledger.gone ?? {};
+  ledger.gone = Object.fromEntries([...Object.entries(gone), [markOf(key), Date.parse(at)]].slice(-KEEP_CORRECTED));
+};
 const byKey = (ledger: LedgerFile, key: string, statuses?: MemoryEntry["status"][]) =>
   ledger.entries.find((entry) => lineKey(entry.text) === key && (!statuses || statuses.includes(entry.status)));
 /** The same fact in other capitals, accents or spacing: what "already remembered" means. */
@@ -319,6 +329,7 @@ export function createMemoryLedger({
         found.threads && typeof found.threads === "object" && !Array.isArray(found.threads)
           ? (found.threads as Record<string, ThreadFlag>)
           : {},
+      ...(found.gone && typeof found.gone === "object" && !Array.isArray(found.gone) ? { gone: found.gone } : {}),
     };
   }
   async function writeLedger(slug: string, ledger: LedgerFile) {
@@ -348,6 +359,7 @@ export function createMemoryLedger({
       blocks: existing?.blocks ?? memoryBlocks(fileText),
       notes: existing?.notes ?? (await notesAsTheyAre(bot.botDir)),
       threads: existing?.threads ?? {},
+      ...(existing?.gone ? { gone: existing.gone } : {}),
     };
     return { ledger, file, fileText, existed: existing?.blocks != null && existing?.notes != null };
   }
@@ -834,6 +846,7 @@ export function createMemoryLedger({
           updatedAt: at,
         };
         makeOwner(entry, text, at);
+        corrected(state.ledger, oldKey, key, at);
         if (common) entry.common = true;
         const label = cleanMemoryText(input.label).slice(0, MEMORY_LABEL_MAX);
         if (label) entry.label = label;
@@ -951,6 +964,7 @@ export function createMemoryLedger({
         entry.source = { kind: "owner", label: "You", quoteAt: at };
         entry.updatedAt = at;
         if (wasWaiting) entry.createdAt = at;
+        if (!shared) corrected(state.ledger, oldKey, lineKey(text), at);
         await persist(
           bot,
           state,

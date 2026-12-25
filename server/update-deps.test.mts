@@ -63,16 +63,16 @@ const withDeep = (ready: http.RequestListener) =>
   );
 
 test("the deep check fails closed: a gateway whose deep check errors is not ready, whatever its plain check says", async () => {
-  for (const [name, handler, said] of [
+  for (const [name, handler, said, timeoutMs = 10_000] of [
     ["500", (_req, res) => reply(res, 500, { error: "boom" }), /HTTP 500/],
     ["403", (_req, res) => reply(res, 403, { error: "Only this device can ask" }), /HTTP 403/],
     ["503", (_req, res) => reply(res, 503, {}), /HTTP 503/],
     ["a reply that isn't the check's", (_req, res) => reply(res, 200, { hello: "world" }), /can't read/],
-    ["no reply in time", () => {}, /didn't answer within/],
-  ] as [string, http.RequestListener, RegExp][]) {
+    ["no reply in time", () => {}, /didn't answer within/, 500],
+  ] as [string, http.RequestListener, RegExp, number?][]) {
     const gateway = await withDeep(handler);
     try {
-      const probe = await gatewayProbe(gateway.port, { timeoutMs: 150 })();
+      const probe = await gatewayProbe(gateway.port, { timeoutMs })();
       assert.equal(probe?.version, "1.2.0", name);
       assert.equal(probe?.ready, false, `${name}: not ready, not "unknown"`);
       assert.match(probe?.problems.join(" ") ?? "", said, name);

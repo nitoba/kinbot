@@ -4,7 +4,9 @@
 // so the gateway decides where the Bot's record lives and wires these in.
 import { randomUUID } from "node:crypto";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { looksLikeHome } from "./home-folder.mts";
 import type { Machine } from "./machines.mts";
+import { tr } from "./owner-language.mts";
 import type { BotPatch } from "./main-bot.mts";
 import type { BotPlacement, BotPolicy } from "./bot-placement.mts";
 import { firstShellSnapshot } from "./t3-shell.mts";
@@ -325,6 +327,7 @@ export async function createRemoteBotOnEnvironment({
   if (machines) hostMachine(machines, targetEnvironmentId);
   if (!workspaceRoot || (!workspaceRoot.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(workspaceRoot)))
     throw failure("The Bot's folder must be an absolute path on that machine.", 400);
+  if (looksLikeHome(workspaceRoot)) throw failure(tr("adoptUi.homeFolder"), 409); // (#280)
   const name = bot.name?.trim();
   if (!name) throw failure("Name the Bot.", 400);
   const model = modelSelection ?? DEFAULT_MODEL;

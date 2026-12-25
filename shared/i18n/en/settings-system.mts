@@ -163,6 +163,14 @@ export const EN_SETTINGS_SYSTEM = {
   "health.above.yoursTitle": "Your files that bots also read",
   "health.above.yours":
     "{count, plural, one {A file in your own folders is read by bots too, because it is above theirs.} other {# files in your own folders are read by bots too, because they are above theirs.}} If you put {count, plural, one {it} other {them}} there, there is nothing to do.",
+  "health.home.title": "A bot works in your home folder",
+  "health.home.message":
+    "{names} {count, plural, one {works} other {work}} in your whole home folder, or in one that holds it, and can change your other programs' settings there. {count, plural, one {It keeps working} other {They keep working}}, but a smaller folder is safer.",
+  "health.home.show": "What to do",
+  "health.home.back":
+    "In Settings › Bots, open the bot's menu and choose “{action}”. Your files and the conversations stay, and the bot's memory is kept in an archive.",
+  "health.home.again":
+    "In T3 Code, open the folder of the project it works on as a project of its own. Then choose “{action}” here and pick that one.",
   "health.aside.title": "A damaged file started again",
   "health.aside.message": "{what} couldn’t be read on {date}. {product} kept a copy and started a new file.",
   "health.aside.show": "What to do",

@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Bot, BotPatch } from "./main-bot.mts";
+import { looksLikeHome } from "./home-folder.mts";
+import { tr } from "./owner-language.mts";
 import { writeInside } from "./safe-write.mts";
 import type { Machine } from "./machines.mts";
 import type { T3ThreadProjection } from "./t3-adapter.mts";
@@ -307,6 +309,7 @@ export async function executeBotFailover({
   now?: () => string;
   localId?: string | null;
 }): Promise<{ bot: Bot; threadId: string; projectId: string }> {
+  if (looksLikeHome(targetWorkspaceRoot)) throw Object.assign(new Error(tr("adoptUi.homeFolder")), { status: 409 }); // (#280)
   const previousEnv = activeEnvironmentOf(bot, localId);
   const snapshot = await readContextSnapshot(bot.workspaceRoot);
   const projectId = await findOrCreateProject(targetWorkspaceRoot, bot.name);

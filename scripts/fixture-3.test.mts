@@ -1186,16 +1186,46 @@ test("a T3 project whose folder holds the Bots folder is never offered or adopte
   try {
     const listed = await fixture.request("/api/adoptable-projects");
     assert.equal(listed.status, 200);
-    assert.equal(
-      (listed.body.projects as Json[]).some((project) => project.id === "project-home"),
-      false,
-    );
+    // (#280) It holds the home folder too: listed with why, never to be picked.
+    const home = (listed.body.projects as Json[]).find((project) => project.id === "project-home");
+    assert.match(String(home?.blocked), /home folder/);
     const adopted = await fixture.request("/api/bots/adopt", "POST", {
       projectId: "project-home",
       name: "Home Keeper",
     });
     assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /home folder/);
     assert.equal(existsSync(path.join(fixture.root, ".bot")), false, "a refused adoption leaves nothing behind");
+  } finally {
+    await fixture.close();
+  }
+});
+
+// (#280) A bot from before the home folder was refused.
+test("a bot that already works in the home folder keeps working, and Health says so", { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: "adopt" });
+  const home = path.join(fixture.root, "home");
+  const homeRow = async () =>
+    ((await fixture.request("/api/health/report?fresh=1")).body.checks as Json[]).find(({ id }) => id === "home-bots");
+  try {
+    assert.equal(await homeRow(), undefined);
+    await mkdir(path.join(home, ".bot", "memory"), { recursive: true });
+    await writeFile(path.join(home, ".bot", "bot.json"), JSON.stringify({ name: "Vega", createdAt: "2026-12-01" }));
+    await writeFile(path.join(home, ".bot", "memory", "MEMORY.md"), "# Vega memory\n");
+    const registry = path.join(fixture.root, "bots", ".botapp", "adopted.json");
+    const entry = { slug: "vega", path: home, projectId: "project-home", git: null, files: [], createdDirs: [] };
+    await writeFile(registry, JSON.stringify({ version: 1, bots: [entry] }));
+    await fixture.restart();
+    const row = await homeRow();
+    assert.deepEqual([row?.state, row?.needsYou, (row?.guide as string[])[0]], ["warn", true, `Vega: ${home}`]);
+    const bot = ((await fixture.request("/api/bots")).body.bots as Json[]).find(({ slug }) => slug === "vega");
+    assert.equal(bot?.workspaceRoot, home);
+    assert.equal((await fixture.request("/api/bots/vega", "PUT", { label: "Renamed" })).status, 200);
+    assert.equal(await readFile(path.join(home, ".bot", "memory", "MEMORY.md"), "utf8"), "# Vega memory\n");
+    assert.deepEqual(
+      JSON.parse(await readFile(registry, "utf8")).bots.map((bot: Json) => bot.path),
+      [home],
+    );
   } finally {
     await fixture.close();
   }
@@ -1269,7 +1299,7 @@ test(
         blocked.some((project) => project.id === "project-link-plain"),
         JSON.stringify(listed.body),
       );
-      for (const project of blocked)
+      for (const project of blocked.filter(({ id }) => id !== "project-home"))
         assert.match(project.blocked as string, /can't read this project's folder \(E(ACCES|PERM)\)/);
       const adopted = await fixture.request("/api/bots/adopt", "POST", {
         projectId: "project-link-plain",
@@ -1293,7 +1323,9 @@ test("a T3 project reached through a linked folder is judged by its real path", 
     const listed = await fixture.request("/api/adoptable-projects");
     assert.equal(listed.status, 200);
     assert.deepEqual(
-      (listed.body.projects as Json[]).map((project) => project.id).filter((id) => ids.includes(id as string)),
+      (listed.body.projects as Json[])
+        .filter((project) => !project.blocked && ids.includes(project.id as string))
+        .map((project) => project.id),
       [],
     );
     for (const projectId of ids) {

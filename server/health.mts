@@ -496,6 +496,8 @@ export type FoldersReport = {
   setAside?: SetAsideFile[];
   /** Files above the bots' folders that their sessions read or run (`findAbove`). */
   above?: { planted: FoundAbove[]; yours: FoundAbove[] };
+  /** (#280) Bots whose folder is the home folder, or holds it. */
+  homeBots?: { name: string; folder: string }[];
 };
 
 /** The words for each file of the keys' folder that Health can name; any other is named by its file. */
@@ -561,6 +563,25 @@ export function foldersChecks(report: FoldersReport | null): HealthCheck[] {
       message: tr("health.copies.message", { count: report.leftovers.length }),
       action: { id: "guide", label: tr("health.copies.show") },
       guide: [...report.leftovers, tr("health.copies.how")],
+      needsYou: true,
+    });
+  const { homeBots = [] } = report;
+  if (homeBots.length)
+    rows.push({
+      id: "home-bots",
+      group: "data",
+      title: tr("health.home.title"),
+      state: "warn",
+      message: tr("health.home.message", {
+        count: homeBots.length,
+        names: homeBots.map(({ name }) => name).join(", "),
+      }),
+      action: { id: "guide", label: tr("health.home.show") },
+      guide: [
+        ...homeBots.map(({ name, folder }) => `${name}: ${folder}`),
+        tr("health.home.back", { action: tr("botsPage.plainProject") }),
+        tr("health.home.again", { action: tr("adoptUi.title") }),
+      ],
       needsYou: true,
     });
   const { planted = [], yours = [] } = report.above ?? {};

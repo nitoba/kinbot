@@ -361,7 +361,9 @@ export const EN_BOTS = {
   "adoptUi.pick": "Pick a T3 project. It keeps its folder and becomes a bot with a face.",
   "adoptUi.loading": "Loading projects",
   "adoptUi.allBots": "Every T3 project on this machine is a bot already.",
-  "adoptUi.unreadable": "Projects Kinbot can't read",
+  "adoptUi.unreadable": "Projects that can't become a bot",
+  "adoptUi.homeFolder":
+    "This project is your home folder, or a folder that holds it. A bot can change everything in its own folder, your other programs' settings included. Pick a project folder inside your home folder instead.",
   "adoptUi.main": "Main conversation",
   "adoptUi.keepLatest": "Keep the latest thread and its history",
   "adoptUi.keepOther": "Keep a different thread",

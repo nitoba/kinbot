@@ -9,6 +9,8 @@ import {
   memoryIs,
   onlyOwnMemory,
   withoutMemory,
+  withoutOwnMemory,
+  withOwnMemory,
 } from "./bot-template.mts";
 import { renderMemoryBlock } from "./memory.mts";
 
@@ -333,4 +335,33 @@ test("no line of the memory can pass for one of its block's marks", () => {
   assert.equal(memoryIs(`before\n${block}\nafter`, block), true);
   assert.match(block, /<memory is long>/);
   assert.match(block, /- one[\s\S]*- all|- all[\s\S]*- one/);
+});
+
+const snapshot = (bot: string) => ({
+  bot,
+  shared: "",
+  revision: "",
+  sharedRevision: "",
+  truncated: { bot: false, shared: false },
+});
+const asWritten = (bot: string | null) =>
+  `${renderAgentsMd({
+    bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" },
+    settings: {},
+    botsRoot: "/bots",
+    memory: bot === null ? null : snapshot(bot),
+  })}\n\n\nWhat the owner wrote.\n`;
+const blockOf = (bot: string) => renderMemoryBlock(snapshot(bot));
+test("without its memory a bot's instructions are the same whatever it remembers, and each computer's goes back in its place", () => {
+  const [none, empty, one, other] = [
+    asWritten(null),
+    asWritten(""),
+    asWritten("- Likes tea"),
+    asWritten("- Likes coffee\n- And cake"),
+  ];
+  for (const text of [empty, one, other]) assert.equal(withoutOwnMemory(text), withoutOwnMemory(none));
+  assert.match(withoutOwnMemory(one), /\n\n\nWhat the owner wrote/, "his part as it is");
+  assert.equal(withOwnMemory(one, blockOf("- Likes coffee\n- And cake")), other);
+  assert.equal(withOwnMemory(none, blockOf("- Likes tea")), one);
+  assert.equal(withOwnMemory("Only the owner's.\n", blockOf("- Likes tea")), "Only the owner's.\n");
 });

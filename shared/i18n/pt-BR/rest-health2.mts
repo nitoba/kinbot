@@ -115,11 +115,16 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.source": "Os repositórios nas pastas dos bots",
   "repos.title": "Um repositório na pasta de {name} executa programas",
   "repos.message":
-    "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você se você, seu editor ou o T3 Code usar o git ali. O bot pode escrever nessa pasta.",
+    "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você se você ou outro programa seu usar o git ali. O bot pode escrever nessa pasta.",
   "repos.messageProject":
     "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você quando o git é usado ali. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve nesse projeto.",
   "repos.show": "Ver",
   "repos.leads": "leva a {to}, fora desta pasta",
+  "repos.leadsWithin": "leva a {to}",
+  "repos.tooBig": "grande demais para olhar, então não pode ser aceito",
+  "repos.more": "e mais {count}",
+  "repos.moreFiles":
+    "{count, plural, one {E mais um arquivo} other {E mais # arquivos}}, que {count, plural, one {aparece} other {aparecem}} depois que você aceitar estes.",
   "repos.unread": "não pode ser lido, então ninguém sabe dizer o que ele executa",
   "repos.hook": "um hook: o git o inicia sozinho",
   "repos.how":
@@ -134,9 +139,14 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "repos.elsewhereText":
     "{count, plural, one {Há um repositório} other {Há # repositórios}} na pasta principal de um bot. Os novos vão em {dir}/, dentro da pasta do bot. {count, plural, one {Este continua} other {Estes continuam}} funcionando onde {count, plural, one {está} other {estão}}.",
   "repos.move": "Para arrumar, peça ao bot para mover cada um para {dir}/. Nada é movido sozinho.",
-  "repos.partial": "Uma pasta grande demais para olhar inteira",
+  "repos.partial": "Nem tudo nas pastas dos bots foi olhado",
   "repos.partialText":
-    "A busca por repositórios que executam programas parou no meio na pasta de: {names}. Pode haver mais do que aparece aqui.",
+    "A busca por repositórios que executam programas não conseguiu olhar alguns lugares, então pode haver mais do que aparece aqui.",
+  "repos.missedUnread": "{where}: esta pasta não pode ser lida",
+  "repos.missedBig": "{where}: arquivos demais para olhar todos",
+  "repos.missedTime": "{where}: ainda não deu tempo",
+  "repos.partialHow":
+    "Verifique de novo daqui a pouco. Se um lugar continuar aqui, não use o git nele antes de saber o que há ali. A pasta de um bot normalmente não tem nenhum que não possa ser lido.",
   "hd.leftClear": "Parar e apagar",
   "hd.leftConfirm":
     "O {product} para e apaga de vez, com tudo o que foi escrito ali: {names}. As rotinas que respondem ali saem antes. Se você escreveu em alguma depois de apagar a sala, ela fica.",

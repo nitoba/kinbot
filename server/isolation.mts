@@ -1221,14 +1221,16 @@ const pathStep = (dirs: string[], readOnly: string[]) =>
 /**
  * (#279) The bot's own repository, in its session (`o`) and in a worktree's: its settings and hooks are read-only, and `.git` is held in place
  * (`yh`), or it could be renamed away and made again. A folder for the hooks is made where there is none, as `toolsStep` makes its own. So is
- * the `.git` file of the worktree the session starts in, which says whose it is. What bubblewrap can't hold is a name that isn't there yet
+ * the `.git` file of the worktree the session starts in, which says whose it is, and what leads each worktree outside the bot's folder (T3's)
+ * to its settings; the bot's own worktrees it must be able to remove. What bubblewrap can't hold is a name that isn't there yet
  * (docs/design/ISOLATION.md).
  */
 const ownRepoLock =
   `rg=$o/.git; if [ -n "$o" ] && [ -d "$rg" ] && [ ! -L "$rg" ]; then case "$rg" in *"$N"*) ;; *) yh=$yh$rg$N ;; esac; ` +
   `[ -e "$rg/hooks" ] || [ -L "$rg/hooks" ] || "$BWRAP" --die-with-parent --ro-bind / / --bind "$o" "$o" -- mkdir -- "$rg/hooks" 2>/dev/null; ` +
   `[ -d "$rg/hooks" ] && [ ! -L "$rg/hooks" ] && set -- --ro-bind "$rg/hooks" "$rg/hooks" "$@"; ` +
-  `for f in "$rg/config" "$rg/config.worktree"; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; fi;`;
+  `for f in "$rg/config" "$rg/config.worktree"; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; ` +
+  `for f in "$rg"/worktrees/*/commondir; do [ -f "$f" ] && [ ! -L "$f" ] && rt= && { IFS= read -r rt < "\${f%/*}/gitdir" || :; } 2>/dev/null && case "$rt" in "$o"/*) ;; /*) [ -e "$rt" ] && set -- --ro-bind "$f" "$f" "$@" ;; esac; done; fi;`;
 
 /**
  * (#159) A bot's own global installs, now that the PATH folders of your home and the version managers' programs are read-only for it:

@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { ensureBotGitRepo } from "./bot-git.mts";
+import { commitFiles, ensureBotGitRepo } from "./bot-git.mts";
 import { installSessionGit, REPOS_DIR } from "./bot-repos.mts";
 import { renderAgentsMd } from "./bot-template.mts";
 import {
@@ -106,7 +106,9 @@ test("a bot's ordinary git goes on in its folder, and everything works in repos/
     `cd ${REPOS_DIR} && git clone -q ../ two && git init -q three && git -C three config a.b c`,
     `git init -q ${REPOS_DIR}/four && git clone -q -b main --depth 1 "file://$PWD" ${REPOS_DIR}/five`,
     `cd ${REPOS_DIR}/one && git -c protocol.file.allow=always submodule add -q "$PWD/../two" sub && git worktree add -q ../wt`,
-    `git worktree add -q ${REPOS_DIR}/tree`,
+    `git worktree add -q ${REPOS_DIR}/tree && git worktree remove ${REPOS_DIR}/tree`,
+    `git init -qb main ${REPOS_DIR}/six && git worktree add -qfb seven ${REPOS_DIR}/seven`,
+    `git fetch -q ${REPOS_DIR}/one +refs/heads/*:refs/remotes/o/* && git switch -c eight o/main && git checkout -b nine o/main && git switch main`,
   ]) {
     const run = l.session(l.alpha, `set -e; ${script}`);
     assert.equal(run.status, 0, `${script}\n${run.err}`);
@@ -126,6 +128,9 @@ test("a new repository outside repos/ is refused with where to go, and nothing i
     ["git -C . init -q inner", "inner"],
     ["mkdir -p e && cd e && git init -q", "e/.git"],
     ["git worktree add -q tree", "tree"],
+    ["git worktree add -fb topic tree", "tree"],
+    ["git init -qb main inner", "inner"],
+    ["git init -qbmain inner", "inner"],
     [`git init -q ${REPOS_DIR}`, `${REPOS_DIR}/.git`],
   ] as const) {
     const run = l.session(l.alpha, script);
@@ -152,6 +157,8 @@ test(
       ["git branch --set-upstream-to=main", /git pull <remote> <branch>/],
       ["git branch -m new", /git switch -c <new>/],
       ["git push -u /x main", /Push without -u/],
+      ["git push -qu /x main", /Push without -u/],
+      ["git switch -c x -t main", /without -t/],
     ] as const) {
       const run = l.session(l.alpha, script);
       assert.equal(run.status, 128, script);
@@ -223,6 +230,14 @@ test("the bot is told in one line, and its repository leaves the clones out", as
   await ensureBotGitRepo(root, true);
   await ensureBotGitRepo(root, true);
   assert.equal(readFileSync(path.join(root, ".gitignore"), "utf8").match(/^\/repos\/$/gm)?.length, 1);
+  // A bot that already versions a repos/ of its own keeps it.
+  const own = path.join(root, "own");
+  mkdirSync(path.join(own, "repos"), { recursive: true });
+  await ensureBotGitRepo(own);
+  writeFileSync(path.join(own, "repos", "list.md"), "x");
+  await commitFiles(own, ["repos/list.md"], "mine");
+  await ensureBotGitRepo(own, true);
+  assert.doesNotMatch(readFileSync(path.join(own, ".gitignore"), "utf8"), /repos/);
   const args = { bot: { slug: "a", name: "A" }, settings: {}, botsRoot: "/b" } as never as Parameters<
     typeof renderAgentsMd
   >[0];

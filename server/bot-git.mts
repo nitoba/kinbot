@@ -57,6 +57,9 @@ export async function hasCommits(dir: string): Promise<boolean> {
   }
 }
 
+/** Whether the bot already versions something in a `repos/` of its own: that goes on. */
+const reposVersioned = async (dir: string) => (await safeGit(dir, ["ls-files", "-z", "--", `${REPOS_DIR}/`])) !== "";
+
 async function ensureGitIgnore(dir: string, repos: boolean) {
   // Read without following a link, and written whole by a rename (`writeInside`), never appended to: a hard link a bot put
   // at `.gitignore` names one of the owner's files, and an append would write into it.
@@ -99,7 +102,7 @@ export async function ensureBotGitRepo(
     await initRepository(dir); // Throws for a `.git` that isn't a plain folder
     initialized = true;
   }
-  await ensureGitIgnore(dir, repos);
+  await ensureGitIgnore(dir, repos && !(await reposVersioned(dir)));
   if (!(await hasCommits(dir))) {
     await commitAll(dir, "Initialize Bot workspace", { allowEmpty: true, skip: isToolFile }); // Plumbing, no hooks or filters; no tool config
     return { initialized, committed: true };
@@ -136,7 +139,7 @@ export async function commitFiles(dir: string, files: string[], message: string)
 export async function untrackToolFiles(dir: string, repos = false): Promise<boolean> {
   if (botGitSandboxed()) return sandboxed("untrackToolFiles", dir, process.platform === "linux");
   if (!(await isGitRepo(dir))) return false;
-  await ensureGitIgnore(dir, repos);
+  await ensureGitIgnore(dir, repos && !(await reposVersioned(dir)));
   if (!(await hasCommits(dir))) return false;
   const tracked = (await safeGit(dir, ["ls-files", "-z", "--", ...BOT_TOOL_FILES])).split("\0").filter(Boolean);
   const inHead = (await safeGit(dir, ["ls-tree", "-z", "--name-only", "HEAD", "--", ...BOT_TOOL_FILES]))

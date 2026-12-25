@@ -108,11 +108,15 @@ export const EN_REST_HEALTH2 = {
   "repos.source": "The repositories in your bots' folders",
   "repos.title": "A repository in {name}'s folder runs programs",
   "repos.message":
-    "{count, plural, one {A file} other {# files}} in {folder} would start a program as you if you, your editor or T3 Code use git there. The bot can write in this folder.",
+    "{count, plural, one {A file} other {# files}} in {folder} would start a program as you if you or another program of yours uses git there. The bot can write in this folder.",
   "repos.messageProject":
     "{count, plural, one {A file} other {# files}} in {folder} would start a program as you when git is used there. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
   "repos.show": "See",
   "repos.leads": "leads to {to}, outside this folder",
+  "repos.leadsWithin": "leads to {to}",
+  "repos.tooBig": "too big to look at, so it can't be accepted",
+  "repos.more": "and {count} more",
+  "repos.moreFiles": "{count, plural, one {And one more file} other {And # more files}}, shown after you accept these.",
   "repos.unread": "can't be read, so nobody can say what it runs",
   "repos.hook": "a hook: git starts it by itself",
   "repos.how":
@@ -127,9 +131,14 @@ export const EN_REST_HEALTH2 = {
   "repos.elsewhereText":
     "{count, plural, one {A repository is} other {# repositories are}} in a bot's main folder. New ones go in {dir}/, inside the bot's folder. {count, plural, one {This one keeps} other {These keep}} working where {count, plural, one {it is} other {they are}}.",
   "repos.move": "To tidy up, ask the bot to move each one to {dir}/. Nothing is moved by itself.",
-  "repos.partial": "A folder too big to look at whole",
+  "repos.partial": "Not everything in your bots' folders was looked at",
   "repos.partialText":
-    "The search for repositories that run programs stopped partway in the folder of: {names}. There may be more than is shown here.",
+    "The search for repositories that run programs couldn't look at some places, so there may be more than is shown here.",
+  "repos.missedUnread": "{where}: this folder can't be read",
+  "repos.missedBig": "{where}: too many files to look at them all",
+  "repos.missedTime": "{where}: there wasn't time yet",
+  "repos.partialHow":
+    "Check again in a moment. If a place stays here, don't use git in it before you know what is there. A bot's folder normally has none that can't be read.",
   "hd.leftClear": "Stop and delete",
   "hd.leftConfirm":
     "{product} stops and deletes for good, with everything written there: {names}. Routines that post there are moved out first. If you wrote in one after deleting the room, it is kept.",

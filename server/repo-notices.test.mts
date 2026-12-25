@@ -9,7 +9,9 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +50,8 @@ function setup(t: TestContext, { own = true } = {}) {
     file: path.join(root, "accepted.json"),
     folders: async () => [{ slug: "alpha", name: "Vega", dir: bot, own }],
   };
-  return { root, bot, make, options, notices: () => createRepoNotices(options) };
+  const one = createRepoNotices(options);
+  return { root, bot, make, options, notices: () => one };
 }
 
 test(
@@ -232,4 +235,155 @@ test("settingRuns knows the settings that start a program, whatever the name in 
     ["user.name", "x"],
   ])
     assert.equal(settingRuns(name!, value!), false, name);
+});
+
+const runs = (rows: { id: string }[]) => rows.filter(({ id }) => id.startsWith("repo-runs")).length;
+const texts = async (l: ReturnType<typeof setup>) =>
+  (await l.notices().checks()).flatMap(({ guide }) => guide ?? []).join("\n");
+
+test("a worktree's own way to its repository is checked, and what git reads when it is gone", onLinux, async (t) => {
+  const l = setup(t);
+  git(l.bot, "worktree", "add", "-q", path.join(l.root, "outside"));
+  const common = path.join(l.bot, ".git/worktrees/outside/commondir");
+  assert.deepEqual(await l.notices().checks(), []);
+  writeFileSync(common, `${l.root}\n`);
+  assert.match(await texts(l), /worktrees\/outside\/commondir: leads to .*, outside this folder/);
+  const other = l.make("repos/other");
+  writeFileSync(common, `${other}/.git\n`);
+  const within = await texts(l);
+  assert.match(
+    within,
+    /worktrees\/outside\/commondir: leads to .*repos\/other\/\.git$/m,
+    "it isn't outside, and isn't said to be",
+  );
+  rmSync(common);
+  writeFileSync(path.join(path.dirname(common), "config"), "[core]\n\tfsmonitor = /tmp/x.sh\n");
+  assert.match(await texts(l), /worktrees\/outside\/config: core\.fsmonitor/);
+});
+
+test("the settings that looked like nothing are said, and the old files of remotes", onLinux, async (t) => {
+  for (const [name, value] of [
+    ["include.path", "1"],
+    ["includeif.gitdir:/.path", "no"],
+    ["core.sshcommand", "on"],
+    ["protocol.ext.allow", "always"],
+    ["protocol.allow", "user"],
+    ["gc.recentobjectshook", "x"],
+    ["lfs.customtransfer.a.path", "x"],
+  ])
+    assert.equal(settingRuns(name!, value!), true, name);
+  for (const [name, value] of [
+    ["protocol.file.allow", "always"],
+    ["protocol.ext.allow", "never"],
+    ["pager.log", "false"],
+  ])
+    assert.equal(settingRuns(name!, value!), false, name);
+  const l = setup(t);
+  mkdirSync(path.join(l.bot, ".git/remotes"));
+  writeFileSync(path.join(l.bot, ".git/remotes/a"), "URL: https://example.invalid/a\n");
+  git(l.bot, "config", "core.worktree", "..");
+  assert.deepEqual(await l.notices().checks(), []);
+  writeFileSync(path.join(l.bot, ".git/remotes/b"), "URL: ext::x\n");
+  git(l.bot, "config", "core.worktree", l.root);
+  const said = await texts(l);
+  assert.match(said, /\.git\/remotes\/b: URL: ext::x/);
+  assert.match(said, /config: core\.worktree = /);
+});
+
+const notRoot = { skip: process.platform !== "linux" || process.getuid?.() === 0 };
+test("a folder that can't be read is named, wherever it is, and one that isn't there isn't", notRoot, async (t) => {
+  const l = setup(t);
+  const hidden = path.join(l.bot, "a/b/c");
+  mkdirSync(path.join(hidden, "d"), { recursive: true });
+  chmodSync(hidden, 0o300);
+  const hooks = path.join(l.bot, ".git/hooks");
+  chmodSync(hooks, 0o300);
+  const rows = await l
+    .notices()
+    .checks()
+    .finally(() => [hidden, hooks].forEach((dir) => chmodSync(dir, 0o700)));
+  const missed = rows.find(({ id }) => id === "repos-partial");
+  assert.deepEqual([missed?.state, missed?.guide?.[0]], ["warn", `${hidden}: this folder can't be read`]);
+  assert.match(rows.find(({ id }) => id.startsWith("repo-runs"))!.guide!.join("\n"), /\.git\/hooks: can't be read/);
+});
+
+test(
+  "many repositories never silence the notices: what there wasn't time for is named, and the rest is said",
+  onLinux,
+  async (t) => {
+    const l = setup(t);
+    for (const name of ["a", "b"]) l.make(`repos/${name}`);
+    hook(path.join(l.bot, ".git/hooks/pre-commit"), "#!/bin/sh\n");
+    hook(path.join(l.bot, "repos/a/.git/hooks/pre-commit"), "#!/bin/sh\n");
+    let slow = false;
+    const waiting: (() => void)[] = [];
+    const notices = createRepoNotices({
+      ...l.options,
+      budgetMs: 300,
+      findings: async (root, repo) => {
+        if (slow && repo.at !== ".") await new Promise<void>((resolve) => void waiting.push(resolve));
+        return repoFindings(root, repo);
+      },
+    });
+    assert.equal(runs(await notices.checks()), 2);
+    slow = true;
+    const rows = await notices.checks();
+    assert.equal(runs(rows), 2, "one found now, one kept from before");
+    assert.match(rows.at(-1)!.guide!.join("\n"), /repos\/a: there wasn't time yet/);
+    for (const go of waiting) go();
+  },
+);
+
+test("git is asked only about a config that is new", onLinux, async (t) => {
+  const l = setup(t);
+  for (let n = 0; n < 40; n++) {
+    const dir = l.make(`repos/r${n}`);
+    git(dir, "config", "user.name", `n${n}-${l.root}`);
+  }
+  assert.deepEqual(await l.notices().checks(), []);
+  const before = process.env.PATH;
+  t.after(() => void (process.env.PATH = before));
+  process.env.PATH = "/nonexistent"; // no git to ask
+  assert.deepEqual(await l.notices().checks(), []);
+});
+
+test("an acceptance ends when a file it leads to changes: an included one, a link's target", onLinux, async (t) => {
+  const l = setup(t);
+  const acceptAll = async () => {
+    for (const { also } of await l.notices().checks()) assert.equal(await l.notices().accept(also!.param), true);
+    assert.deepEqual(await l.notices().checks(), []);
+  };
+  const included = path.join(l.bot, "more.conf");
+  writeFileSync(included, "[user]\n\tname = a\n");
+  git(l.bot, "config", "include.path", "../more.conf");
+  const target = path.join(l.bot, "script.sh");
+  hook(target, "#!/bin/sh\necho one\n");
+  symlinkSync("../../script.sh", path.join(l.bot, ".git/hooks/pre-commit"));
+  await acceptAll();
+  writeFileSync(included, "[core]\n\tfsmonitor = /tmp/x.sh\n");
+  assert.match(await texts(l), /more\.conf: core\.fsmonitor/);
+  await acceptAll();
+  const { atime, mtime, size } = statSync(target);
+  writeFileSync(target, "#!/bin/sh\necho two\n");
+  utimesSync(target, atime, mtime);
+  assert.equal(statSync(target).size, size);
+  assert.match(await texts(l), /pre-commit: a hook/);
+});
+
+test("a long list is cut and says how much more there is, and only what was shown is accepted", onLinux, async (t) => {
+  const l = setup(t);
+  for (let n = 10; n < 25; n++) hook(path.join(l.bot, `.git/hooks/h${n}`), `#!/bin/sh\n# ${n}\n`);
+  for (let n = 0; n < 20; n++) git(l.bot, "config", `alias.a${n}`, "!x");
+  const [row] = await l.notices().checks();
+  assert.match(row!.message, /^16 files/);
+  assert.match(row!.guide!.join("\n"), /config: and 12 more/);
+  assert.match(row!.guide!.join("\n"), /And 4 more files/);
+  assert.equal(await l.notices().accept(row!.also!.param), true);
+  const [rest] = await l.notices().checks();
+  assert.match(rest!.message, /^4 files/);
+  writeFileSync(path.join(l.bot, ".git/hooks/big"), Buffer.alloc((4 << 20) + 1), { mode: 0o755 });
+  const [big] = await l.notices().checks();
+  assert.match(big!.guide!.join("\n"), /big: too big to look at/);
+  assert.equal(await l.notices().accept(big!.also!.param), true);
+  assert.match((await l.notices().checks())[0]!.guide!.join("\n"), /big: too big/, "one nobody looked at stays");
 });

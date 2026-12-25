@@ -62,17 +62,25 @@ for word in "$@"; do
     *) cmd=$word; break ;;
   esac
 done
-case "$cmd" in clone | init | worktree | submodule | config | remote | branch | push) ;; *) exec "$real" "$@" ;; esac
+case "$cmd" in clone | init | worktree | submodule | config | remote | branch | push | switch | checkout) ;; *) exec "$real" "$@" ;; esac
 
 # The words after the command that aren't options ($1 names the options that take the next one), as w1, w2 and how many.
 w1=; w2=; count=0; flags=" "
+# Short options may come together (-qb main), the last one with its word after it or joined to it (-bmain).
+letters() {
+  set -- "$1" "$1"
+  while [ -n "$1" ]; do
+    set -- "\${1#?}" "$1"; letter=-\${2%"$1"}; flags="$flags$letter "
+    case "|$takes|" in *"|$letter|"*) [ -n "$1" ] || skip=1; return ;; esac
+  done
+}
 read_words() {
   takes=$1; shift; i=0; skip=; only=
   for word in "$@"; do
     i=$((i + 1)); [ "$i" -gt "$n" ] || continue
     [ -n "$skip" ] && { skip=; continue; }
     if [ -z "$only" ]; then
-      case "$word" in --) only=1; continue ;; -*) flags="$flags$word "; case "|$takes|" in *"|$word|"*) skip=1 ;; esac; continue ;; esac
+      case "$word" in --) only=1; continue ;; --*) flags="$flags$word "; case "|$takes|" in *"|$word|"*) skip=1 ;; esac; continue ;; -?*) letters "\${word#-}"; continue ;; esac
     fi
     count=$((count + 1)); case "$count" in 1) w1=$word ;; 2) w2=$word ;; esac
   done
@@ -109,7 +117,7 @@ case "$cmd" in
     read_words '-t|-m' "$@"
     case "$w1" in add | rename | remove | rm | set-url | set-head | set-branches) own "Work with a remote in a clone in ${REPOS_DIR}/, or name the address in the command: git fetch <url>, git push <url> <branch>." ;; esac ;;
   branch)
-    read_words '' "$@"
+    read_words '-u|--set-upstream-to|--contains|--points-at' "$@"
     has -u --set-upstream-to --unset-upstream && own "Name the branch in the command instead: git pull <remote> <branch>, git push <remote> <branch>."
     # Git also forgets the branch's settings, can't, and says so though the branch is gone: only that is left out.
     if has -d -D --delete; then
@@ -118,6 +126,9 @@ case "$cmd" in
       exit "$done"
     fi
     has -m -M --move -c -C --copy && own "To rename a branch, make the new one and delete the old one: git switch -c <new>, git branch -D <old>." ;;
+  switch | checkout)
+    read_words '-b|-B|-c|-C|--orphan' "$@"
+    has -t --track && own "Make the branch without -t: git switch -c <name> <remote>/<branch>." ;;
   push)
     read_words '-o|--push-option|--repo|--receive-pack|--exec' "$@"
     has -u --set-upstream && own "Push without -u: git push <remote> <branch>." ;;

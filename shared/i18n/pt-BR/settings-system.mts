@@ -168,6 +168,14 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "health.above.yoursTitle": "Arquivos seus que os bots também leem",
   "health.above.yours":
     "{count, plural, one {Um arquivo das suas pastas também é lido pelos bots, porque está acima da pasta deles.} other {# arquivos das suas pastas também são lidos pelos bots, porque estão acima da pasta deles.}} Se foi você que {count, plural, one {o colocou} other {os colocou}} ali, não precisa fazer nada.",
+  "health.home.title": "Um bot trabalha na sua pasta pessoal",
+  "health.home.message":
+    "{names} {count, plural, one {trabalha} other {trabalham}} na sua pasta pessoal inteira, ou numa pasta que a contém, e {count, plural, one {pode} other {podem}} mudar ali a configuração dos seus outros programas. {count, plural, one {Continua funcionando} other {Continuam funcionando}}, mas uma pasta menor é mais segura.",
+  "health.home.show": "O que fazer",
+  "health.home.back":
+    "Em Configurações › Bots, abra o menu do bot e escolha “{action}”. Seus arquivos e as conversas ficam, e a memória do bot vai para um arquivo guardado.",
+  "health.home.again":
+    "No T3 Code, abra a pasta do projeto em que ele trabalha como um projeto separado. Depois escolha “{action}” aqui e selecione esse projeto.",
   "health.aside.title": "Um arquivo danificado recomeçou",
   "health.aside.message":
     "{what} não pôde ser lido em {date}. O {product} guardou uma cópia e começou um arquivo novo.",

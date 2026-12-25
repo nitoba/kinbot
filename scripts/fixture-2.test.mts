@@ -467,7 +467,9 @@ test(
       const listed = await fixture.request("/api/adoptable-projects");
       assert.equal(listed.status, 200);
       assert.deepEqual(
-        listed.body.projects.map((p: Json) => [p.id, p.workspaceRoot, p.git, p.environmentId]),
+        listed.body.projects
+          .filter((p: Json) => !p.blocked)
+          .map((p: Json) => [p.id, p.workspaceRoot, p.git, p.environmentId]),
         [["project-app", repo, true, "local"]],
         "only the plain project, not the Bots",
       );
@@ -591,7 +593,10 @@ test(
       const t3projects = (await fixture.request("/t3/api/projects")).body.projects;
       assert.equal(t3projects.find((p: Json) => p.id === "project-app").title, "Sample App");
       assert.equal(status(), "");
-      assert.deepEqual((await fixture.request("/api/adoptable-projects")).body.projects, []);
+      assert.deepEqual(
+        (await fixture.request("/api/adoptable-projects")).body.projects.filter((p: Json) => !p.blocked),
+        [],
+      );
       assert.equal(
         (await fixture.request("/api/bots/adopt", "POST", { projectId: "project-app", name: "Again" })).status,
         409,

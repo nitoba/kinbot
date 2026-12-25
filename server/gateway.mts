@@ -626,6 +626,7 @@ import { assertAppKeys, isolationTrustError, prepareAppKeys } from "./app-keys.m
 import { answerClosedPage, ISOLATION_OFF } from "./closed-page.mts";
 import { readStartedEmpty } from "./keys-kept.mts";
 import { findAbove } from "./above-folders.mts";
+import { holdsHome, looksLikeHome } from "./home-folder.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
@@ -4189,6 +4190,7 @@ async function createBotUnlocked(
   const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
   const slug = await freeSlug(input.name ?? "bot");
   const dir = botDir(slug);
+  if (await holdsHome(dir)) throw Object.assign(new Error(tr("adoptUi.homeFolder")), { status: 409 }); // (#280)
   await startsWithNothing(slug);
   if (seed) {
     await fs.mkdir(dir);
@@ -4330,6 +4332,7 @@ async function adoptionRefusal(dir: string) {
   const unreadable = await unreadableFolder(dir);
   if (unreadable)
     return `${PRODUCT_NAME} can't read this project's folder (${unreadable}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`;
+  if (await holdsHome(dir)) return tr("adoptUi.homeFolder"); // (#280)
   if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
   if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot)))
     return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
@@ -4341,20 +4344,23 @@ async function adoptionRefusal(dir: string) {
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!)));
-  // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
-  const unreadable = await Promise.all(
+  // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish, and so is the
+  // home folder (#280); the rest refused stays out.
+  const explained = await Promise.all(
     projects.map(
-      (project, index) =>
-        refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false),
+      async (project, index) =>
+        refused[index] !== null &&
+        ((await unreadableFolder(project.workspaceRoot!).then(Boolean, () => false)) ||
+          (await holdsHome(project.workspaceRoot!))),
     ),
   );
   const taken = (project: T3ProjectRow, index: number) =>
     bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!)) ||
-    (refused[index] !== null && !unreadable[index]);
+    (refused[index] !== null && !explained[index]);
   return Promise.all(
     projects
       .flatMap((project, index) =>
-        taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }],
+        taken(project, index) ? [] : [{ project, blocked: explained[index] ? refused[index]! : undefined }],
       )
       .map(async ({ project, blocked }) => ({
         id: project.id,
@@ -4402,7 +4408,8 @@ async function adoptProject(input: AdoptRequest) {
       existingAdopted: takenProjects(bots, localId),
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
-      refuse: adoptionRefusal, // (#89) The same refusal a project on this machine gets
+      // (#89) The same refusal a project on this machine gets, and (#280) one by the path alone: its disk can't be looked at from here.
+      refuse: async (dir) => (looksLikeHome(dir) ? tr("adoptUi.homeFolderAway") : adoptionRefusal(dir)),
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
@@ -4571,6 +4578,19 @@ async function syncAdoptedProjects() {
 /** What is above the bots' folders that Kinbot didn't put there, which their sessions read or run. Health says it; nothing is deleted. */
 function filesAbove() {
   return findAbove(isolationPlan(isolationPaths).above);
+}
+/** (#280) The bots here whose folder is the home folder or holds it, from before that was refused. Health says it; they keep working. */
+async function homeBots() {
+  const [bots, projects] = await Promise.all([listBots().catch(() => []), t3Projects(3_000).catch(() => [])]);
+  const found = await Promise.all(
+    bots.map(async ({ name, workspaceRoot, projectId }) => {
+      // T3 can give the project another folder later, and the bot's conversations start in that one.
+      const now = projects.find((project) => project.id === projectId)?.workspaceRoot;
+      for (const folder of [workspaceRoot, now]) if (folder && (await holdsHome(folder))) return { name, folder };
+      return null;
+    }),
+  );
+  return found.filter((bot) => bot !== null);
 }
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {
@@ -6399,7 +6419,8 @@ const gatewayHealth = createGatewayHealth({
     ),
   leftChats: leftCleanup,
   repos: repoNotices,
-  folders: () => ({
+  folders: async () => ({
+    homeBots: await homeBots(),
     keysDir,
     lost: readStartedEmpty(keysDir),
     setAside: setAsideFiles([keysDir, appDir]),

@@ -187,8 +187,9 @@ export const GAPS: readonly Gap[] = [
     id: "home-project",
     sources: ["A pasta pessoal inteira como projeto"],
     title: "The whole home folder as a bot's project writes dotfiles the plan doesn't name",
-    status: "tracked",
-    issues: [280],
+    status: "closed",
+    issues: [],
+    note: "Done in #280: neither the home folder nor a folder that holds it becomes a bot's, whatever path leads there. On another machine only the path is judged. A bot already there keeps working, and Health names it.",
   },
   {
     id: "windows",

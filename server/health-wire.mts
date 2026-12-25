@@ -130,7 +130,7 @@ export function createGatewayHealth({
   /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
   backup?: () => BackupReport | null;
   /** (#162, #175) The keys' folder that started again, and copies of hidden folders. Null: no rows. */
-  folders?: () => FoldersReport | null;
+  folders?: () => Promise<FoldersReport | null>;
   /** (#299) This computer usually sleeps when routines are due, or couldn't be kept awake: a notice, else no row. */
   routineSleep?: () => Promise<HealthCheck[]>;
   /** What deleted rooms left working and Kinbot couldn't end: a row, else none (left-cleanup.mts). */
@@ -279,11 +279,11 @@ export function createGatewayHealth({
           {
             owns: (id: string) =>
               id.startsWith(ASIDE_CHECK) ||
-              ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
+              ["keys-lost", "hidden-copies", "files-above", "files-above-yours", "home-bots"].includes(id),
             get title() {
               return tr("hl.srcFolders");
             },
-            run: async () => foldersChecks(folders()),
+            run: async () => foldersChecks(await folders()),
             fallback: () => [],
           } satisfies Source,
         ]

@@ -1320,6 +1320,15 @@ export async function startFakeT3(
         entries.push(savedCall(threadId, entries.length + 1, text, undefined, at));
         return json(res, 200, { ok: true });
       }
+      // The person gives a project another folder in T3.
+      if (url.pathname === "/fixture/project-folder" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const { id, workspaceRoot } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const project = projects.find((candidate) => candidate.id === id);
+        if (project) project.workspaceRoot = workspaceRoot;
+        return json(res, project ? 200 : 404, {});
+      }
       if (url.pathname === "/fixture/commands" && req.method === "GET") return json(res, 200, { commands }); // Every command the gateway or the app sent, in order
       if (interactions?.show && url.pathname === "/fixture/questions/show" && req.method === "POST") {
         const chunks: Buffer[] = [];

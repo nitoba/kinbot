@@ -257,7 +257,7 @@ export function MonthView({
         </button>
         <div className="kin-pagebar-copy">
           <h1>{t("month.title")}</h1>
-          <p className="kin-pagebar-sub">{sub}</p>
+          <p className="kin-pagebar-sub mo-sub">{sub}</p>
         </div>
         {!narrow && scale}
         {narrow ? failedToggle : steps}

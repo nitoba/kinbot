@@ -95,12 +95,14 @@ button.mo-day:hover {
 }
 .mo-more {
   align-self: flex-start;
-  min-height: 40px;
+  min-height: 44px;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--action-text, var(--fg));
 }
+/* As wide as the screen lets it: a day is a finger's 44px at 320 too. */
 .mo-grid-phone {
+  margin-inline: -12px;
   overflow: visible;
   border: 0;
   background: none;
@@ -140,5 +142,12 @@ button.mo-day:hover {
 @media (max-width: 767px) {
   .mo-scale {
     width: 100%;
+  }
+  .mo-name {
+    min-width: 0;
+    flex: 1;
+  }
+  .mo-sub {
+    text-wrap: balance;
   }
 }

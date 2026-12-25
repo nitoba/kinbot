@@ -16,6 +16,8 @@ export type Target = { look: string; nth: number; name: string; kind: string };
 
 /** Names as long as a real person's: every answer the app reads goes through JSON.parse or json(). */
 export function longData(how: { locale: string; text: "normal" | "largest" | "browser" }) {
+  // The fixture is on this computer: a machine with no network isn't a person without internet.
+  Object.defineProperty(Navigator.prototype, "onLine", { get: () => true, configurable: true });
   localStorage.setItem("kinbot.language", how.locale);
   localStorage.setItem("kinbot.textSize", how.text === "largest" ? "xl" : "m");
   if (how.text === "browser") {

@@ -177,9 +177,10 @@ const settleMarks = (ledger: LedgerFile, now: number) => {
     const has = (...statuses: MemoryEntry["status"][]) => entries.some(({ status }) => statuses.includes(status));
     const was = marks[hash]?.[0];
     const is = has("active") ? 1 : has("pending") ? null : has("forgotten", "declined") ? -1 : 0;
-    // A person's word on a line isn't undone by the bot having tidied it up before.
-    if (is !== null && was !== is && !(was === -1 && is === 0))
-      marks[hash] = [is, decidedAt(now, marks[hash]?.[1], ...entries.map(({ heard }) => heard))];
+    const heard = Math.max(-1, ...entries.map((entry) => entry.heard ?? -1));
+    // A person's word on a line isn't undone by the bot having tidied it up before. A second no, to a line said again since, is a new one.
+    const isNew = was !== is ? !(was === -1 && is === 0) : heard > marks[hash]![1];
+    if (is !== null && isNew) marks[hash] = [is, decidedAt(now, marks[hash]?.[1], heard)];
     for (const entry of entries) if (entry.status !== "pending") delete entry.heard;
   }
   for (const [hash, [is]] of Object.entries(marks))
@@ -853,7 +854,7 @@ export function createMemoryLedger({
         const refused = refusedText(text);
         if (refused) return refused;
         const key = lineKey(text);
-        const same = byFact(state.ledger, text, ["active", "pending"]);
+        const same = byFact(state.ledger, text, ["active"]) ?? byFact(state.ledger, text, ["pending"]);
         if (same?.status === "active") return fail("state", "That is already remembered.", same);
         const at = stamp();
         // Something waiting or forgotten with the same words becomes theirs: they have just said it.
@@ -1049,7 +1050,8 @@ export function createMemoryLedger({
               changed = true;
             } else if (at >= here) more.add(hash);
           } else if (at > here) {
-            if (saved && is === 0 && isLocked(saved)) mark(hash, 1, at + 1);
+            if (saved && is === 0 && isLocked(saved))
+              mark(hash, 1, at); // of two at the same hour, saved holds
             else {
               // What a person said no to here stays that, though a bot took it out elsewhere since.
               const no = entries.some(({ status }) => status === "forgotten" || status === "declined");

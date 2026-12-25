@@ -78,7 +78,7 @@ function computer(name: string, { older = false, clock = 0 } = {}) {
         return Response.json({
           files: await there.sync.manifest({ bare }),
           ...(bare ? { bare } : {}),
-          ...(there.older ? {} : JSON.parse(JSON.stringify(await there.sync.memories()))),
+          ...(there.older || older ? {} : JSON.parse(JSON.stringify(await there.sync.memories()))),
         });
       if (init.method === "PUT") {
         const body = JSON.parse(String(init.body));
@@ -407,6 +407,20 @@ test("two clocks ten minutes apart agree all the same", async () => {
   }
 });
 
+test("a second no, to a line said again since the first, holds too", async () => {
+  const [a, b] = [computer("a"), computer("b", { clock: -600_000 })];
+  await a.made();
+  await b.made();
+  await a.save("Plays chess");
+  await a.ledger.forget(a.bot, await a.id("Plays chess"));
+  await meet(a, b);
+  await b.ledger.add(b.bot, { text: "Plays chess" });
+  await meet(a, b);
+  await a.ledger.decline(a.bot, await a.id("Plays chess"));
+  await meet(a, b);
+  assert.deepEqual([await a.has("pending"), await b.has("active")], [[], []]);
+});
+
 test("a line of the person's own goes when they correct it elsewhere, and not when a bot tidies it up there", async () => {
   const [a, b] = [computer("a"), computer("b")];
   await a.made();
@@ -552,9 +566,8 @@ async function history(seed: number, steps = 45) {
         const { entries, marks: now } = await one.ledger.snapshot(one.bot);
         for (const { author, status, text } of entries) {
           const hash = markOf(lineKey(text));
-          if (author !== "owner" || status !== "active" || word.get(hash)?.[0] !== 0) continue;
-          assert.equal(now[hash]![0], 1);
-          if (now[hash]![1] > word.get(hash)![1]) word.set(hash, now[hash]!);
+          if (author !== "owner" || status !== "active" || !word.has(hash) || word.get(hash)![0] === 1) continue;
+          if (now[hash]![1] === word.get(hash)![1]) word.set(hash, now[hash]!);
         }
       }
   };

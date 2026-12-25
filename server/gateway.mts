@@ -538,6 +538,7 @@ import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
 import { createMemoryLedger } from "./memory-ledger.mts";
+import { settleMemory } from "./memory-write.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
 import { createMemorySide, createOwnMemoryWire, routinesFrom } from "./own-memory-wire.mts";
@@ -4896,9 +4897,11 @@ const routineProgressTools = {
     saving: async (_auth, { slug, routineId, content }, save) => {
       if (!ownMemory.apart(slug)) return save();
       const from = (await memoryEvidence(slug, { note: { routineId, content } }).catch(() => null))?.origin?.threadId;
-      const common = from ? (await memorySideOf(slug, from).catch(() => null)) === "common" : false;
-      return common ? ownMemory.commonNote(slug, { routineId, content }, save) : save();
+      const side = from ? await memorySideOf(slug, from).catch(() => null) : null;
+      if (side === "mine") return save();
+      return (side ? ownMemory.commonNote : ownMemory.noteLater)(slug, { routineId, content }, save);
     },
+    place: (slug, routineId) => ownMemory.placeNote(slug, routineId),
   }),
   instructions:
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
@@ -10268,8 +10271,12 @@ async function stopGateway() {
   awakeJournal.close();
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
+  // What came into a memory file as it was written is joined to it (memory-write.mts).
   // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.
-  await stopEach([() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop()], 3_000);
+  await stopEach(
+    [() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop(), settleMemory],
+    3_000,
+  );
   try {
     db.close();
   } catch {}

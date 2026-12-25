@@ -14,9 +14,11 @@ export const EN_UNREAD_QUEUE = {
   "queue.cancel": "Cancel",
   "queue.editLabel": "Edit the message in line",
   "queue.left": "It isn't in line any more",
-  "queue.draftOut": "The message left the line as it was. What you were writing is in the box below.",
+  "queue.draftOut": "The message left the line without this change. What you were writing is in the box below.",
+  "queue.draftUnsure":
+    "The message left the line, and there is no telling whether your change went with it. It is in the box below: check before you send it.",
   "queue.gone": "It was already sent",
-  "queue.goneEdit": "It was already sent as it was. Your change wasn't saved.",
+  "queue.goneEdit": "It was already sent, without this change.",
   "queue.sent": "Sent",
   "queue.saved": "Changed",
   "queue.removed": "Removed",

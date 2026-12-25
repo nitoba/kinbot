@@ -281,6 +281,7 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
               key={run.id}
               threadId={threadId}
               runId={run.id}
+              messageId={message.id}
               text={shownText}
               label={label}
               editable={!redo?.redo && !!message.text}

@@ -19,12 +19,14 @@ const SAYS: Partial<Record<QueueResult, MessageKey>> = {
 export function QueuedMessage({
   threadId,
   runId,
+  messageId,
   text,
   label,
   editable,
 }: {
   threadId: string;
   runId: string;
+  messageId: string;
   text: string;
   /** "In line · Atlas reads it after this step". */
   label: React.ReactNode;
@@ -34,7 +36,7 @@ export function QueuedMessage({
   const [busy, setBusy] = useState<"now" | "save" | "remove" | null>(null);
   const draft = useQueueEdits((state) => state.edits[runId]?.draft ?? null);
   const setDraft = (words: string | null) =>
-    keepEdit(runId, words === null ? null : { threadId, was: text, draft: words });
+    keepEdit(runId, words === null ? null : { threadId, messageId, was: text, draft: words });
   const pressing = useRef(false);
   const run = async (what: NonNullable<typeof busy>, work: () => Promise<QueueResult>, done: MessageKey) => {
     if (pressing.current) return;

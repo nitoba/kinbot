@@ -20,26 +20,62 @@ afterEach(() => {
   return env.unmount();
 });
 const bot = { slug: "atlas", mainThreadId: "main" };
+/** What each message says in T3 once it left; one that isn't here, T3 doesn't answer about. */
+let now: Record<string, string> = {};
+const took = async (_thread: string, runId: string) => {
+  if (!(runId in now)) throw new Error("no answer");
+  return now[runId]!;
+};
 function Line({ line }: { line: string | null }) {
-  m.useEditsOut(bot, "trip", line);
+  m.useEditsOut(bot, "trip", line, took);
   return null;
 }
 const written = () => m.chatDraft(bot, "trip").getSnapshot().text;
+const toast = () => m.useApp.getState().toast;
+const edit = (runId: string, was: string, draft: string) =>
+  m.keepEdit(runId, { threadId: "trip", messageId: `m-${runId}`, was, draft });
+const leaves = async () => {
+  m.chatDraft(bot, "trip").setText("");
+  m.useApp.setState({ toast: null });
+  await env.mount(env.h(Line, { line: "" }));
+  await env.act(() => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+};
 
 test("the message left the line while it was being edited: the words go to the composer, after what is there", async () => {
-  m.keepEdit("r1", { threadId: "trip", was: "Two rooms", draft: "Three rooms, with a view" });
+  now = { r1: "Two rooms", r2: "x", r3: "same" };
+  edit("r1", "Two rooms", "Three rooms, with a view");
   await env.mount(env.h(Line, { line: "r1" }));
   await env.render(env.h(Line, { line: null }));
   assert.equal(written(), "", "while the line isn't known nothing moves");
   await env.render(env.h(Line, { line: "" }));
   assert.equal(written(), "Three rooms, with a view");
-  assert.match(m.useApp.getState().toast, /saiu da fila como estava\. O que você escrevia está no campo abaixo/u);
-  m.keepEdit("r2", { threadId: "trip", was: "x", draft: "And breakfast" });
+  assert.match(toast(), /saiu da fila sem esta mudança\. O que você escrevia está no campo abaixo/u);
+  edit("r2", "x", "And breakfast");
   await env.render(env.h(Line, { line: "" }));
   assert.equal(written(), "Three rooms, with a view\n\nAnd breakfast");
-  m.keepEdit("r3", { threadId: "trip", was: "same", draft: "same" });
+  edit("r3", "same", "same");
   await env.render(env.h(Line, { line: "" }));
   assert.equal(written(), "Three rooms, with a view\n\nAnd breakfast", "nothing was changed: nothing is moved");
+});
+
+test("a change that was saved, though its answer was lost, isn't put in the composer to go twice", async () => {
+  now = { r1: "Three rooms" };
+  edit("r1", "Two rooms", "Three rooms ");
+  await leaves();
+  assert.equal(written(), "");
+  assert.equal(toast(), null, "and nothing is said of it");
+  assert.deepEqual(m.useQueueEdits.getState().edits, {});
+  edit("r1", "Two rooms", "Three rooms, with a view");
+  await leaves();
+  assert.equal(written(), "Three rooms, with a view", "written on after the save: that isn't lost");
+});
+
+test("with no word from T3, the change is kept and nobody says whether it went", async () => {
+  now = {};
+  edit("r1", "Two rooms", "Three rooms");
+  await leaves();
+  assert.equal(written(), "Three rooms");
+  assert.match(toast(), /não deu para saber se a sua mudança foi junto.*confira antes de enviar/u);
 });
 
 test("U is for the page, never for what is under something that is open", () => {

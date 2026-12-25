@@ -478,7 +478,7 @@ function DayRuns({
       )}
       {record === "some" &&
         trimmed.map((view) => (
-          <p key={view.id} className="text-[12.5px] leading-[18px] text-muted">
+          <p key={view.id} className="[overflow-wrap:anywhere] text-[12.5px] leading-[18px] text-muted">
             {since(view.id) < dayEnd(head, zone)
               ? t("month.fromHour", {
                   title: view.title,

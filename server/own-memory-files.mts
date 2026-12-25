@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { judgedText, memorySegments } from "./memory-doc.mts";
+import { replaceMemory } from "./memory-write.mts";
 import { createFileOnce, folderInside, openNoLink, replaceFile, writeInside } from "./safe-write.mts";
 
 export const WORK_LOG = "# Work log\n\n";
@@ -123,6 +124,9 @@ export async function settleIncoming(ownDir: string, known?: KnownNotes) {
         if (again) known!.wrote(name, next);
         const both = again ? next : together(name, had, next);
         if (both !== had) await writeInside(ownDir, target, both, 0o600);
+        // One who had it open when it was moved may still have been writing.
+        const late = await readText(path.join(from, name));
+        if (late !== null && late !== next) await writeInside(ownDir, target, together(name, both, late), 0o600);
         await fs.unlink(path.join(from, name));
       } else {
         const { dir, name: base, ext } = path.parse(target);
@@ -164,7 +168,8 @@ export async function takeFiles(
       const stays = (segment: (typeof segments)[number]) => segment.kind === "line" && common(segment.key);
       if (segments.length && segments.every(stays)) continue;
       await move(file, into(name));
-      if (segments.some(stays)) await writeInside(botDir, file, `${judgedText(text, stays).trim()}\n`);
+      // The bot may have made it again meanwhile: nothing was there when it was moved.
+      if (segments.some(stays)) await replaceMemory({ file, root: botDir }, "", `${judgedText(text, stays).trim()}\n`);
       continue;
     }
     await move(file, into(name));

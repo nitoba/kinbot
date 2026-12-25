@@ -106,7 +106,7 @@ export const EN_REST_HEALTH2 = {
   "hd.leftWith": "{name} and {count, plural, one {# helper conversation} other {# helper conversations}} it started",
   "hd.leftPrivate": "a private chat",
   "repos.source": "The repositories in your bots' folders",
-  "repos.title": "A repository in {name}'s folder runs programs",
+  "repos.title": "Programs in a repository of {name}'s",
   "repos.message":
     "{count, plural, one {A file} other {# files}} in {folder} would start a program as you if you or another program of yours uses git there. The bot can write in this folder.",
   "repos.messageProject":

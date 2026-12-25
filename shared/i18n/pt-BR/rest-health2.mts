@@ -113,7 +113,7 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
     "{name} e {count, plural, one {# conversa auxiliar que ela abriu} other {# conversas auxiliares que ela abriu}}",
   "hd.leftPrivate": "uma conversa privada",
   "repos.source": "Os repositórios nas pastas dos bots",
-  "repos.title": "Um repositório na pasta de {name} executa programas",
+  "repos.title": "Programas em um repositório de {name}",
   "repos.message":
     "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você se você ou outro programa seu usar o git ali. O bot pode escrever nessa pasta.",
   "repos.messageProject":

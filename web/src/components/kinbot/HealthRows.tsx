@@ -113,7 +113,7 @@ function Confirm({
     <Modal onClose={onClose} title={`${action.label}?`} className="w-[440px] max-w-full">
       <div className="flex flex-col gap-2 px-5 pb-5">
         <p className="text-[14px] leading-[21px]">{action.confirm}</p>
-        <p className="text-[12.5px] text-muted">{check.title}</p>
+        <p className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{check.title}</p>
       </div>
       <ModalFooter>
         <Pill variant="ghost" onClick={onClose}>

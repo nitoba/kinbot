@@ -432,9 +432,13 @@ export function measurePhone(foot: boolean): Finding[] {
       const range = document.createRange();
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
-      const floor = el.getBoundingClientRect().bottom; // past it, a name that ends in "…"
+      // Past the last line of a name that ends in "…", what is broken isn't on view.
+      const cut = [el, el.parentElement!, el.parentElement!.parentElement!].map((one) =>
+        style(one).overflowY === "visible" ? Infinity : one.getBoundingClientRect().bottom,
+      );
+      const floor = Math.min(...cut);
       const lines = new Set(
-        [...range.getClientRects()].filter((one) => one.bottom < floor + 4).map((one) => Math.round(one.top)),
+        [...range.getClientRects()].filter((one) => one.top + one.height / 2 < floor).map((one) => Math.round(one.top)),
       );
       if (lines.size > 1) {
         add("broken-word", el, `"${word[0]}" on ${lines.size} lines`);

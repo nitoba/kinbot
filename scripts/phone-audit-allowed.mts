@@ -17,7 +17,7 @@ export const ALLOWED: { kind: string; what: RegExp; text?: RegExp; why: string }
   },
   {
     kind: "short",
-    what: /span\.flex\.min-w-0\.items-center\.gap-1 > span\.truncate/,
+    what: /span\.flex\.min-w-0\.items-center\.gap-1 > span\.(kin-phone-bot|truncate)/,
     why: "A chat's title and its bot, in the head: the face beside them opens the details, which say both whole.",
   },
   {

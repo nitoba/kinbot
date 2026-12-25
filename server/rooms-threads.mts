@@ -17,7 +17,12 @@ export type RoomBot = {
   accessLevel?: unknown;
 };
 /** What the app would use for a Bot that has no main thread yet. */
-export type LaunchDefaults = { runtimeMode?: string; model?: unknown };
+export type LaunchDefaults = {
+  runtimeMode?: string;
+  model?: unknown;
+  /** (#423) The model a conversation left for its reserve: a room's thread starts on the bot's own, never on the stand-in. */
+  leftBy?: (threadId: string) => Promise<unknown>;
+};
 
 type Projection = { thread?: { runtimeMode?: unknown; modelSelection?: unknown } | null } | null;
 
@@ -48,7 +53,11 @@ export async function resolveMemberLaunch({
   const modelSelection =
     settings.model !== "inherit" && settings.model !== undefined && settings.model !== null
       ? settings.model
-      : (projection?.thread?.modelSelection ?? bot.model ?? defaults.model ?? null);
+      : ((bot.mainThreadId ? await defaults.leftBy?.(bot.mainThreadId) : null) ??
+        projection?.thread?.modelSelection ??
+        bot.model ??
+        defaults.model ??
+        null);
   return { runtimeMode, modelSelection };
 }
 

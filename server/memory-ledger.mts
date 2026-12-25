@@ -51,6 +51,7 @@ import {
   readMemoryNote,
   readTombstones,
 } from "./memory.mts";
+import { decidedAt, markOf, marksOf, readMarks, type MemoryMarks } from "./memory-sync-lines.mts";
 import { lookAtAll, oneWriter, readMemory, replaceMemory, type MemoryTarget } from "./memory-write.mts";
 
 export { appendLine, dropLines, memoryLines, replaceLine } from "./memory-doc.mts";
@@ -72,6 +73,8 @@ type LedgerFile = {
    */
   notes: string[];
   threads: Record<string, ThreadFlag>;
+  /** What is said of each line to the other computers (memory-sync-lines.mts). `writeLedger` keeps it as the entries are. */
+  marks: MemoryMarks;
 };
 
 /** As read: a ledger from before blocks (or notes) were judged has none (`null`), and takes the files as they are, once. */
@@ -108,6 +111,7 @@ const KEEP_MOVED = 2000;
 const KEEP_BLOCKS = 500;
 const KEEP_NOTES = 5000;
 const KEEP_THREADS = 200;
+const KEEP_TAKEN_OUT = 3000;
 
 const withNewline = (text: string) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
 const ownScope = (entry: MemoryEntry) => entry.scope !== "shared";
@@ -157,6 +161,47 @@ export function withThreadFlags(threads: Record<string, ThreadFlag>, evidence: E
   return { ...evidence, outside: dedupe(outside) };
 }
 
+/** The person made another line, `into`, of one that was `key`; `heard`, as of the entry (`MemoryEntry.heard`). */
+const corrected = (ledger: LedgerFile, key: string, into: string, at: string, heard?: number) => {
+  if (key !== into) ledger.marks[markOf(key)] = [-1, decidedAt(Date.parse(at), ledger.marks[markOf(key)]?.[1], heard)];
+};
+/** The person has just said this fact themselves: whatever waits with the same one, in any letters, has its answer. */
+const answered = (ledger: LedgerFile, entry: MemoryEntry, at: string) => {
+  const key = lineKey(entry.text);
+  const same = (one: MemoryEntry) =>
+    one !== entry && one.status === "pending" && ownScope(one) && foldText(lineKey(one.text)) === foldText(key);
+  for (const one of ledger.entries.filter(same)) {
+    corrected(ledger, lineKey(one.text), key, at, one.heard);
+    if (lineKey(one.text) === key) entry.heard = Math.max(entry.heard ?? -1, one.heard ?? -1);
+  }
+  ledger.entries = ledger.entries.filter((one) => !same(one));
+};
+/** The marks as the entries are now: what is new in these was decided here, just now. What came from another computer has its own already. */
+const settleMarks = (ledger: LedgerFile, now: number) => {
+  const { marks } = ledger;
+  const lines = new Map<string, MemoryEntry[]>();
+  for (const entry of ledger.entries.filter(ownScope)) {
+    const hash = markOf(lineKey(entry.text));
+    lines.set(hash, [...(lines.get(hash) ?? []), entry]);
+  }
+  for (const [hash, entries] of lines) {
+    const has = (...statuses: MemoryEntry["status"][]) => entries.some(({ status }) => statuses.includes(status));
+    const was = marks[hash]?.[0];
+    const is = has("active") ? 1 : has("pending") ? null : has("forgotten", "declined") ? -1 : 0;
+    const heard = Math.max(-1, ...entries.map((entry) => entry.heard ?? -1));
+    // A person's word on a line isn't undone by the bot having tidied it up before. A second no, to a line said again since, is a new one.
+    const isNew = was !== is ? !(was === -1 && is === 0) : heard > marks[hash]![1];
+    // One that is out and has no mark any more (`KEEP_TAKEN_OUT`) was taken out when it says, not now.
+    const when = was === undefined && is !== 1 ? (Object.values(marksOf(entries))[0]?.[1] ?? now) : now;
+    if (is !== null && isNew) marks[hash] = [is, decidedAt(when, marks[hash]?.[1], heard)];
+    for (const entry of entries) if (entry.status !== "pending") delete entry.heard;
+  }
+  for (const [hash, [is]] of Object.entries(marks))
+    if (is === 1 && !lines.get(hash)?.some(({ status }) => status === "active")) delete marks[hash];
+  const out = Object.entries(marks).filter(([, [is]]) => is !== 1);
+  if (out.length > KEEP_TAKEN_OUT)
+    for (const [hash] of out.toSorted(([, a], [, b]) => b[1] - a[1]).slice(KEEP_TAKEN_OUT)) delete marks[hash];
+};
 const byKey = (ledger: LedgerFile, key: string, statuses?: MemoryEntry["status"][]) =>
   ledger.entries.find((entry) => lineKey(entry.text) === key && (!statuses || statuses.includes(entry.status)));
 /** The same fact in other capitals, accents or spacing: what "already remembered" means. */
@@ -307,31 +352,36 @@ export function createMemoryLedger({
     const found = parsed as (Partial<LedgerFile> & { blocks?: unknown; threads?: unknown }) | null;
     if (!found || found.version !== 1 || !Array.isArray(found.entries))
       throw new Error(`Kinbot couldn't read ${slug}'s memory ledger: it isn't one.`);
+    const entries = found.entries.filter(
+      (entry): entry is MemoryEntry => !!entry && typeof entry.id === "string" && typeof entry.text === "string",
+    );
     return {
       version: 1,
       revision: Number(found.revision) || 0,
-      entries: found.entries.filter(
-        (entry): entry is MemoryEntry => !!entry && typeof entry.id === "string" && typeof entry.text === "string",
-      ),
+      entries,
       blocks: Array.isArray(found.blocks) ? found.blocks.filter((key): key is string => typeof key === "string") : null,
       notes: Array.isArray(found.notes) ? found.notes.filter((key): key is string => typeof key === "string") : null,
       threads:
         found.threads && typeof found.threads === "object" && !Array.isArray(found.threads)
           ? (found.threads as Record<string, ThreadFlag>)
           : {},
+      // A Kinbot from before them writes the ledger without.
+      marks: readMarks(found.marks, now().getTime()) ?? marksOf(entries),
     };
   }
   async function writeLedger(slug: string, ledger: LedgerFile) {
     beforeWrite();
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     ledger.revision += 1;
+    settleMarks(ledger, now().getTime());
     ledger.entries = clean(ledger.entries);
     ledger.blocks = unique(ledger.blocks).slice(-KEEP_BLOCKS);
     ledger.notes = unique(ledger.notes).slice(-KEEP_NOTES);
     await replaceFile(fileOf(slug), `${JSON.stringify(ledger, null, 2)}\n`, 0o600);
   }
 
-  type State = { ledger: LedgerFile; file: MemoryTarget; fileText: string; existed: boolean };
+  /** `existed`: there was a ledger, with all its parts. `first`: there was none. */
+  type State = { ledger: LedgerFile; file: MemoryTarget; fileText: string; existed: boolean; first: boolean };
 
   /**
    * The ledger and the bot's file, read together under the file's own turn (the Memory tab's editor takes the same one). `written`: what
@@ -348,8 +398,9 @@ export function createMemoryLedger({
       blocks: existing?.blocks ?? memoryBlocks(fileText),
       notes: existing?.notes ?? (await notesAsTheyAre(bot.botDir)),
       threads: existing?.threads ?? {},
+      marks: existing?.marks ?? {},
     };
-    return { ledger, file, fileText, existed: existing?.blocks != null && existing?.notes != null };
+    return { ledger, file, fileText, existed: existing?.blocks != null && existing?.notes != null, first: !existing };
   }
   const open = <T,>(bot: LedgerBot, work: (state: State) => Promise<T>): Promise<T> =>
     oneWriter(memoryFilePath(bot.botDir, "", "bot"), async () => work(await load(bot)));
@@ -816,12 +867,13 @@ export function createMemoryLedger({
         const refused = refusedText(text);
         if (refused) return refused;
         const key = lineKey(text);
-        const same = byFact(state.ledger, text, ["active", "pending"]);
+        const same = byFact(state.ledger, text, ["active"]) ?? byFact(state.ledger, text, ["pending"]);
         if (same?.status === "active") return fail("state", "That is already remembered.", same);
         const at = stamp();
         // Something waiting or forgotten with the same words becomes theirs: they have just said it.
         const old = same ?? byFact(state.ledger, text, ["forgotten", "declined"]);
         const oldKey = old ? lineKey(old.text) : key;
+        const heard = old?.heard;
         const entry: MemoryEntry = old ?? {
           id: newId(),
           text,
@@ -834,6 +886,8 @@ export function createMemoryLedger({
           updatedAt: at,
         };
         makeOwner(entry, text, at);
+        corrected(state.ledger, oldKey, key, at, heard);
+        answered(state.ledger, entry, at);
         if (common) entry.common = true;
         const label = cleanMemoryText(input.label).slice(0, MEMORY_LABEL_MAX);
         if (label) entry.label = label;
@@ -951,6 +1005,10 @@ export function createMemoryLedger({
         entry.source = { kind: "owner", label: "You", quoteAt: at };
         entry.updatedAt = at;
         if (wasWaiting) entry.createdAt = at;
+        if (!shared) {
+          corrected(state.ledger, oldKey, lineKey(text), at, entry.heard);
+          answered(state.ledger, entry, at);
+        }
         await persist(
           bot,
           state,
@@ -960,6 +1018,129 @@ export function createMemoryLedger({
         );
         onChange({ slug: bot.slug, action: "edited", entry });
         return { ok: true, entry };
+      }),
+
+    /**
+     * Another computer's memory of the bot (memory-sync-lines.mts): `theirs`, its file, and what it says of each line. The later word on a
+     * line holds, with the hour it has. What was taken out there goes, but a line of the person's isn't the bot's to take out. What is saved
+     * there and isn't here waits for a yes, without ever being in the file; a line that was saved here until another computer took it out
+     * needs none. Whether anything changed; null when there is no ledger yet.
+     */
+    join: (bot: LedgerBot, theirs: string, said: MemoryMarks, { takes }: { takes: boolean }) =>
+      open(bot, async (state): Promise<boolean | null> => {
+        if (state.first) return null;
+        const { ledger } = state;
+        const { marks } = ledger;
+        const own = new Map<string, MemoryEntry[]>();
+        for (const entry of ledger.entries.filter(ownScope)) {
+          const hash = markOf(lineKey(entry.text));
+          own.set(hash, [...(own.get(hash) ?? []), entry]);
+        }
+        let changed = !state.existed;
+        const mark = (hash: string, is: 1 | 0 | -1, at: number) => {
+          marks[hash] = [is, at];
+          changed = true;
+        };
+        const drop = new Set<string>();
+        const without = new Set<MemoryEntry>();
+        /** Saved there, later than anything known here. */
+        const more = new Set<string>();
+        for (const [hash, [is, at]] of Object.entries(said)) {
+          const entries = own.get(hash) ?? [];
+          const here = marks[hash]?.[1] ?? -1;
+          const saved = entries.find(({ status }) => status === "active");
+          const waits = entries.find(({ status }) => status === "pending");
+          if (is === 1) {
+            if (saved) {
+              if (at > here) mark(hash, 1, at);
+            } else if (waits) {
+              if (at <= (waits.heard ?? -1)) continue;
+              waits.heard = at;
+              changed = true;
+            } else if (at >= here) more.add(hash);
+          } else if (at > here) {
+            if (saved && is === 0 && isLocked(saved))
+              mark(hash, 1, at); // of two at the same hour, saved holds
+            else {
+              // What a person said no to here stays that, though a bot took it out elsewhere since.
+              const no = entries.some(({ status }) => status === "forgotten" || status === "declined");
+              mark(hash, no ? -1 : is, at);
+              if (saved) {
+                const when = new Date(at).toISOString();
+                Object.assign(saved, { status: is === 0 ? "removed" : "forgotten", updatedAt: when, takenOut: at });
+                if (is === -1) saved.forgottenAt = when;
+                drop.add(lineKey(saved.text));
+              } else if (waits?.source.elsewhere && at > (waits.heard ?? -1)) without.add(waits);
+            }
+          }
+        }
+        ledger.entries = ledger.entries.filter((entry) => !without.has(entry));
+        const created: MemoryEntry[] = [];
+        const back: { entry: MemoryEntry; hash: string }[] = [];
+        let room = MAX_PENDING - ledger.entries.filter(({ status }) => status === "pending").length;
+        for (const { key } of more.size ? memoryLines(theirs) : []) {
+          const hash = markOf(key);
+          if (!more.delete(hash)) continue;
+          const at = said[hash]![1];
+          const was = own
+            .get(hash)
+            ?.find((entry) => entry.takenOut !== undefined && entry.takenOut === marks[hash]?.[1]);
+          if (was) {
+            back.push({ entry: was, hash });
+            continue;
+          }
+          // The same fact in other words is known here already, or somebody said no to it since.
+          if (byFact(ledger, key, ["active", "pending"])) continue;
+          const no = byFact(ledger, key, ["forgotten", "declined"]);
+          if (no && (marks[markOf(lineKey(no.text))]?.[1] ?? 0) > at) continue;
+          if (!takes || room <= 0 || key.length > MEMORY_TEXT_MAX * 2) continue;
+          room -= 1;
+          ledger.entries = ledger.entries.filter((entry) =>
+            entry.status !== "forgotten" && entry.status !== "declined" ? true : !own.get(hash)?.includes(entry),
+          );
+          const entry = newEntry(key, null, null, UNREADABLE, stamp(), "pending");
+          entry.source = { ...entry.source, why: "It came from another of your computers.", elsewhere: true };
+          entry.heard = at;
+          ledger.entries.push(entry);
+          created.push(entry);
+          changed = true;
+        }
+        // The ledger first for what goes, and the file first for what comes back: stopped in between, no line that is saved is lost.
+        if (changed) await persist(bot, state, { file: dropLines(state.fileText, drop), ledgerFirst: true });
+        if (back.length) {
+          const written = changed ? await load(bot) : state;
+          let text = written.fileText;
+          for (const { entry, hash } of back) {
+            const one = find(written.ledger, entry.id);
+            if (!one) continue;
+            Object.assign(one, { status: "active", updatedAt: stamp(), forgottenAt: null });
+            delete one.takenOut;
+            written.ledger.marks[hash] = [1, said[hash]![1]];
+            if (!memoryLines(text).some(({ key }) => key === lineKey(one.text))) text = appendLine(text, one);
+          }
+          await persist(bot, written, { file: text });
+        }
+        for (const entry of created) onChange({ slug: bot.slug, action: "pending", entry });
+        if (drop.size || back.length || without.size) onChange({ slug: bot.slug, action: "synced" });
+        return changed || back.length > 0;
+      }),
+    /**
+     * The bot's file has just come whole from another computer. The first one is what the bot knows, with the hours its marks say. In any
+     * other, a line that isn't known here waits for a yes, whichever conversation was open.
+     */
+    arrived: (bot: LedgerBot, said: MemoryMarks | null, settings: MemorySettings) =>
+      open(bot, async (state) => {
+        if (state.first) {
+          if (!said) return; // from a Kinbot that says none: the first look takes it
+          Object.assign(state.ledger.marks, said);
+          await persist(bot, state);
+          return;
+        }
+        const { created } = await reconcileOpen(bot, state, {
+          settings,
+          evidence: async () => UNREADABLE,
+        });
+        for (const entry of created) onChange({ slug: bot.slug, action: "pending", entry });
       }),
 
     /** Has a ledger for the bot from now on: what its file and its notes hold is taken as it is, as the first look at them does. */
@@ -1084,7 +1265,13 @@ export function createMemoryLedger({
     /** Writes a whole memory, over what was there. */
     fill: (
       bot: LedgerBot,
-      { fileText, entries, blocks, notes, threads }: { fileText: string } & Omit<LedgerFile, "version" | "revision">,
+      {
+        fileText,
+        entries,
+        blocks,
+        notes,
+        threads,
+      }: { fileText: string } & Omit<LedgerFile, "version" | "revision" | "marks">,
     ) =>
       open(bot, async (state) => {
         Object.assign(state.ledger, structuredClone({ entries, blocks, notes, threads }));
@@ -1204,6 +1391,7 @@ export function createMemoryLedger({
         blocks: [],
         notes: [],
         threads: {},
+        marks: {},
       },
 
     forgetBot: async (slug: string) => {

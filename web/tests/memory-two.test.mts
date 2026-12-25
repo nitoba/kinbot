@@ -387,3 +387,9 @@ test("a chat that started without the owner's part can read it again", async () 
   assert.equal(calls.at(-1), 'POST /api/own-memory/alpha/start {"thread":"t-1"}');
   assert.equal(words(), "");
 });
+
+test("a line from another computer says so in the memory of two parts", async () => {
+  lines.push(line("e", "Said on the laptop.", "mine", { kind: "unknown", label: "A conversation", elsewhere: true }));
+  await render();
+  assert.match(host.textContent ?? "", /Said on the laptop\.[\s\S]*?From another of your computers/u);
+});

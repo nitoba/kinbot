@@ -276,7 +276,9 @@ export function WaitingList({
                 <p className="truncate text-[12px] text-muted">
                   {entry.source.kind === "outside"
                     ? `${entry.source.url ? shortUrl(entry.source.url) : entry.source.label}`
-                    : `${entry.source.kind === "routine" ? t("words.routine") : t("words.chat")} · ${entry.source.label}`}
+                    : entry.source.kind === "unknown"
+                      ? t(entry.source.elsewhere ? "memTwo.from.elsewhere" : "memTwo.from.unknown")
+                      : `${entry.source.kind === "routine" ? t("words.routine") : t("words.chat")} · ${entry.source.label}`}
                 </p>
               </div>
               <div className="flex gap-2">

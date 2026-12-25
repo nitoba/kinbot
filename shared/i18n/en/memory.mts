@@ -78,6 +78,7 @@ export const EN_MEMORY = {
   "memRecent.savedRunning": "Saved while it ran “{label}”.",
   "memRecent.inNotes": "This was in its notes before Memory could show where things come from.",
   "memRecent.unknownChat": "Kinbot couldn’t tell which conversation this came from, so it asked you.",
+  "memRecent.elsewhere": "This came from another of your computers, so it asked you.",
   "memRecent.youAt": "You · {time}",
   "memRecent.openPage": "Open page",
   "words.saveThatFailed": "Couldn’t save that",

@@ -48,6 +48,8 @@ export type MemorySource = {
   quoteBy?: "you" | "outside" | null;
   /** Why it waits for a yes, worked out by the gateway: "This chat read evil.test 40 turns ago." */
   why?: string | null;
+  /** It is saved on another of the person's computers, and came from there. */
+  elsewhere?: true;
 };
 
 export type MemoryAuthor = "owner" | "bot" | "earlier";
@@ -80,6 +82,10 @@ export type MemoryEntry = {
   createdAt: string;
   updatedAt: string;
   forgottenAt?: string | null;
+  /** Of one that waits: when it was saved on another computer (`server/memory-sync-lines.mts`). */
+  heard?: number;
+  /** Of one that was saved here: when another computer took it out. */
+  takenOut?: number;
   /** The T3 run that saved it, so a turn can say "Remembered 1 thing". */
   runId?: string | null;
   /** `shared`: a fact for every bot, kept in the shared memory file instead of this bot's own. */

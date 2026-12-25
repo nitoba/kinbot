@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
+import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
 import { writeOver } from "./safe-write.mts";
 import { createWriteOver } from "./written-over.mts";
 
@@ -287,6 +288,82 @@ test("an AGENTS.md from another machine is written over the one the bot's sessio
   } finally {
     writeOver(null);
     await rm(node.root, { recursive: true });
+  }
+});
+
+const said = (text: string, memory: string) =>
+  `${MANAGED_START}\n${text}\n${memory && `\n<memory>\n${memory}\n</memory>\n`}\n## Visuals\n${MANAGED_END}\n\nBe kind.\n`;
+test("what a bot remembers on one computer isn't in its instructions on the other, and the two don't go on exchanging them", async () => {
+  for (const older of [false, true]) {
+    const [a, b] = [await makeNode("node-says-"), await makeNode("node-hears-")];
+    try {
+      const remembers: Record<string, string> = { a: "- Saved in A", b: "- Saved in B" };
+      const nodes: Record<string, ReturnType<typeof createNodeSync>> = {};
+      let went = 0;
+      const nodeOf = (name: string, node: typeof a, other: string, old = false) =>
+        createNodeSync({
+          botsRoot: node.root,
+          ...node,
+          memoryBlock: old ? undefined : async () => `<memory>\n${remembers[name]}\n</memory>`,
+          fetcher: async (url: string, init: RequestInit = {}) => {
+            const [at, there] = [new URL(url), nodes[other]!];
+            const bare = !older && at.searchParams.get("bare") === "1";
+            if (at.pathname.endsWith("/manifest"))
+              return Response.json({ files: await there.manifest({ bare }), ...(bare ? { bare } : {}) });
+            went++;
+            if (init.method !== "PUT") {
+              const file = await there.readSyncFile(at.searchParams.get("path")!, { bare });
+              return new Response(new Uint8Array(file!.bytes));
+            }
+            const { path: rel, contentBase64, mtimeMs } = JSON.parse(String(init.body));
+            const bytes = Buffer.from(contentBase64, "base64");
+            if (!older) assert.doesNotMatch(bytes.toString("utf8"), /Saved in/);
+            return Response.json({ applied: await there.applyIncomingFile(rel, bytes, mtimeMs) });
+          },
+        } as Parameters<typeof createNodeSync>[0]);
+      nodes.a = nodeOf("a", a, "b");
+      nodes.b = nodeOf("b", b, "a");
+      const file = (node: typeof a) => path.join(node.root, "ops", "AGENTS.md");
+      let clock = Date.now() - 100_000;
+      const write = async (node: typeof a, text: string) => {
+        await mkdir(path.join(node.root, "ops", ".bot"), { recursive: true });
+        await writeFile(path.join(node.root, "ops", ".bot", "bot.json"), "{}");
+        await writeFile(file(node), text);
+        const at = new Date((clock += 1000));
+        await utimes(file(node), at, at);
+      };
+      const round = async () => {
+        await nodes.a!.syncWithPeer(peer("b"));
+        await nodes.b!.syncWithPeer(peer("a"));
+      };
+      const both = async () => [await readFile(file(a), "utf8"), await readFile(file(b), "utf8")];
+      await write(b, said("One", ""));
+      await write(a, said("Two", remembers.a!));
+      await round();
+      assert.deepEqual(await both(), [said("Two", remembers.a!), said("Two", remembers.b!)]);
+      // Only what one remembers changed.
+      remembers.b = "- Saved in B\n- And more";
+      await write(b, said("Two", remembers.b));
+      await round();
+      assert.deepEqual(await both(), [said("Two", remembers.a!), said("Two", remembers.b)]);
+      went = 0;
+      for (let times = 0; times < 3; times++) await round();
+      assert.equal(went, 0, "nothing goes back and forth");
+      // The owner's own words still go.
+      const mine = "\nLike this:\n<memory>\nand this is mine too.\n";
+      await write(b, said("Three", remembers.b) + mine);
+      await round();
+      assert.deepEqual(await both(), [said("Three", remembers.a!) + mine, said("Three", remembers.b) + mine]);
+      // With the block's end taken out by hand on one, and something new from the other.
+      await write(a, (said("Three", remembers.a!) + mine).replace("\n</memory>\n", "\n"));
+      await round();
+      await write(b, said("Four", remembers.b) + mine);
+      await round();
+      assert.deepEqual(await both(), [said("Four", remembers.a!) + mine, said("Four", remembers.b) + mine]);
+    } finally {
+      await rm(a.root, { recursive: true });
+      await rm(b.root, { recursive: true });
+    }
   }
 });
 

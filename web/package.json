@@ -2,7 +2,7 @@
   "name": "bot-web",
   "private": true,
   "type": "module",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "scripts": {
     "dev": "vite",
     "pieces": "vite -c vite.pieces.config.ts --open /pieces.html",

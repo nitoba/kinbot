@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+# A newer push to a pull request takes the place of the run before it; each push to main runs to its end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   # Bun is the runtime Kinbot runs on (docs/design/BUN.md, slice 7); this job, the gate on Node, stays until Bun is
   # stable, so Node keeps working as the way back (`--runtime node`).

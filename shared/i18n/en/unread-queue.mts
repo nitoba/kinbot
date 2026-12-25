@@ -18,6 +18,6 @@ export const EN_UNREAD_QUEUE = {
   "queue.sent": "Sent",
   "queue.saved": "Changed",
   "queue.removed": "Removed",
-  "queue.refused": "It can't go now. It stays in line.",
+  "queue.refused": "That couldn't be done now. It stays in line.",
   "queue.unknown": "No answer yet. Try again: it won't go twice.",
 } as const;

@@ -19,6 +19,6 @@ export const PT_UNREAD_QUEUE: Record<keyof typeof EN_UNREAD_QUEUE, string> = {
   "queue.sent": "Enviada",
   "queue.saved": "Mudada",
   "queue.removed": "Removida",
-  "queue.refused": "Não dá para enviar agora. Ela segue na fila.",
+  "queue.refused": "Não deu para fazer isso agora. Ela segue na fila.",
   "queue.unknown": "Ainda sem resposta. Tente de novo: ela não vai duas vezes.",
 };

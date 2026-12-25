@@ -38,6 +38,20 @@ async function fixture(t: TestContext, options: { now?: () => string; limit?: nu
   const file = join(root, "history.json");
   return { file, history: createRoutineHistory({ file, ...options }) };
 }
+test("a long run whose message T3 no longer gives is still its routine's", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "routine-history-test-"));
+  later(t, () => rm(root, { recursive: true, force: true }));
+  const seen: unknown[] = [];
+  const history = createRoutineHistory({ file: join(root, "h.json"), onRun: (run) => void seen.push(run) });
+  const id = "scheduled-task-message:task-1:1793448000000:scheduled";
+  const { runs } = projection();
+  await history.consumeProjection({ messages: [], runs: [{ ...runs[0]!, userMessageId: id }] }, new Set([task.id]));
+  assert.deepEqual(
+    seen.map((run) => (({ taskId, trigger, over }) => [taskId, trigger, over])(run as Record<string, unknown>)),
+    [["task-1", "scheduled", true]],
+  );
+  assert.equal((await history.get(task.id)).rows[0]?.runId, "run-1");
+});
 test("initial summary is not fabricated history; subsequent dispatch differs from execution", async (t) => {
   const { history, file } = await fixture(t);
   await history.consumeTasks([task]);

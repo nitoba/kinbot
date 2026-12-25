@@ -179,8 +179,9 @@ export const GAPS: readonly Gap[] = [
     id: "nested-repo-linux",
     sources: ["Um repositório que o bot faz na pasta dele, no Linux"],
     title: "A repository a bot makes in its folder runs as you on Linux",
-    status: "tracked",
-    issues: [279],
+    status: "closed",
+    issues: [],
+    note: "Done in #279, as the owner chose: the settings and hooks of the bot's own repository are locked, its clones have a folder of their own (repos/), and Health says which repository would run something until it is accepted. Git you, your editor or T3 Code run in a folder a bot writes still obeys what is there: that is a warning, not a wall.",
   },
   {
     id: "home-project",

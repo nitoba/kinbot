@@ -146,6 +146,7 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "health.keys.what.rules": "as regras de aprovação",
   "health.keys.what.bots": "o modelo e a aprovação de apps de cada bot",
   "health.keys.what.containers": "quais bots podem usar o Podman e o Docker",
+  "health.keys.what.repos": "o que você aceitou que os repositórios dos bots executem",
   "health.keys.what.router": "a chave do roteador das salas",
   "health.keys.what.voice": "a chave do serviço de transcrição",
   "health.keys.what.vault": "a chave do cofre: o cofre fica trancado até ela voltar",

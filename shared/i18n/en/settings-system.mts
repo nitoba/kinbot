@@ -143,6 +143,7 @@ export const EN_SETTINGS_SYSTEM = {
   "health.keys.what.rules": "the approval rules",
   "health.keys.what.bots": "each bot's model and app approval",
   "health.keys.what.containers": "which bots may use Podman and Docker",
+  "health.keys.what.repos": "what you accepted that your bots' repositories run",
   "health.keys.what.router": "the room router's key",
   "health.keys.what.voice": "the transcription service's key",
   "health.keys.what.vault": "the vault key: the vault stays locked until it is back",

@@ -185,6 +185,8 @@ export function gatewayInvocation(
                 `--allow-fs-read=${root}`,
                 `--allow-fs-write=${root}`,
                 ...(gitBinary || memoryBin || machineBwrap ? ["--allow-child-process"] : []),
+                // While bots are isolated, the gateway looks at who could change the git it runs.
+                ...(gitBinary ? [`--allow-fs-read=${gitBinary}`] : []),
                 ...(memoryBin ? [`--allow-fs-read=${path.dirname(memoryBin)}`] : []),
                 ...(machineBwrap ? [`--allow-fs-read=${path.dirname(machineBwrap)}`] : []),
                 ...["--allow-net", "--allow-addons"].filter((flag) => process.allowedNodeEnvironmentFlags.has(flag)),

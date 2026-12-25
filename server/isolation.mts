@@ -34,6 +34,7 @@ import {
 } from "./above-folders.mts";
 import { keysRootOf } from "./app-keys.mts";
 import { findBinary } from "./binaries.mts";
+import { GIT_ROOT_KEY } from "./bot-repos.mts";
 import { IMPORT_BACKUP_PREFIX } from "./import-home.mts";
 import { linkFix, withFix, type FixableError } from "./link-fix.mts";
 import {
@@ -1218,6 +1219,18 @@ const pathStep = (dirs: string[], readOnly: string[]) =>
   `for pa in $pq; do f=$pa/store; [ -d "$f" ] && [ ! -L "$f" ] && set -- --bind "$f" "$f" "$@"; set -- --ro-bind "$pa" "$pa" "$@"; done; unset IFS; set +f`;
 
 /**
+ * (#279) The bot's own repository, in its session (`o`) and in a worktree's: its settings and hooks are read-only, and `.git` is held in place
+ * (`yh`), or it could be renamed away and made again. A folder for the hooks is made where there is none, as `toolsStep` makes its own. So is
+ * the `.git` file of the worktree the session starts in, which says whose it is. What bubblewrap can't hold is a name that isn't there yet
+ * (docs/design/ISOLATION.md).
+ */
+const ownRepoLock =
+  `rg=$o/.git; if [ -n "$o" ] && [ -d "$rg" ] && [ ! -L "$rg" ]; then case "$rg" in *"$N"*) ;; *) yh=$yh$rg$N ;; esac; ` +
+  `[ -e "$rg/hooks" ] || [ -L "$rg/hooks" ] || "$BWRAP" --die-with-parent --ro-bind / / --bind "$o" "$o" -- mkdir -- "$rg/hooks" 2>/dev/null; ` +
+  `[ -d "$rg/hooks" ] && [ ! -L "$rg/hooks" ] && set -- --ro-bind "$rg/hooks" "$rg/hooks" "$@"; ` +
+  `for f in "$rg/config" "$rg/config.worktree"; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; fi;`;
+
+/**
  * (#159) A bot's own global installs, now that the PATH folders of your home and the version managers' programs are read-only for it:
  * they go to `BOT_TOOLS_DIR` in its folder (a project's, for a bot made from one), whose `bin` comes first on its PATH. Made here, as you,
  * only where nothing on the way is a link. Only where it changes nothing else: npm's prefix not with nvm (which turns itself off then, and
@@ -1433,11 +1446,14 @@ export function renderWrapper({
   claude,
   plan,
   relay,
+  gitFirst,
   writable,
 }: {
   bwrap: string;
   claude: string;
   plan: IsolationPlan;
+  /** (#279) The folder of the `git` a bot's session finds first (`bot-repos.mts`). */
+  gitFirst?: string;
   /** The program that keeps T3's own address and bearer from a bot's session (`t3-tools-relay.mts`): see `relayStep`. */
   relay?: T3Relay;
   writable?: (dir: string) => boolean;
@@ -1547,7 +1563,7 @@ export function renderWrapper({
       .filter((root) => root !== c.botsRoot)
       .map(
         (root) =>
-          `p=$(readlink -f -- ${quote(root)}) && [ -d "$p" ] && { case "$v/" in "$p"/?*/) set -- --bind "$v" "$v" "$@" ;; esac; set -- --ro-bind "$p" "$p" "$@"; };`,
+          `p=$(readlink -f -- ${quote(root)}) && [ -d "$p" ] && { case "$v/" in "$p"/?*/) [ -f "$v/.git" ] && [ ! -L "$v/.git" ] && set -- --ro-bind "$v/.git" "$v/.git" "$@"; set -- --bind "$v" "$v" "$@" ;; esac; set -- --ro-bind "$p" "$p" "$@"; };`,
       ),
   ].join(" ");
   // `o` is the bot the session is (#101 review): its own files stay, its siblings' tool config and `.git` read as empty (`botFiles`).
@@ -1615,8 +1631,11 @@ export function renderWrapper({
     [...c.readOnlyDirs, ...c.botLockedDirs, ...c.botPathDirs].map((dir) => `${quote(dir)}/*`).join(" | ") ||
     "/nonexistent/*"
   }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && case "$f" in *"$N"*) ;; *) yh=$yh$f$N ;; esac; done; done;`;
+  const ownGit = gitFirst
+    ? `[ -n "$k" ] && [ -x ${quote(gitFirst)}/git ] && { rg=\${v:-$o}; [ -n "$rg" ] && PATH=${quote(gitFirst)}:\${PATH:-/usr/bin:/bin} && export PATH && set -- --setenv ${GIT_ROOT_KEY} "$rg" "$@"; };`
+    : "";
   const botOnly = [
-    `R=; ri=; xv=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$q" ] && [ -n "$xw" ] && xv=$g; us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, c.memoryApart, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${ownStep(c.ownSettings)} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `R=; ri=; xv=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$q" ] && [ -n "$xw" ] && xv=$g; us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, c.memoryApart, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} ${ownGit} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${ownStep(c.ownSettings)} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} ${ownRepoLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [

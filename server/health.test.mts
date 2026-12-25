@@ -834,6 +834,33 @@ test("Stop and delete runs from any device for what its button named, and says w
   }
 });
 
+test("Accept takes only what its row showed, and says when it changed", async () => {
+  const asked: unknown[] = [];
+  const served = await serve(
+    createHealthRoutes({
+      health: { forget: () => {} } as never,
+      data: {} as never,
+      service: control(temp()).service,
+      acceptRepo: async (shown) => (asked.push(shown), shown === "row/now"),
+      send,
+      readBody,
+      requireJson: () => {},
+      checkOrigin: () => true,
+      isRemote: () => true,
+    }),
+  );
+  const ask = async (param: string) => {
+    const body = JSON.stringify({ param });
+    return (await fetch(`${served.base}/api/health/actions/accept-repo`, { method: "POST", body })).status;
+  };
+  try {
+    assert.deepEqual([await ask("row/now"), await ask("row/before")], [200, 409]);
+    assert.deepEqual(asked, ["row/now", "row/before"]);
+  } finally {
+    await served.close();
+  }
+});
+
 test("everything that changes the service or the data is for this computer only: the checkpoint, the copy, the cleanup, the PATH fix", async () => {
   const home = temp();
   const calls: string[] = [];

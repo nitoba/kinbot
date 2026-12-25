@@ -105,6 +105,31 @@ export const EN_REST_HEALTH2 = {
     "Still working, from a room or private chat that was deleted: {names}. Until it ends, its bot can’t use the Vault and other protected tools.",
   "hd.leftWith": "{name} and {count, plural, one {# helper conversation} other {# helper conversations}} it started",
   "hd.leftPrivate": "a private chat",
+  "repos.source": "The repositories in your bots' folders",
+  "repos.title": "A repository in {name}'s folder runs programs",
+  "repos.message":
+    "{count, plural, one {A file} other {# files}} in {folder} would start a program as you if you, your editor or T3 Code use git there. The bot can write in this folder.",
+  "repos.messageProject":
+    "{count, plural, one {A file} other {# files}} in {folder} would start a program as you when git is used there. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
+  "repos.show": "See",
+  "repos.leads": "leads to {to}, outside this folder",
+  "repos.unread": "can't be read, so nobody can say what it runs",
+  "repos.hook": "a hook: git starts it by itself",
+  "repos.how":
+    "If you don't recognize it, don't use git in that folder. Ask {name} what it is, or delete the file or that line.",
+  "repos.acceptWhen": "If it is yours, or one you expected, accept it. You are asked again if it changes.",
+  "repos.accept": "Accept",
+  "repos.confirm":
+    "{product} stops warning about these files as they are now. It changes nothing in them, and warns again if one changes.",
+  "repos.accepted": "Accepted. You are warned again if it changes.",
+  "repos.changed": "Something changed in this repository since you looked. Check again and read it once more.",
+  "repos.elsewhere": "Repositories outside the place for them",
+  "repos.elsewhereText":
+    "{count, plural, one {A repository is} other {# repositories are}} in a bot's main folder. New ones go in {dir}/, inside the bot's folder. {count, plural, one {This one keeps} other {These keep}} working where {count, plural, one {it is} other {they are}}.",
+  "repos.move": "To tidy up, ask the bot to move each one to {dir}/. Nothing is moved by itself.",
+  "repos.partial": "A folder too big to look at whole",
+  "repos.partialText":
+    "The search for repositories that run programs stopped partway in the folder of: {names}. There may be more than is shown here.",
   "hd.leftClear": "Stop and delete",
   "hd.leftConfirm":
     "{product} stops and deletes for good, with everything written there: {names}. Routines that post there are moved out first. If you wrote in one after deleting the room, it is kept.",

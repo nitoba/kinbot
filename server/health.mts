@@ -509,6 +509,7 @@ const KEY_WORDS: Record<string, MessageKey> = {
   "approval-decisions.json": "health.keys.what.rules",
   "bot-settings.json": "health.keys.what.bots",
   "container-access.json": "health.keys.what.containers",
+  "accepted-repo-runs.json": "health.keys.what.repos",
   "router.json": "health.keys.what.router",
   "voice-service.json": "health.keys.what.voice",
   "vault-key": "health.keys.what.vault",

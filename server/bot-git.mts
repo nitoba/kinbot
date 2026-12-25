@@ -5,6 +5,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises"; // Read without following a link
 import path from "node:path";
+import { REPOS_DIR } from "./bot-repos.mts";
 import { botGitSandboxed, runInGitSandbox } from "./git-sandbox.mts";
 import { commitAll, commitOnly, initRepository, plainRepository, safeGit } from "./safe-git.mts"; // Git can't run what the repository names
 import { executorTokenIn } from "./tool-file-tokens.mts";
@@ -56,7 +57,7 @@ export async function hasCommits(dir: string): Promise<boolean> {
   }
 }
 
-async function ensureGitIgnore(dir: string) {
+async function ensureGitIgnore(dir: string, repos: boolean) {
   // Read without following a link, and written whole by a rename (`writeInside`), never appended to: a hard link a bot put
   // at `.gitignore` names one of the owner's files, and an append would write into it.
   const ignoreFile = path.join(dir, ".gitignore");
@@ -78,7 +79,7 @@ async function ensureGitIgnore(dir: string) {
       await handle.close();
     }
   const lines = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
-  const missing = GIT_IGNORE_ENTRIES.filter((entry) => !lines.has(entry));
+  const missing = [...GIT_IGNORE_ENTRIES, ...(repos ? [`/${REPOS_DIR}/`] : [])].filter((entry) => !lines.has(entry));
   if (!missing.length) return;
   const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
   await writeInside(dir, ignoreFile, existing + prefix + missing.join("\n") + "\n");
@@ -86,16 +87,19 @@ async function ensureGitIgnore(dir: string) {
 
 /**
  * Ensures `dir` is a Git repository with at least one commit so T3's `ThreadHandoff` can move
- * threads in it. Safe to call repeatedly; never touches adopted user repos.
+ * threads in it. Safe to call repeatedly; never touches adopted user repos. `repos`: its clones have a folder of their own, left out (#279).
  */
-export async function ensureBotGitRepo(dir: string): Promise<{ initialized: boolean; committed: boolean }> {
-  if (botGitSandboxed()) return sandboxed("ensureBotGitRepo", dir);
+export async function ensureBotGitRepo(
+  dir: string,
+  repos = false,
+): Promise<{ initialized: boolean; committed: boolean }> {
+  if (botGitSandboxed()) return sandboxed("ensureBotGitRepo", dir, process.platform === "linux");
   let initialized = false;
   if (!(await isGitRepo(dir))) {
     await initRepository(dir); // Throws for a `.git` that isn't a plain folder
     initialized = true;
   }
-  await ensureGitIgnore(dir);
+  await ensureGitIgnore(dir, repos);
   if (!(await hasCommits(dir))) {
     await commitAll(dir, "Initialize Bot workspace", { allowEmpty: true, skip: isToolFile }); // Plumbing, no hooks or filters; no tool config
     return { initialized, committed: true };
@@ -129,10 +133,10 @@ export async function commitFiles(dir: string, files: string[], message: string)
  * (#101) Takes the bot's tool config files (`BOT_TOOL_FILES`) out of the index of a repository that had them, in a
  * commit of their own, and makes sure `.gitignore` names them. The files stay in the folder. True when they were tracked.
  */
-export async function untrackToolFiles(dir: string): Promise<boolean> {
-  if (botGitSandboxed()) return sandboxed("untrackToolFiles", dir);
+export async function untrackToolFiles(dir: string, repos = false): Promise<boolean> {
+  if (botGitSandboxed()) return sandboxed("untrackToolFiles", dir, process.platform === "linux");
   if (!(await isGitRepo(dir))) return false;
-  await ensureGitIgnore(dir);
+  await ensureGitIgnore(dir, repos);
   if (!(await hasCommits(dir))) return false;
   const tracked = (await safeGit(dir, ["ls-files", "-z", "--", ...BOT_TOOL_FILES])).split("\0").filter(Boolean);
   const inHead = (await safeGit(dir, ["ls-tree", "-z", "--name-only", "HEAD", "--", ...BOT_TOOL_FILES]))

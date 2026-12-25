@@ -112,6 +112,31 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "hd.leftWith":
     "{name} e {count, plural, one {# conversa auxiliar que ela abriu} other {# conversas auxiliares que ela abriu}}",
   "hd.leftPrivate": "uma conversa privada",
+  "repos.source": "Os repositórios nas pastas dos bots",
+  "repos.title": "Um repositório na pasta de {name} executa programas",
+  "repos.message":
+    "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você se você, seu editor ou o T3 Code usar o git ali. O bot pode escrever nessa pasta.",
+  "repos.messageProject":
+    "{count, plural, one {Um arquivo} other {# arquivos}} em {folder} {count, plural, one {iniciaria} other {iniciariam}} um programa como você quando o git é usado ali. Pode ser seu (o husky e o Git LFS fazem isso), mas o bot também escreve nesse projeto.",
+  "repos.show": "Ver",
+  "repos.leads": "leva a {to}, fora desta pasta",
+  "repos.unread": "não pode ser lido, então ninguém sabe dizer o que ele executa",
+  "repos.hook": "um hook: o git o inicia sozinho",
+  "repos.how":
+    "Se você não reconhece, não use o git nessa pasta. Pergunte a {name} o que é, ou apague o arquivo ou essa linha.",
+  "repos.acceptWhen": "Se é seu, ou se você já esperava, aceite. Se mudar, o aviso volta.",
+  "repos.accept": "Aceitar",
+  "repos.confirm":
+    "O {product} para de avisar sobre estes arquivos como estão agora. Nada muda neles, e o aviso volta se algum mudar.",
+  "repos.accepted": "Aceito. Se mudar, o aviso volta.",
+  "repos.changed": "Algo mudou neste repositório desde que você olhou. Verifique de novo e leia mais uma vez.",
+  "repos.elsewhere": "Repositórios fora do lugar deles",
+  "repos.elsewhereText":
+    "{count, plural, one {Há um repositório} other {Há # repositórios}} na pasta principal de um bot. Os novos vão em {dir}/, dentro da pasta do bot. {count, plural, one {Este continua} other {Estes continuam}} funcionando onde {count, plural, one {está} other {estão}}.",
+  "repos.move": "Para arrumar, peça ao bot para mover cada um para {dir}/. Nada é movido sozinho.",
+  "repos.partial": "Uma pasta grande demais para olhar inteira",
+  "repos.partialText":
+    "A busca por repositórios que executam programas parou no meio na pasta de: {names}. Pode haver mais do que aparece aqui.",
   "hd.leftClear": "Parar e apagar",
   "hd.leftConfirm":
     "O {product} para e apaga de vez, com tudo o que foi escrito ali: {names}. As rotinas que respondem ali saem antes. Se você escreveu em alguma depois de apagar a sala, ela fica.",

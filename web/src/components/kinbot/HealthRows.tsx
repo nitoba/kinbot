@@ -243,7 +243,7 @@ export function Details({ check, open }: { check: HealthCheck; open: boolean }) 
         {check.guide && (
           <ol className="list-decimal pl-4 text-muted">
             {check.guide.map((step) => (
-              <li key={step} className="py-0.5">
+              <li key={step} className="py-0.5 [overflow-wrap:anywhere]">
                 {step}
               </li>
             ))}
@@ -253,6 +253,11 @@ export function Details({ check, open }: { check: HealthCheck; open: boolean }) 
           <pre className="font-mono text-[12px] leading-[18px] break-words whitespace-pre-wrap text-muted">
             {check.detail}
           </pre>
+        )}
+        {check.also && (
+          <div className="flex justify-end">
+            <HealthButton check={check} action={check.also} variant="soft" />
+          </div>
         )}
       </div>
     </Slot>

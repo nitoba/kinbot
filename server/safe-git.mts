@@ -183,7 +183,7 @@ async function objectFormat(dir: string): Promise<"sha1" | "sha256"> {
 type Entry = { path: string; mode: string; oid: string } | { path: string; gone: true } | { path: string; kept: true };
 
 /** A file opened inside `root` with no link on the way (`O_NOFOLLOW` on the last part, the folders checked before and after). */
-async function readInside(
+export async function readInside(
   root: string,
   rel: string,
 ): Promise<

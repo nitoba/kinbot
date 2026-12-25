@@ -302,6 +302,29 @@ test("the PATH fix asks first, then adds exactly the folder the row named", asyn
   assert.deepEqual(post.body, { param: "/home/sample/.bun/bin" });
 });
 
+test("a row's second button is under its steps, asks first, and sends what the row showed", async () => {
+  const repo = {
+    id: "repo-runs:1",
+    group: "data",
+    title: "A repository in Vega's folder runs programs",
+    state: "warn",
+    message: "A file in /bots/vega/repos/tool would start a program as you.",
+    guide: ["/bots/vega/repos/tool/.git/hooks/pre-commit: a hook"],
+    action: { id: "guide", label: "See" },
+    also: { id: "accept-repo", label: "Accept", param: "repo-runs:1/abc", confirm: "Kinbot stops warning." },
+  };
+  current = report([...fine, repo]);
+  await page();
+  await env.act(async () => flush());
+  await click(buttonNamed("See", row("repo-runs:1")!));
+  await click(buttonNamed("Accept", row("repo-runs:1")!));
+  assert.ok(!requests.some((r) => r.method === "POST"), "nothing is sent before the person agrees");
+  await click(buttonNamed("Accept", q('[role="dialog"]')!));
+  const post = requests.find((r) => r.method === "POST")!;
+  assert.equal(post.path, "/api/health/actions/accept-repo");
+  assert.deepEqual(post.body, { param: "repo-runs:1/abc" });
+});
+
 test("the cleanup asks first; the log shrink goes straight through and the row turns fine", async () => {
   current = report([...fine, kinbotBig, walBig]);
   await page();

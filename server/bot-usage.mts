@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { firstRead } from "./first-read.mts";
+import { NOTE_PREFIX, originRun } from "../shared/reserve.mts";
 import { scheduledIn } from "../shared/scheduled-message.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
@@ -26,6 +27,8 @@ export type UsageEntry = {
   run?: string;
   /** When the run was asked for (ms): whose a routine's run is goes by it. */
   at?: number;
+  /** (#423) The account (T3's provider instance) it ran on. Entries from before have none. */
+  instance?: string;
 };
 export type UsageRow = {
   day: string;
@@ -46,10 +49,17 @@ export type UsageProjection = {
   thread?: { id?: unknown } | null;
   threadId?: unknown;
   providerTurns?: { id?: unknown; runAttemptId?: unknown; completedAt?: unknown; turnTokenUsage?: unknown }[] | null;
-  messages?: { id?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[] | null;
+  messages?:
+    | { id?: unknown; runId?: unknown; scheduledTaskId?: unknown; createdBy?: unknown; creationSource?: unknown }[]
+    | null;
   attempts?: { id?: unknown; runId?: unknown }[] | null;
   runs?:
-    | { id?: unknown; userMessageId?: unknown; requestedAt?: unknown; modelSelection?: { model?: unknown } | null }[]
+    | {
+        id?: unknown;
+        userMessageId?: unknown;
+        requestedAt?: unknown;
+        modelSelection?: { model?: unknown; instanceId?: unknown } | null;
+      }[]
     | null;
 };
 
@@ -137,8 +147,14 @@ export function turnsFromProjection(
     if (!completedAt) continue;
     const attemptId = text(turn.runAttemptId, 200);
     const run = runOfId.get(attemptId ? (runOfAttempt.get(attemptId) ?? "") : "");
-    const message = run ? messageOfId.get(text(run.userMessageId, 200) ?? "") : undefined;
-    const scheduled = text(message ? message.scheduledTaskId : scheduledIn(run?.userMessageId), 200);
+    // (#423) An answer that went on in another run after its AI plan stopped is still whose it was: a routine's stays the routine's.
+    const origin = run && originRun(projection.runs ?? [], run);
+    const messageId = origin && text(origin.userMessageId, 200);
+    // A note of what was done before is there for the message it came with: that one says whose the answer is.
+    const message = messageId?.startsWith(NOTE_PREFIX)
+      ? (projection.messages ?? []).find((one) => one.runId === origin!.id && one.id !== messageId)
+      : messageOfId.get(messageId ?? "");
+    const scheduled = text(message ? message.scheduledTaskId : scheduledIn(messageId), 200);
     const source: UsageSource =
       scheduled !== null
         ? "routine"
@@ -155,6 +171,7 @@ export function turnsFromProjection(
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
     const taskId = source === "routine" ? scheduled : null;
     const runId = run ? text(run.id, 200) : null;
+    const instance = text(run?.modelSelection?.instanceId, 200);
     const at = taskId ? Date.parse(String(run?.requestedAt ?? "")) : NaN;
     entries.push({
       key: `${threadId}:${id}`,
@@ -165,6 +182,7 @@ export function turnsFromProjection(
       thread: threadId,
       ...(taskId ? { task: taskId } : {}),
       ...(runId ? { run: runId } : {}),
+      ...(instance ? { instance } : {}),
       ...(Number.isFinite(at) ? { at } : {}),
       // T3's inputTokens already include cache reads and writes; `input` is the uncached part, as in T3's usage summary.
       input:
@@ -214,7 +232,7 @@ const validEntry = (value: unknown): value is UsageEntry => {
     count(e.cacheWrite) === e.cacheWrite &&
     count(e.output) === e.output &&
     (e.at === undefined || count(e.at) === e.at) &&
-    [e.thread, e.task, e.run].every(
+    [e.thread, e.task, e.run, e.instance].every(
       (id) => id === undefined || (typeof id === "string" && id.length > 0 && id.length <= 200),
     )
   );

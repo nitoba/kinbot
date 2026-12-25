@@ -3,6 +3,7 @@
 // composer, the view and the engine agree on what `@Name` means.
 import { mentionsInText } from "./mention-rules.mts";
 import { personLines, whoLabel, type MessageAuthor } from "./room-author.mts";
+import { continuedRun } from "../shared/reserve.mts";
 import { personSaid, programLines, programSaid } from "./room-preamble.mts";
 
 /** `program`: one of the owner's programs, by the name of the access key it wrote with. Its words aren't the owner's. */
@@ -306,14 +307,15 @@ export function recordedRoomReply(
   tasks?: ChainTask[],
 ) {
   if (!part.runId) return null;
+  const last = continuedRun(runs, part.runId); // (#423) an answer its AI plan stopped went on in another run
   if (part.status === "replied" || part.status === "passed") {
     const published = part.replyItemId ? items.filter((item) => item.id === part.replyItemId) : items;
     return pickReply(published, part.replyRunId ?? part.runId);
   }
-  if (part.status === "timeout" && runs.some((run) => run.id === part.runId && run.status === "completed")) {
-    const { reply, chain } = chainReply(items, runs, part.runId, undefined, tasks);
+  if (part.status === "timeout" && runs.some((run) => run.id === last && run.status === "completed")) {
+    const { reply, chain } = chainReply(items, runs, last, undefined, tasks);
     return part.delegationTimedOut && chain.children.length === 0 ? null : reply;
   }
-  if (!part.status && turnStatus === "done") return chainReply(items, runs, part.runId, undefined, tasks).reply;
+  if (!part.status && turnStatus === "done") return chainReply(items, runs, last, undefined, tasks).reply;
   return null;
 }

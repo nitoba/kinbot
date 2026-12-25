@@ -464,7 +464,9 @@
       flex: 999 1 200px;
       flex-basis: calc-size(max-content, min(size, 250px));
     }
-    .kf-row:has(> .kf-row-end > :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(:has(> .kf-row-end .kf-btn))
+    .kf-row:has(> .kf-row-end :is(.switch, .kf-row-chevron, .kf-icon-btn)):not(
+        :has(> .kf-row-end .kf-btn:not(.max-md\:hidden))
+      )
       > .kf-row-main {
       flex-basis: 160px;
     }

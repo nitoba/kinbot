@@ -37,6 +37,8 @@ export async function openChrome() {
       "--hide-scrollbars",
       // A whole Chrome keeps the pages left behind, with their streams: six of those and the next page's requests wait a minute.
       "--disable-features=BackForwardCache",
+      // Nothing from outside: what a page shows can't depend on the network of who measures it.
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
       "--lang=pt-BR",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,

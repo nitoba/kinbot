@@ -591,6 +591,7 @@
   cursor: grab;
 }
 .kin-drag-grip {
+  height: 40px; /* the face's, beside it */
   flex-shrink: 0;
   margin-inline: -6px -6px;
   color: var(--fg-muted);

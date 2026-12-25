@@ -55,6 +55,17 @@ const MAX_BRIEF = 120;
 const MAX_NOTE = 60_000;
 const FINISHED = new Set(["completed", "failed", "cancelled", "rolled_back"]);
 const CALLS = new Set(["dynamic_tool", "mcp_tool_call"]);
+/** What a run has without a word or a deed of the bot's: T3 closes every one with a checkpoint, and says who stopped it. */
+const NO_ANSWER = new Set([
+  "user_message",
+  "error",
+  "notification",
+  "reasoning",
+  "checkpoint",
+  "system_notice",
+  "run_interrupt_request",
+  "run_interrupt_result",
+]);
 
 /** What came from outside, as one short line: no line of its own for it to pass for Kinbot's words. */
 const short = (value: unknown, most: number) => {
@@ -219,9 +230,7 @@ export function stoppedWork(
   const answer = new Set(runsOfAnswer(projection, runId));
   for (const id of runIds) {
     const items = itemsOf(projection, id);
-    work.begun ||=
-      answer.has(id) &&
-      items.some((item) => !["user_message", "error", "notification", "reasoning"].includes(item.type ?? ""));
+    work.begun ||= answer.has(id) && items.some((item) => !NO_ANSWER.has(item.type ?? ""));
     const unsure = id === runId ? work.unsure : work.unsureBefore;
     const before = work.calls.length + unsure.length;
     for (const item of items) read(item, unsure, threadId);

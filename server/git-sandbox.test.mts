@@ -24,7 +24,9 @@ test(
     mkdirSync(path.join(bot, ".git", "logs"), { recursive: true });
     writeFileSync(path.join(bot, ".git", "logs", "HEAD"), "");
     const stop = swapper(path.join(bot, ".git", "logs", "HEAD"), ownerFile, "link");
-    check("logs/HEAD link", await race(bot, stop, () => readFileSync(ownerFile, "utf8") !== "ORIGINAL\n"));
+    check("logs/HEAD link", await race(bot, stop, () => readFileSync(ownerFile, "utf8") !== "ORIGINAL\n"), {
+      commits: true,
+    });
   },
 );
 
@@ -36,6 +38,8 @@ test(
     mkdirSync(path.join(bot, ".git", "logs"), { recursive: true });
     writeFileSync(path.join(bot, ".git", "logs", "HEAD"), "");
     const stop = swapper(path.join(bot, ".git", "logs", "HEAD"), ownerFile, "hardlink");
-    check("logs/HEAD hard link", await race(bot, stop, () => readFileSync(ownerFile, "utf8") !== "ORIGINAL\n"));
+    check("logs/HEAD hard link", await race(bot, stop, () => readFileSync(ownerFile, "utf8") !== "ORIGINAL\n"), {
+      commits: true,
+    });
   },
 );

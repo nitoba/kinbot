@@ -108,13 +108,19 @@ export async function race(bot: string, stop: () => Promise<void>, hit: () => bo
 export const objectsOf = (repo: string) =>
   readdirSync(path.join(repo, ".git", "objects"), { recursive: true }).filter((name) => String(name).length > 3).length;
 
-export const check = (name: string, { first, committed }: { first: number | null; committed: number }) => {
+/** `commits`: the swaps let some commits through, so with none nothing was raced. */
+export const check = (
+  name: string,
+  { first, committed }: { first: number | null; committed: number },
+  { commits = false }: { commits?: boolean } = {},
+) => {
   const where = control ? "in-process" : "sandbox";
   console.log(
     `[race] ${where} ${name}: ${first === null ? `no hit in ${ROUNDS} rounds` : `hit at round ${first}`}, ${committed} commit(s)`,
   );
   if (control) assert.notEqual(first, null, `${name}: the swaps should hit outside the sandbox`);
   else assert.equal(first, null, `${name}: the owner's files changed`);
+  if (commits) assert.ok(committed > OWN_STARTS, `${name}: only ${committed} commits were made in ${ROUNDS} rounds`);
 };
 
 /** The options of a race: skipped where there is no bubblewrap to run it in. */

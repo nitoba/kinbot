@@ -28,6 +28,8 @@ type Mode = "good" | "slow" | "redirect" | "html";
 async function provider(mode: () => Mode = () => "good") {
   const seen: { url: string; auth?: string; body: any }[] = [];
   const base = await listen((req, res) => {
+    // Everything a provider is asked is a POST. Anything else is somebody else's, who still knows the port from another test.
+    if (req.method !== "POST") return void (res.writeHead(404), res.end());
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {

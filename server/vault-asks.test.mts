@@ -14,7 +14,7 @@ import { createVault } from "./vault.mts";
 
 async function setup(t: TestContext, { holdMs = 30_000, ttlMs = 60_000 } = {}) {
   const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-vault-ask-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 10 }));
   const vault = createVault({ file: path.join(dir, "vault.enc"), keyFile: path.join(dir, "vault-key") });
   const bank = await vault.create({
     type: "login",

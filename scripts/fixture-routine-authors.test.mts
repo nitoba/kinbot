@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ANA, browser } from "../server/account-testkit.mts";
+import { ANA, browser, organizationsOf } from "../server/account-testkit.mts";
 import { createFixture } from "./fixture.mts";
 
 const cli = fileURLToPath(new URL("../server/cli.mts", import.meta.url));
@@ -62,7 +62,7 @@ test(
       const owner = browser(fixture.url);
       const token = new URL(link.stdout.trim().split("\n")[0]!).hash.split("=")[1];
       assert.equal((await owner.post("/api/account", { ...ANA, token })).status, 201);
-      const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+      const org = (await organizationsOf(owner))[0]!.id;
       const roles = `/api/organizations/${org}/roles`;
       await until(async () => (await owner.get(roles)).status === 200, "the organizations");
       const role = await owner.post(roles, {

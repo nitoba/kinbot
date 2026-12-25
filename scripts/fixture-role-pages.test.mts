@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
-import { browser } from "../server/account-testkit.mts";
+import { browser, organizationsOf } from "../server/account-testkit.mts";
 import { readBotArchive, writeBotArchive } from "../server/bot-archive.mts";
 import { noPermissions, type Permissions } from "../shared/permissions.mts";
 import { createFixture } from "./fixture.mts";
@@ -326,6 +326,7 @@ test(
     try {
       const owner = browser(fixture.url);
       assert.equal((await owner.post("/api/account", PEOPLE.owner)).status, 201);
+      await organizationsOf(owner);
       const org = (await owner.post("/api/organizations", { name: "Filial" })).body.organization.id as string;
       const O = `/api/organizations/${org}`;
       const own = { "x-kinbot-organization": org };

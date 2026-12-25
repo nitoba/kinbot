@@ -205,6 +205,8 @@ test(
       "mv .git g",
       `echo x >> ${l.alpha}/.git/config`,
       `echo x > ${l.alpha}/.git/hooks/pre-commit`,
+      `echo /x > ${l.alpha}/.git/worktrees/topic/commondir`,
+      `rm ${l.alpha}/.git/worktrees/topic/commondir`,
       "git config user.name z",
       "git init -q in",
     ])

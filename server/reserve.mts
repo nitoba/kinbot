@@ -686,6 +686,8 @@ export function createReserve(deps: ReserveDeps) {
     await store.change((state) => {
       state.stopped.push(runId);
       state.took[threadId] = runId;
+      if (cut?.said === "not") state.redo[threadId] = cut.of ?? runId;
+      else if (cut?.said === "went") delete state.redo[threadId];
       const before = state.kept[threadId];
       const again = before?.runId === runId && before.going ? before : null;
       state.kept[threadId] = {
@@ -705,9 +707,10 @@ export function createReserve(deps: ReserveDeps) {
       await missed(send.threadId, send.runId);
       throw error;
     });
-  async function sendIt({ threadId, bot, runId, confirmed }: Send) {
+  /** False when it isn't sent after all: something came first. */
+  async function sendIt({ threadId, bot, runId, confirmed }: Send): Promise<boolean> {
     const thread = threads.get(threadId);
-    if (!thread) return;
+    if (!thread) return false;
     const projection = await deps.whole(thread.id);
     const work = await workOf(
       thread.id,
@@ -718,13 +721,22 @@ export function createReserve(deps: ReserveDeps) {
     const cut = (await store.state()).kept[threadId]?.cut;
     const text = continueText(await withOutputs(work), confirmed || !!cut, cut);
     const id = continueId(runId);
+    // Somebody wrote again, or took it back, while it waited for the bot's queue: it isn't sent after that.
+    const overtaken = async () => {
+      if ((await store.state()).kept[threadId]?.runId !== runId) return (await stayed(threadId), true);
+      const latest = threads.get(threadId)?.latestRunId;
+      if (!latest || latest === runId) return false;
+      await stayed(threadId);
+      await forget(threadId, runId);
+      return true;
+    };
+    // Also before the conversation's access is changed, which would break the answer that has just begun.
+    if (await overtaken()) return false;
+    let sent = false;
     sending.add(thread.id);
     try {
       await deps.withAccess(bot, thread.id, async () => {
-        // Somebody wrote again, or took it back, while it waited for the bot's queue: it isn't sent after that.
-        if ((await store.state()).kept[threadId]?.runId !== runId) return stayed(threadId);
-        const latest = threads.get(threadId)?.latestRunId;
-        if (latest && latest !== runId) return (await stayed(threadId), forget(threadId, runId));
+        if (await overtaken()) return;
         // Kept for hours, it may be read by people who weren't there: what it would go on from isn't theirs to hear.
         if (await mustStartOver(bot, threadId)) return (await stayed(threadId), forget(threadId, runId));
         await say(thread.id, id, text);
@@ -732,6 +744,7 @@ export function createReserve(deps: ReserveDeps) {
           delete state.owed[threadId];
           state.told[threadId] = runId;
         });
+        sent = true;
       });
     } finally {
       sending.delete(thread.id);
@@ -740,6 +753,7 @@ export function createReserve(deps: ReserveDeps) {
       if (state.kept[threadId]?.runId === runId) delete state.kept[threadId];
     });
     changed();
+    return sent;
   }
   /** T3 didn't take a message that was on its way: tried again a few times, and then a person is told and asked. */
   const missed = (threadId: string, runId: string) =>
@@ -790,7 +804,7 @@ export function createReserve(deps: ReserveDeps) {
       });
       left.push(...helpersIn(seen));
     }
-    return stoppedWork(projection, runId, helpers, runIds, threadId);
+    return stoppedWork(projection, runId, helpers, runIds, threadId, (await store.state()).redo[threadId]);
   }
   /** The calls told whole, with what they returned: T3 leaves nearly every output out of a conversation, and gives it one by one. */
   async function withOutputs(work: StoppedWork): Promise<StoppedWork> {
@@ -810,7 +824,7 @@ export function createReserve(deps: ReserveDeps) {
   /** `work` under the conversation's queue, then what it says to send. */
   const thenSend = async (threadId: string, work: () => Promise<Send | null | undefined | void>) => {
     const send = await serial(threadId, work);
-    if (send) await sendOn(send);
+    return send ? sendOn(send) : true;
   };
 
   async function keep(thread: Shell, kept: Kept, from: ModelSelection, to: ModelSelection, stopped: ModelSelection) {
@@ -1445,6 +1459,7 @@ export function createReserve(deps: ReserveDeps) {
                 state.took,
                 state.owed,
                 state.told,
+                state.redo,
               ])
                 delete map[id];
             });
@@ -1706,8 +1721,8 @@ export function createReserve(deps: ReserveDeps) {
       return kept?.runId === runId && kept.going ? (kept.cut ?? null) : null;
     },
     /** (section 54) Sends on an answer that was cut, because a person said so: once, like one a plan stopped. */
-    goOnCut: (threadId: string, runId: string, cut: CutNote) =>
-      thenSend(threadId, async () => {
+    goOnCut: async (threadId: string, runId: string, cut: CutNote) => {
+      const sent = await thenSend(threadId, async () => {
         const { thread, owner } = await threadOrThrow(threadId);
         const { kept: all, took } = await store.state();
         const kept = all[threadId];
@@ -1717,7 +1732,14 @@ export function createReserve(deps: ReserveDeps) {
         if (await mustStartOver(owner.slug, threadId))
           throw Object.assign(new Error("This conversation starts over at its next message."), { status: 409 });
         return toSend(threadId, owner.slug, runId, true, cut);
-      }),
+      });
+      // A message in line went first: what the person said was about an answer that isn't the last one any more.
+      if (!sent)
+        throw Object.assign(new Error("Another message went first, so this wasn't sent."), {
+          status: 409,
+          code: "overtaken",
+        });
+    },
     /** Whether a model can be chosen as `bot`'s or a plan's reserve now, apart from what the owner has to accept. */
     async problemOf(fromInstance: string | null, choice: ReserveChoice): Promise<ReserveProblem | null> {
       const all = await providers();

@@ -8,7 +8,7 @@ import { STOPPED_BY_PERSON } from "../shared/cut-answer.mts";
 import { continueId } from "../shared/reserve.mts";
 import { commandReceipts, windowOf, wholeOf } from "../scripts/t3-rules.mts";
 import { createCutAnswers, whyCut } from "./cut-answer.mts";
-import { shownCall } from "./cut-calls.mts";
+import { askable, shownCall } from "./cut-calls.mts";
 import { continueText } from "./reserve-continue.mts";
 import { createReserve } from "./reserve.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -63,6 +63,8 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
     /** What a helper of the answer did, in a conversation of its own. */
     helper: [] as object[],
     wholes: 0,
+    onWhole: async () => {},
+    accesses: 0,
     sent: [] as { messageId: string; commandId: string; text: string }[],
   };
   const make = () => {
@@ -90,8 +92,12 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
         if (t3.fail === "lose") throw new Error("timed out");
       },
       projection: async () => windowOf(await seen()) as never,
-      whole: async (id) => (t3.wholes++, seen(id)),
-      withAccess: async (_slug, _thread, send) => send(),
+      whole: async (id) => {
+        t3.wholes++;
+        await t3.onWhole();
+        return seen(id);
+      },
+      withAccess: async (_slug, _thread, send) => (t3.accesses++, send()),
       setTaskModel: async () => {},
       pins: { get: async () => null, hold: async () => false, adopted: async () => false, release: async () => {} },
       paidUse: async () => ({ usd: 0, unpriced: false }),
@@ -165,6 +171,14 @@ test("a call nobody knows the end of is asked about, and what the person says go
   }
 });
 
+/** What the message to the model says was cut, never to be done again. */
+const listOf = (text: string) => {
+  const [, after] = text.split(/Never repeat any of it[^\n]*\n/u);
+  return (after ?? "")
+    .split("\n")
+    .filter((line) => line.startsWith("- {"))
+    .map((line) => JSON.parse(line.slice(2)) as Record<string, unknown>);
+};
 const mail = (to: string) => ({ ...MAIL, input: { to } });
 test("more than one thing open: nothing is asked, all is told, and none of it is done again", async (t) => {
   const command = {
@@ -190,7 +204,7 @@ test("more than one thing open: nothing is asked, all is told, and none of it is
     [
       "a list of calls",
       [{ ...MAIL, toolName: "mcp__executor__call", input: { calls: [{ path: "tools.a.b" }, { path: "tools.a.c" }] } }],
-      ["program mcp__executor__call"],
+      ["program call"],
     ],
   ] as const) {
     const w = world(t);
@@ -205,7 +219,13 @@ test("more than one thing open: nothing is asked, all is told, and none of it is
     await assert.rejects(w.cuts.goOn("t1", "r1", "not"), { status: 409 }, what);
     await w.cuts.goOn("t1", "r1", null);
     assert.doesNotMatch(w.t3.sent[0]!.text, /Make that one now/u, what);
-    assert.match(w.t3.sent[0]!.text, /Never repeat them|check before you repeat/u, what);
+    // The model reads the very list the card shows, each by its own words.
+    const listed = listOf(w.t3.sent[0]!.text);
+    assert.deepEqual(
+      listed.map(({ input: _input, ...one }) => one),
+      cut.calls,
+      what,
+    );
   }
 });
 
@@ -229,6 +249,12 @@ test("a helper's call with the same name as the bot's own is another one", async
       ["ana@example.com", false],
       ["bia@example.com", true],
     ],
+  );
+  await w.cuts.goOn("t1", "r1", null);
+  assert.deepEqual(
+    listOf(w.t3.sent[0]!.text).map(({ input: _input, ...one }) => one),
+    cut.calls,
+    "the model is told of the helper's too",
   );
 });
 
@@ -260,6 +286,122 @@ test("what only reads isn't asked about, nor taken for a sending", () => {
   });
 });
 
+const EMAIL = { to: "ana@example.com", subject: "Plans", body: "Here" };
+const EVENT = { summary: "Visit", start: { dateTime: "2026-12-26T10:00" }, attendees: [{ email: "ana@example.com" }] };
+const through = (tool: string, ...paths: string[]) => ({
+  tool,
+  raw: { calls: paths.map((where) => ({ path: where, input: { input: EMAIL } })) },
+});
+test("a person is asked only about what is one thing for sure, whatever its name", () => {
+  for (const call of [
+    { tool: "mcp__gmail__send_email", raw: EMAIL },
+    { tool: "mcp__claude_ai_Gmail__send_message", raw: JSON.stringify({ ...EMAIL, cc: ["bia@example.com"] }) },
+    { tool: "gmail_send_email", raw: EMAIL },
+    { tool: "mcp__google_calendar__create_event", raw: EVENT },
+    ...["mcp__executor__call", "executor.call", "executor_call", "mcp__my_executor__call"].map((tool) =>
+      through(tool, "tools.gmail.send_email"),
+    ),
+    through("executor_call", 'tools["gmail"].send_email'),
+  ])
+    assert.equal(askable(call), true, JSON.stringify(call));
+  assert.equal(shownCall(through("executor_call", 'tools["gmail"].send_email'))!.app, "gmail");
+  for (const call of [
+    through("executor_call", "tools.gmail.send_email", "tools.gmail.send_email"),
+    { tool: "mcp__executor__resume", raw: { executionId: "x" } },
+    { tool: "executor_resume", raw: EMAIL },
+    { tool: "mcp__gmail__send_emails", raw: { emails: [EMAIL, EMAIL] } },
+    { tool: "mcp__gmail__send_emails", raw: EMAIL },
+    { tool: "mcp__billing__create_invoices", raw: { customer: "a" } },
+    { tool: "mcp__billing__create_invoice", raw: { customer: "a" } },
+    { tool: "shopify.graphql", raw: { query: "mutation { a b }" } },
+    { tool: "multi_tool_use.parallel", raw: { tool_uses: [] } },
+    // The right name, and something in it that isn't one e-mail to people who are named.
+    { tool: "mcp__gmail__send_email", raw: {} },
+    { tool: "mcp__gmail__send_email", raw: "not json" },
+    { tool: "mcp__gmail__send_email", raw: [EMAIL, EMAIL] },
+    { tool: "mcp__gmail__send_email", raw: { ...EMAIL, messages: [EMAIL] } },
+    { tool: "mcp__gmail__send_email", raw: { ...EMAIL, repeat: 3 } },
+    { tool: "mcp__gmail__send_email", raw: { ...EMAIL, to: "customers" } },
+    { tool: "mcp__crm__send_email", raw: EMAIL },
+    { tool: "mcp__google_calendar__create_event", raw: { ...EVENT, events: [EVENT] } },
+    { tool: "mcp__google_calendar__create_event", raw: { summary: "Visit" } },
+    { tool: "mcp__gmail__send_email", raw: EMAIL, helper: true as const },
+    { tool: "command", raw: "send", command: true as const },
+  ])
+    assert.equal(askable(call), false, JSON.stringify(call));
+  for (const tool of ["mcp__executor__resume", "executor_resume", "shopify.graphql", "multi_tool_use.parallel"])
+    assert.equal(shownCall({ tool, raw: {} })!.kind, "program", tool);
+});
+
+/** The answer that went on after `r1`, cut too. */
+async function cutAgain(w: World, items: object[], id = "r2", after = "r1") {
+  w.t3.runs.push({
+    id,
+    ordinal: w.t3.runs.length + 1,
+    status: "interrupted",
+    userMessageId: continueId(after),
+    completedAt: "2026-12-25T13:05:00Z",
+  });
+  w.t3.items.push(...items.map((item) => ({ ...item, runId: id })), { ...stop(STOPPED_BY_PERSON), runId: id });
+  await w.says({ latestRunId: id });
+}
+const MAIL_DONE = { ...MAIL, input: { to: "ana@example.com", subject: "Again" }, status: "completed", output: "sent" };
+
+test("cut once more before the e-mail the person asked for again: it says so, and it is still asked for", async (t) => {
+  const w = world(t);
+  open(w);
+  await w.cuts.goOn("t1", "r1", "not");
+  await cutAgain(w, [{ type: "command_execution", ordinal: 1, status: "completed", input: "ls", output: "a" }]);
+  await w.restart();
+  const cut = (await w.cuts.of("t1"))!;
+  assert.deepEqual([cut.runId, cut.again, cut.open?.to], ["r2", true, ["ana@example.com"]]);
+  await assert.rejects(w.cuts.goOn("t1", "r2", null), { status: 400 });
+  await w.cuts.goOn("t1", "r2", "not");
+  const { text } = w.t3.sent.at(-1)!;
+  assert.match(text, /a call you had been asked to make again, and it did not go through\. Make that one now, once/u);
+  assert.match(text, /ana@example\.com/u);
+  assert.doesNotMatch(text, /Never repeat/u);
+  // And a third time, with the word "went" at last: nobody asks any more.
+  await cutAgain(w, [], "r3", "r2");
+  assert.equal((await w.cuts.of("t1"))!.again, true);
+  await w.cuts.goOn("t1", "r3", "went");
+  await cutAgain(w, [], "r4", "r3");
+  assert.equal((await w.cuts.of("t1"))!.open, undefined);
+});
+
+test("what the person asked for again and was made isn't asked about; beside something else it is in the list", async (t) => {
+  const made = world(t);
+  open(made);
+  await made.cuts.goOn("t1", "r1", "not");
+  await cutAgain(made, [MAIL_DONE]);
+  assert.deepEqual([(await made.cuts.of("t1"))!.open, (await made.cuts.of("t1"))!.calls], [undefined, []]);
+
+  const beside = world(t);
+  open(beside);
+  await beside.cuts.goOn("t1", "r1", "not");
+  await cutAgain(beside, [{ type: "command_execution", ordinal: 1, status: "interrupted", input: "python send.py" }]);
+  const cut = (await beside.cuts.of("t1"))!;
+  assert.equal(cut.open, undefined);
+  assert.deepEqual(
+    cut.calls.map(({ kind }) => kind),
+    ["command", "mail"],
+  );
+  await beside.cuts.goOn("t1", "r2", null);
+  assert.match(beside.t3.sent.at(-1)!.text, /had asked for this one to be made again, and nothing shows that it was/u);
+});
+
+test("a message in line goes first while the answer is being read: the person is told, and nothing is sent", async (t) => {
+  const w = world(t);
+  open(w);
+  // The first reading is the card's own; the message goes during the one that writes what is sent.
+  let reads = 0;
+  w.t3.onWhole = async () =>
+    void (++reads === 2 && (await w.says({ status: "running", latestRunId: "r2", activeRunId: "r2" })));
+  await assert.rejects(w.cuts.goOn("t1", "r1", "not"), { status: 409, code: "overtaken" });
+  assert.equal(w.t3.sent.length, 0);
+  assert.equal(w.t3.accesses, 0, "the access of a conversation that has begun to answer isn't touched");
+});
+
 test("after an earlier cut of the same tool, only the last call is made again", () => {
   const work = {
     begun: true,
@@ -268,7 +410,12 @@ test("after an earlier cut of the same tool, only the last call is made again", 
     partial: false,
     unsure: ["mcp__gmail__send_email"],
     unsureBefore: ["mcp__gmail__send_email"],
-    open: [{ tool: "mcp__gmail__send_email", raw: { to: "ana@example.com" } }],
+    runId: "r2",
+    trail: ["r1", "r2"].map((runId) => ({
+      tool: "mcp__gmail__send_email",
+      raw: { to: "ana@example.com" },
+      runId,
+    })),
   };
   const text = continueText(work, true, { why: "you", said: "not" });
   assert.match(text, /Make that one now, once, and then go on; any earlier one like it stays as said above/u);

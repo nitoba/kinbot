@@ -7,10 +7,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { A_GAP, A_HELPER, originRun } from "../shared/reserve.mts";
+import { originRun } from "../shared/reserve.mts";
 import { STOPPED_BY_PERSON, type CutAnswer, type CutSaid, type CutWhy } from "../shared/cut-answer.mts";
 import { firstRead, readObject } from "./first-read.mts";
-import { askable, shownCall } from "./cut-calls.mts";
+import { leftOpen, shownCall } from "./cut-calls.mts";
 import type { StoppedProjection } from "./reserve-continue.mts";
 import type { Reserve } from "./reserve.mts";
 import { replaceFile } from "./safe-write.mts";
@@ -78,7 +78,8 @@ export function createCutAnswers({
     },
   );
 
-  async function look(threadId: string): Promise<CutAnswer | null> {
+  /** `of`: the run the call the person is asked about belongs to. */
+  async function look(threadId: string): Promise<{ cut: CutAnswer; of?: string } | null> {
     const cause = (seen: StoppedProjection, id: string) => {
       const run = ((seen.runs ?? []) as Run[]).find((one) => one.id === id);
       return run ? whyCut(run, (seen.turnItems ?? []) as Item[]) : null;
@@ -98,23 +99,22 @@ export function createCutAnswers({
     if (!why) return null;
     // Started again, T3 goes on by itself with most of what it cut: it gets the time to.
     if (why === "restart" && now() - Date.parse(run.completedAt ?? "") < T3_GOES_ON_MS) return null;
-    const calls = work.open.flatMap((call) => shownCall(call) ?? []);
-    const gap = work.unsure.some((name) => name === A_GAP || name === A_HELPER);
-    // A person can go and see about one thing in an app, of the bot's own, when it is all that was left open.
-    const one = work.open.length === 1 && !gap && calls[0] && askable(calls[0]) ? calls[0] : undefined;
-    return {
+    const { ask, again, calls, gap } = leftOpen(work);
+    const cut: CutAnswer = {
       runId,
       why,
       at: run.completedAt ?? null,
-      ...(one ? { open: one } : {}),
-      calls: one ? [] : calls,
+      ...(ask ? { open: shownCall(ask)! } : {}),
+      ...(again ? { again } : {}),
+      calls: calls.flatMap((call) => shownCall(call) ?? []),
       ...(gap ? { gap: true } : {}),
     };
+    return { cut, ...(ask ? { of: ask.runId } : {}) };
   }
 
   return {
     async of(threadId: string): Promise<CutAnswer | null> {
-      const cut = await look(threadId);
+      const cut = (await look(threadId))?.cut;
       return cut && !(await load()).includes(cut.runId) ? cut : null;
     },
     async leave(runId: string): Promise<void> {
@@ -133,10 +133,15 @@ export function createCutAnswers({
         throw fail("Something else was already answered about it.", 409, "answered");
       }
       const found = await look(threadId);
-      if (found?.runId !== runId) throw fail("This answer already went on, or something came after it.", 409, "moved");
-      if (said && !found.open) throw fail("There is no such call.", 409, "moved");
-      if (!said && found.open) throw fail("Say whether it went through first.", 400);
-      await reserve.goOnCut(threadId, runId, { why: found.why, ...(said ? { said } : {}) });
+      if (found?.cut.runId !== runId)
+        throw fail("This answer already went on, or something came after it.", 409, "moved");
+      if (said && !found.of) throw fail("There is no such call.", 409, "moved");
+      if (!said && found.of) throw fail("Say whether it went through first.", 400);
+      await reserve.goOnCut(threadId, runId, {
+        why: found.cut.why,
+        ...(said ? { said } : {}),
+        ...(said && found.of !== runId ? { of: found.of } : {}),
+      });
     },
   };
 }

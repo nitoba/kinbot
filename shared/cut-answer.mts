@@ -29,6 +29,8 @@ export type CutAnswer = {
   at: string | null;
   /** The only thing left open, when it is one a person can go and see about: whether it went through is asked. */
   open?: CutCall;
+  /** The person had already asked for `open` to be made again, and the answer stopped once more. */
+  again?: true;
   /** Else, all that was left open: going on repeats none of it. */
   calls: CutCall[];
   /** There may be more that isn't listed. */
@@ -39,8 +41,6 @@ const APPS: [RegExp, string, string][] = [
   [/gmail/iu, "Gmail", "https://mail.google.com/mail/u/0/#sent"],
   [/google.?calendar|gcal/iu, "Google Agenda", "https://calendar.google.com/"],
   [/outlook/iu, "Outlook", "https://outlook.live.com/mail/0/sentitems"],
-  [/slack/iu, "Slack", "https://app.slack.com/client"],
-  [/notion/iu, "Notion", "https://www.notion.so/"],
 ];
 /** Where a person looks whether a call went through. */
 export function appOf(app: string | undefined): { name: string; url: string } | null {

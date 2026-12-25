@@ -8,6 +8,7 @@ import { SquareIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../lib/i18n";
 import { composerStatus } from "../../lib/kinbot/composerStatus";
+import { useCut } from "../../lib/kinbot/cutAnswer";
 import { usePresence } from "../../lib/kinbot/presence";
 import { requestKindOf } from "../../lib/kinbot/needsYou";
 import { activeWork, queuedWork, useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
@@ -51,18 +52,15 @@ export function ComposerStatus({
   const offline = useApp((s) => s.offline);
   const outbox = useOutbox(threadId).length;
   const browsing = useBrowserWork(threadId).actions.at(-1)?.state === "running"; // (#119) Its last call is in T3's browser
+  const behind = state.background || RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? "");
+  const cut = !!useCut(threadId); // (section 54) "The answer stopped here" stands just above
   const status = composerStatus({
     botName: bot.name,
     asking: request ? requestKindOf(request.kind) : null,
     // The same "running" the composer's controls read: a run, a request, work it delegated, or background tasks left
     // by a run that ended. Whatever keeps Stop out of the controls keeps it here.
-    working:
-      working ||
-      !!shell?.activeRunId ||
-      !!request ||
-      !!activeWork(state) ||
-      state.background ||
-      RUNNING.has(shell?.activityRunStatus ?? shell?.status ?? ""),
+    working: working || !!shell?.activeRunId || !!request || !!activeWork(state) || (behind && !cut),
+    leftover: cut && behind,
     queued,
     offlineQueued: offline ? outbox : null,
     browsing,

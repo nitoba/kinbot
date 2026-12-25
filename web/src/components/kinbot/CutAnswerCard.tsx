@@ -1,10 +1,12 @@
 // "The answer stopped here" (section 54), under an answer that was cut: why, and "Go on from here". With a call to an app nobody knows
 // the end of, the person looks and says whether it went through before anything goes on.
 import { useState } from "react";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { appOf, type CutAnswer, type CutCall, type CutSaid } from "../../../../shared/cut-answer.mts";
 import { CircleHelpIcon, ListChecksIcon, MailIcon, SquareIcon } from "../../icons";
 import { fmt, t } from "../../lib/i18n";
 import { goOnCut, leaveCut, useCut } from "../../lib/kinbot/cutAnswer";
+import { oneAtATime, usePressing } from "../../lib/kinbot/oneAtATime";
 import { when } from "../../lib/kinbot/reserveModel";
 import { toast } from "../../store";
 import { Pill } from "../ui";
@@ -22,7 +24,7 @@ const whom = ({ to = [], more = 0 }: CutCall) => {
 function callWords(call: CutCall): string {
   const what =
     call.kind === "command"
-      ? t("cut.aCommand", { command: call.action })
+      ? t("cut.aCommand", { command: call.action.replaceAll(/[“”„]/gu, '"') }) // only the card closes its own quotes
       : call.kind === "program"
         ? t("cut.aProgram", { tool: named(call) })
         : call.kind === "mail" && call.to?.length
@@ -31,6 +33,11 @@ function callWords(call: CutCall): string {
   return call.helper ? t("cut.byHelper", { what }) : what;
 }
 const SHOWN = 5;
+const FAILED: Record<string, MessageKey> = {
+  moved: "cut.moved",
+  answered: "cut.answered",
+  overtaken: "cut.overtaken",
+};
 const WHY = {
   you: ["cut.you", "cut.youText"],
   restart: ["cut.here", "cut.restart"],
@@ -47,17 +54,17 @@ function Card({ cut, threadId, name }: { cut: CutAnswer; threadId: string; name:
   const [busy, setBusy] = useState<CutSaid | "go" | "leave" | "sent">(null);
   const press = (what: NonNullable<typeof busy>, work: () => Promise<unknown>) => {
     if (busy) return;
-    setBusy(what);
-    work().then(
-      () => setBusy(what === "leave" ? null : "sent"), // the answer that goes on takes this card's place
+    oneAtATime(threadId, () => (setBusy(what), work())).then(
+      (done) => done && setBusy(what === "leave" ? null : "sent"), // the answer that goes on takes this card's place
       (error: Error & { code?: string }) => {
         setBusy(null);
-        toast(t(error.code === "moved" ? "cut.moved" : error.code === "answered" ? "cut.answered" : "cut.failed"));
+        toast(t(FAILED[error.code ?? ""] ?? "cut.failed"));
       },
     );
   };
   const goOn = (said: CutSaid) => () => press(said ?? "go", () => goOnCut(threadId, cut.runId, said));
-  const sent = busy === "sent";
+  const other = usePressing(threadId) && !busy; // "Send now" on what waits in line, just below
+  const sent = busy === "sent" || other;
   const [title, text] = WHY[cut.why];
   const { open } = cut;
   const asks = !!open || cut.calls.length > 0 || !!cut.gap;
@@ -95,10 +102,8 @@ function Card({ cut, threadId, name }: { cut: CutAnswer; threadId: string; name:
           {open ? (
             <span>
               {mail
-                ? open.to?.length
-                  ? t("cut.mailTo", { bot: name, to: whom(open) })
-                  : t("cut.mail", { bot: name })
-                : t("cut.call", { bot: name, tool: named(open) })}
+                ? t(cut.again ? "cut.mailAgain" : "cut.mailTo", { bot: name, to: whom(open) })
+                : t(cut.again ? "cut.callAgain" : "cut.call", { bot: name, tool: named(open) })}
             </span>
           ) : (
             <div>
@@ -139,7 +144,7 @@ function Card({ cut, threadId, name }: { cut: CutAnswer; threadId: string; name:
         ) : (
           <>
             <Pill variant={warn ? "primary" : "tonal"} disabled={sent} loading={busy === "go"} onClick={goOn(null)}>
-              {t(sent ? "cut.going" : asks ? "cut.goOnCareful" : "cut.goOn")}
+              {t(busy === "sent" ? "cut.going" : asks ? "cut.goOnCareful" : "cut.goOn")}
             </Pill>
             {warn && leave}
           </>

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatWhen } from "../../shared/when-words.mts";
 import type { BotPauseView } from "../../shared/bot-pause.mts";
-import { setLocale } from "../src/lib/i18n.ts";
+import { setLocale, t } from "../src/lib/i18n.ts";
 import { keptIn, pauseLine, troubleText, untilOf } from "../src/lib/kinbot/pause.ts";
 
 const NOW = new Date(2026, 11, 24, 14, 20).getTime();
@@ -17,6 +17,13 @@ const view = (over: Partial<BotPauseView> = {}): BotPauseView => ({
   missed: [],
   held: [],
   ...over,
+});
+
+test("one message is left kept, and several are", () => {
+  setLocale("pt-BR");
+  assert.equal(t("pause.leaveKept", { count: 1 }), "Deixar guardada");
+  assert.equal(t("pause.leaveKept", { count: 2 }), "Deixar guardadas");
+  setLocale("en");
 });
 
 test("until when each choice is, in this device's time", () => {

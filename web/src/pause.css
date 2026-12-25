@@ -32,6 +32,7 @@
     line-height: 21px;
     font-weight: 600;
     color: var(--fg);
+    text-wrap: balance;
   }
   .kin-pause-copy p {
     margin-top: 2px;
@@ -440,7 +441,13 @@
   /* A sheet on a phone, as the other windows (foundations.css): as tall as what it holds, its buttons at its foot. */
   @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
     .kin-pause-foot {
+      container: kin-pause-foot / inline-size;
       flex-direction: column;
+    }
+    @container kin-pause-foot (max-width: 240px) {
+      .kin-pause-foot > .kf-btn > svg {
+        display: none;
+      }
     }
     /* What a row does goes under its words when they are long. */
     .kin-pause-item {

@@ -62,6 +62,7 @@ function Row({
   );
   const held = usePauseOf(bot.slug)?.held.includes(view.id) === true; // off because its bot is
   const end = useRoutineEnds((s) => s.ends[view.id]);
+  const ended = end?.phase === "over" || end?.phase === "failed";
   const stacked = rows === "stacked";
   const tone =
     limited || held
@@ -70,11 +71,11 @@ function Row({
   const next = (
     <>
       {/* The colour's meaning, said; not where the words already are the state. */}
-      {(status === "failed" || status === "on-schedule" || status === "running") && (
+      {!ended && (status === "failed" || status === "on-schedule" || status === "running") && (
         <span className="sr-only">{STATUS_LABEL[status]}: </span>
       )}
-      {end && end.phase !== "on" && end.phase !== "last"
-        ? t(end.phase === "over" ? "end.list" : "end.listFailed")
+      {ended
+        ? t(end!.phase === "over" ? "end.list" : "end.listFailed")
         : held
           ? t("pause.routineHeld", { name: bot.name })
           : limited

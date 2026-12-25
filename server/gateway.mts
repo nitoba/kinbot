@@ -7971,11 +7971,11 @@ const webhookRoutes = () =>
     },
     // A routine a spend cap holds, or (custom roles) one paused with its author's access, never runs from a webhook; any other reaches T3.
     mayRun: async (id) =>
-      !routineAuthors.mayRun(id)
-        ? { ok: false as const, why: "author" as const }
-        : (await botPause.mayRun(id))
+      !(await botPause.mayRun(id))
+        ? { ok: false as const, why: "paused" as const }
+        : routineAuthors.mayRun(id)
           ? spendGuard.mayRun(id)
-          : { ok: false as const, why: "paused" as const },
+          : { ok: false as const, why: "author" as const },
     recordAudit,
     send,
   }));

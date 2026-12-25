@@ -1088,7 +1088,7 @@ test("the gateway hands every door the same answer", () => {
       /routineAuthors\.changed\(taskId, callingPerson\(slug, await turnsOf\(auth \?\? \{ botSlug: slug \}\)\)\)/,
     ],
     ["the owner's own page", /ownerRoutine: [\s\S]{0,400}routineAuthors\s*\.ownerDid\(action, id, changes\)/],
-    ["a webhook", /routineAuthors\.mayRun\(id\) \? spendGuard\.mayRun\(id\)/],
+    ["a webhook", /routineAuthors\.mayRun\(id\)\s+\? spendGuard\.mayRun\(id\)/],
     ["a discussion", /workingFor: async \(auth\) => peopleOf\(await turnsOf\(auth\)\)/],
     [
       "a progress note",

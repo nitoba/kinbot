@@ -59,6 +59,7 @@ const SAMPLES = [
   "/api/profile-moves",
   "/api/profile-moves/work",
   "/api/profile-moves/work/undo",
+  `/api/skill-offers/${UUID}/accept`,
   "/api/skills/install",
   "/api/skills/jobs/j1/cancel",
 ];

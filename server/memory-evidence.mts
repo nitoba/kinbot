@@ -327,7 +327,7 @@ const when = (value: unknown) => {
 const LIVE = new Set(["running", "starting", "waiting", "preparing", "queued", "pending", "inProgress", "in_progress"]);
 
 /** The turn items, from `turnItems` or, failing that, `visibleTurnItems`, whose rows may wrap the item (`{ item }`). */
-const itemsOf = (projection: Projection): Loose[] => {
+export const itemsOf = (projection: Projection): Loose[] => {
   const list =
     Array.isArray(projection.turnItems) && projection.turnItems.length
       ? projection.turnItems
@@ -349,13 +349,27 @@ const isReset = (item: Loose) =>
 
 /** `memory_remember` as T3 recorded it: the call of the bot's own server, with the words it was given. */
 export function isRememberCall(item: Loose, wanted: string, instead?: string): boolean {
-  if (ownTool(item) !== "memory_remember") return false;
-  const input = toolInput(item);
-  return (
-    cleanMemoryText(input?.text) === cleanMemoryText(wanted) &&
-    (instead === undefined || cleanMemoryText(input?.instead) === cleanMemoryText(instead))
+  return isBotCall(
+    item,
+    "memory_remember",
+    (input) =>
+      cleanMemoryText(input?.text) === cleanMemoryText(wanted) &&
+      (instead === undefined || cleanMemoryText(input?.instead) === cleanMemoryText(instead)),
   );
 }
+
+/** A call of one of the bot's own server's tools, as T3 recorded it, whose arguments are the ones looked for. */
+export function isBotCall(item: Loose, name: string, matches: (input: Loose | null) => boolean): boolean {
+  return ownTool(item) === name && matches(toolInput(item));
+}
+
+/** The conversation a call of T3's `t3_thread_read` opens, or null for anything else. */
+export function threadReadBy(item: Loose): string | null {
+  if (item.type !== "dynamic_tool" && item.type !== "mcp_tool_call") return null;
+  const { tool } = splitToolName(text(item.toolName) || text(item.tool) || text(item.name));
+  return tool.toLowerCase() === "t3_thread_read" ? text(toolInput(item)?.threadId) || null : null;
+}
+
 /** The tool of the bot's own server an item calls; null for anything else. */
 function ownTool(item: Loose): string | null {
   if (item.type !== "dynamic_tool" && item.type !== "mcp_tool_call") return null;
@@ -445,11 +459,17 @@ export function readThreadContext(
     threadTitle = null,
     routineTitle,
     context = {},
+    whole = false,
+    skip = () => false,
   }: {
     until?: Loose | null;
     threadTitle?: string | null;
     routineTitle?: (taskId: string) => string | null;
     context?: ItemContext;
+    /** Everything the conversation ever read, what a compaction summed up included. */
+    whole?: boolean;
+    /** What isn't from outside after all, for who asks: a conversation that is judged by itself. */
+    skip?: (item: Loose) => boolean;
   } = {},
 ): (Evidence & { live: boolean; at: number; contexts: ThreadContext[] }) | null {
   if (!projection || typeof projection !== "object") return null;
@@ -466,7 +486,8 @@ export function readThreadContext(
   let userMessage: Loose | null = null;
   for (const item of items) {
     if (until && item === until) break;
-    if (isReset(item)) {
+    if (skip(item)) continue;
+    if (isReset(item) && !whole) {
       outside = [];
       outsideAt = null;
       resetAt = when(item.completedAt) || when(item.startedAt) || when(item.updatedAt) || resetAt;

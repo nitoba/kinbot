@@ -16,7 +16,7 @@ import { inPersonMode, setPersonMode } from "../lib/kinbot/people/mode"; // orga
 import { isPerson } from "../lib/kinbot/people/model";
 import { startPerson } from "./personSlice";
 import { usePerson } from "../lib/kinbot/people/personStore";
-import { botsState, get, keepBoot, PREVIEWS_KEY, set, storeShared } from "./context";
+import { botsState, get, keepBoot, PREVIEWS_KEY, set, storeShared, useApp } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/kinbot/onboarding";
@@ -35,6 +35,8 @@ import { routerChanged } from "../lib/kinbot/router";
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/kinbot/routineHealthStore"; // How each routine has been doing
 import { receiveRoutineTriggers } from "../lib/kinbot/routineTriggers"; // what starts a routine besides the clock
 import { receiveRoutineChecks } from "../lib/kinbot/routineChecks"; // (#296, #299) checks, held runs, keep awake
+import { loadReserve, receiveReserve, useReserve } from "../lib/kinbot/reserve"; // (#423)
+import { withWaits } from "../lib/kinbot/reserveWaits";
 import { loadToRead, receiveToRead } from "../lib/kinbot/toRead"; // (#292) Home's "To read"
 import { loadDashboard, receiveDashboard } from "../lib/kinbot/dashboard"; // (#307) the dashboard of cards
 import { loadChatTitles, receiveChatTitles } from "../lib/kinbot/chatTitles"; // (#293) Whose name a chat carries
@@ -429,8 +431,23 @@ async function loadProviders() {
 
 onProvidersChanged(() => void loadProviders()); // a sign-in or install finished, so T3's models are read again
 
+/** (#423) A thread whose message waits for its AI plan is no failed one, whoever says it first: T3 or the gateway. */
+export function markWaits() {
+  const { threads } = get();
+  const shown = withWaits(threads, useReserve.getState().view, t("reserve.askLine"));
+  if (shown !== threads) set({ threads: shown });
+}
+export function watchWaits() {
+  const stops = [
+    useApp.subscribe((state, before) => state.threads !== before.threads && markWaits()),
+    useReserve.subscribe((state, before) => state.view !== before.view && markWaits()),
+  ];
+  return () => stops.forEach((stop) => stop());
+}
+
 function startRuntime() {
   if (runtimeStarted) return;
+  watchWaits();
   let live = false;
   let failures = 0;
   t3.onState((connection) => {
@@ -536,6 +553,7 @@ function startRuntime() {
       receiveRoutineTriggers();
       void loadRoutineAuthors(); // (custom roles) a routine was paused with its author's access, or taken over
     },
+    onReserve: receiveReserve, // (#423) a conversation went to its reserve model, or back
     onToRead: receiveToRead, // (#292) a routine's result came, or was read on another device
     onDashboard: receiveDashboard, // (#307) a card was pinned, redrawn or unpinned
     onChatTitles: receiveChatTitles, // (#293) whose name a chat carries
@@ -553,6 +571,7 @@ function startRuntime() {
       void loadSkillOffers();
       void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
       void loadToRead();
+      void loadReserve();
       void loadDashboard();
       void loadChatTitles();
     },
@@ -560,6 +579,7 @@ function startRuntime() {
   void loadApprovalNotice();
   void loadHelperRequests(); // the Needs you count shows them from the first screen
   void loadCallApprovals(); // ("Acesso fino") and the calls waiting
+  void loadReserve(); // (#423) which conversations are on their reserve model
   void loadSkillOffers(); // (section 51) and what the bots offer to learn
   void loadToRead(); // (#292) Home's "To read" is there when Home opens
   void loadDashboard(); // (#307) the sidebar shows the Dashboard once a card is pinned, Home its strip

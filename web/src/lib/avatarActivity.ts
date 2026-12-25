@@ -155,7 +155,8 @@ export function deriveActivity(
 ): Activity {
   if (local) return { state: LOCAL[local], until: null };
   const waiting = status === "waiting" || !!shell?.pendingRuntimeRequest;
-  if (waiting) return { state: quietWaiting ? "idle" : "waiting", until: null };
+  const plan = (status ?? shell?.activityRunStatus ?? shell?.status ?? "").startsWith("plan-"); // (#423)
+  if (waiting || plan) return { state: quietWaiting ? "idle" : "waiting", until: null };
   const runStatus = shell ? (shell.activityRunStatus ?? shell.status) : null;
   // A status the caller resolved wins; agentStatus() can know a child finished before its shell does.
   const running = status ? WORKING_STATUS.has(status) : !!runStatus && ACTIVE_RUN.has(runStatus);

@@ -178,9 +178,14 @@ export type RunStatus =
   | "interrupted"
   | "failed"
   | "cancelled"
-  | "rolled_back";
+  | "rolled_back"
+  /** (#423) Kinbot's own (reserveWaits.ts): the message is kept until the AI plan is back; `plan-ask`: a person looks first. */
+  | "plan-wait"
+  | "plan-ask";
 
 export type ThreadShell = {
+  /** (#423) What T3 said of it before `plan-wait` took its place. */
+  planWait?: { error: string | null; errorClass: string | null };
   id: string;
   projectId: string;
   title: string;

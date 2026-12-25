@@ -57,6 +57,7 @@ export function createRoutineProgressTools({
   mayWrite = async () => true,
   ownDir = async () => null,
   saving = async (_auth, _note, save) => save(),
+  place = async () => {},
 }: {
   log?: (line: string) => void;
   /** Whether this call may write the routine's note, which its next run reads as its own: its author's or the server owner's may. */
@@ -69,6 +70,8 @@ export function createRoutineProgressTools({
     note: { slug: string; routineId: string; content: string },
     save: () => Promise<T>,
   ) => Promise<T>;
+  /** Puts a note back where this routine reads it, if it was saved while that couldn't be told (own-memory.mts, `placeNote`). */
+  place?: (slug: string, routineId: string) => Promise<void>;
 } = {}) {
   return async function callRoutineProgressTool(
     name: string,
@@ -82,6 +85,15 @@ export function createRoutineProgressTools({
       const own = await ownDir(context.auth);
       switch (name) {
         case "routine_progress_read": {
+          try {
+            await place(bot.slug, String(args.routineId ?? ""));
+          } catch {
+            // The owner's own conversation reads it where it is; to any other, "no note" would be to start over.
+            if (!own)
+              return toolError(
+                "This routine has a progress note, and Kinbot can't read it right now. Don't start the work over: try again in a minute.",
+              );
+          }
           const there = await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId });
           const kept = own ? await readRoutineProgress({ botDir: own, routineId: args.routineId }) : null;
           // The last one saved: a run with no key, or one of an older Kinbot, leaves its note in the bot's folder.

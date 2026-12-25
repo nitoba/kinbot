@@ -11,6 +11,7 @@
 // remembers what adoption added, so "Turn back into a plain project" can take exactly that away again.
 import { execFile } from "node:child_process";
 import { binary } from "./binaries.mts";
+import { gitError, limitedGit } from "./git-limits.mts";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
@@ -178,11 +179,12 @@ const SAFE_GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0",
 /** Runs the machine's git. Errors carry git's exit code, or ENOENT when git isn't installed. */
 export const runGit: Git = (cwd, args) =>
   new Promise((resolve, reject) => {
+    const git = limitedGit(binary("git"), [...SAFE_GIT_CONFIG, "-C", cwd, ...args]);
     execFile(
-      binary("git"),
-      [...SAFE_GIT_CONFIG, "-C", cwd, ...args],
+      git.command,
+      git.args,
       { timeout: 15_000, maxBuffer: 8 << 20, env: { ...process.env, ...SAFE_GIT_ENV } },
-      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      (error, stdout) => (error ? reject(gitError(error)) : resolve(stdout)),
     ); // SAFE_GIT_*, binary
   });
 

@@ -55,8 +55,8 @@ export type Watch = {
 export type ReceiptDeps = {
   store: ReceiptStore;
   facts: (slug: string, app: string, tool: string) => Promise<CallFacts>;
-  /** The conversations a call may come from (call-origin.mts); none when it can't be told. */
-  origin: (slug: string, threadId?: string | null) => Promise<CallPlace[]>;
+  /** The conversations a call may come from (call-origin.mts); none when it can't be told, null when it may be a private chat. */
+  origin: (slug: string, threadId?: string | null) => Promise<CallPlace[] | null>;
   /** Kinbot's own way back (receipt-undo.mts). */
   undo?: Pick<ReceiptUndoer, "before" | "after" | "warm" | "knows">;
   mailCard?: (slug: string, call: SeenCall) => ReturnType<MailCard>;
@@ -197,7 +197,7 @@ export function createReceipts({
 
   /** The app's name, what the app says of the tool, and where it was asked from: none of it is waited for by the call. */
   async function fill(slug: string, { line, call }: Pick<Draft, "line" | "call">, threadId: string | null) {
-    const places = origin(slug, threadId).catch(() => []);
+    const places = origin(slug, threadId).catch(() => null);
     const known = call?.app ? await facts(slug, call.app, call.tool).catch(() => null) : null;
     if (known?.tool && readsOnly(known.tool)) return false;
     const from = await places;
@@ -280,13 +280,19 @@ export function createReceipts({
     }
     /** What waits for an answer, by its message's id. */
     const open = new Map<string, Draft[]>();
+    /** Ids written on more than one message: an answer says nothing of which it is for. */
+    const twice = new Set<string>();
+    const ids = new Set<string>();
     const fresh: Draft[] = [];
     for (const message of [parsed].flat()) {
-      if (!object(message) || message.method !== "tools/call") continue;
+      if (!object(message) || typeof message.method !== "string") continue;
+      const key = JSON.stringify(message.id ?? null);
+      if (ids.has(key)) twice.add(key);
+      ids.add(key);
+      if (message.method !== "tools/call") continue;
       const found = await drafts(slug, server, message.params, approved);
       if (undo && server === null && found.some(({ call }) => call && undo.knows(call))) undo.warm(slug);
       if (!found.length) continue;
-      const key = JSON.stringify(message.id ?? null);
       open.set(key, [...(open.get(key) ?? []), ...found]);
       fresh.push(...found);
     }
@@ -345,6 +351,7 @@ export function createReceipts({
     const reader = answers((message) => {
       if (!("result" in message) && !("error" in message)) return;
       const key = JSON.stringify(message.id ?? null);
+      if (twice.has(key)) return;
       for (const one of open.get(key) ?? []) {
         const { end, tools } =
           "error" in message && turnedAway() ? { end: { state: "not-run" } as const } : one.end(message);

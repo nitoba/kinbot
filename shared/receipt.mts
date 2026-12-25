@@ -7,8 +7,8 @@ export type ReceiptWhen = { at: string; allDay: boolean };
 /** One person's mail among those a call touched. */
 export type ReceiptMail = { subject: string; from: string };
 
-/** One that didn't go back, and why: thrown away or changed by somebody since, or the app didn't take it. */
-export type UndoLeft = ReceiptMail & { why: "deleted" | "changed" | "failed" };
+/** One that didn't go back, and why: in the trash or changed since, not found in this account, or the app didn't take it. */
+export type UndoLeft = ReceiptMail & { why: "deleted" | "changed" | "missing" | "failed" };
 
 /** What a call did, as far as the gateway could read it. */
 export type ReceiptWhat =
@@ -37,15 +37,16 @@ export type ReceiptWhat =
   /** Whoever is looking isn't told more than that something was done. */
   | { kind: "hidden"; of: "event" | "mail" | "program" | "tool" };
 
-/** `sent`: still going on. `error`: the app or Executor answered with an error. `unanswered`: no answer came, so nobody knows. */
-export type ReceiptOutcome = "sent" | "done" | "error" | "unanswered";
+/** `waiting`: some of what was asked together waits for a yes in Executor, and the rest may be done. `sent`: still going on. `error`: the app or Executor answered with an error. `unanswered`: no answer came, so nobody knows. */
+export type ReceiptOutcome = "sent" | "waiting" | "done" | "error" | "unanswered";
 
 /** `undo`: Kinbot knows the way back. `ask`: the bot may try. `none`: sent, paid or posted. */
 export type ReceiptWay = "undo" | "ask" | "none";
 
 /**
- * Where an undo stands. `moved`: somebody changed the thing since, and nothing was undone. `gone`: it isn't there any more. `failed`:
- * nothing changed. `unknown`: Kinbot couldn't see whether it went back.
+ * Where an undo stands. `moved`: somebody changed the thing since, and nothing was undone. `gone`: the app says it was deleted since.
+ * `missing`: it isn't in this account, which says nothing of what became of it. `wider`: it has guests now, or repeats, and undoing
+ * would reach them. `failed`: nothing changed. `unknown`: Kinbot couldn't see whether it went back.
  */
 export type ReceiptUndo = {
   at: string;
@@ -53,7 +54,8 @@ export type ReceiptUndo = {
   by: string | null;
   mine: boolean;
 } & (
-  | { state: "doing" | "done" | "gone" | "failed" | "unknown" }
+  | { state: "doing" | "done" | "gone" | "missing" | "failed" | "unknown" }
+  | { state: "wider"; why: "guests" | "repeats" }
   | { state: "partial"; back: number; total: number; left: UndoLeft[]; again: boolean }
   | {
       state: "moved";
@@ -67,15 +69,14 @@ export type ReceiptUndo = {
     }
 );
 
-/** Why Undo can't be pressed now. */
-export type UndoRefusal = "gone" | "late" | "signed-out" | "app-level" | "cant" | "unreachable";
+/** Why Undo can't be pressed now. `other-account`: the app is connected to another account than the change was made in. */
+export type UndoRefusal = "gone" | "late" | "signed-out" | "other-account" | "app-level" | "cant" | "unreachable";
 
 export type ReceiptLine = {
   id: string;
   bot: { slug: string; name: string };
   at: string;
   app: { id: string; name: string };
-  toolTitle: string;
   what: ReceiptWhat;
   outcome: ReceiptOutcome;
   way: ReceiptWay;
@@ -85,7 +86,7 @@ export type ReceiptLine = {
   undo: ReceiptUndo | null;
   /** The bot was asked to undo it. What it did about that is in its own lines. */
   asked: { at: string; mine: boolean } | null;
-  /** The conversation it was done from; null when that couldn't be told. */
+  /** The conversation it was done from, for the server's owner; null when that couldn't be told. */
   threadId: string | null;
   roomId: string | null;
   /** Whether who is looking may undo it, or ask for that. */
@@ -98,6 +99,10 @@ export type ReceiptAnswer = {
   lines: ReceiptLine[];
   /** Bots whose older lines couldn't be read, and since when there are new ones. */
   lost: { slug: string; at: string }[];
-  /** Bots that did more than is kept: what was before this time isn't here. */
+  /** Bots that did more than is kept: some of what was before this time isn't here. */
   cut: { slug: string; at: string }[];
+  /** Lines left out of this answer because there are too many, all of them older than this; never one that can't be undone. */
+  more: { count: number; before: string } | null;
+  /** What was done in other people's private chats, or may have been: how many by app, and nothing else. */
+  elsewhere: { app: string; count: number }[];
 };

@@ -12,9 +12,11 @@ export const APP_TOOLS: Record<string, ToolFacts[]> = {
     { name: "api.events.calendarEventsPatch", title: "Change event" },
     { name: "api.events.calendarEventsUpdate" },
     { name: "api.events.calendarEventsDelete", title: "Delete event" },
+    reads("api.calendars.calendarCalendarsGet"),
   ],
   gmail: [
     reads("api.users.gmailUsersMessagesGet"),
+    reads("api.users.gmailUsersGetProfile"),
     reads("api.users.gmailUsersMessagesList"),
     reads("api.users.gmailUsersThreadsGet"),
     { name: "api.users.gmailUsersMessagesModify" },
@@ -25,7 +27,7 @@ export const APP_TOOLS: Record<string, ToolFacts[]> = {
   ],
   planilhas: [{ name: "api.values.sheetsSpreadsheetsValuesUpdate", title: "Update values" }],
   // An app that says one of its reads writes.
-  notas: [{ name: "notes.get", annotations: { readOnlyHint: false } }],
+  notas: [{ name: "notes.get", annotations: { readOnlyHint: false } }, { name: "notes.create" }],
 };
 
 const done = (value: unknown) => ({ ok: true, value });
@@ -62,7 +64,10 @@ export function fakeGoogle() {
     ];
     return { id, threadId: mail.threadId, labelIds: [...mail.labelIds], payload: { headers } };
   };
+  /** Whose account the apps are connected to, and what the calendar leaves out of an answer. */
+  const state = { account: "me@x.test", omit: false };
   return {
+    state,
     events,
     mails,
     addEvent: (id: string, fields: Json) => events.set(id, { id, status: "confirmed", ...stamp(), ...fields }),
@@ -83,12 +88,16 @@ export function fakeGoogle() {
     call(tool: string, input: Json): Json {
       const { path: at = {}, body = {} } = input?.input ?? input ?? {};
       const name = tool.split(".").at(-1)!;
+      if (name === "gmailUsersGetProfile") return done({ emailAddress: state.account });
+      if (name === "calendarCalendarsGet") return done({ id: state.account });
       if (name.startsWith("calendarEvents")) {
         const id = String(at.eventId);
         if (name.endsWith("Insert")) {
           const made = { id: `ev${++serial}`, status: "confirmed", ...stamp(), ...body };
           events.set(made.id, made);
-          return done(made);
+          if (!state.omit) return done(made);
+          const { attendees: _attendees, ...rest } = made as Json;
+          return done(rest);
         }
         if (!events.has(id)) return missing;
         if (name.endsWith("Get")) return done(structuredClone(events.get(id)));

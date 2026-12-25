@@ -6,7 +6,8 @@
 // - One at a time per line: a second press, from another page or another person, gets what the first one did.
 // - The reads before a change have a second in all; the call goes on with or without them.
 import type { UndoRefusal } from "../shared/receipt.mts";
-import { masked, object, type Json, type SeenCall } from "./receipt-calls.mts";
+import { callHash } from "./call-approvals.mts";
+import { masked, NEVER_RAN, object, type Json, type SeenCall } from "./receipt-calls.mts";
 import type { ReceiptStore, StoredLine } from "./receipt-store.mts";
 import {
   needsBefore,
@@ -15,6 +16,7 @@ import {
   touches,
   undoIt,
   wayBack,
+  whoseAccount,
   type Before,
   type Called,
   type Run,
@@ -33,8 +35,13 @@ export type ToolSay = "yes" | "ask" | "no" | "signed-out" | "unknown";
 
 export type UndoDeps = {
   store: ReceiptStore;
-  /** Executor, as the bot reaches it, with the levels left to `may` (executor-proxy.mts `request`, `asBot: false`). */
+  /**
+   * Executor, as the bot reaches it, with the levels left to `may` (executor-proxy.mts `request`, `asBot: false`), and in places of
+   * Kinbot's own: the bot's are never taken by what Kinbot looks up.
+   */
   request: SendFileDeps["request"];
+  /** The tools an app has, by name. */
+  tools: (slug: string, app: string) => Promise<readonly string[]>;
   /** Changes when what was opened before can't be used any more. */
   generation: (slug: string) => string;
   may: (slug: string, app: string, tool: string) => Promise<ToolSay>;
@@ -48,6 +55,7 @@ type Session = ReturnType<typeof executorSession>;
 
 /** Google's own words for it, and its status: "Account not found" and the like say nothing of the thing. */
 const GONE = /\b(404|410)\b|\bNot Found\b|[Ee]ntity was not found|[Rr]esource has been deleted/;
+const SAID_NO = /\b(400|401|403|409|412|429)\b/;
 /** One call's answer. Only what the app itself says isn't there counts as gone. */
 function called(item: unknown): Called {
   if (object(item) && item.ok === true) return { ok: true, value: item.value };
@@ -56,7 +64,11 @@ function called(item: unknown): Called {
   const gone = Number.isFinite(status)
     ? status === 404 || status === 410
     : error.kind === "ToolFailure" && GONE.test(String(error.message));
-  return { ok: false, gone };
+  // A no the app surely gave: it didn't do it. An app that gave up or broke may have.
+  const refused = Number.isFinite(status)
+    ? status >= 400 && status < 500 && status !== 408
+    : NEVER_RAN.has(String(error.kind)) || (error.kind === "ToolFailure" && SAID_NO.test(String(error.message)));
+  return { ok: false, gone, refused: gone || refused };
 }
 
 /** Whether a press does something: not once it is undone, nor while it is being. */
@@ -66,6 +78,7 @@ const settled = ({ undo }: StoredLine) =>
 export function createReceiptUndo({
   store,
   request,
+  tools: toolsOf,
   generation,
   may,
   now = Date.now,
@@ -100,8 +113,9 @@ export function createReceiptUndo({
     return open;
   }
 
-  /** The app's tools as this bot's Executor has them, for one account. */
-  function runner(slug: string, app: string, account: string | null): Run {
+  /** The app's tools as this bot's Executor has them, for one account; `ahead`: reads before a call, given up when it says so. */
+  function runner(slug: string, app: string, account: string | null, ahead?: AbortSignal): Run {
+    const how = ahead ? { signal: ahead, lane: "ahead" as const } : {};
     const scrub = scrubber("", "");
     return async (calls, { writes = false } = {}) => {
       const given = calls.map(({ tool, ...input }) => ({
@@ -111,7 +125,7 @@ export function createReceiptUndo({
       let answer: Json;
       try {
         const used = await session(slug);
-        answer = await used.tool("call", { calls: given }, scrub, { write: writes });
+        answer = await used.tool("call", { calls: given }, scrub, { write: writes, ...how });
         // The app's own question before a change: the press answers it, once and for this call. A read isn't worth asking for.
         if (answer.status === "approval-required" && typeof answer.requestId === "string")
           answer = await used.tool(
@@ -121,11 +135,11 @@ export function createReceiptUndo({
               response: writes ? { action: "accept", content: {} } : { action: "decline" },
             },
             scrub,
-            { write: writes },
+            { write: writes, ...how },
           );
       } catch (error) {
-        // It may be the session that is no good: the next one starts anew.
-        drop(slug);
+        // It may be the session that is no good: the next one starts anew. Not when it was only given up.
+        if (!ahead?.aborted) drop(slug);
         throw error;
       }
       const execution = object(answer.execution) ? answer.execution : {};
@@ -139,6 +153,32 @@ export function createReceiptUndo({
   const allReads = async (slug: string, app: string, tools: readonly string[]) =>
     (await Promise.all(tools.map((tool) => may(slug, app, tool)))).every((one) => one === "yes");
 
+  /** One thing after another for each bot, so what Kinbot looks up after its calls never piles up. */
+  const queues = new Map<string, Promise<unknown>>();
+  function inLine<T>(slug: string, job: () => Promise<T>): Promise<T> {
+    const next = (queues.get(slug) ?? Promise.resolve()).then(job, job);
+    const over = next.then(
+      () => {},
+      () => {},
+    );
+    queues.set(slug, over);
+    void over.then(() => queues.get(slug) === over && queues.delete(slug));
+    return next;
+  }
+
+  /** A hash of whose account the app is connected to; null when it has no way to say, undefined when it can't be had now. */
+  async function markOf(slug: string, app: string, account: string | null): Promise<string | null | undefined> {
+    const names = await toolsOf(slug, app).catch(() => null);
+    if (!names) return undefined;
+    const name = names.find((one) => whoseAccount(one));
+    if (!name) return null;
+    if ((await may(slug, app, name)) !== "yes") return undefined;
+    const { call, of } = whoseAccount(name)!;
+    const [found] = await runner(slug, app, account)([call]).catch(() => []);
+    const who = found?.ok && object(found.value) ? of(found.value) : null;
+    return typeof who === "string" && who ? callHash(who.toLowerCase()) : undefined;
+  }
+
   /** Whether each call of a message has what it needs read before it goes; within `beforeMs`, whatever happens. */
   async function before(slug: string, calls: readonly SeenCall[]): Promise<Map<SeenCall, Before>> {
     const found = new Map<SeenCall, Before>();
@@ -147,25 +187,29 @@ export function createReceiptUndo({
     // Two calls of one message on the same thing: what is there now is before only one of them.
     const times = new Map<string, number>();
     for (const one of calls) for (const id of new Set(touches(one))) times.set(id, (times.get(id) ?? 0) + 1);
-    let late = false;
+    const cut = new AbortController();
     const reading = Promise.all(
       wanted.map(async (call) => {
         if (touches(call).some((id) => times.get(id)! > 1)) return;
         if (!(await allReads(slug, call.app, toolsBack(call)!.reads))) return;
-        const read = await readBefore(call, runner(slug, call.app, accountOf(call)));
+        // One that can't be read is no reason to give up the others.
+        const read = await readBefore(call, runner(slug, call.app, accountOf(call), cut.signal)).catch(() => null);
         // What comes once the call has gone may be from after it.
-        if (read && !late) found.set(call, read);
+        if (read && !cut.signal.aborted) found.set(call, read);
       }),
     );
     await withTimeout(reading, beforeMs, "what was there before wasn't read in time").catch((error: Error) =>
       log(`[receipts] ${slug}: ${error.message}`),
     );
-    late = true;
+    // Nothing goes on being read that nobody will use.
+    cut.abort();
     return found;
   }
 
   /** Looks for the way back of a change that was made, and writes it in its line. */
-  async function after(slug: string, line: StoredLine, call: SeenCall, answer: unknown, was: Before | null) {
+  const after = (slug: string, line: StoredLine, call: SeenCall, answer: unknown, was: Before | null) =>
+    toolsBack(call) ? inLine(slug, () => lookBack(slug, line, call, answer, was)) : Promise.resolve();
+  async function lookBack(slug: string, line: StoredLine, call: SeenCall, answer: unknown, was: Before | null) {
     const tools = toolsBack(call);
     if (!tools || !(await allReads(slug, call.app, tools.reads))) return;
     const says = await Promise.all(tools.writes.map((tool) => may(slug, call.app, tool)));
@@ -177,6 +221,8 @@ export function createReceiptUndo({
     if (found.back.kind === "labels") found.back.mails = masked(found.back.mails, mask);
     else if (JSON.stringify(masked(found.back, mask)) !== JSON.stringify(found.back)) return;
     if (found.what) found.what = masked(found.what, mask);
+    const mark = await markOf(slug, call.app, accountOf(call));
+    if (mark) found.back.mark = mark;
     await store.change(slug, line.id, (one) => ({
       ...one,
       way: "undo",
@@ -207,6 +253,13 @@ export function createReceiptUndo({
     return says.includes("unknown") ? "unreachable" : null;
   }
 
+  /** Whether the app is connected to another account now, or it can't be told; what was kept with no mark can't be compared. */
+  async function otherAccount(slug: string, { app, back }: StoredLine): Promise<UndoRefusal | null> {
+    if (!back?.mark) return null;
+    const mark = await markOf(slug, app.id, back.account);
+    return !mark ? "unreachable" : mark === back.mark ? null : "other-account";
+  }
+
   async function press(
     slug: string,
     id: string,
@@ -223,7 +276,8 @@ export function createReceiptUndo({
       const line = lines.find((one) => one.id === id);
       if (!line) return null;
       if (settled(line)) return line;
-      const refused = await refusal(slug, line);
+      const back = line.back!;
+      const refused = (await refusal(slug, line)) ?? (await otherAccount(slug, line));
       if (refused) return { refused, line };
       // On the disk before anything is sent. One that can't be written isn't done.
       await store
@@ -234,7 +288,6 @@ export function createReceiptUndo({
             .catch(() => {});
           throw error;
         });
-      const back = line.back!;
       const end = await undoIt(back, runner(slug, line.app.id, back.account), seen).catch((error: Error) => {
         log(`[receipts] undoing ${slug}'s ${line.tool}: ${error.message}`);
         return { state: "unknown" as const };

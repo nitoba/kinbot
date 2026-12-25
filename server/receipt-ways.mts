@@ -2,9 +2,11 @@
 // else. Each says what must be read before the change, what is kept to undo it, and how that is done and checked. Whatever isn't
 // surely one of these has no way back here, and the bot may be asked to try instead.
 //
-// - Calendar, an event made: it is deleted. One deleted: it is put back (Google keeps it, cancelled). One changed: the fields that
+// - Calendar, an event made: it is deleted. One deleted: it is put back (Google keeps it, cancelled). One changed: the fields the bot
 //   changed get their values of before, and only when all of them are in `FIELDS`.
-// - An event with guests has no way back: they were told, and undoing would tell them again. Nor has one that repeats.
+// - An event with guests has no way back: they were told, and undoing would tell them again. Nor has one that repeats. Both are looked
+//   for in what was asked, in what the app answered and again when it is undone.
+// - What isn't found isn't undone: the app may be connected to another account.
 // - Gmail, labels (read, archived, in the trash): each message gets back exactly the labels it lost and loses the ones it got.
 //
 // The values are fixed when the line is written, never taken from who presses. Before anything is changed the thing is read again.
@@ -24,14 +26,14 @@ import {
 
 /** One call to a tool of the app, for the account the change was made with. */
 export type AppCall = { tool: string; path?: Json; query?: Json; body?: Json };
-/** `gone`: the app says there is no such thing. */
-export type Called = { ok: true; value: unknown } | { ok: false; gone: boolean };
+/** `gone`: the app says there is no such thing in this account. `refused`: it surely didn't do it. */
+export type Called = { ok: true; value: unknown } | { ok: false; gone: boolean; refused: boolean };
 /** Makes the calls together; throws when their answer can't be had. `writes`: they change something. */
 export type Run = (calls: readonly AppCall[], options?: { writes?: boolean }) => Promise<Called[]>;
 
 type LabelMail = ReceiptMail & { id: string; added: string[]; removed: string[] };
-/** What is kept to undo a change. */
-export type Back =
+/** What is kept to undo a change; `mark`: a hash of whose account it was made in, when the app says. */
+export type Back = { mark?: string } & (
   | {
       kind: "event-made";
       account: string | null;
@@ -41,7 +43,7 @@ export type Back =
       etag: string;
       print: string;
     }
-  | { kind: "event-gone"; account: string | null; tool: string; calendarId: string; eventId: string }
+  | { kind: "event-gone"; account: string | null; tool: string; calendarId: string; eventId: string; status: string }
   | {
       kind: "event-changed";
       account: string | null;
@@ -54,7 +56,8 @@ export type Back =
       was: Json;
       left: Json;
     }
-  | { kind: "labels"; account: string | null; tool: string; batch: boolean; mails: LabelMail[] };
+  | { kind: "labels"; account: string | null; tool: string; batch: boolean; mails: LabelMail[] }
+);
 
 /** What was there before a change. */
 export type Before = { event: Json } | { mails: Mail[] };
@@ -72,6 +75,8 @@ export type UndoEnd =
       overlap: boolean;
     }
   | { state: "gone" }
+  | { state: "missing" }
+  | { state: "wider"; why: "guests" | "repeats" }
   | { state: "failed" }
   | { state: "unknown" };
 
@@ -93,6 +98,8 @@ const LABELS = new Set([
 ]);
 const MADE = new Set(["Insert", "QuickAdd"]);
 const CHANGED = new Set(["Patch", "Update"]);
+/** What was there is read before these: one deleted says no more whether it was only a "maybe". */
+const READ_FIRST = new Set([...CHANGED, "Delete"]);
 
 /** The tools the way back of this call needs: those it reads with, and those it changes with. Null when it has none. */
 export function toolsBack(call: SeenCall): { reads: string[]; writes: string[] } | null {
@@ -110,7 +117,7 @@ export function toolsBack(call: SeenCall): { reads: string[]; writes: string[] }
 }
 /** Whether that needs something read before the change. */
 export const needsBefore = (call: SeenCall) =>
-  CHANGED.has(calendarTool(call.tool) ?? "") || LABELS.has(gmailTool(call.tool) ?? "");
+  READ_FIRST.has(calendarTool(call.tool) ?? "") || LABELS.has(gmailTool(call.tool) ?? "");
 
 /** What a call changes, to tell two of one message that change the same thing. */
 export function touches(call: SeenCall): string[] {
@@ -140,7 +147,8 @@ const sameField = (field: string, a: unknown, b: unknown) =>
 const printOf = (event: Json) =>
   callHash(Object.fromEntries(Object.entries(event).filter(([key]) => !PASSING.has(key))));
 const hasGuests = (event: Json) =>
-  Array.isArray(event.attendees) && event.attendees.some((guest) => !object(guest) || guest.self !== true);
+  event.attendeesOmitted === true ||
+  (Array.isArray(event.attendees) && event.attendees.some((guest) => !object(guest) || guest.self !== true));
 const repeats = (event: Json) => event.recurrence !== undefined || event.recurringEventId !== undefined;
 /** A field as it is sent to be put back: one that wasn't there is taken away. */
 const sent = (field: string, value: unknown): unknown => {
@@ -172,7 +180,7 @@ const getMail = (tool: string, id: string): AppCall => ({
   path: { userId: "me", id },
   query: METADATA,
 });
-/** The messages, null in the place of one that isn't there any more. Throws when one can't be told. */
+/** The messages, null in the place of one that isn't in this account. Throws when one can't be told. */
 async function readMails(tool: string, ids: readonly string[], run: Run): Promise<(Mail | null)[]> {
   if (!ids.length) return [];
   return (await run(ids.map((id) => getMail(tool, id)))).map((one) => {
@@ -185,10 +193,19 @@ async function readMails(tool: string, ids: readonly string[], run: Run): Promis
 
 // ---------- before the change ----------
 
+/** The call that says whose account an app is connected to, and where in its answer; null for a tool that says no such thing. */
+export function whoseAccount(tool: string): { call: AppCall; of: (answer: Json) => unknown } | null {
+  if (/(?:^|\.)gmailUsersGetProfile$/.test(tool))
+    return { call: { tool, path: { userId: "me" } }, of: (answer) => answer.emailAddress };
+  if (/(?:^|\.)calendarCalendarsGet$/.test(tool))
+    return { call: { tool, path: { calendarId: "primary" } }, of: (answer) => answer.id };
+  return null;
+}
+
 /** Reads what a call is about to change, or null when that can't be had whole. */
 export async function readBefore(call: SeenCall, run: Run): Promise<Before | null> {
   const { path, body } = inputOf(call.input);
-  if (CHANGED.has(calendarTool(call.tool) ?? "")) {
+  if (READ_FIRST.has(calendarTool(call.tool) ?? "")) {
     if (typeof path.eventId !== "string") return null;
     const get = {
       tool: sibling(call.tool, "calendarEvents", "Get"),
@@ -235,29 +252,39 @@ export async function wayBack(
   if (event) {
     // An event is read as its account sees it: one with no calendar named was put in the account's own.
     const calendarId = typeof path.calendarId === "string" ? path.calendarId : null;
-    if (!calendarId) return null;
+    // What was asked counts too: the answer may leave the guests out.
+    if (!calendarId || hasGuests(body)) return null;
+    const old = before && "event" in before ? before.event : null;
+    const known = old !== null && old.status !== "cancelled" && !hasGuests(old) && !repeats(old);
     if (event === "Delete") {
-      if (typeof path.eventId !== "string") return null;
+      if (typeof path.eventId !== "string" || !known) return null;
       const tool = sibling(call.tool, "calendarEvents", "Get");
       const [found] = await run([{ tool, path: { calendarId, eventId: path.eventId } }]);
       const gone = found?.ok && object(found.value) ? found.value : null;
       if (gone?.status !== "cancelled" || hasGuests(gone) || repeats(gone) || !gone.start) return null;
       if (object(gone.organizer) && gone.organizer.self !== true) return null;
       return {
-        back: { kind: "event-gone", account, tool: call.tool, calendarId, eventId: path.eventId },
+        back: {
+          kind: "event-gone",
+          account,
+          tool: call.tool,
+          calendarId,
+          eventId: path.eventId,
+          status: old!.status === "tentative" ? "tentative" : "confirmed",
+        },
         what: { kind: "event", did: "deleted", ...eventOf(gone) },
       };
     }
     if (!value || typeof value.id !== "string" || typeof value.etag !== "string" || hasGuests(value)) return null;
     const same = { account, tool: call.tool, calendarId, eventId: value.id, etag: value.etag, print: printOf(value) };
-    if (MADE.has(event)) return { back: { kind: "event-made", ...same } };
-    if (!CHANGED.has(event) || !before || !("event" in before)) return null;
-    const old = before.event;
+    if (MADE.has(event)) return repeats(value) || repeats(body) ? null : { back: { kind: "event-made", ...same } };
+    if (!CHANGED.has(event) || !old || !known) return null;
     // Read before, or it says nothing of what was there.
-    if (old.id !== value.id || old.etag === value.etag || old.status === "cancelled" || hasGuests(old) || repeats(old))
-      return null;
+    if (old.id !== value.id || old.etag === value.etag) return null;
+    // A patch changes only what it names: anything else that is different, somebody changed between the two.
+    const its = (key: string) => event !== "Patch" || Object.hasOwn(body, key);
     const changed = [...new Set([...Object.keys(old), ...Object.keys(value)])].filter(
-      (key) => !PASSING.has(key) && !sameField(key, old[key], value[key]),
+      (key) => !PASSING.has(key) && its(key) && !sameField(key, old[key], value[key]),
     );
     if (!changed.length || !changed.every((key) => (FIELDS as readonly string[]).includes(key))) return null;
     const pick = (from: Json) => Object.fromEntries(changed.map((key) => [key, sent(key, from[key])]));
@@ -302,33 +329,45 @@ export async function wayBack(
 
 type EventBack = Exclude<Back, { kind: "labels" }>;
 
-/** What there is of an event: null when it is gone, undefined when that can't be told. */
+/** What there is of an event: null when it isn't in this account, undefined when that can't be told. */
 async function readEvent(back: EventBack, run: Run): Promise<Json | null | undefined> {
   const { tool, calendarId, eventId } = back;
   try {
     const [found] = await run([{ tool: sibling(tool, "calendarEvents", "Get"), path: { calendarId, eventId } }]);
     if (!found) return undefined;
     if (found.ok === false) return found.gone ? null : undefined;
-    return object(found.value) ? (found.value.status === "cancelled" ? { ...found.value } : found.value) : undefined;
+    return object(found.value) ? found.value : undefined;
   } catch {
     return undefined;
   }
 }
-const isOut = (event: Json | null) => event === null || event.status === "cancelled";
+/** Only the app's own word for it: an event that isn't found may be in another account. */
+const isOut = (event: Json) => event.status === "cancelled";
 
 /** Whether an event is as this undo would leave it. */
-function isBack(back: EventBack, event: Json | null): boolean {
+function isBack(back: EventBack, event: Json): boolean {
   if (back.kind === "event-made") return isOut(event);
   if (isOut(event)) return false;
-  return back.kind === "event-gone" || Object.entries(back.was).every(([key, was]) => sameField(key, event![key], was));
+  return back.kind === "event-gone" || Object.entries(back.was).every(([key, was]) => sameField(key, event[key], was));
+}
+
+/** Makes the changes and says what the app told of them: all taken, some surely refused, or nothing sure. */
+async function change(run: Run, calls: readonly AppCall[]): Promise<"taken" | "refused" | "unsure"> {
+  const told = await run(calls, { writes: true }).catch(() => null);
+  if (!told) return "unsure";
+  if (told.every((one) => one.ok)) return "taken";
+  return told.every((one) => one.ok === true || one.refused) ? "refused" : "unsure";
 }
 
 async function undoEvent(back: EventBack, run: Run, seen: string | null): Promise<UndoEnd> {
-  const now = await readEvent(back, run);
-  if (now === undefined) return { state: "failed" }; // Nothing was sent yet
-  if (isBack(back, now)) return { state: "done" };
-  if (back.kind === "event-gone" ? now === null : isOut(now)) return { state: "gone" };
-  const event = now!;
+  const event = await readEvent(back, run);
+  if (event === undefined) return { state: "failed" }; // Nothing was sent yet
+  if (event === null) return { state: "missing" };
+  if (isBack(back, event)) return { state: "done" };
+  if (back.kind !== "event-gone" && isOut(event)) return { state: "gone" };
+  // Whoever was invited meanwhile would be told, and a series would go whole.
+  if (hasGuests(event)) return { state: "wider", why: "guests" };
+  if (repeats(event)) return { state: "wider", why: "repeats" };
   if (back.kind !== "event-gone" && event.etag !== back.etag && printOf(event) !== back.print && event.etag !== seen)
     return {
       state: "moved",
@@ -342,26 +381,30 @@ async function undoEvent(back: EventBack, run: Run, seen: string | null): Promis
     };
   const path = { calendarId: back.calendarId, eventId: back.eventId };
   const quiet = { sendUpdates: "none" };
-  const change: AppCall =
+  const told = await change(run, [
     back.kind === "event-made"
       ? { tool: sibling(back.tool, "calendarEvents", "Delete"), path, query: quiet }
       : {
           tool: sibling(back.tool, "calendarEvents", "Patch"),
           path,
           query: quiet,
-          body: back.kind === "event-gone" ? { status: "confirmed" } : back.was,
-        };
-  await run([change], { writes: true }).catch(() => {});
+          body: back.kind === "event-gone" ? { status: back.status } : back.was,
+        },
+  ]);
   // Whatever it answered, what counts is what there is now.
   const after = await readEvent(back, run);
-  if (after === undefined) return { state: "unknown" };
-  return isBack(back, after) ? { state: "done" } : { state: "failed" };
+  if (after && isBack(back, after)) return { state: "done" };
+  // It was there a moment ago, and the app took the deletion.
+  if (after === null && back.kind === "event-made" && told === "taken") return { state: "done" };
+  // Not back yet isn't "nothing changed", unless the app surely said no.
+  return after && told === "refused" ? { state: "failed" } : { state: "unknown" };
 }
 
-type Standing = "left" | "back" | "changed" | "deleted";
-/** Where a message stands: as the bot left it, back already, changed by somebody since, or thrown away. */
+type Standing = "left" | "back" | "changed" | "deleted" | "missing";
+/** Where a message stands: as the bot left it, back already, changed by somebody since, in the trash, or not in this account. */
 function standing(mail: LabelMail, now: Mail | null): Standing {
-  if (!now || (now.labels.includes("TRASH") && !mail.added.includes("TRASH"))) return "deleted";
+  if (!now) return "missing";
+  if (now.labels.includes("TRASH") && !mail.added.includes("TRASH")) return "deleted";
   const asLeft = [
     ...mail.added.map((label) => now.labels.includes(label)),
     ...mail.removed.map((label) => !now.labels.includes(label)),
@@ -394,12 +437,15 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
       ? [{ tool: sibling(tool, "gmailUsers", "MessagesBatchModify"), path: { userId: "me" }, body: { ids, ...body } }]
       : ids.map((id) => ({ tool: sibling(tool, "gmailUsers", "MessagesModify"), path: { userId: "me", id }, body })),
   );
-  if (changes.length) await run(changes, { writes: true }).catch(() => {});
+  const told = changes.length ? await change(run, changes) : "taken";
   const after = changes.length ? await read() : now;
   if (!after) return { state: "unknown" };
   const last = mails.map((mail, index) => (first[index] === "changed" ? "changed" : standing(mail, after[index]!)));
   const done = last.filter((one) => one === "back").length;
   if (done === mails.length) return { state: "done" };
+  if (last.every((one) => one === "missing")) return { state: "missing" };
+  // Still as the bot left them: only a no of the app's says they won't go back in a moment.
+  if (last.includes("left") && told !== "refused") return { state: "unknown" };
   if (last.every((one) => one === "left")) return { state: "failed" };
   return {
     state: "partial",
@@ -408,9 +454,15 @@ async function undoLabels(back: Extract<Back, { kind: "labels" }>, run: Run): Pr
     left: mails.flatMap(({ subject, from }, index) =>
       last[index] === "back"
         ? []
-        : [{ subject, from, why: last[index] === "left" ? "failed" : (last[index] as "changed" | "deleted") }],
+        : [
+            {
+              subject,
+              from,
+              why: last[index] === "left" ? "failed" : (last[index] as "changed" | "deleted" | "missing"),
+            },
+          ],
     ),
-    again: last.includes("left"),
+    again: last.includes("left") || last.includes("missing"),
   };
 }
 

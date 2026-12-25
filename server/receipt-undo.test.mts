@@ -22,7 +22,8 @@ const BRUNO = { id: null, name: "Bruno" };
 const ANA = { id: "ana", name: "Ana" };
 const undoable = ([one]: StoredLine[]) => one?.back !== undefined;
 type Kit = Awaited<ReturnType<typeof setup>>;
-const writesOf = ({ executor }: Kit) => executor.calls.filter((one) => !one.path.endsWith("Get"));
+const writesOf = ({ executor }: Kit) => executor.calls.filter((one) => !/Get(Profile)?$/.test(one.path));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const stateOf = (done: Awaited<ReturnType<Kit["undo"]["press"]>>) =>
   "refused" in done ? done.refused : done.line.undo!.state;
 
@@ -215,9 +216,10 @@ test("e-mails marked as read: only the ones that weren't go back, and what can't
   const done = await kit.undo.press("atlas", line!.id, BRUNO, null);
   assert.ok("line" in done && done.line.undo?.state === "partial");
   const { back, total, left, again } = done.line.undo;
-  assert.deepEqual([back, total, again], [2, 4, false]);
+  assert.deepEqual([back, total, again], [2, 4, true]);
   assert.deepEqual(left, [
-    { subject: "Subject b", from: "Shop b", why: "deleted" },
+    // Not found says nothing of what became of it; the one in the trash was surely thrown away.
+    { subject: "Subject b", from: "Shop b", why: "missing" },
     { subject: "Subject c", from: "Shop c", why: "deleted" },
   ]);
   assert.deepEqual(google.mails.get("a")!.labelIds, ["INBOX", "UNREAD"]);
@@ -249,7 +251,7 @@ test("an answer that doesn't come isn't a no: nothing sent is a failure, somethi
   const [line] = await kit.lines(undoable);
   const own = (message: any) => kit.executor.state.client === "kinbot-undo" && message.params?.arguments?.calls;
   executor.state.on = (message) => (own(message) ? 503 : null);
-  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "failed");
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "unreachable");
   // The change arrives and is done, but its answer is lost, and so is every look after it.
   let wrote = false;
   executor.state.on = (message) => {
@@ -388,4 +390,142 @@ test("only who may approve there presses, a line nobody may touch isn't there, a
   const after = await ask(owner, "undo");
   assert.deepEqual([after.body.line.undo.by, after.body.line.undo.mine], ["Ana", false]);
   assert.deepEqual(logged, ["atlas api.events.calendarEventsInsert"], "logged once, by who did it");
+});
+
+test("an app connected to another account has nothing undone, and is never told it was", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.addMail("a", ["INBOX", "UNREAD"]);
+  await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  const both = await kit.lines((all) => all.length === 2 && all.every((one) => one.back));
+  assert.ok(
+    both.every((one) => one.back!.mark && !JSON.stringify(one).includes("me@x.test")),
+    "whose it is, never written",
+  );
+  const { events, mails } = google;
+  const kept = [new Map(events), new Map(mails)] as const;
+  google.state.account = "other@x.test";
+  events.clear();
+  mails.clear();
+  for (const { id } of both) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "other-account");
+  // It can't say whose it is: nothing is tried either.
+  kit.executor.state.on = (message: any) =>
+    /CalendarsGet|GetProfile/.test(JSON.stringify(message.params ?? {})) ? 500 : null;
+  assert.equal(stateOf(await kit.undo.press("atlas", both[0]!.id, BRUNO, null)), "unreachable");
+  kit.executor.state.on = null;
+  // An app that says no account: not found is only that, with another try once it is back.
+  for (const { id } of both)
+    await kit.store.change("atlas", id, (line) => {
+      delete line.back!.mark;
+      return line;
+    });
+  for (const { id } of both) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "missing");
+  assert.equal(writesOf(kit).length, 2, "the bot's own");
+  for (const [id, one] of kept[0]) events.set(id, one);
+  for (const [id, one] of kept[1]) mails.set(id, one);
+  for (const { id } of both) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "done");
+});
+
+const patch = (id: string) => ({ path: `tools.${calendar("Patch")}`, input: { path: at(id), body: LATER } });
+
+test("what Kinbot reads takes none of the bot's places, is given up at its limit, and is skipped with none free", async (t) => {
+  const kit = await setup(t, { beforeMs: 150, maxOpenPerBot: 2 });
+  for (const id of ["a", "b", "c", "d", "e"]) kit.executor.google.addEvent(id, EVENT);
+  kit.undo.warm("atlas");
+  await pause(100);
+  kit.executor.state.on = (message: any) =>
+    kit.executor.state.client === "kinbot-undo" && message.method === "tools/call" ? "hang" : null;
+  // Five reads and three places: the others aren't waited for.
+  const going = kit.tool("call", { calls: ["a", "b", "c", "d", "e"].map(patch) });
+  await pause(75);
+  assert.equal(kit.proxy.inFlight(), 4, "the call and three reads");
+  assert.equal((await kit.call("agenda.api.events.calendarEventsList")).status, 200, "the bot's second place is free");
+  assert.equal((await going).status, 200);
+  await kit.settled();
+  const until = Date.now() + 1_000;
+  while (kit.proxy.inFlight() > 0 && Date.now() < until) await pause(10);
+  assert.equal(kit.proxy.inFlight(), 0, "nothing goes on being read");
+});
+
+test("a change with no answer that isn't back yet isn't 'nothing changed'; only a sure no is", async (t) => {
+  const kit = await setup(t);
+  kit.executor.google.addMail("a", ["INBOX", "UNREAD"]);
+  await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
+  await kit.call(gmail("MessagesModify"), { path: { userId: "me", id: "a" }, body: READ });
+  const both = await kit.lines((all) => all.length === 2 && all.every((one) => one.back));
+  const failing = (status: number) => (message: any) =>
+    kit.executor.state.client === "kinbot-undo" && /Delete"|Modify"/.test(JSON.stringify(message.params ?? {}))
+      ? {
+          structuredContent: {
+            status: "completed",
+            execution: { ok: true, value: [{ ok: false, error: { kind: "ToolFailure", response: { status } } }] },
+          },
+        }
+      : null;
+  const ends = async () => {
+    const said: string[] = [];
+    for (const { id } of both) said.push(stateOf(await kit.undo.press("atlas", id, BRUNO, null)));
+    return said;
+  };
+  kit.executor.state.on = failing(503);
+  assert.deepEqual(await ends(), ["unknown", "unknown"]);
+  kit.executor.state.on = (message: any) => (failing(1)(message) ? "cut" : null);
+  assert.deepEqual(await ends(), ["unknown", "unknown"]);
+  kit.executor.state.on = failing(403);
+  assert.deepEqual(await ends(), ["failed", "failed"]);
+});
+
+test("guests are looked for in what was asked, in what was left out, and again when it is undone", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  const attendees = [{ email: "ana@x.test" }];
+  google.state.omit = true;
+  await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: { ...EVENT, attendees } });
+  google.state.omit = false;
+  await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: { ...EVENT, attendeesOmitted: true } });
+  await kit.call(calendar("Insert"), {
+    path: { calendarId: "primary" },
+    body: { ...EVENT, recurrence: ["RRULE:FREQ=DAILY"] },
+  });
+  await kit.call(calendar("Insert"), { path: { calendarId: "primary" }, body: EVENT });
+  const all = await kit.lines((lines) => lines[3]?.back !== undefined);
+  assert.deepEqual(
+    all.map((one) => one.way),
+    ["ask", "ask", "ask", "undo"],
+  );
+  const id = [...google.events.keys()].at(-1)!;
+  for (const [more, why] of [
+    [{ attendees }, "guests"],
+    [{ attendees: null, recurrence: ["RRULE:FREQ=DAILY"] }, "repeats"],
+  ] as const) {
+    google.change(id, more);
+    const seen = google.events.get(id)!.etag;
+    const done = await kit.undo.press("atlas", all[3]!.id, BRUNO, seen);
+    assert.ok("line" in done && done.line.undo?.state === "wider");
+    assert.equal(done.line.undo.why, why);
+  }
+  assert.equal(google.events.get(id)!.status, "confirmed");
+});
+
+test("a change somebody made between the read and the bot's is left alone, and a maybe comes back a maybe", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.addEvent("ev", { ...EVENT, location: "Rua A" });
+  google.addEvent("maybe", { ...EVENT, status: "tentative" });
+  let read = false;
+  kit.executor.state.on = (message: any) => {
+    const asked = JSON.stringify(message.params ?? {});
+    if (kit.executor.state.client === "kinbot-undo") read ||= asked.includes("EventsGet");
+    else if (read && asked.includes("EventsPatch")) google.change("ev", { location: "Rua B" });
+    return null;
+  };
+  await kit.call(calendar("Patch"), { path: at("ev"), body: LATER });
+  kit.executor.state.on = null;
+  await kit.call(calendar("Delete"), { path: at("maybe") });
+  const both = await kit.lines((all) => all.length === 2 && all.every((one) => one.back));
+  for (const { id } of both) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "done");
+  const ev = google.events.get("ev")!;
+  assert.deepEqual([ev.start, ev.location], [EVENT.start, "Rua B"]);
+  assert.equal(google.events.get("maybe")!.status, "tentative");
 });

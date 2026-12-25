@@ -109,6 +109,8 @@ export type MemoryReader = {
 export type MemorySplit = {
   /** `separating` and `joining` are on their way; `failed` stopped on it, and nobody's conversation has any of it until it goes on. */
   phase: "separating" | "separate" | "joining" | "failed";
+  /** It is being put together: with `failed`, that is what stopped. */
+  joining?: boolean;
   at: string;
   /** Who came in when it was split. */
   who: string[];

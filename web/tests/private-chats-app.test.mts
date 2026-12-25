@@ -780,4 +780,10 @@ test("on a computer the list is beside the conversation, and what stands alone i
   assert.match(rule, /display: flex/);
   assert.match(rule, /flex-direction: row/);
   assert.match(rule, /flex: 1/, "as wide as the page");
+  const of = (selector: string) => css.slice(css.indexOf(`\n${selector} {`)).split("}")[0]!;
+  assert.match(of(".people-room-flow"), /minmax\(0, 1fr\)/, "a long link stays inside");
+  assert.match(of(".people-room-flow"), /overflow-wrap: break-word/, "and goes on in the next line");
+  assert.match(of(".people-composer"), /minmax\(0, 1fr\)/);
+  assert.match(of(".private-pane"), /width: clamp\(/, "the list gives way");
+  assert.match(css, /@container private-col \(max-width: 480px\)[\s\S]*?h1 \{\s*flex-direction: column/, "two lines");
 });

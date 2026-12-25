@@ -76,6 +76,8 @@ function world() {
     tasks: [] as BoundTask[],
     saved: [] as Record<string, unknown>[],
     rested: [] as string[],
+    /** The status of the last answer. */
+    answered: 0,
     evidence: {
       readable: true,
       origin: { kind: "chat", label: "x", threadId: "t" },
@@ -131,8 +133,8 @@ function world() {
         tasks: async () => state.tasks,
         upsert: async (_slug, task) => state.saved.push(task),
       },
-      send: () => {},
-      readBody: async () => ({}),
+      send: (_res, status) => void (state.answered = status),
+      readBody: async (req) => (req as { body?: unknown }).body ?? {},
       requireJson: () => {},
       checkOrigin: () => true,
     });
@@ -355,6 +357,34 @@ test("a look at who came in, as the owner puts the memory together, doesn't spli
   assert.equal(w.own.phase("atlas"), "joining");
   await Promise.all([w.wire.look(), joining]);
   assert.equal(w.own.phase("atlas"), null);
+});
+
+test("a joining that fails says so, and trying again ends it: the memory isn't split again", async () => {
+  const w = world();
+  w.state.readers = [ANA];
+  await w.wire.ensure("atlas");
+  w.state.readers = [];
+  const { give } = w.review.ledger;
+  w.review.ledger.give = async () => {
+    throw new Error("the disk is full");
+  };
+  const ask = async (what: string) => {
+    const req = { method: "POST", headers: {}, body: { do: what } };
+    await w.wire.handle(req as never, {} as never, new URL("http://x/api/own-memory/atlas/split"));
+    return w.state.answered;
+  };
+  assert.equal(await ask("join"), 500);
+  const stopped = async () => {
+    const { phase, joining } = (await w.wire.split("atlas"))!;
+    return [phase, joining];
+  };
+  assert.deepEqual(await stopped(), ["failed", true]);
+  await w.wire.look();
+  assert.deepEqual(await stopped(), ["failed", true], "also when it is tried by itself");
+  w.review.ledger.give = give;
+  assert.equal(await ask("again"), 200);
+  assert.equal(await w.wire.split("atlas"), null, "one again");
+  assert.equal(w.own.apart("atlas"), false);
 });
 
 test("a line forgotten while it changes sides is forgotten where it ends up", async () => {

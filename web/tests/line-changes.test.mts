@@ -15,6 +15,7 @@ test("a step whose number alone changed isn't a change, and nothing changed is n
   assert.deepEqual(said(steps("Open", "Send"), steps("Open", "Check", "Send")), ["add 2. Check"]);
   assert.deepEqual(said(steps("Open", "Check", "Send"), steps("Open", "Send")), ["remove 2. Check"]);
   assert.deepEqual(said("a\n\nb\n", "a\nb"), []);
+  assert.deepEqual(said("- a\n- b", "- a\n  - b"), ["remove - b", "add   - b"], "under the one before now");
 });
 
 test("what goes is beside what comes in its place, in the order of the text", () => {

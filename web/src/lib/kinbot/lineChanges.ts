@@ -2,12 +2,12 @@
 export type LineChange = { op: "remove" | "add" | "move"; text: string };
 
 type Line = { text: string; key: string };
-/** A step whose number alone is another is the same step: what came before it is what changed. */
+/** A step whose number alone is another is the same step: what came before it is what changed. One moved in or out is another. */
 const linesOf = (text: string): Line[] =>
   text
     .split("\n")
     .filter((line) => line.trim())
-    .map((line) => ({ text: line, key: line.replace(/^\s*\d+\.\s+/u, "").trim() }));
+    .map((line) => ({ text: line, key: line.replace(/^(\s*)\d+\.\s+/u, "$1").trimEnd() }));
 
 /** Which lines of each text are the same ones in the same order (the longest such run), by their places. */
 function kept(old: Line[], next: Line[]): { old: Set<number>; next: Set<number> } {

@@ -122,6 +122,9 @@ export const EN_MEMORY_TWO = {
   "memTwo.elsewhere": "{name}'s memory is kept separately on {computers}",
   "memTwo.elsewhere.body":
     "Other people talk to {name} there. What is on this computer stays as it was, and nothing of the memory or the instructions goes between them any more.",
+  "memTwo.stuckJoining": "{name}'s memory isn't together yet",
+  "memTwo.stuckJoining.body":
+    "Something got in the way. Nothing was lost, and until it's done {name} has no memories in its chats.",
   "memTwo.onlyHere": "{name}'s memory stays on this computer",
   "memTwo.onlyHere.body":
     "It was separated here before. Since then, {name}'s memory and instructions don't go to your other computers, and theirs don't come here. Each one keeps its own.",

@@ -367,6 +367,12 @@ test("on its way, stopped, and with nobody else left, it says what to do", async
   await render();
   await click(button("Try again"));
   assert.equal(calls.at(-1), 'POST /api/own-memory/alpha/split {"do":"again"}');
+  assert.match(words(), /isn't separated yet/);
+  await act(async () => root.render(null));
+  split.joining = true;
+  await render();
+  assert.match(words(), /Atlas's memory isn't together yet ?Something got in the way/);
+  delete split.joining;
   await act(async () => root.render(null));
   Object.assign(split, { phase: "separate", alone: true, readers: [] });
   await render();

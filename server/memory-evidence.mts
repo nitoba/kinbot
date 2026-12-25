@@ -660,6 +660,7 @@ export function createEvidenceProvider({
 }: {
   /** The bot's own threads that are running or finished a moment ago, running ones first, with their titles. */
   threadsOf: (slug: string) => Promise<ThreadRef[]>;
+  /** All of a conversation (`readWhole`): what it read from outside may be older than what T3 gives by itself. */
   projection: (threadId: string) => Promise<Projection | null>;
   routineTitle?: (taskId: string) => string | null;
   botDirOf?: (slug: string) => Promise<string | null>;

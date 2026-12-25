@@ -799,8 +799,8 @@ export function createMemoryLedger({
         const same = byFact(state.ledger, text, ["active", "pending"]);
         if (same?.status === "active") return fail("state", "That is already remembered.", same);
         const at = stamp();
-        // Something waiting or forgotten with the same words becomes theirs: they have just said it.
-        const old = same ?? byFact(state.ledger, text, ["forgotten", "declined"]);
+        // Something waiting, forgotten or taken out by the bot with the same words becomes theirs: they have just said it.
+        const old = same ?? byFact(state.ledger, text, ["forgotten", "declined", "removed"]);
         const oldKey = old ? lineKey(old.text) : key;
         const entry: MemoryEntry = old ?? {
           id: newId(),

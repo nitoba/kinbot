@@ -27,8 +27,13 @@ export async function readObject(file: string): Promise<object | null> {
   try {
     text = await fs.readFile(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return null;
+    // Neither goes away by itself, and nothing is saved over it.
+    const what = { EISDIR: "a folder", ELOOP: "a link that leads back to itself" }[code ?? ""];
+    if (!what) throw error;
+    const words = `There is ${what} where Kinbot keeps ${path.basename(file)}. Take it away and try again: ${file}`;
+    throw Object.assign(new Error(words, { cause: error }), { code, status: 503 });
   }
   let value: unknown = null;
   try {

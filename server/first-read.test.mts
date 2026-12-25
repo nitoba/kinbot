@@ -11,13 +11,13 @@ import { createTelegramConfig } from "./channel-config.mts";
 import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
 import { createDashboard } from "./dashboard.mts";
 import { createDataWatch } from "./data-watch.mts";
-import { firstRead, keepTrying } from "./first-read.mts";
+import { firstRead, keepTrying, readObject } from "./first-read.mts";
 import { createOAuthSignIn, type OAuthSignInDeps } from "./oauth-signin.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { createPlanUsage, createRateSource } from "./plan-usage.mts";
 import { createPrivateMemory } from "./private-memory.mts";
 import { createPushStore } from "./push.mts";
-import { createAccessStore } from "./remote-access.mts";
+import { createAccessStore, hashPassword } from "./remote-access.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { createRoomDiscussions } from "./room-discussions.mts";
 import { createRooms, type BotIdentity, type Room } from "./rooms.mts";
@@ -265,7 +265,11 @@ const STORES: Record<string, Store> = {
       return {
         read: () => store.read(),
         save: (n) =>
-          store.update(n === 1 ? { password: { salt: "s", hash: "h", setAt: AT } } : { tunnel: { enabled: true } }),
+          store.update(
+            n === 1
+              ? { password: { salt: "c2FsdA==", hash: "aa".repeat(22), setAt: AT } }
+              : { tunnel: { enabled: true } },
+          ),
         kept: async () => Object.keys(await store.read()).toSorted(),
       };
     },
@@ -502,6 +506,57 @@ test("a damaged access.json is a locked one: reading leaves it there, repairing 
   }
   const none = createAccessStore(path.join(await folder(t), "access.json"));
   assert.deepEqual([await none.repair(), await none.read()], [false, {}], "no file is nothing");
+});
+
+test("a damaged access.json mended before the gateway tries again is kept, with the password somebody set", async (t) => {
+  const dir = await folder(t);
+  const file = path.join(dir, "access.json");
+  await fs.writeFile(file, "{ half");
+  let full = true;
+  const store = createAccessStore(file, {
+    beforeWrite: () => {
+      if (full) throw new Error("the disk is full");
+    },
+  });
+  await assert.rejects(store.repair(), /disk is full/);
+  // `kinbot password`, in a process of its own.
+  const password = await hashPassword("a new password");
+  await fs.writeFile(file, JSON.stringify({ password }));
+  full = false;
+  assert.equal(await store.repair(), false);
+  assert.deepEqual((await store.read()).password, password);
+  assert.deepEqual(await fs.readdir(dir), ["access.json"]);
+});
+
+test("a password with no whole salt and hash, or a broken link in the file's place, is a locked one", async (t) => {
+  for (const put of [
+    (file: string) =>
+      fs.writeFile(file, JSON.stringify({ password: { salt: "", hash: "x" }, tunnel: { enabled: true } })),
+    (file: string) => fs.writeFile(file, JSON.stringify({ password: "plain" })),
+    ...(process.platform === "win32" ? [] : [(file: string) => fs.symlink(`${file}.gone`, file)]),
+  ]) {
+    const dir = await folder(t);
+    const file = path.join(dir, "access.json");
+    await put(file);
+    const store = createAccessStore(file);
+    const locked = (await store.read()).password;
+    assert.ok(locked?.salt && locked.hash);
+    assert.equal(await store.repair(), true);
+    assert.ok((await fs.lstat(file)).isFile());
+    assert.ok((await createAccessStore(file).read()).password?.hash);
+  }
+});
+
+test("a folder or a link loop in a file's place says, in words, to take it away", async (t) => {
+  const dir = await folder(t);
+  await fs.mkdir(path.join(dir, "folder.json"));
+  await assert.rejects(
+    readObject(path.join(dir, "folder.json")),
+    /There is a folder where .*folder\.json\. Take it away/,
+  );
+  if (process.platform === "win32") return;
+  await fs.symlink("loop.json", path.join(dir, "loop.json"));
+  await assert.rejects(readObject(path.join(dir, "loop.json")), /There is a link .*loop\.json\. Take it away/);
 });
 
 test("a private memory's copy goes after its days, and only it", async (t) => {

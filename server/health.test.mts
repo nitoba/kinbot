@@ -681,9 +681,9 @@ test("each damaged file that started again is a row with what to do, and goes wi
   assert.equal(new Set(rows().map((row) => row.message)).size, 9);
   for (const row of rows()) {
     assert.ok(isCheckId(row.id) && row.id.startsWith("set-aside:"));
-    assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [true, "guide", 2]);
+    const keep = row.id.endsWith("left-threads.json"); // nothing to do about that one
+    assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [!keep, "guide", 2]);
     assert.doesNotMatch(row.message + row.guide!.join(), /T3/);
-    const keep = row.id.endsWith("left-threads.json");
     assert.equal(row.guide![1]!.includes(row.detail!), !keep, "the copy that keeps Kinbot careful isn't to be deleted");
   }
   rmSync(path.join(keys, "push.json.broken-1766500000000"));

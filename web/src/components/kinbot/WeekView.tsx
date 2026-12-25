@@ -2,7 +2,7 @@
 // and the parts of the day rows; a card is a run that happened or one to come, and opens what happened at the side. On a phone it is one
 // day at a time, and a run opens over the day. `lib/kinbot/weekView.ts` is what it shows; this draws it.
 import { clsx } from "clsx";
-import { useEffect, useId, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import {
   ArchiveIcon,
   ArrowLeftIcon,
@@ -36,6 +36,8 @@ import { apiRequest } from "../../lib/api";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { canRun, runNow } from "../../lib/kinbot/routineActions";
 import { focusKeepAwake } from "../../lib/kinbot/routineChecks";
+import { usePauses } from "../../lib/kinbot/pauseStore";
+import { loadRoutineEnds, useRoutineEnds } from "../../lib/kinbot/routineEnds";
 import { useRoutineHealth } from "../../lib/kinbot/routineHealthStore";
 import { useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
 import {
@@ -48,11 +50,12 @@ import {
   weekdayName,
   type RoutineView,
 } from "../../lib/kinbot/routines";
-import { runKind, runWords, type RoutineHistoryRow } from "../../lib/kinbot/runLines";
+import { runKind, runWords } from "../../lib/kinbot/runLines";
 import { useRunDetails } from "../../lib/kinbot/runDetails";
 import {
   mainRow,
   parseWeek,
+  planOf,
   PARTS,
   stateOfRow,
   weekCards,
@@ -83,9 +86,9 @@ const CAUSE: Record<NonNullable<WeekCard["cause"]>, IconComponent> = {
   call: WebhookIcon,
 };
 
-type Loaded = { key: string; rows: Record<string, RoutineHistoryRow[]>; oldest: number };
+type Loaded = { key: string } & ReturnType<typeof parseWeek>;
 /** The week's runs, read again when one ran; `stamp` changes with that. The one on screen stays while the same week is read again. */
-function useWeekRows(from: number, to: number, stamp: string) {
+export function useWeekRows(from: number, to: number, stamp: string, scale: "week" | "month" = "week") {
   const key = `${from}-${to}`;
   const [found, setFound] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -94,14 +97,14 @@ function useWeekRows(from: number, to: number, stamp: string) {
     if (round < 0 && !stamp) return;
     const stop = new AbortController();
     const query = `from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
-    apiRequest<unknown>(`/api/routine-history/week?${query}`, { signal: stop.signal, cache: "no-store" })
+    apiRequest<unknown>(`/api/routine-history/${scale}?${query}`, { signal: stop.signal, cache: "no-store" })
       .then((body) => {
         setFound({ key: `${from}-${to}`, ...parseWeek(body) });
         setFailed(null);
       })
       .catch(() => !stop.signal.aborted && setFailed(`${from}-${to}`));
     return () => stop.abort();
-  }, [from, to, stamp, round]);
+  }, [from, to, stamp, round, scale]);
   const week = found?.key === key ? found : null;
   return {
     week,
@@ -113,7 +116,7 @@ function useWeekRows(from: number, to: number, stamp: string) {
   };
 }
 
-function Face({
+export function Face({
   bot,
   size,
   state,
@@ -133,10 +136,20 @@ function Face({
     />
   );
 }
-const timeOf = (card: WeekCard) =>
+export const timeOf = (card: WeekCard) =>
   card.of ? t("routines.weekView.of", { done: card.done ?? 0, of: card.of }) : card.time;
 
-function Card({ card, open, phone, onOpen }: { card: WeekCard; open: boolean; phone: boolean; onOpen: () => void }) {
+export function Card({
+  card,
+  open,
+  phone,
+  onOpen,
+}: {
+  card: WeekCard;
+  open: boolean;
+  phone: boolean;
+  onOpen: () => void;
+}) {
   const { view, state } = card;
   const Mark = MARK[state];
   const Cause = card.cause ? CAUSE[card.cause] : null;
@@ -212,6 +225,17 @@ function Cell({
   );
 }
 
+/** What each routine has still to come, with its end and its bot's pause counted. */
+export function usePlans(now: number, zone: string) {
+  const ends = useRoutineEnds((s) => s.ends);
+  const pauses = usePauses((s) => s.bots);
+  useEffect(() => void loadRoutineEnds(), []);
+  return useCallback(
+    (view: RoutineView) => planOf(view, { now, zone, end: ends[view.id], pause: pauses[view.bot.slug] }),
+    [now, zone, ends, pauses],
+  );
+}
+
 export function WeekView({
   views,
   now,
@@ -220,7 +244,13 @@ export function WeekView({
   onBack,
   onAdjust,
   onNew,
+  scale,
+  start = 0,
 }: {
+  /** "Week | Month", which this page and the month's share. */
+  scale: ReactNode;
+  /** The week it opens on, 0 for this one. */
+  start?: number;
   views: readonly RoutineView[];
   now: number;
   zone: string;
@@ -230,7 +260,7 @@ export function WeekView({
   onAdjust: (id: string) => void;
   onNew: () => void;
 }) {
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(start);
   const [bot, setBot] = useState<string | null>(null);
   const [onlyFailed, setOnlyFailed] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -238,9 +268,10 @@ export function WeekView({
   const span = useMemo(() => weekSpan(now, zone, offset), [now, zone, offset]);
   const stamp = views.map(({ task }) => `${task.lastRunAt ?? ""}${task.lastRunStatus ?? ""}`).join("|");
   const { week, failed, retry } = useWeekRows(span.from, span.to, stamp);
+  const plan = usePlans(now, zone);
   const all = useMemo(
-    () => (week ? weekCards({ views, rows: week.rows, span, now, zone }) : []),
-    [week, views, span, now, zone],
+    () => (week ? weekCards({ views, rows: week.rows, span, now, zone, plan }) : []),
+    [week, views, span, now, zone, plan],
   );
   const counts = weekCounts(all);
   const cards = all.filter((card) => (!bot || card.view.bot.slug === bot) && (!onlyFailed || card.state === "failed"));
@@ -387,12 +418,16 @@ export function WeekView({
           <h1>{t("routines.weekView.title")}</h1>
           <p className="kin-pagebar-sub">{sub}</p>
         </div>
+        {!narrow && scale}
         {narrow ? failedToggle : steps}
       </header>
       <div className="flex min-h-0 flex-1">
         <div className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-5">
           {narrow ? (
-            <div className="flex justify-center">{steps}</div>
+            <>
+              {scale}
+              <div className="flex justify-center">{steps}</div>
+            </>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <div
@@ -566,7 +601,7 @@ function PhoneDay({
   );
 }
 
-function Legend({ cards }: { cards: readonly WeekCard[] }) {
+export function Legend({ cards }: { cards: readonly WeekCard[] }) {
   const has = (state: CardState) => cards.some((card) => card.state === state);
   const by = (cause: WeekCard["cause"]) => cards.some((card) => card.cause === cause);
   const entries: [boolean, IconComponent, string, string][] = [
@@ -592,12 +627,12 @@ function Legend({ cards }: { cards: readonly WeekCard[] }) {
   );
 }
 
-function WeekLoading({ narrow }: { narrow: boolean }) {
+export function WeekLoading({ narrow, label = t("routines.weekView.loading") }: { narrow: boolean; label?: string }) {
   return (
-    <div role="status" aria-label={t("routines.weekView.loading")} className="wk-frame shimmer-container p-4">
+    <div role="status" aria-label={label} className="wk-frame shimmer-container p-4">
       <p className="flex items-center gap-2.5 pb-4 text-[14px] font-medium">
         <LoaderIcon size={17} aria-hidden="true" className="trigger-spin" />
-        {t("routines.weekView.loading")}
+        {label}
       </p>
       <div className={clsx("grid gap-2", narrow ? "grid-cols-1" : "grid-cols-7")}>
         {Array.from({ length: narrow ? 5 : 21 }, (_, index) => (
@@ -637,7 +672,7 @@ const BEFORE: Partial<Record<DotState, CardState>> = {
   missed: "missed",
 };
 
-function RunPanel({
+export function RunPanel({
   card,
   cards,
   now,

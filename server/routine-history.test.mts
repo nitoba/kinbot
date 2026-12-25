@@ -399,3 +399,43 @@ test("persisted executions answer the latest thread per task without starting T3
     400,
   );
 });
+
+test("a month is asked for in one go, never more, and says which routine's older runs are gone", async (t) => {
+  const { file, history } = await fixture(t, { limit: 3 });
+  const at = (day: number) => new Date(Date.UTC(2026, 9, day, 12)).toISOString();
+  const run = (day: number, taskId: string) => ({
+    messages: [{ id: `scheduled-task-message:${taskId}:${Date.parse(at(day))}:scheduled`, scheduledTaskId: taskId }],
+    runs: [
+      {
+        id: `run-${taskId}-${day}`,
+        threadId: "thread",
+        userMessageId: `scheduled-task-message:${taskId}:${Date.parse(at(day))}:scheduled`,
+        requestedAt: at(day),
+        startedAt: at(day),
+        status: "completed",
+      },
+    ],
+  });
+  for (const day of [1, 2, 3, 4, 5]) await history.consumeProjection(run(day, "often"), new Set(["often"]));
+  await history.consumeProjection(run(2, "seldom"), new Set(["seldom"]));
+  const found = await history.between(Date.parse(at(1)) - 1, Date.parse(at(31)));
+  assert.deepEqual(found.trimmed, { often: at(3) });
+  assert.equal(found.tasks.often!.length, 3);
+  const routes = createRoutineHistoryRoutes({ rpc: async () => Promise.reject(new Error("no T3")), file });
+  later(t, () => routes.close());
+  const ask = async (path: string, days: number) => {
+    let status = 0;
+    const res = {
+      setHeader() {},
+      writeHead: (code: number) => void (status = code),
+      end() {},
+    } as unknown as http.ServerResponse;
+    const from = Date.UTC(2026, 9, 1);
+    const query = `from=${new Date(from).toISOString()}&to=${new Date(from + days * 86_400_000).toISOString()}`;
+    await routes.handle({ method: "GET" } as http.IncomingMessage, res, new URL(`http://x${path}?${query}`));
+    return status;
+  };
+  assert.equal(await ask("/api/routine-history/month", 31), 200);
+  assert.equal(await ask("/api/routine-history/month", 33), 400);
+  assert.equal(await ask("/api/routine-history/week", 31), 400);
+});

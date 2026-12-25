@@ -2050,3 +2050,148 @@ a.work-card:focus-visible {
     min-height: 44px;
   }
 }
+
+/* The month (section 54): a cell per day, the bots' faces in it, dimmed while still to come. */
+.mo-scale {
+  flex: none;
+  width: 184px;
+}
+.mo-name {
+  min-width: 150px;
+  text-align: center;
+}
+.mo-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface-raised);
+}
+.mo-weekday {
+  padding: 13px 0;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.mo-day {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 116px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--hairline);
+  border-right: 1px solid var(--hairline);
+  text-align: left;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.mo-day:nth-child(7n) {
+  border-right: 0;
+}
+button.mo-day:hover {
+  background: var(--hover);
+}
+.mo-day[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--action) 16%, transparent);
+}
+.mo-day:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+.mo-out {
+  font-size: 14px;
+  color: var(--text-subtle);
+}
+.mo-number {
+  display: grid;
+  min-width: 26px;
+  height: 26px;
+  place-items: center;
+  margin-left: -4px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.mo-day[aria-current="date"] .mo-number {
+  background: var(--fg);
+  color: var(--surface-raised);
+  font-weight: 700;
+}
+.mo-faces {
+  display: flex;
+  min-height: 24px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.mo-faces > [data-ahead] {
+  opacity: 0.45;
+}
+.mo-faces > small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.mo-said {
+  max-width: 100%;
+  font-size: 12.5px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.mo-day[data-failed] .mo-said {
+  color: var(--danger-text);
+}
+.mo-day[data-none] .mo-said {
+  color: var(--text-subtle);
+}
+.mo-more {
+  align-self: flex-start;
+  min-height: 40px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--action-text, var(--fg));
+}
+.mo-grid-phone {
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+.mo-grid-phone .mo-weekday {
+  padding: 6px 0;
+}
+.mo-grid-phone .mo-day {
+  min-height: 54px;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 13px;
+}
+.mo-grid-phone .mo-out {
+  padding-top: 10px;
+}
+.mo-grid-phone .mo-day[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--fg) 11%, transparent);
+}
+.mo-grid-phone .mo-number {
+  margin-left: 0;
+}
+.mo-dots {
+  display: flex;
+  height: 6px;
+  align-items: center;
+  gap: 3px;
+}
+.mo-dash {
+  width: 8px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+@media (max-width: 767px) {
+  .mo-scale {
+    width: 100%;
+  }
+}

@@ -501,7 +501,14 @@ export function createRoutineHistory({
             inside,
           );
         const oldest = state.rows.reduce((least, row) => (row.at < least ? row.at : least), state.observingSince);
-        return { tasks, oldest };
+        // A routine that filled its share has lost its older runs: before its oldest one, a day without runs says nothing either.
+        const trimmed: Record<string, string> = {};
+        for (const taskId of new Set(state.rows.map((row) => row.taskId))) {
+          const own = state.rows.filter((row) => row.taskId === taskId);
+          if (own.length >= limit)
+            trimmed[taskId] = own.reduce((least, row) => (row.at < least ? row.at : least), own[0]!.at);
+        }
+        return { tasks, oldest, trimmed };
       });
     },
     /** (#299) Every missed slot since a time, of every routine: what the Health page's sleep notice counts. */
@@ -820,7 +827,8 @@ export function createRoutineHistoryRoutes({
         url.pathname !== "/api/routine-history" &&
         url.pathname !== "/api/routine-history/latest" &&
         url.pathname !== "/api/routine-history/health" &&
-        url.pathname !== "/api/routine-history/week"
+        url.pathname !== "/api/routine-history/week" &&
+        url.pathname !== "/api/routine-history/month"
       )
         return false;
       res.setHeader("content-type", "application/json");
@@ -852,14 +860,16 @@ export function createRoutineHistoryRoutes({
         }
         return true;
       }
-      // One week of every routine's runs, each with its state and what the gateway knows of it, as the routine's own history says them.
-      if (url.pathname === "/api/routine-history/week") {
+      // One week, or one month, of every routine's runs, each with its state and what the gateway knows of it, as the routine's own
+      // history says them. Bounded by the time asked for and by what is kept of each routine (`limit`).
+      const month = url.pathname === "/api/routine-history/month";
+      if (month || url.pathname === "/api/routine-history/week") {
         const from = Date.parse(url.searchParams.get("from") ?? "");
         const to = Date.parse(url.searchParams.get("to") ?? "");
         // A week with a clock change in it is an hour longer.
-        if (!(to > from) || to - from > 8 * 86_400_000) {
+        if (!(to > from) || to - from > (month ? 32 : 8) * 86_400_000) {
           res.writeHead(400);
-          res.end(JSON.stringify({ error: "Invalid week" }));
+          res.end(JSON.stringify({ error: month ? "Invalid month" : "Invalid week" }));
           return true;
         }
         try {
@@ -878,7 +888,14 @@ export function createRoutineHistoryRoutes({
               ];
             });
           res.writeHead(200);
-          res.end(JSON.stringify({ tasks: mask(Object.fromEntries(rows)), oldest: found.oldest, observing: healthy }));
+          res.end(
+            JSON.stringify({
+              tasks: mask(Object.fromEntries(rows)),
+              oldest: found.oldest,
+              ...(month ? { trimmed: found.trimmed, kept: 200 } : {}),
+              observing: healthy,
+            }),
+          );
         } catch {
           res.writeHead(503);
           res.end(JSON.stringify({ error: "Routine history is temporarily unavailable" }));

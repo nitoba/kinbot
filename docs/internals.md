@@ -697,6 +697,8 @@ T3 runs a routine for ever, so `server/routine-end.mts` keeps the end beside it 
 - **A run opened** reads its conversation from T3 then (`runDetails.ts`): its answer, how long it took and its steps, in the chat's own words for a call. "Run again" is the routine's Run now. A missed one says what the computer was doing, and "How to avoid it" lights the keep-awake switch.
 - On a phone it is one day at a time, and a run opens over the day.
 
+**The month beside it (section 54, `MonthView.tsx`).** The same cards (`weekCards` over `monthSpan`), from `GET /api/routine-history/month`, which takes at most 32 days (the week's takes 8) and also says which routines had more runs than are kept (`trimmed`). What is to come is worked out in the page by `planOf`, for the week too: nothing after a routine's end, nothing until its bot's pause is over. A past day before the oldest record says "no record", which isn't a day with no runs. Both are the server owner's: a role's page of routines has neither.
+
 ## List screens, round 6a (web)
 
 Needs you, All chats, Home, Routines and Work against their frames of the visual audit. Kinbot's code is `components/kinbot/` and `lib/kinbot/`; the shared motion is `lists.css` (on `motion.css`'s tokens, all of it off under reduced motion).

@@ -1,0 +1,27 @@
+// "Mark as unread" everywhere, and the buttons of a message in line (section 54). English, the source.
+export const EN_UNREAD_QUEUE = {
+  "unread.key": "U",
+  "unread.done": "Marked as unread",
+  "unread.nothing": "There is nothing to read here yet",
+  "unread.failed": "Couldn't change it. Try again.",
+  "queue.now": "Send now",
+  "queue.held": "{from}Kept in line: it only goes with “Send now” or after your next message",
+  "queue.edit": "Edit",
+  "queue.remove": "Remove",
+  "queue.sending": "Sending…",
+  "queue.save": "Save",
+  "queue.saving": "Saving…",
+  "queue.cancel": "Cancel",
+  "queue.editLabel": "Edit the message in line",
+  "queue.left": "It isn't in line any more",
+  "queue.draftOut": "The message left the line without this change. What you were writing is in the box below.",
+  "queue.draftUnsure":
+    "The message left the line, and there is no telling whether your change went with it. It is in the box below: check before you send it.",
+  "queue.gone": "It was already sent",
+  "queue.goneEdit": "It was already sent, without this change.",
+  "queue.sent": "Sent",
+  "queue.saved": "Changed",
+  "queue.removed": "Removed",
+  "queue.refused": "That couldn't be done now. It stays in line.",
+  "queue.unknown": "No answer yet. Try again: it won't go twice.",
+} as const;

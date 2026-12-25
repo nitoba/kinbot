@@ -122,6 +122,7 @@ export {
   stopRoomPoll,
   loadRooms,
   markRoomSeen,
+  markRoomUnread,
   loadRoom,
   selectRoom,
   ensureRoom,

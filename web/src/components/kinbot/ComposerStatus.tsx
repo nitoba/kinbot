@@ -47,7 +47,7 @@ export function ComposerStatus({
   const state = useRuntimeWork(threadId);
   const shell = useApp((s) => s.threads[threadId]);
   const request = shell?.pendingRuntimeRequest;
-  const queued = queuedWork(state).length;
+  const queued = queuedWork(state).filter(({ run }) => !run.queueHeld).length; // one that is held starts nothing
   const offline = useApp((s) => s.offline);
   const outbox = useOutbox(threadId).length;
   const browsing = useBrowserWork(threadId).actions.at(-1)?.state === "running"; // (#119) Its last call is in T3's browser

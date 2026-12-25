@@ -37,7 +37,7 @@ export function isThreadWorking(thread: ThreadShell | undefined): boolean {
   return !!thread && WORKING_STATUSES.has(thread.activityRunStatus ?? thread.status);
 }
 
-function unreadAt(thread: ThreadShell): string | null {
+export function unreadAt(thread: ThreadShell): string | null {
   // Older servers omit latestRunCompletedAt; then an assistant reply is the newest news.
   if (thread.latestRunCompletedAt !== undefined) return thread.latestRunCompletedAt;
   const last = thread.latestVisibleMessage;

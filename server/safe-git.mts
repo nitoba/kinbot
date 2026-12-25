@@ -25,7 +25,7 @@ import { constants, promises as fs, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts";
-import { gitError, limitedGit } from "./git-limits.mts";
+import { gitError, limitedGit, outOfMemory } from "./git-limits.mts";
 
 /** Git's own name for the null device: Git for Windows maps it, and refuses Node's `\\.\nul` ("Invalid argument"), so every command failed. */
 const devNull = "/dev/null";
@@ -80,6 +80,7 @@ function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.Process
   const gitDir = path.join(dir, ".git");
   return {
     ...withoutGitVariables(),
+    LC_ALL: "C", // `outOfMemory` reads what git says
     GIT_DIR: gitDir,
     GIT_COMMON_DIR: gitDir,
     GIT_OBJECT_DIRECTORY: path.join(gitDir, "objects"),
@@ -328,8 +329,13 @@ async function stagedAll(
   return { next, known };
 }
 
+/** No such commit; but git out of memory is an error, and never a repository with nothing in it. */
+const noAnswer = (error: unknown) => {
+  if (outOfMemory(error)) throw error;
+  return "";
+};
 async function headCommit(dir: string): Promise<string | null> {
-  return (await safeGit(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]).catch(() => "")).trim() || null;
+  return (await safeGit(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]).catch(noAnswer)).trim() || null;
 }
 
 /** Commits the tree `env`'s index holds, when it differs from HEAD's (or, with `allowEmpty`, when there is no commit yet). */
@@ -384,7 +390,7 @@ async function moveHead(dir: string, commit: string, head: string | null) {
   try {
     await handle.writeFile(`${commit}\n`);
     await handle.close();
-    const now = (await safeGit(dir, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(() => "")).trim() || null;
+    const now = (await safeGit(dir, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(noAnswer)).trim() || null;
     if (now !== head) throw new Error(`${ref} moved while the commit was made`);
     await fs.rename(lock, file);
   } catch (error) {

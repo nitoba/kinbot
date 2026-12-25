@@ -9,7 +9,9 @@ export const GIT_MEMORY_KB = 1 << 20;
 /** What to start for `git <args>` with its memory limited, where the system can. */
 export function limitedGit(git: string, args: string[], platform: NodeJS.Platform = process.platform) {
   if (platform !== "linux") return { command: git, args };
-  const script = 'ulimit -d "$1" && shift && exec "$@"';
+  // One that is there already and is lower stays: it can't be raised, or was set for a reason.
+  const script =
+    'now=$(ulimit -d) && { [ "$now" != unlimited ] && [ "$now" -le "$1" ] || ulimit -d "$1"; } && shift && exec "$@"';
   return { command: "/bin/sh", args: ["-c", script, "git", String(GIT_MEMORY_KB), git, ...args] };
 }
 
@@ -17,3 +19,7 @@ export function limitedGit(git: string, args: string[], platform: NodeJS.Platfor
 export function gitError<T extends { code?: unknown }>(error: T): T {
   return error.code === 127 ? Object.assign(error, { code: "ENOENT" }) : error;
 }
+
+/** Whether git stopped for want of memory: its status is then the one it has for "no repository" and "no such commit". */
+export const outOfMemory = (error: unknown) =>
+  /out of memory|cannot allocate memory/i.test(String((error as { stderr?: unknown } | null)?.stderr ?? ""));

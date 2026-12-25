@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { runGit } from "./adopted-bots.mts";
+import { gitRepo, runGit } from "./adopted-bots.mts";
 import { GIT_MEMORY_KB, limitedGit } from "./git-limits.mts";
-import { safeGit } from "./safe-git.mts";
+import { commitAll, safeGit } from "./safe-git.mts";
 
 const onLinux = { skip: process.platform !== "linux" };
 function repo(t: TestContext) {
@@ -53,4 +53,32 @@ test("a limited git is git: its answer, its status, its input, and one that isn'
 test("where the system has no such limit, git starts as it did", () => {
   for (const platform of ["darwin", "win32"] as const)
     assert.deepEqual(limitedGit("git", ["status"], platform), { command: "git", args: ["status"] });
+});
+
+test("git out of memory is an error, and never a folder with no repository or no commit", onLinux, async (t) => {
+  const dir = repo(t);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+  git("commit", "-q", "--allow-empty", "-m", "x");
+  const branch = path.join(dir, String(git("symbolic-ref", "HEAD")).trim().replace(/^/, ".git/"));
+  const commit = readFileSync(branch);
+  big(branch);
+  writeFileSync(path.join(dir, "a"), "a\n");
+  await assert.rejects(commitAll(dir, "y"), /./);
+  assert.equal(statSync(branch).size, 1.5 * GIT_MEMORY_KB * 1024, "the branch is left as it was");
+  writeFileSync(branch, commit);
+  big(path.join(dir, ".git", "commondir"));
+  await assert.rejects(gitRepo(dir), /Couldn't read this project's git repo/);
+  rmSync(path.join(dir, ".git"), { recursive: true });
+  assert.equal(await gitRepo(dir), null);
+});
+
+test("a lower limit that is there already stays, a hard one or not", onLinux, () => {
+  const { command, args } = limitedGit("sh", ["-c", "ulimit -S -d; ulimit -H -d"]);
+  const under = (before: string) =>
+    execFileSync("/bin/sh", ["-c", `${before}; exec "$0" "$@"`, command, ...args], { encoding: "utf8" }).split("\n");
+  const own = String(GIT_MEMORY_KB);
+  assert.deepEqual(under(":").slice(0, 2), [own, own]);
+  assert.deepEqual(under("ulimit -d 300000").slice(0, 2), ["300000", "300000"]);
+  assert.equal(under("ulimit -S -d 300000")[0], "300000");
 });

@@ -478,7 +478,7 @@
   background: color-mix(in srgb, var(--bot) 7%, var(--surface-raised));
 }
 .people-welcome-copy {
-  min-width: 220px;
+  min-width: min(220px, 100%);
   flex: 1;
 }
 .people-welcome-copy h2 {
@@ -513,7 +513,7 @@
 }
 .people-rooms-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;

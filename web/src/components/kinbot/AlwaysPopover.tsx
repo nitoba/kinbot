@@ -66,7 +66,7 @@ export function AlwaysPopover({
       role="menu"
       aria-label={t("approval.always")}
       style={place}
-      className="app-menu pop-in fixed z-[60] w-[min(340px,calc(var(--screen-w)-16px))] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+      className="app-menu pop-in fixed z-[60] max-h-[calc(var(--screen-h)-16px)] overflow-y-auto w-[min(340px,calc(var(--screen-w)-16px))] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
     >
       {choices.map((choice, index) => (
         <div key={choice.label}>

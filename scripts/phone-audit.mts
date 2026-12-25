@@ -210,7 +210,7 @@ export async function auditPhone({
         field?.focus();
         field?.scrollIntoView({ block: "nearest" });
       }
-      window.dispatchEvent(new Event("resize")); // what is placed by a measure is placed again
+      for (const view of [window, visualViewport]) view.dispatchEvent(new Event("resize")); // what is placed by a measure is placed again
     })()`);
     await wait(90);
   };

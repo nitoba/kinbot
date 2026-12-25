@@ -822,10 +822,16 @@ export async function startFakeT3(
   const reserveFx = scenario === "reserve" ? seedReserve({ threads, items, runs, tasks: routinesBase!.tasks }) : null; // (#423) Plans near their end
   const spend = scenario === "spend" ? seedSpend({ base: routinesBase!, threads, runs }) : null; // Spend and caps
   const routines = spend ?? routinesBase;
-  const conversation =
-    scenario === "conversation" || scenario === "memory-review" || scenario === "access"
-      ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === "memory-review" })
-      : null; // The Conversation screen
+  const conversation = ["conversation", "memory-review", "access", "cut-answer"].includes(scenario)
+    ? seedConversation({
+        threads,
+        items,
+        runs,
+        model: MODEL,
+        memoryCalls: scenario === "memory-review",
+        mailOpen: scenario === "cut-answer",
+      })
+    : null; // The Conversation screen
   if (scenario === "access") seedAccessSecrets({ items }); // (#67) a password and a token printed in Alpha's chat
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
@@ -856,6 +862,7 @@ export async function startFakeT3(
       "all-chats",
       "home",
       "conversation",
+      "cut-answer",
       "access",
       "what-i-did",
       "memory-review",
@@ -1708,6 +1715,7 @@ export async function startFakeT3(
             scenario === "all-chats" ||
             scenario === "home" ||
             scenario === "conversation" ||
+            scenario === "cut-answer" ||
             scenario === "access" ||
             scenario === "context" ||
             scenario === "memory-review" ||
@@ -2132,6 +2140,7 @@ export async function startFakeT3(
             }
           } else {
             for (const run of threadRuns) {
+              if (run.status === "queued") run.queueHeld = true; // it waits for a person from here on
               if (run.status !== "running") continue;
               Object.assign(run, { status: "interrupted", completedAt: now });
               // As T3 leaves it: what was open is cut, and an item says who stopped it and why.

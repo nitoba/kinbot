@@ -36,6 +36,7 @@ export function seedConversation({
   runs,
   model,
   memoryCalls = false,
+  mailOpen = false,
 }: {
   threads: FixtureThread[];
   items: Map<string, FixtureItem[]>;
@@ -43,6 +44,8 @@ export function seedConversation({
   model: FixtureModel;
   /** (#66) The memory-review scenario's VPS chat is in the middle of a `memory_remember` call, as T3 records it before the tool answers. */
   memoryCalls?: boolean;
+  /** The VPS chat is half way through its answer, sending an e-mail: stop it, and nobody knows whether it went (section 54). */
+  mailOpen?: boolean;
 }) {
   const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
   const alpha = threads.find((thread) => thread.id === "thread-alpha")!;
@@ -290,6 +293,21 @@ export function seedConversation({
   step(vps.id, 2, "conv-vps-1", "web_search", 36, 6, { query: "hetzner cx32 price" });
   step(vps.id, 3, "conv-vps-1", "web_search", 28, 9, { query: "ovh vps comparison" });
   step(vps.id, 4, "conv-vps-1", "web_search", 15, null, { query: "digitalocean droplet postgres" });
+  if (mailOpen) {
+    add(vps.id, 6, "assistant_message", {
+      runId: "conv-vps-1",
+      startedAt: ago(6),
+      text: "I compared the three. Hetzner is the cheapest for this box, and OVH has the better backups. I'm sending Ana the summary, but",
+    });
+    add(vps.id, 7, "dynamic_tool", {
+      runId: "conv-vps-1",
+      status: "running",
+      toolName: "mcp__gmail__send_email",
+      input: { to: "ana@empresaagropecuaria.example", subject: "Postgres box" },
+      startedAt: ago(3),
+      completedAt: null,
+    });
+  }
   if (memoryCalls)
     add(vps.id, 5, "dynamic_tool", {
       runId: "conv-vps-1",

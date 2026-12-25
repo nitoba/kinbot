@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { KinbotDb } from "./db.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
-import { continuedRun } from "../shared/reserve.mts";
+import { continuedRun, scheduledIn } from "../shared/reserve.mts";
 import {
   classifyRuns,
   dispatchedAtOf,
@@ -416,7 +416,12 @@ export function createRoutineHistory({
         const results: RoutineResult[] = [];
         const runs = projection.runs ?? [];
         for (const run of runs) {
-          const message = messages.get(run.userMessageId);
+          // T3 leaves older messages out of what it gives; the id of a routine's says whose it is, and an answer that waited hours for its
+          // plan (#423) may end long after.
+          const named = scheduledIn(run.userMessageId);
+          const message: ProjectionMessage | undefined =
+            messages.get(run.userMessageId) ??
+            (named && taskIds.has(named) ? { id: run.userMessageId, scheduledTaskId: named } : undefined);
           // (#423) An answer its AI plan stopped went on in another run: the routine's run is as that one ended.
           if (!message || !id(run.id) || !id(run.threadId) || !stamp(run.requestedAt) || typeof run.status !== "string")
             continue;

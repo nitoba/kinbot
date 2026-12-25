@@ -1,3 +1,4 @@
+import { CONTINUE_PREFIX, NOTE_PREFIX, type ReserveEvent } from "../../../shared/reserve.mts";
 import { automatedMessage, type AutomatedMessage } from "./automatedMessage";
 import { parseVoiceNote, type VoiceNote } from "./kinbot/voiceNote";
 import { REASONING_SELECT_DESCRIPTOR_IDS } from "./modelTraits";
@@ -152,6 +153,7 @@ export type Entry =
   /** (#307) The bot offered to pin a card it keeps drawing: Pin and No. */
   | { kind: "dash-suggest"; id: string; at: string; runId: string | null; spec: UiSpec; ask: string; title: string }
   | { kind: "error"; id: string; message: string }
+  | { kind: "reserve"; id: string; at: string; event: ReserveEvent } // (#423) the conversation went to its reserve model, came back or waits
   | { kind: "model-switch"; id: string; at: string; text: string }
   | { kind: "continuation"; id: string; at: string; threadId: string; title: string } // "Continued from Production server" (#65)
   | { kind: "compaction"; id: string; at: string; before: number | null; after: number | null; summary: string | null } // "Summarized here · 168k → 12k" (#65)
@@ -173,6 +175,8 @@ type Ctx = {
   /** Vault login id → its site, for "Filling vault login for …" lines. */
   vaultSites?: Record<string, string>;
   voiceCalls?: { at: string; seconds: number }[];
+  /** (#423) What the reserve model did here, as the gateway keeps it. */
+  reserve?: readonly ReserveEvent[];
   /** First message on a new model or effort → the divider above it. */
   modelSwitches?: Map<string, string>;
   /** A routine's last report, shown as a line in the Bot's chat without waking it. */
@@ -302,6 +306,23 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const sorted = [...items].sort(
     (a, b) => a.ordinal - b.ordinal || (a.startedAt ?? "").localeCompare(b.startedAt ?? ""),
   );
+  // (#423) The runs of a note to a model that took over: its own "ok" to it is no answer to anybody.
+  const noted = new Set(
+    items.flatMap((item) =>
+      item.type === "user_message" && item.messageId?.startsWith(NOTE_PREFIX) && item.runId ? [item.runId] : [],
+    ),
+  );
+  // The runs a plan stopped that went on, or wait to.
+  const reserved = new Set([
+    ...items.flatMap((item) =>
+      item.type === "user_message" && item.messageId?.startsWith(CONTINUE_PREFIX)
+        ? [item.messageId.slice(CONTINUE_PREFIX.length)]
+        : [],
+    ),
+    ...(ctx.reserve ?? []).flatMap((event) =>
+      event.kind === "waiting" || event.kind === "cancelled" || event.kind === "expired" ? [event.runId] : [],
+    ),
+  ]);
   // null marks an ambiguous key (two command items for one call): such approvals keep their own text.
   const commandInputs = new Map<string, { input: string; title: string | null } | null>();
   for (const item of items) {
@@ -395,6 +416,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
       case "user_message": {
+        if (i.messageId?.startsWith(NOTE_PREFIX)) break; // (#423) what a model that took over was told
+        if (i.messageId?.startsWith(CONTINUE_PREFIX)) break; // (#423) the note that went on with a stopped answer: its card says it
         if (answeredMessages.has(i.messageId) || appConnectedCardId(i.messageId)) break;
         const location = fromPerson(i) ? readLocationAnswerId(i.messageId) : null;
         if (location && locationCards.has(location.cardId)) break; // (#303) the card's receipt says it
@@ -509,6 +532,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
       case "assistant_message": {
+        if (i.runId && noted.has(i.runId) && /^ok[.!]?$/iu.test(i.text?.trim() ?? "")) break; // (#423)
         if (!i.text && !(i.attachments?.length > 0)) break;
         const at = i.startedAt ?? i.updatedAt;
         // Split on blank-line-separated "message breaks" the agent marks with a lone '---'? Keep one bubble per message.
@@ -566,6 +590,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         out.push({ kind: "plan", id: i.id, item: i });
         break;
       case "error":
+        if (i.runId && reserved.has(i.runId)) break; // (#423) the reserve card says what happened
         if (i.failure?.message) out.push({ kind: "error", id: i.id, message: i.failure.message });
         break;
       case "run_interrupt_result":
@@ -775,7 +800,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     (e) => !(e.kind === "file" && e.path.endsWith(".html") && !!e.item.runId && pageRuns.has(e.item.runId)),
   );
   // Keep T3's ordinal order and merge the separately recorded events by instant.
-  const events: Extract<Entry, { kind: "voice-call" | "routine-report" }>[] = [
+  const events: Extract<Entry, { kind: "voice-call" | "routine-report" | "reserve" }>[] = [
+    ...(ctx.reserve ?? []).map((event) => ({
+      kind: "reserve" as const,
+      id: `reserve:${event.id}`,
+      at: new Date(event.at).toISOString(),
+      event,
+    })),
     ...(ctx.voiceCalls ?? []).map((call) => ({ kind: "voice-call" as const, id: `voice-${call.at}`, ...call })),
     ...(ctx.routineReports ?? []).map((report) => ({
       kind: "routine-report" as const,
@@ -789,6 +820,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   const timeline: Entry[] = [];
   let lastAt: string | undefined;
   const append = (entry: Entry) => {
+    // (#423) The reserve card already says which model it went to.
+    if (entry.kind === "model-switch" && timeline.findLast((known) => known.kind !== "date")?.kind === "reserve")
+      return;
     if ("at" in entry && entry.at && Number.isFinite(Date.parse(entry.at))) {
       if (startsDay(entry.at, lastAt)) timeline.push({ kind: "date", id: `date-${entry.id}`, at: entry.at });
       lastAt = entry.at;

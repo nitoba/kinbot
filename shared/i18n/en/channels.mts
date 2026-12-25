@@ -29,6 +29,9 @@ export const EN_CHANNELS = {
     "Kinbot can't reach T3 Code right now. Your message is kept and goes to **{bot}** as soon as it's back.",
   "channels.gaveUp":
     "Your message couldn't reach **{bot}** for a day, so Kinbot stopped trying. Send it again when Kinbot is back.",
+  "channels.planWaitUntil": "**{bot}** is out of AI plan for now. Your message is kept and goes by itself {time}.",
+  "channels.planWait":
+    "**{bot}** is out of AI plan for now. Your message is kept and goes by itself when the plan is back.",
   "channels.slow": "**{bot}** is still working on this. The answer comes here when it's ready.",
   "channels.tooLong": "**{bot}** didn't finish within a day.",
   "channels.runFailed": "**{bot}**'s run failed.",

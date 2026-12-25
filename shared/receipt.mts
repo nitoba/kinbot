@@ -34,8 +34,8 @@ export type ReceiptWhat =
   /** Whoever is looking isn't told more than that something was done. */
   | { kind: "hidden"; of: "event" | "mail" | "program" | "tool" };
 
-/** `sent`: still going on. `error`: the app or Executor answered with an error. `unanswered`: no answer came, so nobody knows. */
-export type ReceiptOutcome = "sent" | "done" | "error" | "unanswered";
+/** `waiting`: some of what was asked together waits for a yes in Executor, and the rest may be done. `sent`: still going on. `error`: the app or Executor answered with an error. `unanswered`: no answer came, so nobody knows. */
+export type ReceiptOutcome = "sent" | "waiting" | "done" | "error" | "unanswered";
 
 /** `undo`: Kinbot knows the way back. `ask`: the bot may try. `none`: sent, paid or posted. */
 export type ReceiptWay = "undo" | "ask" | "none";
@@ -45,11 +45,10 @@ export type ReceiptLine = {
   bot: { slug: string; name: string };
   at: string;
   app: { id: string; name: string };
-  toolTitle: string;
   what: ReceiptWhat;
   outcome: ReceiptOutcome;
   way: ReceiptWay;
-  /** The conversation it was done from; null when that couldn't be told. */
+  /** The conversation it was done from, for the server's owner; null when that couldn't be told. */
   threadId: string | null;
   roomId: string | null;
   /** Whether who is looking may undo it, or ask for that. */
@@ -60,6 +59,10 @@ export type ReceiptAnswer = {
   lines: ReceiptLine[];
   /** Bots whose older lines couldn't be read, and since when there are new ones. */
   lost: { slug: string; at: string }[];
-  /** Bots that did more than is kept: what was before this time isn't here. */
+  /** Bots that did more than is kept: some of what was before this time isn't here. */
   cut: { slug: string; at: string }[];
+  /** Lines left out of this answer because there are too many, all of them older than this; never one that can't be undone. */
+  more: { count: number; before: string } | null;
+  /** What was done in other people's private chats, or may have been: how many by app, and nothing else. */
+  elsewhere: { app: string; count: number }[];
 };

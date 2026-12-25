@@ -9,10 +9,14 @@ export type Json = Record<string, unknown>;
 export const object = (value: unknown): value is Json =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** One line of a stranger's text. */
+/** Characters drawn as nothing that Unicode doesn't call spaces or marks: Hangul's fillers and the empty Braille cell. */
+const BLANK = /[\u115f\u1160\u3164\uffa0\u2800]/gu;
+/** One line of a stranger's text. The page puts it in curly quotes, so it has none of its own: it can't close them and go on. */
 export const words = (value: unknown, max: number): string => {
   if (typeof value !== "string") return "";
   const line = plainText(value.slice(0, max * 4))
+    .replace(BLANK, " ")
+    .replace(/[“”„‟]/gu, '"')
     .replace(/[\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ")
     .trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;

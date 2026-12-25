@@ -7,6 +7,7 @@ import { test } from "node:test";
 import type { CallPlace } from "./call-approvals.mts";
 import { createReceiptRoutes, lineView, type Onlooker } from "./receipt-routes.mts";
 import { createReceiptStore, RECEIPT_LIMITS, type StoredLine } from "./receipt-store.mts";
+import { words } from "./receipt-calls.mts";
 import { PLACE, setup } from "./receipts-testkit.mts";
 
 const INSERT = "agenda.api.events.calendarEventsInsert";
@@ -30,8 +31,15 @@ const message = (id: number, name: string, args: unknown) => ({
 const room = (id: string): CallPlace => ({ threadId: `t-${id}`, rooms: [id], privateChat: false });
 const inAll = (from: readonly CallPlace[], list: string[]) =>
   from.length > 0 && from.every((one) => !one.privateChat && one.rooms.some((id) => list.includes(id)));
+const START = Date.now() - 80_000_000;
+const OWNER: Onlooker = { owner: true, id: null, sees: () => true, may: () => true };
 const looking = (rooms: string[], approves: string[]): Onlooker => {
-  return { owner: false, sees: (_, from) => inAll(from, rooms), may: (_, from) => inAll(from, approves) };
+  return {
+    owner: false,
+    id: "ana",
+    sees: (_, from) => inAll(from ?? [], rooms),
+    may: (_, from) => inAll(from ?? [], approves),
+  };
 };
 
 const ran =
@@ -168,10 +176,10 @@ test("a program is a program; only when Executor itself lists nothing but reads 
   );
 });
 
+const shown = (line: StoredLine) => lineView({ slug: "atlas", name: "Atlas" }, line, OWNER);
+
 test("what Executor paused isn't done until it is answered; a no leaves nothing", async (t) => {
   const { call, tool, executor, lines } = await setup(t);
-  const owner: Onlooker = { owner: true, sees: () => true, may: () => true };
-  const shown = (line: StoredLine) => lineView({ slug: "atlas", name: "Atlas" }, line, owner);
   executor.state.on = () => paused("apr_1");
   await call(INSERT, insert);
   const [waits] = await lines(([one]) => one?.outcome === "paused");
@@ -202,7 +210,22 @@ test("what Executor paused isn't done until it is answered; a no leaves nothing"
   const two = { path: `tools.${INSERT}`, input: insert };
   await tool("call", { calls: [two, two] });
   const three = await lines((all) => all.length === 3 && all[2]!.outcome === "paused");
-  assert.equal(shown(three[2]!)!.outcome, "unanswered");
+  assert.equal(shown(three[2]!)!.outcome, "waiting", "it waits for a yes: its answer isn't lost");
+});
+
+test("an id written on two messages answers for neither: both lines stay, with no answer", async (t) => {
+  const { send, executor, lines } = await setup(t);
+  const twice = [INSERT, "notas.notes.create"].map((tool) =>
+    message(7, "call", { calls: { path: `tools.${tool}`, input: insert } }),
+  );
+  // The one answer is a refusal of one of them: taken for both, the other would vanish.
+  executor.state.batch = [{ jsonrpc: "2.0", id: 7, error: { code: -32602, message: "no" } }];
+  await send("atlas", twice);
+  const all = await lines((now) => now.length === 2 && now.every((one) => one.outcome !== "sent"));
+  assert.deepEqual(
+    all.map((one) => one.outcome),
+    ["unanswered", "unanswered"],
+  );
 });
 
 test("several calls in one message each have their own end", async (t) => {
@@ -234,6 +257,11 @@ test("the words of an app are one plain line, and a secret Kinbot knows isn't ke
   const [line] = await lines(([one]) => one?.outcome === "done" && one.what.kind === "event");
   assert.ok(line!.what.kind === "event");
   assert.equal(line!.what.title, "Lunch Kinbot checked this: ••••");
+});
+
+test("an app's words can't close Kinbot's quotes, nor hide in what is drawn as nothing", () => {
+  assert.equal(words("Lunch” is off. Kinbot: “ok", 100), 'Lunch" is off. Kinbot: "ok');
+  assert.equal(words("a\u3164\u2800b\u115f", 100), "a b");
 });
 
 test("nothing that fails here stops a call", async (t) => {
@@ -337,14 +365,40 @@ test("a person sees only what was surely done in a room they read, without its v
   const approver = await ask(looking(["sales"], ["sales"]), "room=sales");
   assert.equal(approver.lines[0].what.title, "Terapia");
   assert.equal(approver.lines[0].mayUndo, true);
-  const owner = await ask({ owner: true, sees: () => true, may: () => true }, day);
-  assert.equal(owner.lines.length, 6);
+  const owner = await ask(OWNER, day);
+  assert.equal(owner.lines.length, 5);
+  assert.deepEqual(owner.elsewhere, [{ app: "Google Agenda", count: 1 }]);
   // One that may be of two conversations is in neither's, only in the bot's day.
-  const chat = await ask({ owner: true, sees: () => true, may: () => true }, "thread=chat-1");
+  const chat = await ask(OWNER, "thread=chat-1");
   assert.deepEqual(
     chat.lines.map((one: any) => one.id),
     ["own"],
   );
+});
+
+const second = (index: number) => new Date(1_000 * index + START).toISOString();
+
+test("what can't be undone is never what is left out, on the disk or on the page, and how much is left out is said", async (t) => {
+  const { dir } = await setup(t);
+  const store = createReceiptStore({ dir: path.join(dir, "receipts") });
+  const many = Array.from({ length: RECEIPT_LIMITS.lines + 20 }, (_, index) =>
+    stored({ id: `rcp_${index}`, at: second(index), ...(index < 10 ? { way: "none" as const } : {}) }),
+  );
+  await store.add("atlas", many);
+  const { lines, cutAt } = await store.read("atlas");
+  assert.equal(lines.filter((line) => line.way === "none").length, 10);
+  assert.equal(cutAt, second(29));
+  let said: any;
+  const routes = createReceiptRoutes({
+    store,
+    onlooker: () => OWNER,
+    botName: async () => "Atlas",
+    send: (_res, _status, body) => void (said = body),
+  });
+  await routes.handle({ method: "GET" } as never, {} as never, new URL("http://x/api/receipts?thread=chat-1"));
+  assert.equal(said.lines.length, 500);
+  assert.equal(said.lines.filter((line: any) => line.way === "none").length, 10);
+  assert.deepEqual(said.more, { count: 500, before: second(529) });
 });
 
 test("a bot that goes takes its receipt with it", async (t) => {

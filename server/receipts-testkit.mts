@@ -38,7 +38,7 @@ export const APP_TOOLS: Record<string, ToolFacts[]> = {
   ],
   planilhas: [{ name: "api.values.sheetsSpreadsheetsValuesUpdate", title: "Update values" }],
   // An app that says one of its reads writes.
-  notas: [{ name: "notes.get", annotations: { readOnlyHint: false } }],
+  notas: [{ name: "notes.get", annotations: { readOnlyHint: false } }, { name: "notes.create" }],
 };
 
 const done = (value: unknown) => ({ ok: true, value });
@@ -139,7 +139,11 @@ export function fakeGoogle() {
 export async function fakeExecutor(t: TestContext) {
   const google = fakeGoogle();
   const calls: { path: string; input: any }[] = [];
-  const state: { on: ((message: Json) => unknown) | null; client: string } = { on: null, client: "" };
+  const state: { on: ((message: Json) => unknown) | null; batch: unknown[] | null; client: string } = {
+    on: null,
+    batch: null,
+    client: "",
+  };
   let sessions = 0;
   const clients = new Map<string, string>();
   const server = http.createServer(async (req, res) => {
@@ -147,7 +151,12 @@ export async function fakeExecutor(t: TestContext) {
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const text = Buffer.concat(chunks).toString("utf8").replace(/^﻿/, "");
     if (req.method === "DELETE") return void res.writeHead(200).end();
-    const message = JSON.parse(text || "{}") as Json;
+    const sent: unknown = JSON.parse(text || "{}");
+    if (Array.isArray(sent) && state.batch) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify(state.batch));
+    }
+    const message = sent as Json;
     if (message.id === undefined) return void res.writeHead(202).end();
     const answer = (result: unknown) => {
       res.writeHead(200, { "content-type": "text/event-stream" });

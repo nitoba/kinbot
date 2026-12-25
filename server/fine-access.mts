@@ -99,6 +99,7 @@ const about = (request: CallRequest) =>
 
 const ofExecutor = (appId: string) => !appId.startsWith("mcp:");
 
+const noChat = (places: readonly CallPlace[]) => !places.some((place) => place.privateChat);
 const approvesAll = (held: Held | null, places: readonly CallPlace[]) =>
   held !== null &&
   places.length > 0 &&
@@ -250,7 +251,13 @@ export function createFineAccess(deps: FineAccessDeps) {
       const tools = await catalog.tools(slug, found).catch(() => []);
       return { appName: found.name, tool: tools.find((one) => one.name === tool) ?? null };
     },
-    origin: deps.origin,
+    async origin(slug, threadId) {
+      const places = await deps.origin(slug, threadId);
+      if (places.length) return places;
+      // It can't be told where: with other people talking to the bot, it may be in a private chat of one of them.
+      const people = (await deps.hearsFrom?.(slug).catch(() => null))?.people;
+      return people === false || !deps.hearsFrom ? places : null;
+    },
     async mailCard(slug, { app, tool, input }) {
       const base = { appId: app, appName: app, tool, toolTitle: tool, marks: ["sends" as const] };
       const [read] = await receiptReader(slug, [{ input, base }]);
@@ -263,25 +270,38 @@ export function createFineAccess(deps: FineAccessDeps) {
   });
   /** Who may see the receipt, and undo what is in it: as with the approvals, and nothing at all for anyone nobody knows. */
   function onlooker(req: IncomingMessage): Onlooker {
-    if (askedByOwner(req)) return { owner: true, sees: () => true, may: () => true };
+    // Somebody's private chat with a bot isn't the owner's to look into, nor to undo in; nor is what may be from one.
+    if (askedByOwner(req)) {
+      return {
+        owner: true,
+        id: null,
+        sees: (_, from) => !from || noChat(from),
+        may: (_, from) => from !== null && noChat(from),
+      };
+    }
     const principal = gatePrincipalOf(req);
-    if (principal?.kind !== "person") return { owner: false, sees: () => false, may: () => false };
+    if (principal?.kind !== "person") return { owner: false, id: "", sees: () => false, may: () => false };
     const { personId } = principal;
-    // Only what was surely done in rooms they read: never the owner's own conversations, nor anybody's private chat.
+    // Only what was surely done in rooms they read, or in their own private chat with the bot: never in the owner's conversations.
     const sees: Onlooker["sees"] = (slug, from) => {
       const held = deps.rights(personId, slug);
       return (
         held !== null &&
-        from.length > 0 &&
-        from.every((place) => !place.privateChat && place.rooms.some((room) => can(held, "rooms.read", room)))
+        Boolean(from?.length) &&
+        from!.every((place) =>
+          place.privateChat
+            ? place.chat?.personId === personId && can(held, "bots.private", slug)
+            : place.rooms.some((room) => can(held, "rooms.read", room)),
+        )
       );
     };
     return {
       owner: false,
+      id: personId,
       sees,
       may: (slug, from) => {
         const held = deps.rights(personId, slug);
-        return sees(slug, from) && (can(held, "bots.manage", slug) || approvesAll(held, from));
+        return sees(slug, from) && (can(held, "bots.manage", slug) || approvesAll(held, from!));
       },
     };
   }

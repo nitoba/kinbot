@@ -284,8 +284,12 @@ export function createCallApprovals({
       return used;
     },
 
-    /** Resolves when one of these is answered or expires, after `ms`, or when `signal` aborts. */
+    /**
+     * Resolves when one of these is answered or expires, after `ms`, or when `signal` aborts. With none there is nothing to wait for:
+     * the caller leaves out what was answered before it got here.
+     */
     async wait(ids: readonly string[], ms: number, signal?: AbortSignal): Promise<void> {
+      if (!ids.length) return;
       const list = await current();
       if (signal?.aborted || list.some((one) => ids.includes(one.id) && one.state !== "pending")) return;
       await new Promise<void>((resolve) => {

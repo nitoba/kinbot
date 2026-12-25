@@ -300,19 +300,19 @@ test("a line taken out of the file to wait is in the ledger first: a stop betwee
     const waiting = async () =>
       (await t.ledger.review(t.bot, t.settings(), ev(fromPage))).entries.filter((entry) => entry.status === "pending");
     // The file can't be written: the ledger was, and goes back.
-    const real = fs.rename;
+    const real = fs.writeFile;
     let atFile = "";
-    fs.rename = (async (from: string, to: string) => {
-      if (to === t.file) {
+    fs.writeFile = (async (file: string, ...rest: [never]) => {
+      if (path.basename(file).startsWith(".MEMORY.md.")) {
         atFile = readFileSync(ledgerFile, "utf8");
         throw new Error("the disk is full");
       }
-      return real(from, to);
+      return real(file, ...rest);
     }) as typeof real;
     try {
       await assert.rejects(waiting(), /the disk is full/);
     } finally {
-      fs.rename = real;
+      fs.writeFile = real;
     }
     assert.match(atFile, /Read on a page/, "already waiting when the line leaves the file");
     assert.deepEqual([t.read(), readFileSync(ledgerFile, "utf8")], [text, before]);

@@ -1,5 +1,6 @@
 // "See the change" of a skill a bot would improve (#413): what goes, what comes, and what only changed place.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { lineChanges } from "../src/lib/kinbot/lineChanges.ts";
 
@@ -28,4 +29,11 @@ test("what goes is beside what comes in its place, in the order of the text", ()
 test("a line written twice is gone once when one of the two goes", () => {
   assert.deepEqual(said("a\nb\na", "a\nb"), ["remove a"]);
   assert.deepEqual(said("a\nb", "a\nb\na"), ["add a"]);
+});
+
+test("a line that is only further in is seen further in, and a long one still wraps", () => {
+  const css = readFileSync(new URL("../src/skill-offer.css", import.meta.url), "utf8");
+  const rule = /\.kin-learn-diff :is\(ins, del, p\) \{([^}]*)\}/u.exec(css)![1]!;
+  assert.match(rule, /white-space: pre-wrap/);
+  assert.match(rule, /overflow-wrap: anywhere/);
 });

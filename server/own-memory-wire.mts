@@ -150,8 +150,13 @@ export function createOwnMemoryWire({
       throw error;
     }
   }
-  /** The owner is putting it together and nobody came meanwhile: it isn't to be split again. */
-  const isJoining = async (slug: string) => own.phase(slug) === "joining" && (await world.readers(slug))?.length === 0;
+  /** The owner is putting it together and nobody came meanwhile: it isn't to be split again. Throws when nobody can say who came. */
+  const isJoining = async (slug: string) => {
+    if (own.phase(slug) !== "joining") return false;
+    const readers = await world.readers(slug);
+    if (!readers) throw new Error("Kinbot can't tell now who talks to the bot.");
+    return readers.length === 0;
+  };
 
   /**
    * Before anybody but the owner is let near what the bot remembers: its memory is in two parts, or this throws. A bot nobody else reaches

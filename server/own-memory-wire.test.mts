@@ -382,6 +382,12 @@ test("a joining that fails says so, and trying again ends it: the memory isn't s
   await w.wire.look();
   assert.deepEqual(await stopped(), ["failed", true], "also when it is tried by itself");
   w.review.ledger.give = give;
+  // Who talks to it can't be told: it is neither ended nor split again.
+  w.state.readers = null;
+  assert.equal(await ask("again"), 500);
+  await w.wire.look();
+  assert.equal(w.own.phase("atlas"), "joining");
+  w.state.readers = [];
   assert.equal(await ask("again"), 200);
   assert.equal(await w.wire.split("atlas"), null, "one again");
   assert.equal(w.own.apart("atlas"), false);

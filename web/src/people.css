@@ -672,10 +672,8 @@
 }
 .people-composer {
   display: grid;
-  grid-template-columns: minmax(
-    0,
-    1fr
-  ); /* a text field is some 20 letters wide by itself, more than a phone with larger text has */
+  /* A text field is some 20 letters wide by itself, more than a phone with larger text has. */
+  grid-template-columns: minmax(0, 1fr);
   flex-shrink: 0;
   gap: 6px;
   width: min(820px, 100%);

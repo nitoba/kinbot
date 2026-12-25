@@ -321,6 +321,7 @@
   }
   .kin-learn-diff :is(ins, del, p) {
     min-width: 0;
+    white-space: pre-wrap; /* what changed may be only how far in a line is */
     overflow-wrap: anywhere;
     text-decoration: none;
   }

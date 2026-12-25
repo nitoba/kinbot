@@ -196,7 +196,7 @@ export function NeedsRow({
             <span className="sr-only">{KIND_LABEL[item.kind]}: </span>
             {title ?? DEFAULT_TITLE[item.kind]}
           </span>
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted">
+          <span className="kf-meta flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted">
             <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">
               {item.bot.name}
             </span>
@@ -350,7 +350,7 @@ export function DetailBar({
   );
   if (narrow) {
     return (
-      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-3">
+      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
         <button
           className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
           aria-label={t("needs.backToList")}
@@ -360,7 +360,9 @@ export function DetailBar({
         </button>
         {item ? <StatusFace bot={item.bot} status="idle" size={36} badge={false} /> : <HandTile size={36} />}
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="truncate text-[16px] font-semibold">{item ? item.thread : t("needs.title")}</div>
+          <div className="kf-two truncate text-[16px] leading-5 font-semibold">
+            {item ? item.thread : t("needs.title")}
+          </div>
           <div className="tabular truncate text-[13px] text-muted">
             {t("needs.position", { position, total })}
             {item && now !== undefined && ` · ${asked(item, now)}`}

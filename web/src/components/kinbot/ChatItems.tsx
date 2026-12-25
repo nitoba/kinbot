@@ -235,7 +235,7 @@ function ChatItem({
         <span className="flex items-baseline gap-2">
           <span
             className={clsx(
-              "kin-chat-title min-w-0 flex-1 truncate text-[13.5px] font-medium",
+              "kin-chat-title kf-two min-w-0 flex-1 truncate text-[13.5px] font-medium",
               chat.archived ? "text-muted" : "text-fg",
             )}
           >

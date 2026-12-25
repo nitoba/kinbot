@@ -99,7 +99,7 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
           <button
             type="button"
             aria-label={t("words.clearSearch")}
-            className="kin-mem-clear -mr-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover focus-visible:outline-2"
+            className="kin-mem-clear -mr-1.5 kf-hit grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover focus-visible:outline-2"
             onClick={() => setQuery("")}
           >
             <XIcon size={14} aria-hidden="true" />

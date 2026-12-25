@@ -588,3 +588,21 @@ details.kin-disclosure > summary:hover {
 .md li:has(> input[type="checkbox"]) {
   list-style: none;
 }
+
+/* On a phone a choice and what it says under it are read whole. */
+@media (max-width: 760px) {
+  .kin-select-option {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  .kin-select-option .truncate {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 760px) {
+  .kin-range {
+    height: 44px;
+  }
+}

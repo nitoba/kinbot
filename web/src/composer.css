@@ -405,6 +405,12 @@
 .kin-cmp-field > textarea::placeholder {
   color: var(--text-placeholder);
 }
+/* A hint is one line: with a long name it fades before the edge instead of being cut by it. */
+.kin-cmp-field > textarea:placeholder-shown {
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent calc(100% - 18px));
+}
 .kin-cmp-field > textarea[data-faded] {
   mask-image: linear-gradient(transparent 4px, #000 34px);
 }
@@ -427,6 +433,10 @@
 }
 .kin-cmp-idea > span {
   display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 
 /* ---- What waits over the field: the files, the notes, a reply. ---- */
@@ -554,6 +564,7 @@
     inset 0 1px 2px rgb(0 0 0 / 0.12);
 }
 .kin-cmp-tools {
+  container: kin-cmp-tools / inline-size;
   display: flex;
   min-width: 0;
   flex: 1 1 auto;
@@ -997,6 +1008,25 @@
   .kin-cmp-wave > i:nth-child(even) {
     display: none;
   }
+  /* The bot stands beside it and its name is in the header: here it says what the bot is doing. */
+  .kin-composer-who {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .kin-composer-status > .kin-swap {
+    line-height: 16px;
+    white-space: normal;
+  }
+  .kin-composer-status .kin-shimmer-text,
+  .kin-composer-does {
+    display: block;
+  }
+  .kin-composer-does::first-letter {
+    text-transform: uppercase;
+  }
   .kin-composer-time,
   .kin-stop kbd {
     display: none;
@@ -1053,9 +1083,23 @@
     padding: 0 12px;
   }
 }
-@media (max-width: 359px) {
-  .kin-cmp-tools > .kin-composer-tool {
-    display: none;
+/* What doesn't fit beside the microphone goes, by the room there is (the text size and a running Stop take some of it): first
+ * what the keyboard types itself, then the camera, which "+" has too. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  @container kin-cmp-tools (max-width: 193px) {
+    .kin-cmp-tools:has(.kin-cmp-model) > .kin-composer-tool {
+      display: none;
+    }
+  }
+  @container kin-cmp-tools (max-width: 200px) {
+    .home-ask-bot ~ .kin-cmp-sep + .kin-cmp-tool {
+      display: none; /* "@" is on the keyboard */
+    }
+  }
+  @container kin-cmp-tools (max-width: 115px) {
+    .kin-cmp-tools:has(.kin-cmp-model) > .composer-camera {
+      display: none;
+    }
   }
 }
 @media (pointer: coarse) {
@@ -1263,5 +1307,12 @@
   .kin-stop,
   .chat-view :is(.kin-jump, .kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
     transition: none !important;
+  }
+}
+
+/* A notice over a conversation stands above the composer, not on its buttons. */
+@media (max-width: 760px) {
+  body:has(.chat-composer) .kf-toast {
+    bottom: calc(150px + env(safe-area-inset-bottom));
   }
 }

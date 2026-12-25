@@ -740,7 +740,7 @@ export function Chat({
                 {hasEarlier && (
                   <button
                     ref={earlierButton}
-                    className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60"
+                    className="kf-hit mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60"
                     disabled={olderLoading}
                     onClick={showEarlier}
                   >
@@ -966,7 +966,7 @@ function ThreadReport({ entry, bot }: { entry: Extract<Entry, { kind: "thread-re
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="kf-hit inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <span className="shrink-0">{tr("convo.messageFrom")}</span>
         {/* The sender's name gives way last: the summary shrinks first, then the machine. */}

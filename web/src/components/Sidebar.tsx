@@ -719,7 +719,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
             {t("sidebarMain.noBots")}
             <button
               onClick={() => openDialog("new-bot")}
-              className="mt-3 block w-full rounded-xl bg-hover py-2 text-fg hover:bg-active"
+              className="kf-hit mt-3 block w-full rounded-xl bg-hover py-2 text-fg hover:bg-active"
             >
               {t("sidebarMain.createFirst")}
             </button>

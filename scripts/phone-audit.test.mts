@@ -113,7 +113,13 @@ test("each rule finds its fault, and lets the same thing done right be", { skip 
   }
 });
 
-test("the main screens fit a 360 px phone", { skip, timeout: 110_000 }, async () => {
+for (const [what, pages] of [
+  ["the main screens fit", () => MAIN],
+  ["every page fits", () => EVERY],
+] as const)
+  test(`${what} a 360 px phone`, { skip, timeout: 110_000 }, () => fit(pages()));
+
+async function fit(pages: string[]) {
   const told: string[] = [];
   const { fixture, ...door } = await openScenario(here, "people");
   try {
@@ -124,16 +130,20 @@ test("the main screens fit a 360 px phone", { skip, timeout: 110_000 }, async ()
       scenario: "people",
       version,
       modes: [{ width: 360, text: "normal" }],
-      pages: MAIN,
+      pages,
       say: (line) => told.push(line),
     });
-    assert.equal(states, MAIN.length, told.join("\n"));
+    assert.ok(states >= pages.length, told.join("\n")); // "rooms" is one screen for each
     const left = found.filter((one) => !allowed(one));
     assert.equal(left.length, 0, `\n${left.map(describe).join("\n")}`);
   } finally {
     await fixture.close();
   }
-});
+}
+const EVERY =
+  "home needs chats work routines week map dashboard health bot memory rooms settings:people settings:roles settings:team-usage settings:log settings:general settings:notifications settings:voice settings:permissions settings:models settings:connectors settings:machines settings:channels".split(
+    " ",
+  );
 const MAIN = [
   "list",
   "list > ^(Criar|Novo) > bot",

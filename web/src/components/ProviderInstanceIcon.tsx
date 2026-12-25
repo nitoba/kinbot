@@ -174,7 +174,7 @@ export function ProviderInstanceIcon(props: {
       {Icon ? (
         <Icon aria-hidden className={clsx("shrink-0", props.iconClassName ?? "size-5")} />
       ) : (
-        <span className={clsx("text-[9px] leading-none font-semibold", props.iconClassName)}>
+        <span className={clsx("grid place-items-center text-[9px] leading-none font-semibold", props.iconClassName)}>
           {providerInstanceInitials(props.displayName)}
         </span>
       )}

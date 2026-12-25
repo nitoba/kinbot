@@ -192,7 +192,7 @@ export function ModelSheet({
     <Modal
       onClose={handleClose}
       title={title}
-      className="model-sheet kin-model-sheet w-full max-w-[calc(100vw-2rem)] sm:w-[560px]"
+      className="model-sheet kin-model-sheet w-full max-w-[calc(var(--screen-w)-2rem)] sm:w-[560px]"
     >
       {note && !stepSelection && <p className="kin-modal-note">{note}</p>}
       {stepSelection && confirmStep ? (

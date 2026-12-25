@@ -265,7 +265,7 @@
   right: 20px;
   bottom: 20px;
   display: flex;
-  max-width: min(420px, calc(100vw - 32px));
+  max-width: min(420px, calc(var(--screen-w) - 32px));
   align-items: flex-start;
   gap: 12px;
   padding: 14px 14px 14px 16px;
@@ -485,6 +485,20 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* Eight across, on any phone: one never goes alone to a second line. */
+@media (max-width: 760px) {
+  .org-colors {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 32px));
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .org-colors > .org-swatch {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
 }
 .org-swatch {
   position: relative;
@@ -982,4 +996,23 @@
 .org-when li svg {
   flex-shrink: 0;
   color: var(--success-text);
+}
+
+@media (max-width: 760px) {
+  .org-item-copy .org-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 760px) {
+  .org-identity-name {
+    flex-wrap: wrap;
+  }
+  .org-identity-name > input {
+    width: 100%;
+  }
 }

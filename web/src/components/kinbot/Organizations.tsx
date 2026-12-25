@@ -628,7 +628,13 @@ function NewOrganization({ onClose }: { onClose: () => void }) {
   };
   const preview = { name: clean || "?", color, logo: logo?.url ?? null };
   return (
-    <Modal onClose={onClose} bare label={t("org.new")} className="w-[min(94vw,520px)]" initialFocus={field}>
+    <Modal
+      onClose={onClose}
+      bare
+      label={t("org.new")}
+      className="w-[min(calc(var(--screen-w)*0.94),520px)]"
+      initialFocus={field}
+    >
       <form
         className="org-form"
         aria-labelledby={titleId}

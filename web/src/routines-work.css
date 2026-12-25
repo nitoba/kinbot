@@ -823,6 +823,12 @@ a.work-card:focus-visible {
   flex: 1 1 auto;
   padding-inline: 8px;
 }
+/* Five ways of saying when: those that don't fit go to a second line, each as wide as the others there. */
+@media (max-width: 767px) {
+  .routine-segment {
+    flex-wrap: wrap;
+  }
+}
 .routine-day {
   height: 46px;
 }
@@ -1039,6 +1045,14 @@ a.work-card:focus-visible {
     background-color var(--motion-fast) ease-out,
     filter var(--motion-fast) ease-out,
     scale var(--motion-fast) ease-out;
+}
+@media (max-width: 767px) {
+  .routine-cancel,
+  .routine-save {
+    min-height: 44px;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
 }
 .routine-cancel {
   border: 1px solid var(--border-strong);
@@ -1669,6 +1683,12 @@ a.work-card:focus-visible {
   flex-shrink: 0;
   place-items: center;
 }
+@media (max-width: 760px) {
+  .wk-step {
+    width: 44px;
+    height: 44px;
+  }
+}
 .wk-back {
   width: 42px;
   height: 42px;
@@ -2048,5 +2068,12 @@ a.work-card:focus-visible {
 @media (pointer: coarse) {
   .run-answer.kin-disclosure > summary {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .trigger-lengths,
+  .trigger-lengths[data-four] {
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   }
 }

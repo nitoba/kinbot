@@ -111,7 +111,7 @@ function PRChip({ pr, projectId, messages }: { pr: WorkPR; projectId: string; me
       title={live.title || `PR #${live.number}`}
       data-pr-state={status.tone}
       className={clsx(
-        "inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px]",
+        "inline-flex max-w-full items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px]",
         done ? "text-faint" : "text-muted hover:bg-hover",
       )}
     >

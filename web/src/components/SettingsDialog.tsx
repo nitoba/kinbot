@@ -219,7 +219,7 @@ export function SettingsDialog() {
           )
         }
         onBack={pane !== "overview" ? () => navigatePane("overview") : undefined}
-        className={`settings-modal h-[min(640px,88vh)] w-[min(880px,94vw)] ${pane === "appearance" ? "settings-appearance" : ""}`}
+        className={`settings-modal h-[min(640px,calc(var(--screen-h)*0.88))] w-[min(880px,calc(var(--screen-w)*0.94))] ${pane === "appearance" ? "settings-appearance" : ""}`}
       >
         <div className="relative flex h-full min-h-0 flex-col sm:flex-row">
           <nav

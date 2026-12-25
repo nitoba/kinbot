@@ -114,13 +114,13 @@ test("another message went first: the person reads that this wasn't sent", async
   assert.match(m.useApp.getState().toast, /Outra mensagem foi na frente, e isto não foi enviado/u);
 });
 
+const button = (words: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === words)!;
 const off = (one: HTMLButtonElement) => one.disabled || one.getAttribute("aria-disabled") === "true";
 test("while one of the two answers, the other waits: 'Go on' and 'Send now' stand together", async () => {
   m.useCuts.setState({ cuts: { t1: { runId: "r1", why: "you", at: null, calls: [] } } });
   const line = { threadId: "t1", runId: "q1", messageId: "m1", text: "And the backup?", label: "", editable: true };
   await env.mount(h("div", null, h(m.CutAnswerCard, { threadId: "t1", name: "Atlas" }), h(m.QueuedMessage, line)));
-  const button = (words: string) =>
-    [...document.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent === words)!;
   let sent = 0;
   const waiting: ((value: string) => void)[] = [];
   const before = m.queueActions.sendNow;

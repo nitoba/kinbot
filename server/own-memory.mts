@@ -19,7 +19,7 @@ import { ftsTerms } from "./memory-search.mts";
 import { indexable } from "./memory-sync.mts";
 import type { SavedNote } from "./memory-evidence.mts";
 import { readSnapshot } from "./memory.mts";
-import { safeRoutineId } from "./routine-progress.mts";
+import { safeRoutineId, saveRoutineProgress } from "./routine-progress.mts";
 import {
   copyBefore,
   filesIn,
@@ -61,6 +61,8 @@ export type OwnState = {
   stale: string[];
   /** The routines' notes in the bot's folder that Kinbot saved for a conversation people read. */
   notes?: RoutineNotes;
+  /** The routines' notes nobody could say whose they are when they were saved, by hash: kept as the owner's until T3 tells (`placeNote`). */
+  later?: Record<string, string>;
 };
 
 export type OwnBot = LedgerBot & { name: string; folder: string };
@@ -275,6 +277,12 @@ export function createOwnMemory({
     has: (name, text) => readNotes.get(`${slug}/${pageName(name)}`) === hashed(text),
     wrote: (name, text) => void readNotes.set(`${slug}/${pageName(name)}`, hashed(text)),
   });
+
+  /** The notes that wait for T3's word, without this routine's. */
+  const placedNow = (slug: string, routineId: string) => {
+    const { [noteFile(routineId)]: _placed, ...later } = stateOf(slug)?.later ?? {};
+    return later;
+  };
 
   /** One thing at a time for each bot: a save waits for a split that is going on, and finds the parts made. */
   const queues = new Map<string, Promise<unknown>>();
@@ -629,8 +637,44 @@ export function createOwnMemory({
       steady(slug, async () => {
         const written = await write();
         const notes = { ...stateOf(slug)?.notes, [noteFile(note.routineId)]: [hashed(note.content.trim())] };
-        if (phase(slug) === "separate") await save(slug, { notes });
+        if (phase(slug) === "separate") await save(slug, { notes, later: placedNow(slug, note.routineId) });
         return written;
+      }),
+    /** Saves a routine's note while T3 can't say which conversation does: the owner's until it can. */
+    noteLater: <T,>(slug: string, note: SavedNote, write: () => Promise<T>): Promise<T> =>
+      inTurn(slug, async () => {
+        if (phase(slug) === "separate") {
+          const later = { ...placedNow(slug, note.routineId) };
+          if (note.content.trim()) later[noteFile(note.routineId)] = hashed(note.content.trim());
+          await save(slug, { later });
+        }
+        return write();
+      }),
+    /**
+     * Before a routine's note is read: one that waits for T3 to say where it was saved goes back to the bot's folder if it was in a
+     * conversation people read. Throws when that can't be told yet: read as none, the routine would start over.
+     */
+    placeNote: (slug: string, routineId: string): Promise<void> =>
+      inTurn(slug, async () => {
+        if (!Object.keys(stateOf(slug)?.later ?? {}).length) return;
+        const name = noteFile(routineId);
+        const wanted = stateOf(slug)?.later?.[name];
+        const bot = wanted && phase(slug) === "separate" ? await botOf(slug) : null;
+        if (!wanted || !bot) return;
+        const isIt = (text: string) => hashed(text.trim()) === wanted;
+        const [kept, there] = await Promise.all(
+          [ownDir(slug), bot.folder].map((root) => textOf(path.join(root, ".bot", "routines", name))),
+        );
+        if (isIt(kept!) || isIt(there!)) {
+          const task = (await routinesOf(slug)).find(({ id }) => id === routineId);
+          const said = task ? await heard(slug, task.threadId) : null;
+          if (said?.notes.some((note) => note.routineId === routineId && isIt(note.content))) {
+            await save(slug, { notes: { ...stateOf(slug)?.notes, [name]: [wanted] } });
+            if (!isIt(there!)) await saveRoutineProgress({ botDir: bot.folder, routineId, content: kept });
+            if (isIt(kept!)) await saveRoutineProgress({ botDir: ownDir(slug), routineId, content: "" });
+          }
+        }
+        await save(slug, { later: placedNow(slug, routineId) });
       }),
     patch: (slug: string, patch: Partial<Pick<OwnState, "card" | "keep" | "stale" | "renew" | "notNow">>) =>
       inTurn(slug, async () => {

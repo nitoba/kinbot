@@ -628,6 +628,7 @@ import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createReserve } from "./reserve.mts"; // The reserve model (#423)
 import { createReserveMeter } from "./reserve-meter.mts";
+import { wholeThread } from "./reserve-read.mts";
 import { createReserveRoutes } from "./reserve-routes.mts";
 import { paidUseOf, reserveLiveTurns } from "./reserve-spend.mts";
 import { reserveWhen } from "../shared/reserve-words.mts";
@@ -2057,6 +2058,15 @@ const reserve = createReserve({
   dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  whole: async (threadId) => wholeThread(await t3rpc(), threadId),
+  modelNow: async (threadId) =>
+    parseModelSelection(
+      (
+        await (
+          await t3rpc()
+        ).call("orchestration.getThreadProjection", { threadId, fields: ["runs"] }, { timeoutMs: 10_000 })
+      )?.thread?.modelSelection,
+    ),
   withAccess: (slug, threadId, send) => withThreadAccess(slug, threadId, send),
   setTaskModel: (taskId, model) => modelGuard.setTaskModel(taskId, model),
   pins: {
@@ -2104,7 +2114,7 @@ const reserve = createReserve({
       chat.members.some((member) => member.threadId === threadId),
     ),
   personsRoutine: (taskId) => routineAuthors.authorOf(taskId) !== null,
-  quiet: (text, model) => quiet(text, onCodex(model)),
+  quiet,
   changed: () => events.emit("reserve", {}),
   log: (line) => console.log(line),
 });

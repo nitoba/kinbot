@@ -10,8 +10,10 @@ import { when } from "../../lib/kinbot/reserveModel";
 import { toast } from "../../store";
 import { Pill } from "../ui";
 import { Tile } from "./finish";
-import { toolWords } from "./ReserveCard";
+import { toolWords as words } from "./ReserveCard";
 
+/** A tool's name, whose dot stays with the word before it. */
+const toolWords = (tool: string) => words(tool).replaceAll(" · ", "\u00a0· ");
 const WHY = {
   you: ["cut.you", "cut.youText"],
   restart: ["cut.here", "cut.restart"],

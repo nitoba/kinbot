@@ -62,7 +62,10 @@ test("an e-mail nobody knows the end of is looked for first, and the answer says
     unsure: ["mcp__gmail__send_email"],
     open: { tool: "mcp__gmail__send_email", to: "ana@example.com" },
   });
-  assert.match(text(), /A resposta parou aqui.*enviando um e-mail para ana\u200b@example\u200b\.com, e não dá para saber se saiu/u);
+  assert.match(
+    text(),
+    /A resposta parou aqui.*enviando um e-mail para ana\u200b@example\u200b\.com, e não dá para saber se saiu/u,
+  );
   assert.deepEqual(labels(), ["Conferir no Gmail", "Não saiu, enviar", "Saiu, continuar"]);
   await press("Saiu, continuar");
   assert.deepEqual(posted[0]?.body, { runId: "r1", said: "went" });
@@ -70,7 +73,7 @@ test("an e-mail nobody knows the end of is looked for first, and the answer says
 
 test("several calls: they are named, and going on repeats none", async () => {
   await show({ why: "connection", unsure: ["mcp__gmail__send_email", "mcp__crm__save"] });
-  assert.match(text(), /“gmail · send email” e “crm · save”.*nada disso é repetido/u);
+  assert.match(text(), /“gmail\u00a0· send email” e “crm\u00a0· save”.*nada disso é repetido/u);
   assert.deepEqual(labels(), ["Continuar sem repetir", "Deixar assim"]);
   await press("Deixar assim");
   assert.equal(posted[0]?.url, "/api/cut-answers/t1/leave");

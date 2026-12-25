@@ -287,7 +287,7 @@ export function RoutineEndBanner({
   const over = phase === "over";
   return (
     <section
-      className="kin-pause-card fade-up mt-0!"
+      className="kin-pause-card kin-end-banner fade-up"
       data-tone={phase === "failed" ? "danger" : "plain"}
       role={phase === "failed" ? "alert" : "status"}
       data-testid="routine-end-banner"

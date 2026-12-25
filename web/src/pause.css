@@ -319,6 +319,9 @@
     line-height: 19px;
     color: var(--fg-muted);
   }
+  .kin-end-banner {
+    margin-top: 0;
+  }
   .kin-end-mark {
     display: grid;
     place-items: center;

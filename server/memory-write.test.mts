@@ -102,9 +102,14 @@ test("one who had the file open before the write, and wrote after it, loses noth
   ] as const) {
     const open = openSync(file, "a");
     const text = `Said for ${everyBot ? "all" : "one"}`;
+    const late = () => {
+      writeSync(open, `${LINE}\n`);
+      closeSync(open);
+    };
+    // Windows replaces no file that somebody has open: there the save tries again until they are done, and finds their line.
+    if (process.platform === "win32") setTimeout(late, 100);
     await t.ledger.remember(t.bot, { text, everyBot }, { settings: SETTINGS, evidence: async () => chat });
-    writeSync(open, `${LINE}\n`);
-    closeSync(open);
+    if (process.platform !== "win32") late();
     await until(() => times(t.read(file), LINE) > 0, `the late line is in ${path.basename(file)}`);
     assert.equal(times(t.read(file), LINE), 1);
     assert.equal(times(t.read(file), `- ${text}`), 1);

@@ -45,6 +45,7 @@ import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
 import { BotExchange } from "./BotExchange";
 import { EmptyReplyNotice } from "./kinbot/SilentTurn"; // a turn that ended with nothing to read (#57)
+import { PauseSlot } from "./kinbot/PauseCard"; // (section 54) a paused bot, and the messages that wait for it
 import { StuckNotice } from "./kinbot/StuckNotice"; // The watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
 import {
   ApprovalCard,
@@ -852,6 +853,7 @@ export function Chat({
                   )}
                 </WorkLogProvider>
                 {threadId && frame.frame && <QueuedBubbles bot={bot} threadId={threadId} />}
+                {threadId && !embedded && !archived && <PauseSlot bot={bot} threadId={threadId} />}
                 {/* Messages in line, after the current step */}
                 {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
               </div>

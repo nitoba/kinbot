@@ -1,3 +1,4 @@
+import { PauseSection } from "./kinbot/PauseCard";
 import { KinbotNameNote } from "./kinbot/KinbotNameNote";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -452,6 +453,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                     />
                   </div>
                 )}
+                {!showRoutines && !archived && <PauseSection bot={bot} />}
                 {!showRoutines && !archived && <ModelSection bot={bot} threadId={threadId} />}
                 {!showRoutines && !archived && <AccessSection bot={bot} />}
                 {!showRoutines && !archived && <ConnectedAppsSection bot={bot} />}

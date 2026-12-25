@@ -977,6 +977,15 @@ export function seedShowcase({
       // Turning isolation on reads and writes T3's settings (Claude's sandbox); the showcase has none of its own to keep.
       if (tag === "server.getSettings" || tag === "server.updateSettings")
         return { ok: true, value: { mcpServers: {}, projectSettingsOverrides: {} } };
+      // A bot that is paused has its routines switched off, and back on (section 54).
+      if (tag === "scheduledTasks.setEnabled" || tag === "scheduledTasks.runNow") {
+        const { id, enabled } = payload as { id?: string; enabled?: boolean };
+        const found = tasks.find((entry) => entry.id === id) as { enabled: boolean; lastRunAt?: unknown } | undefined;
+        if (!found) return { error: "Unknown showcase routine" };
+        if (tag === "scheduledTasks.runNow") found.lastRunAt = new Date().toISOString();
+        else found.enabled = enabled === true;
+        return { ok: true, value: { task: found }, tasks: true };
+      }
       if (tag !== "orchestration.dispatchCommand" || payload.type !== "runtime-request.respond") return null;
       const thread = threads.find((entry) => entry.id === payload.threadId);
       const request = thread && requests.get(thread.id)?.find((entry) => entry.id === payload.requestId);

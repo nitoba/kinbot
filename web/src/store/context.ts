@@ -55,6 +55,8 @@ export type Dialog =
   | "connect-apps"
   | { kind: "connect-apps"; url: string }
   | { kind: "delete-bot"; slug: string }
+  | { kind: "pause-bot"; slug: string }
+  | { kind: "pause-left"; slug: string } // what a pause left undone
   | "adopt-project"
   | { kind: "rename-bot"; slug: string }
   | { kind: "computer"; slug: string }

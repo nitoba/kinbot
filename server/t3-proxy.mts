@@ -398,6 +398,11 @@ export async function upgradeT3(
     upstream.on("open", () => {
       for (const m of queue.drain()) sendWithin(upstream, m, MAX_UPSTREAM_BUFFERED_BYTES);
     });
+    const forward = (out: RawData | string, words: string) => {
+      watched?.fromPage(words);
+      if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, out, MAX_UPSTREAM_BUFFERED_BYTES);
+      else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(out, messageBytes(out))) client.terminate();
+    };
     client.on("message", (data, isBinary) => {
       const msg = isBinary ? data : data.toString();
       // T3's `preview.clearProfile` deletes a profile's whole folder, which every tab and bot on it shares. Kinbot's own
@@ -427,12 +432,6 @@ export async function upgradeT3(
           );
         return;
       }
-      const forward = (out: RawData | string, words: string) => {
-        watched?.fromPage(words);
-        if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, out, MAX_UPSTREAM_BUFFERED_BYTES);
-        else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(out, messageBytes(out)))
-          client.terminate();
-      };
       const asked = gate?.(route.environmentId, asText);
       if (!asked) return forward(msg, asText);
       void asked.then(

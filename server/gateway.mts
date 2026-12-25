@@ -626,7 +626,7 @@ import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createBotPauseWire } from "./bot-pause-wire.mts"; // (section 54) Pausing a whole bot
 import { createBotPauseRoutes } from "./bot-pause-routes.mts";
-import type { PauseTask } from "./bot-pause.mts";
+import type { PauseTask } from "./bot-pause-types.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createSpendRoutes } from "./spend-routes.mts";
@@ -9955,6 +9955,8 @@ function makeAlertPost() {
     }),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+    keep: async (slug, threadId, command) =>
+      botPause.keepCommand(slug, null, await environmentForThread(threadId), command),
   });
 }
 const outageAlerts = createOutageAlerts({

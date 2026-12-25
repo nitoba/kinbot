@@ -10,109 +10,13 @@
 //   refused for ever: the next try has a new one.
 // - Back again, only the owner's own messages in the bot's own chats go out by themselves, one at a time. The rest waits for a person.
 // - A routine goes back on only if this pause switched it off and nothing else (a spend limit, its author's access) holds it.
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import type {
-  BotPauses,
-  BotPauseView,
-  KeptKind,
-  MissedRoutine,
-  PauseNotice,
-  PauseRunning,
-} from "../shared/bot-pause.mts";
+import type { BotPauses, BotPauseView, PauseNotice, PauseRunning } from "../shared/bot-pause.mts";
 import { slotTimes } from "../shared/routine-run-state.mts";
-import { BotPausedError, startOf, type Start } from "./bot-pause-gate.mts";
-import { DamagedFile, firstRead, readObject } from "./first-read.mts";
+import { BotPausedError, startOf } from "./bot-pause-gate.mts";
+import { createPauseStore, type Kept, type Off, type PauseRecord } from "./bot-pause-store.mts";
+import type { BotPauseDeps, Command, Message, PauseTask, PauseThread } from "./bot-pause-types.mts";
 import { MEMORY_TIDY_TITLE } from "./memory-tidy.mts";
-import { replaceFile } from "./safe-write.mts";
-import { setAside } from "./set-aside.mts";
 import { isT3Timeout } from "./t3rpc.mts";
-
-export type PauseTask = {
-  id: string;
-  title?: string | null;
-  enabled?: boolean;
-  nextRunAt?: string | null;
-  lastRunAt?: string | null;
-  schedule?: {
-    type?: string;
-    timeOfDay?: string;
-    weekdays?: readonly number[];
-    everyMs?: number;
-    runAt?: string;
-  } | null;
-};
-export type PauseThread = {
-  id: string;
-  title?: string | null;
-  projectId?: string | null;
-  status: string;
-  activityRunStatus?: string | null;
-  activeRunId?: string | null;
-  archivedAt?: string | null;
-  lineage?: { parentThreadId?: string | null; rootThreadId?: string | null } | null;
-};
-type Run = { id: string; status: string; userMessageId?: string; requestedAt?: string; queueHeld?: boolean };
-type Message = {
-  id: string;
-  text?: string;
-  attachments?: unknown[];
-  createdBy?: string;
-  creationSource?: string;
-  scheduledTaskId?: string | null;
-  senderThreadId?: string | null;
-  delegatedCompletion?: unknown;
-  notification?: unknown;
-};
-export type PauseProjection = { runs?: Run[] | null; messages?: Message[] | null } | null;
-type Command = Record<string, unknown>;
-
-/** A routine this pause switched off (or is about to), with what tells the times it missed. */
-type Off = { id: string; title: string; next: string | null; schedule: PauseTask["schedule"]; quiet?: boolean };
-type Missed = MissedRoutine & { startedAt?: number };
-type Kept = {
-  id: string;
-  slug: string;
-  kind: KeptKind;
-  at: string;
-  text: string;
-  files: number;
-  who?: string;
-  /** Where it goes: a command for a conversation on a machine, or a turn of a room. */
-  env: string | null;
-  threadId?: string;
-  command?: Command;
-  room?: { id: string; name: string; turnId: string };
-  state: "waiting" | "go" | "sending" | "failed";
-  /** It is in T3's queue as this run and must come out of it. */
-  taking?: string;
-  /** Kinbot can't tell whether it was answered: a person says. */
-  ask?: boolean;
-  commandId?: string;
-  tries?: number;
-  nextAt?: number;
-};
-type Record_ = {
-  since: string;
-  until: string | null;
-  running: PauseRunning;
-  phase: "paused" | "back";
-  /** The conversations that had work under way when the pause began: what that work wakes later is still it. */
-  work: string[];
-  endedAt?: string;
-  late?: boolean;
-  /** What it left was seen; the record stays only for the routines still to switch on. */
-  seen?: boolean;
-  off: Off[];
-  missed: Missed[];
-};
-type State = {
-  version: 1;
-  bots: Record<string, Record_>;
-  kept: Kept[];
-  /** The last messages that went out or were removed: the same one arriving late again is not a new one. */
-  gone: string[];
-};
 
 const GOING = new Set(["preparing", "starting", "running", "waiting"]);
 const BUSY = new Set(["preparing", "starting", "running", "queued"]);
@@ -131,46 +35,20 @@ const MAX_KEPT = 500;
 const fail = (message: string, status: number) => Object.assign(new Error(message), { status });
 const refusedByT3 = (error: unknown) => !isT3Timeout(error) && (error as { cause?: unknown })?.cause !== undefined;
 
-export type BotPauseDeps = {
-  file: string;
-  /** The bots there are. One that isn't in a list that was read is gone, with its pause. */
-  bots: () => Promise<{ slug: string; name: string }[]>;
-  /** Whose work this would be; null when it is no bot's. Throws when that can't be told. */
-  ownerOf: (environmentId: string | null, start: Start) => Promise<string | null>;
-  /** The machine a bot runs on (null: this one). */
-  environmentOf: (slug: string) => Promise<string | null>;
-  /** The bot's conversations on its machine, asked now. Throws when it doesn't answer. */
-  threads: (slug: string) => Promise<PauseThread[]>;
-  /** The bot's routines on its machine, asked now. Throws when it doesn't answer. */
-  tasks: (slug: string) => Promise<PauseTask[]>;
-  projection: (environmentId: string | null, threadId: string) => Promise<PauseProjection>;
-  dispatch: (environmentId: string | null, command: Command) => Promise<unknown>;
-  setTaskEnabled: (environmentId: string | null, id: string, enabled: boolean) => Promise<unknown>;
-  /** "Run now", of T3's or of Kinbot's own trigger. */
-  runTask: (slug: string, id: string) => Promise<unknown>;
-  /** Whether nothing else holds the routine off (a spend limit, its author's access). */
-  mayResume: (id: string) => Promise<boolean>;
-  /** Sends inside the bot's access queue, its level acknowledged first. */
-  withAccess: (slug: string, threadId: string, send: () => Promise<unknown>) => Promise<unknown>;
-  /** A room's turn, answered by this bot now. True when it already was. Throws when the room or the turn is gone. */
-  answerInRoom: (roomId: string, turnId: string, slug: string) => Promise<unknown>;
-  /** The room's turn a message of a member's conversation belongs to, or null. */
-  roomTurn?: (
-    threadId: string,
-    messageId: string,
-  ) => Promise<{ id: string; name: string; turnId: string; text: string; who?: string; private?: boolean } | null>;
-  /** A conversation's bot, for who asked. */
-  botOfThread?: (threadId: string) => Promise<string | null>;
-  /** The zone T3 runs the routines in. */
-  zone: () => Promise<string>;
-  /** "Atlas is paused until …", in the owner's language. */
-  words: (slug: string, until: string | null) => Promise<string>;
-  onChange?: () => void;
-  now?: () => number;
-  log?: (line: string) => void;
-  tickMs?: number;
-  sleep?: (ms: number) => Promise<void>;
+/** The owner's messages on their way out: what is written to that conversation meanwhile goes after them. */
+const lined = (one: Kept) => one.state === "go" || one.state === "sending";
+const goingOut = (command: Command): Command => {
+  // It waits its turn in the conversation: what was typed to steer a run that is long over must not steer another.
+  const { deliveryIntent: _intent, ...rest } = command;
+  return { ...rest, explicitQueue: true, dispatchMode: { type: "queue_after_active" } };
 };
+const parentOf = (thread: PauseThread) => thread.lineage?.parentThreadId ?? null;
+const goes = (thread: PauseThread) =>
+  !thread.archivedAt && (GOING.has(thread.activityRunStatus ?? thread.status) || Boolean(thread.activeRunId));
+const continues = (message: Message | undefined) =>
+  message?.delegatedCompletion !== undefined ||
+  message?.notification !== undefined ||
+  (message?.createdBy === "agent" && message.creationSource === "provider");
 
 export function createBotPause(deps: BotPauseDeps) {
   const now = deps.now ?? Date.now;
@@ -178,39 +56,8 @@ export function createBotPause(deps: BotPauseDeps) {
   const wait = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const iso = (at = now()) => new Date(at).toISOString();
   const changed = () => deps.onChange?.();
-  let state: State | null = null;
-
-  // ---- The file ----
-
-  const load = firstRead(() => state, readStore);
-  async function readStore(): Promise<State> {
-    const take = (saved: Partial<State> | null): State => {
-      if (saved && (saved.version !== 1 || !saved.bots || !Array.isArray(saved.kept)))
-        throw new DamagedFile("not a pauses file");
-      return { version: 1, bots: saved?.bots ?? {}, kept: saved?.kept ?? [], gone: saved?.gone ?? [] };
-    };
-    try {
-      state = take(await readObject(deps.file));
-    } catch (error) {
-      if (!(error instanceof DamagedFile)) throw error; // can't be read now: nothing starts until it can
-      log(`pause: ${path.basename(deps.file)} is damaged; kept as ${setAside(deps.file)}`);
-      state = take(await readObject(`${deps.file}.last`).catch(() => null));
-      await save(); // or the next start would find no file, and nobody paused
-    }
-    return state;
-  }
-  let writing: Promise<unknown> = Promise.resolve();
-  /** Writes what is in memory. Resolves once everything changed before the call is on the disk. */
-  function save(): Promise<void> {
-    const next = writing.then(async () => {
-      const text = `${JSON.stringify(state, null, 2)}\n`;
-      await fs.mkdir(path.dirname(deps.file), { recursive: true, mode: 0o700 });
-      await replaceFile(deps.file, text, 0o600);
-      await replaceFile(`${deps.file}.last`, text, 0o600).catch(() => {});
-    });
-    writing = next.catch(() => {});
-    return next;
-  }
+  const store = createPauseStore(deps.file, log);
+  const { load, save } = store;
 
   /** What is done with T3 for one bot goes one at a time; reading and keeping a message never wait for it. */
   const chains = new Map<string, Promise<unknown>>();
@@ -224,14 +71,12 @@ export function createBotPause(deps: BotPauseDeps) {
   }
 
   const paused = (slug: string) => {
-    const one = state?.bots[slug];
+    const one = store.now()?.bots[slug];
     return one?.phase === "paused" ? one : undefined;
   };
-  const anyPaused = () => Object.values(state?.bots ?? {}).some((one) => one.phase === "paused");
-  /** The owner's messages on their way out: what is written to that conversation meanwhile goes after them. */
-  const lined = (one: Kept) => one.state === "go" || one.state === "sending";
-  const mine = (slug: string) => (state?.kept ?? []).filter((one) => one.slug === slug);
-  const quiet = () => state !== null && !anyPaused() && !state.kept.some(lined);
+  const anyPaused = () => Object.values(store.now()?.bots ?? {}).some((one) => one.phase === "paused");
+  const mine = (slug: string) => (store.now()?.kept ?? []).filter((one) => one.slug === slug);
+  const quiet = () => !anyPaused() && store.now()?.kept.some(lined) === false;
 
   // ---- The gate ----
 
@@ -254,7 +99,7 @@ export function createBotPause(deps: BotPauseDeps) {
   }
   async function guard(environmentId: string | null, tag: string, payload: Command): Promise<void> {
     const slug = await heldBy(environmentId, tag, payload);
-    if (slug) throw new BotPausedError(slug, await deps.words(slug, state?.bots[slug]?.until ?? null));
+    if (slug) throw new BotPausedError(slug, await deps.words(slug, store.now()?.bots[slug]?.until ?? null));
   }
 
   // ---- Keeping a message ----
@@ -279,12 +124,6 @@ export function createBotPause(deps: BotPauseDeps) {
     await save();
     changed();
   }
-
-  const goingOut = (command: Command): Command => {
-    // It waits its turn in the conversation: what was typed to steer a run that is long over must not steer another.
-    const { deliveryIntent: _intent, ...rest } = command;
-    return { ...rest, explicitQueue: true, dispatchMode: { type: "queue_after_active" } };
-  };
 
   /** The owner's message from the page, whole. False when it isn't one that can wait. */
   async function keepFromPage(environmentId: string | null, command: Command): Promise<boolean> {
@@ -317,14 +156,10 @@ export function createBotPause(deps: BotPauseDeps) {
   /** What was decided of a run, by its id: each is judged once. */
   const allowed = new Set<string>();
 
-  const parentOf = (thread: PauseThread) => thread.lineage?.parentThreadId ?? null;
-  const goes = (thread: PauseThread) =>
-    !thread.archivedAt && (GOING.has(thread.activityRunStatus ?? thread.status) || Boolean(thread.activeRunId));
-
   /** Takes a message out of T3's queue and keeps it. Written down first, so a stop in between never loses it. */
   async function takeOut(one: Kept): Promise<void> {
     const runId = one.taking!;
-    const settle = async (found: "out" | "ran" | "unsure") => {
+    const done = async (found: "out" | "ran" | "unsure") => {
       if (found === "ran") {
         const s = await load();
         s.kept = s.kept.filter((kept) => kept !== one);
@@ -337,7 +172,7 @@ export function createBotPause(deps: BotPauseDeps) {
     };
     try {
       await deps.dispatch(one.env, { type: "queued-run.cancel", threadId: one.threadId, runId });
-      return await settle("out");
+      return await done("out");
     } catch (error) {
       if (!refusedByT3(error)) throw error;
     }
@@ -345,18 +180,13 @@ export function createBotPause(deps: BotPauseDeps) {
     const seen = await deps.projection(one.env, one.threadId!);
     const run = seen?.runs?.find((candidate) => candidate.id === runId);
     if (run?.status === "queued") throw new Error("a message is still in the queue");
-    await settle(run && run.status !== "cancelled" ? "ran" : "unsure");
+    await done(run && run.status !== "cancelled" ? "ran" : "unsure");
   }
-
-  const continues = (message: Message | undefined) =>
-    message?.delegatedCompletion !== undefined ||
-    message?.notification !== undefined ||
-    (message?.createdBy === "agent" && message.creationSource === "provider");
 
   /** The routine's runs that were stopped as they began, so one seen twice is missed once. */
   const stoppedRuns = new Set<string>();
   function noteMissed(slug: string, taskId: string, at: string, count = 1, title = "") {
-    const one = state!.bots[slug]!;
+    const one = store.now()!.bots[slug]!;
     title ||= one.off.find((off) => off.id === taskId)?.title ?? "";
     const known = one.missed.find((missed) => missed.taskId === taskId && missed.state !== "running");
     if (!known) one.missed.push({ taskId, title, at, count, state: "missed" });
@@ -564,7 +394,7 @@ export function createBotPause(deps: BotPauseDeps) {
 
   // ---- Back again ----
 
-  function countMissed(one: Record_, slug: string, zone: string, end: number) {
+  function countMissed(one: PauseRecord, slug: string, zone: string, end: number) {
     for (const off of one.off) {
       const from = Date.parse(off.next ?? "");
       if (off.quiet || !Number.isFinite(from) || from > end) continue;
@@ -599,13 +429,13 @@ export function createBotPause(deps: BotPauseDeps) {
 
   /** Switches on again the routines this pause switched off, those nothing else holds. What T3 didn't take stays on the list. */
   async function switchOn(slug: string): Promise<void> {
-    const one = state?.bots[slug];
+    const one = store.now()?.bots[slug];
     if (!one || one.phase !== "back") return;
     if (one.off.length) {
       const env = await deps.environmentOf(slug);
       const tasks = await deps.tasks(slug);
-      for (const off of [...one.off]) {
-        if (state?.bots[slug] !== one || one.phase !== "back") return;
+      for (const off of one.off) {
+        if (store.now()?.bots[slug] !== one || one.phase !== "back") return;
         const task = tasks.find((candidate) => candidate.id === off.id);
         // No routines at all is also what T3 says while it starts.
         if (!task && !tasks.length) continue;
@@ -630,9 +460,9 @@ export function createBotPause(deps: BotPauseDeps) {
 
   /** A pause that is over and has nothing more to do or to show is forgotten. */
   function tidy(slug: string) {
-    const one = state?.bots[slug];
+    const one = store.now()?.bots[slug];
     if (one?.phase !== "back" || one.off.length) return;
-    if (one.seen || (!one.missed.length && !mine(slug).length && !one.late)) delete state!.bots[slug];
+    if (one.seen || (!one.missed.length && !mine(slug).length && !one.late)) delete store.now()!.bots[slug];
   }
 
   // ---- What was kept goes out ----
@@ -763,7 +593,7 @@ export function createBotPause(deps: BotPauseDeps) {
   }
 
   async function checkRuns(slug: string): Promise<void> {
-    const one = state?.bots[slug];
+    const one = store.now()?.bots[slug];
     const waiting = one?.missed.filter((entry) => entry.state === "running") ?? [];
     if (!one || !waiting.length) return;
     const tasks = await deps.tasks(slug);
@@ -787,7 +617,7 @@ export function createBotPause(deps: BotPauseDeps) {
     if (alarm) clearTimeout(alarm);
     alarm = null;
     const next = Math.min(
-      ...Object.values(state?.bots ?? {}).map((one) =>
+      ...Object.values(store.now()?.bots ?? {}).map((one) =>
         one.phase === "paused" && one.until ? Date.parse(one.until) : Infinity,
       ),
     );
@@ -831,7 +661,7 @@ export function createBotPause(deps: BotPauseDeps) {
 
   // ---- What the app is shown ----
 
-  const viewOf = (slug: string, one: Record_): BotPauseView => ({
+  const viewOf = (slug: string, one: PauseRecord): BotPauseView => ({
     slug,
     since: one.since,
     until: one.until,
@@ -842,6 +672,7 @@ export function createBotPause(deps: BotPauseDeps) {
     ...(one.late ? { late: true } : {}),
     kept: keptViews(slug),
     missed: one.missed.map(({ startedAt: _startedAt, ...missed }) => missed),
+    held: one.off.map(({ id }) => id),
   });
   const keptViews = (slug: string): BotPauseView["kept"] =>
     mine(slug)
@@ -893,6 +724,7 @@ export function createBotPause(deps: BotPauseDeps) {
     /** Whether a routine may run: its bot isn't paused. False when whose it is can't be told while one is. */
     async mayRun(taskId: string): Promise<boolean> {
       await load().catch(() => null);
+      const state = store.now();
       if (!state) return false;
       if (!anyPaused()) return true;
       if (Object.values(state.bots).some((one) => one.phase === "paused" && one.off.some((off) => off.id === taskId)))
@@ -906,7 +738,7 @@ export function createBotPause(deps: BotPauseDeps) {
       if (until !== null && !(Date.parse(until) > now())) throw fail("Pick a time that is still to come.", 400);
       const s = await load();
       const before = s.bots[slug];
-      const next: Record_ =
+      const next: PauseRecord =
         before?.phase === "paused"
           ? { ...before, until, running }
           : {
@@ -965,13 +797,12 @@ export function createBotPause(deps: BotPauseDeps) {
         room: { id: room.id, name: room.private ? "" : room.name, turnId: room.turnId },
         state: "waiting",
       }),
-    /** The owner's message from a chat app. */
-    keepFromChannel: (slug: string, channel: string, env: string | null, command: Command) =>
+    /** A whole message for one of the bot's conversations: the owner's from a chat app (`who`: which), or one of Kinbot's own. */
+    keepCommand: (slug: string, who: string | null, env: string | null, command: Command) =>
       put({
         id: String(command.messageId),
         slug,
-        kind: "channel",
-        who: channel,
+        ...(who ? { kind: "channel", who } : { kind: "other" }),
         at: iso(),
         text: String(command.text ?? ""),
         files: Array.isArray(command.attachments) ? command.attachments.length : 0,
@@ -1024,7 +855,7 @@ export function createBotPause(deps: BotPauseDeps) {
       await save();
       void pump(slug);
       const failed: unknown[] = [];
-      for (const { taskId, state: at } of [...one.missed])
+      for (const { taskId, state: at } of one.missed)
         if (at !== "running") await runMissed(slug, taskId).catch((error) => failed.push(error));
       if (failed.length) log(`pause: ${failed.length} routine(s) didn't start`);
       return this.view(slug);
@@ -1066,7 +897,7 @@ export function createBotPause(deps: BotPauseDeps) {
 
     /** T3's word on its conversations: a run that began while its bot is paused is looked at now. */
     noticeShell(event: { kind?: string; thread?: PauseThread; snapshot?: { threads?: PauseThread[] } | null }) {
-      if (!state || !anyPaused()) return;
+      if (!anyPaused()) return;
       const list = event.kind === "snapshot" ? (event.snapshot?.threads ?? []) : event.thread ? [event.thread] : [];
       for (const thread of list) {
         const ended = [...finishing].find(([, threads]) => threads.has(thread.id));
@@ -1085,7 +916,7 @@ export function createBotPause(deps: BotPauseDeps) {
     },
     /** T3's list of routines: one a paused bot has on (a new one, or one switched on elsewhere) goes off. */
     noticeTasks(tasks: readonly PauseTask[]) {
-      if (!state || !anyPaused()) return;
+      if (!anyPaused()) return;
       for (const task of tasks) {
         if (!task.enabled) continue;
         void deps

@@ -57,6 +57,8 @@ export type BotPauseView = {
   late?: boolean;
   kept: KeptMessage[];
   missed: MissedRoutine[];
+  /** The routines it switched off and that come back with it: the others were off before. */
+  held: string[];
 };
 export type BotPauses = { bots: BotPauseView[] };
 

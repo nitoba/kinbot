@@ -15,6 +15,7 @@ import { BrowserFloat, BrowserFull, BrowserSide } from "./components/kinbot/Brow
 import { parseWindowHash } from "./lib/kinbot/browserPlace";
 import { useSurface } from "./lib/kinbot/browserSurface";
 import { ConnectApps } from "./components/ConnectApps";
+import { PauseDialog, PauseLeftDialog } from "./components/kinbot/PauseDialog";
 import { RenameBotDialog } from "./components/NewBotDialog";
 import { SearchDialog } from "./components/SearchDialog"; // ⌘K opens at once (and is one chunk with the app)
 import { DeleteBotDialog } from "./components/kinbot/DeleteBot"; // Kinbot's Delete bot (type the name, Archive instead)
@@ -608,6 +609,8 @@ function Dialogs() {
         {/* The release notes dialog */}
         {dialog === "connect-apps" && <ConnectApps />}
         {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
+        {typeof dialog === "object" && dialog?.kind === "pause-bot" && <PauseDialog slug={dialog.slug} />}
+        {typeof dialog === "object" && dialog?.kind === "pause-left" && <PauseLeftDialog slug={dialog.slug} />}
         {typeof dialog === "object" && dialog?.kind === "rename-bot" && <RenameBotDialog slug={dialog.slug} />}
         {typeof dialog === "object" && dialog?.kind === "room" && <RoomDialog roomId={dialog.id} />}
         {typeof dialog === "object" &&

@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createBotPause, type PauseTask, type PauseThread } from "./bot-pause.mts";
+import { createBotPause } from "./bot-pause.mts";
+import type { PauseTask, PauseThread } from "./bot-pause-types.mts";
 import { createPageGate } from "./bot-pause-gate.mts";
 
 const START = Date.parse("2026-12-24T17:20:00Z");
@@ -164,13 +165,14 @@ const message = (id: string, text = id, threadId = "main") => ({
   deliveryIntent: "steer",
   dispatchMode: { type: "start_immediately" },
 });
+const told = ({ _tag: kind, cause }: any) => ({ kind, error: cause?.[0].error["_tag"] });
 /** The page's way in, as `t3-proxy.mts` uses it: what T3 gets, and what the page is told. */
 async function fromPage(pause: ReturnType<typeof boot>, command: object, tag = "orchestration.dispatchCommand") {
   const gate = createPageGate({ quiet: pause.quiet, check: pause.guard, keep: pause.keepFromPage });
   const frame = JSON.stringify({ _tag: "Request", id: "7", tag, payload: command });
   const found = await gate(null, frame);
   if (!found) return { pass: true, answer: null };
-  return { pass: found.pass !== null, answer: found.answers[0] ? JSON.parse(found.answers[0]).exit : null };
+  return { pass: found.pass !== null, answer: found.answers[0] ? told(JSON.parse(found.answers[0]).exit) : null };
 }
 const forever = { until: null, running: "finish" } as const;
 
@@ -187,7 +189,7 @@ test("a message to a paused bot is kept and answered as sent; other bots go on",
   await pause.pause("atlas", forever);
   const kept = await fromPage(pause, message("m1", "any that take dogs?"));
   assert.equal(kept.pass, false);
-  assert.equal(kept.answer._tag, "Success");
+  assert.equal(kept.answer?.kind, "Success");
   assert.equal((await fromPage(pause, message("m2", "hi", "other"))).pass, true);
   assert.deepEqual(
     (await pause.view("atlas"))!.kept.map(({ id, kind, state }) => [id, kind, state]),
@@ -215,8 +217,8 @@ test("everything else that would start work is refused, and an answer to a card 
   ] as const) {
     const { pass, answer } = await fromPage(pause, command, tag);
     assert.equal(pass, false, JSON.stringify(command));
-    assert.equal(answer._tag, "Failure");
-    assert.equal(answer.cause[0].error._tag, "bot-paused");
+    assert.equal(answer?.kind, "Failure");
+    assert.equal(answer?.error, "bot-paused");
   }
   for (const [command, tag] of [
     [{ type: "runtime-request.respond", threadId: "main" }],
@@ -232,7 +234,7 @@ test("whose work it is can't be told: while a bot is paused it doesn't start", a
   t3.world.away = true;
   const { pass, answer } = await fromPage(pause, message("m1", "hi", "other"));
   assert.equal(pass, false);
-  assert.equal(answer._tag, "Failure");
+  assert.equal(answer?.kind, "Failure");
   await assert.rejects(pause.guard(null, "scheduledTasks.runNow", { id: "r1" }));
 });
 
@@ -395,7 +397,7 @@ test("back again: the owner's messages go one at a time; the rest waits for a ye
   await fromPage(pause, message("m1"));
   now += 1_000;
   await fromPage(pause, message("m2", "two", "trip"));
-  await pause.keepFromChannel("atlas", "telegram", null, message("t1"));
+  await pause.keepCommand("atlas", "telegram", null, message("t1"));
   const at = new Date(now).toISOString();
   await pause.keepInRoom(
     "atlas",

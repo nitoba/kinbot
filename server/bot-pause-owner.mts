@@ -3,7 +3,7 @@
 import { isTaggedBotChat } from "../shared/bot-chat.mts";
 import { botThreadOwner, type BotThread } from "./auto-update.mts";
 import type { Start } from "./bot-pause-gate.mts";
-import type { PauseTask, PauseThread } from "./bot-pause.mts";
+import type { PauseTask, PauseThread } from "./bot-pause-types.mts";
 import { withRoomThreads } from "./bot-talk.mts";
 import type { Bot } from "./main-bot.mts";
 import { threadNotFound } from "./t3rpc.mts";
@@ -16,7 +16,12 @@ type PauseRoom = {
   privateChat?: unknown;
   members: Members;
   formerMembers: Members;
-  turns: { id: string; text: string; author?: { name: string } | null; runs: { slug: string; messageId?: string }[] }[];
+  turns: {
+    id: string;
+    text: string;
+    author?: { name: string; serverOwner?: boolean } | null;
+    runs: { slug: string; messageId?: string }[];
+  }[];
 };
 type Thread = Pick<BotThread, "id" | "projectId" | "lineage"> & { tags?: string[] | null };
 
@@ -92,11 +97,13 @@ export function createPauseOwner<B extends OwnedBot, T extends PauseTask>({
       return slug;
     },
     async threads(slug: string): Promise<PauseThread[]> {
-      const [list, owner] = await Promise.all([threadsOn(await environmentOf(slug)), finder()]);
+      const machine = await environmentOf(slug);
+      const [list, owner] = await Promise.all([threadsOn(machine), finder()]);
       return list.filter((one) => owner(one) === slug);
     },
     async tasks(slug: string): Promise<T[]> {
-      const [list, all] = await Promise.all([tasksOn(await environmentOf(slug)), bots()]);
+      const machine = await environmentOf(slug);
+      const [list, all] = await Promise.all([tasksOn(machine), bots()]);
       const mine: T[] = [];
       for (const task of list) {
         const owner = await taskOwner(task, all);
@@ -115,7 +122,7 @@ export function createPauseOwner<B extends OwnedBot, T extends PauseTask>({
           name: room.name,
           turnId: turn.id,
           text: turn.text,
-          ...(turn.author?.name ? { who: turn.author.name } : {}),
+          ...(turn.author?.name && !turn.author.serverOwner ? { who: turn.author.name } : {}),
           ...(room.privateChat ? { private: true } : {}),
         };
       }

@@ -1,5 +1,6 @@
 // How a machine alert reaches a bot's main thread. The alert goes through the bot's access queue (the thread is
 // put at the bot's mode, acknowledged, then the message is sent in the same turn), and T3 bounds the dispatch itself.
+import { isBotPaused } from "./bot-pause-gate.mts";
 import { randomUUID } from "node:crypto";
 import type { WithThreadAccess } from "./access-levels.mts";
 import { withTimeout } from "./timeout.mts";
@@ -35,7 +36,10 @@ export function createAlertPost({
   bots,
   withThreadAccess,
   timeoutMs = ALERT_DISPATCH_TIMEOUT_MS,
+  keep,
 }: {
+  /** (section 54) The bot is paused: the alert waits with what else waits for it, instead of being lost. */
+  keep?: (slug: string, threadId: string, command: Record<string, unknown>) => Promise<void>;
   /** The T3 that holds this thread (a Bot may live on another machine), bounded by the caller. */
   connect: (mainThreadId: string) => Promise<Dispatcher>;
   bots: () => Promise<Array<{ slug: string; mainThreadId?: string | null; model?: unknown }>>;
@@ -49,21 +53,23 @@ export function createAlertPost({
    */
   return async (mainThreadId: string, text: string, messageId: string = randomUUID(), slug?: string) => {
     const owner = (await bots()).find((bot) => (slug ? bot.slug === slug : bot.mainThreadId === mainThreadId));
-    const send = async () =>
-      (await connect(mainThreadId)).dispatch(
-        {
-          commandId: messageId,
-          type: "message.dispatch",
-          threadId: mainThreadId,
-          messageId,
-          text: quiet(text, onCodex(owner?.model)), // It may hold a conversation's title, or a machine's name
-          attachments: [],
-          createdBy: "agent",
-          creationSource: "server",
-          dispatchMode: { type: "queue_after_active" },
-        },
-        { timeoutMs },
-      );
-    return owner ? withThreadAccess(owner.slug, mainThreadId, send) : send();
+    const command = {
+      commandId: messageId,
+      type: "message.dispatch",
+      threadId: mainThreadId,
+      messageId,
+      text: quiet(text, onCodex(owner?.model)), // It may hold a conversation's title, or a machine's name
+      attachments: [],
+      createdBy: "agent",
+      creationSource: "server",
+      dispatchMode: { type: "queue_after_active" },
+    };
+    const send = async () => (await connect(mainThreadId)).dispatch(command, { timeoutMs });
+    try {
+      return await (owner ? withThreadAccess(owner.slug, mainThreadId, send) : send());
+    } catch (error) {
+      if (!keep || !isBotPaused(error)) throw error;
+      return await keep(error.slug, mainThreadId, command);
+    }
   };
 }

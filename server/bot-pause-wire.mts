@@ -6,10 +6,18 @@ import type { Room, RoomTurn } from "./rooms.mts";
 import type { RoomEngine } from "./room-turn.mts";
 import { createPageGate } from "./bot-pause-gate.mts";
 import { createPauseOwner } from "./bot-pause-owner.mts";
-import { createBotPause, type BotPauseDeps, type PauseProjection } from "./bot-pause.mts";
+import { createBotPause } from "./bot-pause.mts";
+import type { BotPauseDeps, PauseProjection } from "./bot-pause-types.mts";
 
 type Owner = Parameters<typeof createPauseOwner>[0];
 type Engine = Pick<RoomEngine, "answerLate">;
+
+/** The name a kept message of a room goes by; none for the owner's own. */
+function whoWrote({ fromKey, author }: Pick<RoomTurn, "fromKey" | "author">): { who?: string } {
+  const person = readAuthor(author);
+  const who = fromKey ?? (person?.serverOwner ? undefined : person?.name);
+  return who ? { who } : {};
+}
 
 export function createBotPauseWire({
   file,
@@ -92,13 +100,13 @@ export function createBotPauseWire({
           text: turn.text,
           files: turn.attachments?.length ?? 0,
           at: turn.at,
-          ...(turn.fromKey || turn.author ? { who: turn.fromKey ?? readAuthor(turn.author)?.name } : {}),
+          ...whoWrote(turn),
         },
       );
       return true;
     },
     channels: {
-      keep: pause.keepFromChannel,
+      keep: pause.keepCommand,
       waiting: async (slug: string, messageId: string) => {
         const standing = await pause.standing(messageId);
         return {

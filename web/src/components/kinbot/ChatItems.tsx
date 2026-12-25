@@ -12,6 +12,8 @@ import { isActiveRun, workingPhrases } from "../../lib/transcript";
 import type { ChatLive } from "../../lib/kinbot/chatStatus";
 import { ShimmerText } from "./Shimmer";
 import { TitleMark } from "./ChatRename";
+import { keptIn } from "../../lib/kinbot/pause";
+import { usePauses } from "../../lib/kinbot/pauseStore";
 import { useNaming } from "./useNaming"; // (#293) "Giving it a name…" while the bot answers the first message
 import type { Bot, Run } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
@@ -140,6 +142,18 @@ const BADGE: Record<string, string> = {
 export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLive | undefined; selected: boolean }) {
   const working = live?.kind === "working" && !chat.archived;
   const phrase = useWorkingPhrase(chat.threadId, working);
+  const kept = usePauses((state) =>
+    Object.values(state.bots).some((pause) => pause.phase === "paused" && keptIn(pause, chat.threadId).length > 0),
+  );
+  if (kept && !chat.archived)
+    return (
+      <span className="kin-chat-preview flex min-w-0 items-center gap-2 text-[12.5px]" data-live="paused">
+        <span className="kin-swap block min-w-0 flex-1 truncate text-warn-text">{t("pause.keptLine")}</span>
+        <span className="kin-chat-badge shrink-0 rounded-md bg-warn-bg px-1.5 py-px text-[10.5px] font-semibold text-warn-text">
+          {t("pause.badge")}
+        </span>
+      </span>
+    );
   const kind = chat.archived ? null : (live?.kind ?? null);
   const text = working
     ? phrase

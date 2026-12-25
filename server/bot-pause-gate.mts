@@ -87,7 +87,7 @@ export function createPageGate({
     }
     const list = (Array.isArray(parsed) ? parsed : [parsed]) as Request[];
     const starts = (one: Request) =>
-      one?._tag === "Request" && typeof one.tag === "string" && startOf(one.tag, one.payload) !== null;
+      one?.["_tag"] === "Request" && typeof one.tag === "string" && startOf(one.tag, one.payload) !== null;
     if (!list.some(starts)) return null;
     return (async () => {
       const pass: Request[] = [];

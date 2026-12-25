@@ -1,3 +1,6 @@
+import { pauseItems } from "./kinbot/pauseItems";
+import { usePauses } from "../lib/kinbot/pauseStore";
+import { useHeldLine } from "../lib/kinbot/usePause";
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
 import {
@@ -484,6 +487,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       const items: MenuItem[] = [
         ...(!pinned ? lifecycleItems(thread) : []),
         unreadItem,
+        ...pauseItems(bot, usePauses.getState().bots[bot.slug]),
         ...(bot.primary ? [mainBotItem] : [pinItem, moveItem]),
         hideItem,
         {
@@ -505,6 +509,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const items: MenuItem[] = [
       ...(finishItem ? [finishItem] : []),
       unreadItem,
+      ...pauseItems(bot, usePauses.getState().bots[bot.slug]),
       ...(bot.primary ? [] : [pinItem, moveItem]),
       renameItem,
       {
@@ -692,11 +697,9 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                       </span>
                       <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">
                         {b.name}
-                        {role && (
-                          <span className="pinned-role-label block text-[10px] text-muted">
-                            {t(role === "Main Bot" ? "sidebar.role.main" : "sidebar.role.creator")}
-                          </span>
-                        )}
+                        <PinnedLabel slug={b.slug}>
+                          {role && t(role === "Main Bot" ? "sidebar.role.main" : "sidebar.role.creator")}
+                        </PinnedLabel>
                       </span>
                     </RosterButton>
                     <button
@@ -907,7 +910,10 @@ function BotRow({
   const st = botStatus(bot);
   const marked = st === "unread"; // Working and waiting are the face's badge; only unread keeps its marker beside the text
   useApp((s) => s.previews[bot.mainThreadId ?? ""]);
-  const p = preview(bot, st);
+  const held = useHeldLine(bot.slug); // paused: the row says until when, in place of its last words
+  const last = preview(bot, st);
+  const p =
+    held && last.tone !== "attention" ? { ...last, text: held.text, tone: "attention" as const, icon: null } : last;
   const thread = useApp((s) => mainThread(bot, s));
   const key = botMainThreadKey(bot);
   const viewed = useApp((s) => (key ? chatOnScreen(s, bot, key, { visible, narrow: large }) : false));
@@ -971,6 +977,16 @@ function BotRow({
       </button>
     </div>
   );
+}
+
+/** What a pinned bot's tile says under its name: that it is paused and until when, or its role. */
+function PinnedLabel({ slug, children }: { slug: string; children: ReactNode }) {
+  const held = useHeldLine(slug);
+  return held || children ? (
+    <span className={clsx("pinned-role-label block text-[10px]", held ? "text-warn-text" : "text-muted")}>
+      {held?.text ?? children}
+    </span>
+  ) : null;
 }
 
 function PreviewIcon({ children }: { children: ReactNode }) {

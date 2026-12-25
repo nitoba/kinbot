@@ -12,8 +12,8 @@ import {
 import { useRef, useState } from "react";
 import { openAllChats, openDialog, setDetailsOpen, useApp } from "../../store";
 import { botFace, botLine } from "../../lib/kinbot/chatStatus";
-import { pausedLine } from "../../lib/kinbot/spend";
-import { useBudgetPausedBot } from "../../lib/kinbot/spendHooks";
+import { usePauseItems } from "./pauseItems";
+import { useHeldLine } from "../../lib/kinbot/usePause";
 import type { BotChats } from "../../lib/kinbot/useBotChats";
 import type { Bot } from "../../lib/types";
 import { Menu, Pill, type MenuItem } from "../ui";
@@ -36,7 +36,7 @@ const TEXT = {
 export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   const detailsOpen = useApp((state) => state.detailsOpen);
   // A bot its cap holds says so, in place of "Ready when you are".
-  const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? botLine(chats.lives, chats.selected);
+  const line = useHeldLine(bot.slug) ?? botLine(chats.lives, chats.selected);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuItem[] = [
@@ -50,6 +50,7 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
       icon: <MonitorIcon size={14} />,
       onSelect: () => openDialog({ kind: "computer", slug: bot.slug }),
     },
+    ...usePauseItems(bot),
     { label: t("words.allChats"), icon: <MessageSquareTextIcon size={14} />, onSelect: openAllChats },
   ];
   return (

@@ -4,7 +4,7 @@ import { useApp, type ThreadData } from "../store";
 import { deriveActivity, holdStep, holdWake, type Hold, type LocalActivity } from "../lib/avatarActivity";
 import type { AvatarState } from "../lib/character";
 import { isLegacyDefinition } from "../lib/objectAvatars";
-import { badgeForState, PAUSED_STATE, STUCK_STATE, type FaceBadgeKind } from "../lib/kinbot/faceBadge"; // Status badge
+import { badgeForState, STUCK_STATE, type FaceBadgeKind } from "../lib/kinbot/faceBadge"; // Status badge
 import { usePausedFace } from "../lib/kinbot/spendHooks"; // a bot its cap has stopped
 import { useStuckFace } from "../lib/kinbot/useStuck"; // a run the watchdog says may be stuck (#57)
 
@@ -107,7 +107,7 @@ export function ActivityAvatar({
   const flagged = useStuckFace(working ? threadId : null) !== null; // a hook runs on every render, so it is not behind the `||`
   const stuck = stuckHere === true || flagged; // `stuckHere`: the roster already said this bot is working and flagged
   const state = paused
-    ? PAUSED_STATE
+    ? paused.state
     : stuck
       ? STUCK_STATE
       : (workPose ?? badge) && badgeForState(face.state) === "working"
@@ -117,7 +117,7 @@ export function ActivityAvatar({
     <Avatar
       {...props}
       state={state}
-      badge={badge ? (paused ? "paused" : stuck ? "stuck" : face.badge) : undefined}
+      badge={badge ? (paused ? paused.badge : stuck ? "stuck" : face.badge) : undefined}
       badgeLabel={paused?.label}
     />
   );

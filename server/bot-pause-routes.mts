@@ -9,11 +9,23 @@
 //   DELETE /api/bots/:slug/pause/kept/:id      "Remove"
 //   POST   /api/bots/:slug/pause/missed/:id    "Run"
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { BotPauseView } from "../shared/bot-pause.mts";
 import type { BotPause } from "./bot-pause.mts";
 
 export const PAUSES_ROUTE = "/api/bot-pauses";
 export const PAUSE_ROUTE =
   /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/pause(?:\/(retry|all|leave)|\/(kept|missed)\/([^/]{1,900}))?$/u;
+
+/** A pause as somebody who only manages the bot is shown it: how it stands, and nothing of what anybody wrote or named. */
+const forManager = (view: BotPauseView | null): BotPauseView | null =>
+  view && {
+    ...view,
+    finishing: view.finishing.map(() => ({ threadId: "", title: "" })),
+    trouble: view.trouble && { ...view.trouble, routines: view.trouble.routines.map((one) => ({ ...one, title: "" })) },
+    kept: [],
+    missed: [],
+    held: [],
+  };
 
 export function createBotPauseRoutes({
   pause,
@@ -50,7 +62,12 @@ export function createBotPauseRoutes({
       const [, slug = "", verb, list, encoded] = match;
       if (!(await botExists(slug))) return answer(404, { error: "No such bot." });
       const { method } = req;
-      if (method === "GET" && !verb && !list) return answer(200, { pause: await pause.view(slug) });
+      // Whoever manages the bot may pause it and bring it back. What waits is the owner's to read and to answer: their own chats,
+      // their phone, and rooms this person may not be in.
+      const person = (await personSees(req)) !== null;
+      const shown = (view: BotPauseView | null) => (person ? forManager(view) : view);
+      if (person && (list || verb === "all" || verb === "leave")) return answer(404, { error: "not found" });
+      if (method === "GET" && !verb && !list) return answer(200, { pause: shown(await pause.view(slug)) });
       if (method !== "POST" && !(method === "DELETE" && !verb && list !== "missed"))
         return answer(405, { error: "Use another method" });
       if (!checkOrigin(req)) return answer(403, { error: "cross-origin request refused" });
@@ -66,9 +83,11 @@ export function createBotPauseRoutes({
       }
       if (verb)
         return answer(200, {
-          pause: await (verb === "retry" ? pause.retry(slug) : verb === "all" ? pause.doAll(slug) : pause.leave(slug)),
+          pause: shown(
+            await (verb === "retry" ? pause.retry(slug) : verb === "all" ? pause.doAll(slug) : pause.leave(slug)),
+          ),
         });
-      if (method === "DELETE") return answer(200, { pause: await pause.resume(slug) });
+      if (method === "DELETE") return answer(200, { pause: shown(await pause.resume(slug)) });
       const body = (await readBody(req, 1024)) ?? {};
       const until = body.until === null ? null : typeof body.until === "string" ? body.until : undefined;
       if (until === undefined || (until !== null && !Number.isFinite(Date.parse(until))))
@@ -76,10 +95,7 @@ export function createBotPauseRoutes({
       if (body.running !== "finish" && body.running !== "stop")
         return answer(400, { error: 'Say what happens to its work: "finish" or "stop".' });
       return answer(200, {
-        pause: await pause.pause(slug, {
-          until: until && new Date(until).toISOString(),
-          running: body.running,
-        }),
+        pause: shown(await pause.pause(slug, { until: until && new Date(until).toISOString(), running: body.running })),
       });
     } catch (error) {
       const { status, code } = error as { status?: number; code?: string };

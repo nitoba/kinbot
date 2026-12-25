@@ -45,14 +45,14 @@ export const t3Refusal = (name: string, message = name) =>
 
 /** T3's memory of the commands it was given. `run` does one that is new; what it throws is remembered as refused. */
 export function commandReceipts() {
-  const taken = new Map<string, { value: unknown } | { refused: true }>();
+  const taken = new Map<string, { value?: unknown; refused?: true }>();
   return async function dispatch<T>(
     command: { commandId?: string; type?: string; text?: unknown },
     run: () => T | Promise<T>,
   ): Promise<T> {
     const { commandId } = command;
     const before = commandId ? taken.get(commandId) : undefined;
-    if (before && "refused" in before) throw t3Refusal("OrchestratorCommandPreviouslyRejectedError");
+    if (before?.refused) throw t3Refusal("OrchestratorCommandPreviouslyRejectedError");
     if (before) return before.value as T;
     try {
       if (command.type === "message.dispatch" && String(command.text ?? "").length > MAX_MESSAGE)

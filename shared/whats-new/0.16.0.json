@@ -38,6 +38,10 @@
   ],
   "fixes": [
     {
+      "en": "A connection that is cut or a request that makes no sense no longer stops Kinbot.",
+      "pt-BR": "Uma conexão cortada ou um pedido sem sentido não derruba mais o Kinbot."
+    },
+    {
       "en": "Small buttons are easier to press on a phone.",
       "pt-BR": "Os botões pequenos ficaram mais fáceis de acertar no celular."
     },

@@ -64,9 +64,6 @@
   position: relative;
   margin: 2px 8px 8px;
 }
-.org-switcher-inline {
-  margin: 4px 0 12px;
-}
 .org-switcher-compact {
   display: flex;
   justify-content: center;
@@ -164,10 +161,25 @@
   left: calc(100% + 8px);
   top: 0;
 }
+/* In the phone's first line the list is wider than its button, and never than the screen. */
+.org-switcher-inline .org-trigger {
+  min-height: 44px;
+  padding-block: 5px;
+  background: var(--surface-raised);
+}
+.org-switcher-inline .org-kind {
+  display: none;
+}
+.org-switcher-inline .org-trigger .org-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 17px;
+  white-space: normal;
+}
 .org-switcher-inline .org-pop {
-  position: static;
-  width: 100%;
-  margin-top: 8px;
+  width: min(calc(var(--screen-w) - 32px), 420px);
 }
 .org-pop-head {
   padding: 6px 8px 4px;
@@ -566,6 +578,13 @@
 .org-row + .org-row {
   border-top: 1px solid var(--hairline);
 }
+.org-row-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+}
 .org-row-copy {
   display: flex;
   min-width: 0;
@@ -575,6 +594,11 @@
 .org-row-copy > span {
   color: var(--text-subtle);
   font-size: 12.5px;
+}
+.org-row-end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .org-counts {
   display: grid;
@@ -605,8 +629,24 @@
   .org-identity {
     flex-direction: column;
   }
+  /* As `.kf-row` on a phone: the words keep room to be read, the actions go under when that leaves them none. */
   .org-row {
     flex-wrap: wrap;
+  }
+  .org-row-main {
+    flex: 999 1 190px;
+    flex-basis: calc-size(max-content, min(size, 240px));
+    align-items: flex-start;
+  }
+  .org-row-copy {
+    min-height: 36px;
+    justify-content: center;
+  }
+  .org-row-end {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 12px;
   }
   .org-counts {
     grid-template-columns: 1fr;

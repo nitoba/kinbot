@@ -195,7 +195,9 @@ export function NewBot() {
                 </button>
                 <button type="button" data-action disabled={busy} onClick={createFromTemplate} className={primary}>
                   {busy ? <Spinner /> : <ArrowRightIcon size={14} aria-hidden="true" />}
-                  <span className="block min-w-0 truncate">{t("words.createNamed", { name: picked.name })}</span>
+                  <span className="block min-w-0 truncate">
+                    {t("newBotUi.templates.create", { name: picked.name })}
+                  </span>
                 </button>
               </>
             ) : (

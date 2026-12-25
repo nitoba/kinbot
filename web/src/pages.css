@@ -768,12 +768,21 @@
 }
 
 /* ---- The phone's list: the pages as tiles, so the bots are in sight at once ---- */
+/* Three across, and no hole at the end: two that are left share their row; one that is left takes one from the row above, so
+ * the last four go two and two. */
 .kin-nav-tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 14px;
   padding-inline: 16px;
+}
+.kin-nav-tiles > * {
+  grid-column: span 2;
+}
+.kin-nav-tiles > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1),
+.kin-nav-tiles > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1) ~ * {
+  grid-column: span 3;
 }
 :is(.kin-nav-tile, .kin-nav-tiles > .projects-nav) {
   position: relative;
@@ -816,18 +825,7 @@
   white-space: normal;
   text-wrap: balance;
 }
-.mobile-home .pinned-bot {
-  border-color: var(--edge);
-  background: var(--sheen), var(--surface-raised);
-  box-shadow: var(--shine), var(--lift);
-}
-.mobile-home .pinned-bots > div > button:last-child {
-  top: 50%;
-  right: 10px;
-  background: transparent;
-  opacity: 1;
-  translate: 0 -50%;
-}
+
 .mobile-new-bot {
   background: var(--action);
   color: var(--on-action);

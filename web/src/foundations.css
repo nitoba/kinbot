@@ -213,7 +213,7 @@
 /* ---- Chat switcher (delivery 2): the phone's bottom sheet of a bot's chats. ---- */
 /* On the phone the title opens the chats, so the conversation details get their own round button in the header. */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .chat-header:has(.chat-title[aria-haspopup]) [title="Show details"] {
+  .chat-header:has(.chat-title[aria-haspopup]) .chat-show-details {
     display: grid;
     width: 42px;
     height: 42px;
@@ -988,8 +988,25 @@
     background: transparent;
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }
-  .kin-modal-sheet .kin-modal-foot > :last-child {
-    flex: 1;
+  /* The buttons share the line, each at least as wide as its words; one that doesn't fit goes below, whole. */
+  .kin-modal :is(.dialog-footer, .kin-modal-foot) > :is(button, a) {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+  /* The quiet one too: words with no edge of their own line up with nothing. */
+  .kin-modal :is(.dialog-footer, .kin-modal-foot) > [data-pill="ghost"] {
+    border-color: var(--edge);
+  }
+  .kin-modal :is(.dialog-footer, .kin-modal-foot) > span.flex-1:empty {
+    display: none;
+  }
+  /* A dialog that fills the screen has its foot at the foot. */
+  .kin-modal-page > .dialog-body {
+    flex: 1 1 auto;
+  }
+  .kin-modal-page > :is(.dialog-footer, .kin-modal-foot) {
+    margin-top: auto;
+    padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
   }
   @media (prefers-reduced-motion: no-preference) {
     .kin-modal-backdrop:has(> .kin-modal-sheet) {

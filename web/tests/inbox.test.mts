@@ -669,7 +669,7 @@ test("pinned mobile menu starts with read state and retains lifecycle actions in
     return dispatch(command);
   };
   await act(async () => root.render(h(Sidebar, { wide: true })));
-  const target = document.querySelector(".pinned-bot");
+  const target = document.querySelector(".bot-row");
   await act(async () =>
     target.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 100 })),
   );

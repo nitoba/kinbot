@@ -266,8 +266,11 @@ test("a late block's room is closed at first and opens; one that is there from t
 });
 
 test("with less motion asked for, nothing here moves", () => {
-  const moving = css.slice(css.indexOf("/* ---- 14. Motion"));
-  const before = css.slice(0, css.indexOf("/* ---- 14. Motion"));
+  // The fade at a pane's edge is drawn by how far it is scrolled, not by time: nothing in it moves by itself.
+  const timed = css.replace(/@supports \(animation-timeline: scroll\(self\)\) \{[\s\S]*?\n  \}\n/, "");
+  assert.ok(timed.length < css.length);
+  const moving = timed.slice(timed.indexOf("/* ---- 14. Motion"));
+  const before = timed.slice(0, timed.indexOf("/* ---- 14. Motion"));
   assert.ok(!/\banimation(?:-name)?:/.test(before), "every animation is in the motion part");
   const allowed = moving.indexOf("@media (prefers-reduced-motion: no-preference)");
   assert.ok(allowed >= 0);

@@ -693,7 +693,7 @@ test("a waiting Bot switched from an object to a ball immediately uses the phone
     sidebarCompact: false,
   });
   await render(h(Sidebar, { wide: true }));
-  const state = () => host.querySelector(".pinned-bot [data-avatar-state]")?.getAttribute("data-avatar-state");
+  const state = () => host.querySelector(".bot-row [data-avatar-state]")?.getAttribute("data-avatar-state");
   assert.equal(state(), "waiting");
 
   await act(async () => useApp.setState({ bots: { [bot.slug]: { ...bot, shape: "ball" } } }));

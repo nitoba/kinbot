@@ -550,6 +550,7 @@ export const PT_BOTS: Record<keyof typeof EN_BOTS, string> = {
   "newBotUi.templates.coders": "Para quem programa",
   "newBotUi.templates.scratch": "Do zero",
   "newBotUi.templates.routines": "Já vem com {count} rotinas, desligadas até você ligar.",
+  "newBotUi.templates.create": "Criar o bot {name}",
   "newBotUi.templates.routinesFailed":
     "{name} está pronto, mas as rotinas não foram criadas agora. Crie pela tela Rotinas.",
 };

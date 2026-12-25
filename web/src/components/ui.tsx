@@ -33,7 +33,7 @@ export function IconButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
+        "kf-hit grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
         className,
       )}
     >
@@ -52,7 +52,7 @@ export function RoundButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-[30px] shrink-0 place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
+        "kf-hit grid size-[30px] shrink-0 place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
         className,
       )} // a disabled piece has no hover
     >
@@ -124,7 +124,7 @@ export function Switch({
         onChange(!checked);
       }}
       className={clsx(
-        "switch relative h-[22px] w-[38px] shrink-0 rounded-full", // its colours and its spring are in finish.css
+        "switch kf-hit relative h-[22px] w-[38px] shrink-0 rounded-full", // its colours and its spring are in finish.css
       )}
     >
       <span
@@ -250,7 +250,7 @@ export function Modal({
         {title !== undefined && (
           <div className="bot-modal-header flex min-h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
             {onBack && (
-              <IconButton onClick={onBack} aria-label={t("modal.back")}>
+              <IconButton onClick={onBack} className="bot-modal-back" aria-label={t("modal.back")}>
                 {backIcon ?? <ChevronLeftIcon size={20} />}
               </IconButton>
             )}

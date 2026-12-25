@@ -5,7 +5,7 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "updates.wentWrong": "Algo deu errado",
   "updates.checkingLabel": "Procurando atualizações",
   "updates.loading": "Carregando…",
-  "updates.server": "Servidor {version} · protocolo {protocol}",
+  "updates.server": "Versão {version} · protocolo {protocol}",
   "updates.unavailable": "Indisponível",
   "updates.checking": "Procurando…",
   "updates.checkNow": "Procurar agora",

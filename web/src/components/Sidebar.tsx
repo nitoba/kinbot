@@ -85,7 +85,6 @@ import {
   threadDot,
   threadNeedsRead,
   notificationStateSuffix,
-  type ChatSurface,
 } from "../lib/notificationDots";
 import { availableSections } from "../lib/sections";
 import {
@@ -192,10 +191,6 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const [sectionBusy, setSectionBusy] = useState(false);
   const page = useApp((s) => s.page);
   useGrowthDriver(page); // Routines, Work, Bot map and Rooms join the sidebar when they have something (#294)
-  const selectedThreadId = useApp((s) => s.selectedThreadId);
-  const dialog = useApp((s) => s.dialog);
-  const detailsOpen = useApp((s) => s.detailsOpen);
-  const exchangeBotSlug = useApp((s) => s.exchangeBotSlug);
   const [documentVisible, setDocumentVisible] = useState(
     () => typeof document === "undefined" || document.visibilityState === "visible",
   );
@@ -211,17 +206,6 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       window.removeEventListener("blur", update);
     };
   }, []);
-  const surface: ChatSurface = { selected, selectedThreadId, exchangeBotSlug, dialog, detailsOpen, page };
-  const dotFor = (bot: Bot) => {
-    const key = botMainThreadKey(bot),
-      thread = mainThread(bot);
-    return key
-      ? threadDot(thread, {
-          viewed: chatOnScreen(surface, bot, key, { visible: documentVisible, narrow: wide }),
-          quiet: !!thread && quietRoutinePass(thread),
-        })
-      : null;
-  };
   const projectsOn = useProjectsOn();
   const [, tick] = useState(0);
   useEffect(() => {
@@ -573,6 +557,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       {/* Width animation */}
       {wide ? (
         <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
+          <OrgSwitcher inline />
           <ProfileSwitcher />
           <RoundButton
             onClick={() => openDialog("search")}
@@ -638,7 +623,6 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         onScroll={wide ? measureAttention : undefined}
         className="bot-list scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
-        {wide && <OrgSwitcher inline />}
         {wide ? (
           <nav aria-label={t("sidebar.navigation")} className="kin-nav-tiles">
             <HomeRow large={wide} current={page === "home"} />
@@ -656,60 +640,18 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         {/* The guide's order, with counts */}
         {wide &&
           pinned.length > 0 && ( // On a desktop the pinned bots are rows of BOTS
-            <div className="pinned-bots flex flex-wrap gap-1 px-1 pt-1 pb-3">
-              {pinned.map((b) => {
-                const st = botStatus(b);
-                const role = botRole(b);
-                const dot = dotFor(b);
-                const working = isThreadWorking(mainThread(b));
-                return (
-                  <div key={b.slug} className="relative" data-status={st}>
-                    <RosterButton
-                      onClick={() => select(b.slug)}
-                      onMenu={(e) => openMenu(e, b)}
-                      aria-label={`${b.name}${role ? ", " + roleName(b)!.toLowerCase() : ""}${notificationStateSuffix(dot, working)}`}
-                      data-dot={dot?.state}
-                      data-working={working || undefined}
-                      className={clsx(
-                        "pinned-bot flex w-[76px] flex-col items-center gap-1.5 rounded-2xl pt-2.5 pb-2 transition-colors",
-                        selected === b.slug ? "bg-active" : "hover:bg-hover",
-                      )}
-                    >
-                      <span className="relative">
-                        <ActivityAvatar
-                          threadId={b.mainThreadId}
-                          status={st}
-                          quietWaiting={wide}
-                          shape={b.shape}
-                          color={b.color}
-                          material={b.material}
-                          picture={b.avatarImage}
-                          size={wide ? 52 : 60}
-                          role={role}
-                          badge
-                          badgeSurface="sidebar"
-                        />
-                      </span>
-                      <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">
-                        {b.name}
-                        {role && (
-                          <span className="pinned-role-label block text-[10px] text-muted">
-                            {t(role === "Main Bot" ? "sidebar.role.main" : "sidebar.role.creator")}
-                          </span>
-                        )}
-                      </span>
-                    </RosterButton>
-                    <button
-                      aria-label={t("words.optionsFor", { name: b.name })}
-                      title={t("words.optionsFor", { name: b.name })}
-                      onClick={(event) => openMenu(event, b)}
-                      className="absolute -top-1 right-0 grid size-7 place-items-center rounded-full bg-sidebar text-muted hover:bg-hover"
-                    >
-                      <EllipsisIcon size={16} />
-                    </button>
-                  </div>
-                );
-              })}
+            <div className="mb-2">
+              {pinned.map((b) => (
+                <BotRow
+                  key={b.slug}
+                  large
+                  visible={documentVisible}
+                  bot={b}
+                  role={botRole(b)}
+                  selected={selected === b.slug}
+                  onMenu={openMenu}
+                />
+              ))}
             </div>
           )}
 
@@ -811,7 +753,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       {wide ? (
         <div className="mobile-home-toolbar flex shrink-0 items-center gap-3 px-4 py-3">
           <RoundButton
-            className="size-11"
+            className="size-11!"
             onClick={() => openDialog("connect-apps")}
             aria-label={t("sidebar.connectApps")}
           >
@@ -892,11 +834,14 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
 
 function BotRow({
   bot,
+  role,
   selected,
   onMenu,
   large,
   visible,
 }: {
+  /** The star of the main bot, or the sign of the one that makes bots. */
+  role?: ReturnType<typeof botRole>;
   large: boolean;
   visible: boolean;
   bot: Bot;
@@ -918,7 +863,10 @@ function BotRow({
     <div ref={enterOnce} className="roster-row relative" data-status={st}>
       {/* Arrives once */}
       <RosterButton
-        aria-label={t("sidebarMain.chatWith", { name: bot.name, state: notificationStateSuffix(dot, working) })}
+        aria-label={t("sidebarMain.chatWith", {
+          name: role ? `${bot.name}, ${roleName(bot)!.toLowerCase()}` : bot.name,
+          state: notificationStateSuffix(dot, working),
+        })}
         onClick={() => select(bot.slug)}
         onMenu={(e) => onMenu(e, bot)}
         className={clsx(
@@ -935,6 +883,7 @@ function BotRow({
           material={bot.material}
           picture={bot.avatarImage}
           size={large ? 44 : 36}
+          role={role}
           badge
           badgeSurface="sidebar"
         />

@@ -333,14 +333,14 @@ export function MemoryTwo({
             <StateCard
               icon={CircleAlertIcon}
               tone="danger"
-              title={t("memTwo.stuck", { name })}
+              title={t(split.joining ? "memTwo.stuckJoining" : "memTwo.stuck", { name })}
               actions={
                 <Pill variant="tonal" loading={working} onClick={() => void told("again")}>
                   {t("words.tryAgain")}
                 </Pill>
               }
             >
-              {t("memTwo.stuck.body")}
+              {t(split.joining ? "memTwo.stuckJoining.body" : "memTwo.stuck.body")}
             </StateCard>
           )}
           {ready && split.alone && (

@@ -245,7 +245,7 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
     ? LANDING_SAMPLES
     : scenario === "showcase"
       ? SHOWCASE_SAMPLES
-      : scenario === "generative-ui" || scenario === "dashboard" // (#307) the dashboard pins the generative-ui scenario's cards
+      : scenario === "generative-ui" || scenario === "dashboard" || scenario === "skill-offers" // (#307) the dashboard pins the generative-ui scenario's cards
         ? UI_SAMPLES
         : scenario === "hold-links-location"
           ? HLL_SAMPLES
@@ -823,8 +823,15 @@ export async function startFakeT3(
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
   const ui =
-    scenario === "generative-ui" || scenario === "dashboard"
-      ? seedUi({ threads, items, runs, model: MODEL, dashboard: scenario === "dashboard" })
+    scenario === "generative-ui" || scenario === "dashboard" || scenario === "skill-offers"
+      ? seedUi({
+          threads,
+          items,
+          runs,
+          model: MODEL,
+          dashboard: scenario === "dashboard",
+          offers: scenario === "skill-offers",
+        })
       : null; // (#204) cards a bot draws
   const hll = scenario === "hold-links-location" ? seedHoldLinksLocation({ threads, items, runs, model: MODEL }) : null; // (#301-#303)
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
@@ -847,6 +854,7 @@ export async function startFakeT3(
       "memory-review",
       "generative-ui",
       "dashboard",
+      "skill-offers",
       "hold-links-location",
       "showcase",
     ].includes(scenario)

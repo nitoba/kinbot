@@ -492,4 +492,9 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/PlanCard.tsx",
   "web/src/components/kinbot/PlanMoney.tsx",
   "web/src/lib/kinbot/planWords.ts",
+  // What a bot offers to learn (section 51)
+  "web/src/components/kinbot/SkillOfferCard.tsx",
+  "web/src/components/kinbot/SkillOfferSheet.tsx",
+  "web/src/components/kinbot/SkillOfferSettings.tsx",
+  "web/src/lib/kinbot/skillOffers.ts",
 ];

@@ -1,0 +1,231 @@
+// The `skill-offers` fixture scenario (DESIGN.md, section 51), in the generative-ui scenario's language: what bots offer to learn,
+// one chat for each thing the card can say.
+//   "Fatura de dezembro"   the offer, as the board draws it       "Notas do mês"   it already knows something like it
+//   "Resumo da feira"      part of it came from an e-mail         "Extrato"        learned, with Undo
+//   "Convites"             "not now", with a way back
+// The offers are the gateway's own records, seeded in its keys' folder with the skills they made; the chats hold the calls.
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { skillFile, type SkillOffer, type SkillText } from "../shared/skill-offers.mts";
+import { offerHash } from "../server/skill-offers.mts";
+import type { FixtureThread } from "./fixture-scenarios.mts";
+
+type Turn = {
+  user: (text: string, extra?: object) => string;
+  say: (text: string) => string;
+  finish: (ended?: number | null) => void;
+  tool: (name: string, input: object, output: object) => string;
+};
+type Chat = (id: string, slug: string, title: string, seconds: number) => FixtureThread;
+type MakeTurn = (thread: FixtureThread, runId: string, options: { at: number }) => Turn;
+
+const DAY = 86_400_000;
+const NAMES: Record<string, string> = { atlas: "Atlas", financas: "Finanças", casa: "Casa", servidor: "Servidor" };
+const BILL: SkillText = {
+  title: "Conferir a fatura do cartão",
+  when: "Quando você mandar uma fatura, ou pedir para conferir o cartão.",
+  steps: [
+    "Ler a fatura inteira e separar as compras por categoria.",
+    "Comparar o total e cada categoria com o mês anterior.",
+    "Marcar cobranças repetidas, assinaturas canceladas e valores fora do comum.",
+    "Responder em até 5 linhas, começando pelo que parece estranho.",
+  ],
+};
+const INVOICES: SkillText = {
+  title: "Emitir as notas do mês",
+  when: "Quando você pedir as notas fiscais do mês.",
+  steps: ["Conferir o CNPJ de cada cliente.", "Emitir as notas.", "Guardar os PDFs e preparar o e-mail."],
+};
+const FAIR: SkillText = {
+  title: "Resumir novidades de fornecedores",
+  when: "Quando chegar um e-mail de fornecedor com novidades.",
+  steps: ["Ler o e-mail inteiro.", "Listar preços, prazos e o que mudou desde o último."],
+};
+
+type Seeded = {
+  n: number;
+  slug: string;
+  thread: string;
+  title: string;
+  ask: string;
+  say: string;
+  text: SkillText;
+  gist: string;
+  from: string[];
+  extra?: Partial<SkillOffer>;
+};
+const OFFERS: Seeded[] = [
+  {
+    n: 1,
+    slug: "atlas",
+    thread: "thread-offer-bill",
+    title: "Fatura de dezembro",
+    ask: "Confere essa fatura do cartão e me diz se tem algo estranho",
+    say: "Conferi as 47 compras. O total é R$ 3.812,40, R$ 290 a mais que em novembro. Duas cobranças merecem atenção: um serviço de R$ 89,90 que você cancelou em outubro e uma compra repetida de R$ 134,00 no mesmo dia.",
+    text: BILL,
+    gist: "Separa por categoria, compara com o mês passado e marca o que parece estranho",
+    from: ["Fatura de outubro", "Fatura de novembro"],
+    extra: { since: new Date().toISOString() },
+  },
+  {
+    n: 2,
+    slug: "financas",
+    thread: "thread-offer-similar",
+    title: "Notas do mês",
+    ask: "Emite as notas de dezembro",
+    say: "Pronto: 6 notas emitidas, os PDFs estão na Biblioteca.",
+    text: INVOICES,
+    gist: "Confere os clientes, emite as notas e prepara o e-mail",
+    from: ["Notas de outubro", "Notas de novembro"],
+    extra: { similar: { name: "notas-fiscais", title: "Notas fiscais" } },
+  },
+  {
+    n: 3,
+    slug: "casa",
+    thread: "thread-offer-outside",
+    title: "Resumo da feira",
+    ask: "Resume o e-mail do fornecedor",
+    say: "Três preços subiram e o prazo de entrega caiu para 5 dias.",
+    text: FAIR,
+    gist: "Lê o e-mail e lista preços, prazos e o que mudou",
+    from: ["Resumo de outubro", "Resumo de novembro"],
+    extra: {
+      outside: [
+        { kind: "email", label: "an email" },
+        { kind: "web", label: "fornecedor.example" },
+      ],
+    },
+  },
+  {
+    n: 4,
+    slug: "atlas",
+    thread: "thread-offer-learned",
+    title: "Extrato",
+    ask: "Organiza o extrato por categoria",
+    say: "Organizei em 7 categorias. Mercado foi a maior.",
+    text: { ...BILL, title: "Organizar o extrato", when: "Quando você mandar um extrato." },
+    gist: "Separa o extrato em categorias",
+    from: ["Extrato de outubro", "Extrato de novembro"],
+    extra: {
+      state: "learned",
+      learned: [
+        { slug: "atlas", name: "Atlas", changeId: "chg_00000000000b0001" },
+        { slug: "financas", name: "Finanças", changeId: "chg_00000000000b0002" },
+      ],
+    },
+  },
+  {
+    n: 5,
+    slug: "atlas",
+    thread: "thread-offer-declined",
+    title: "Convites",
+    ask: "Escreve o convite do aniversário",
+    say: "Escrevi três versões curtas.",
+    text: { title: "Escrever convites", when: "Quando você pedir um convite.", steps: ["Escrever três versões."] },
+    gist: "Escreve três versões curtas",
+    from: ["Convite da Ana", "Convite do João"],
+    extra: { state: "declined" },
+  },
+];
+
+const idOf = (n: number) => `0ffe4000-0000-4000-8000-00000000000${n}`;
+
+function record({ n, slug, thread, title, text, gist, from, extra = {} }: Seeded): SkillOffer {
+  const at = Date.now();
+  const made = {
+    id: idOf(n),
+    bot: { slug, name: NAMES[slug]! },
+    state: "open" as const,
+    text,
+    gist,
+    times: 3,
+    since: null,
+    sources: [
+      ...from.map((name, index) => ({ threadId: `${thread}-${index}`, title: name })),
+      { threadId: thread, title },
+    ],
+    outside: [],
+    place: { threadId: thread, roomId: null, people: false },
+    similar: null,
+    createdAt: new Date(at - 60_000 * n).toISOString(),
+    expiresAt: new Date(at + 7 * DAY).toISOString(),
+    decidedAt: null,
+    learned: [],
+    missed: [],
+    ...extra,
+  };
+  return {
+    ...made,
+    decidedAt: made.state === "open" ? null : new Date(at - 30_000).toISOString(),
+    hash: offerHash(made),
+  };
+}
+
+/** The gateway's records, and the skills they stand for in the bots' folders. */
+export async function seedSkillOffers(root: string, keysDir: string) {
+  await mkdir(path.join(keysDir, "self-changes"), { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(keysDir, "skill-offers.json"),
+    `${JSON.stringify({ version: 1, offers: OFFERS.map(record), off: ["servidor"] })}\n`,
+    { mode: 0o600 },
+  );
+  const put = async (slug: string, name: string, text: string) => {
+    for (const folder of [".claude/skills", ".agents/skills"]) {
+      const dir = path.join(root, "bots", slug, folder, name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, "SKILL.md"), text);
+    }
+  };
+  await put(
+    "financas",
+    "notas-fiscais",
+    '---\nname: notas-fiscais\ndescription: "Notas fiscais. Quando você pedir as notas do mês."\n---\n\n# Notas fiscais\n\nQuando você pedir as notas do mês.\n\n1. Emitir as notas.\n2. Guardar os PDFs.\n',
+  );
+  const learned = OFFERS[3]!;
+  const file = skillFile("organizar-o-extrato", learned.text);
+  for (const { slug, changeId } of learned.extra!.learned!) {
+    await put(slug, "organizar-o-extrato", file);
+    const change = {
+      id: changeId,
+      kind: "skill",
+      target: "organizar-o-extrato",
+      summary: "Aprendi “Organizar o extrato”",
+      detail: "Você disse sim. Vale a partir da próxima conversa.",
+      at: new Date().toISOString(),
+      before: null,
+      after: file,
+    };
+    await writeFile(
+      path.join(keysDir, "self-changes", `${slug}.json`),
+      `${JSON.stringify({ version: 1, changes: [change] })}\n`,
+      { mode: 0o600 },
+    );
+  }
+}
+
+export function seedSkillOfferChats({ chat, turn }: { chat: Chat; turn: MakeTurn }) {
+  for (const offer of OFFERS) {
+    const at = offer.n * 120;
+    for (const [index, title] of offer.from.entries()) {
+      const before = turn(
+        chat(`${offer.thread}-${index}`, offer.slug, title, 90_000 + 90_000 * index),
+        `${offer.thread}-${index}-r`,
+        {
+          at: 90_040 + 90_000 * index,
+        },
+      );
+      before.user(offer.ask);
+      before.say("Pronto, conferi tudo.");
+      before.finish();
+    }
+    const now = turn(chat(offer.thread, offer.slug, offer.title, at), `${offer.thread}-r`, { at: at + 40 });
+    now.user(offer.ask);
+    now.say(offer.say);
+    now.tool(
+      "skill_offer",
+      { ...offer.text, gist: offer.gist, times: 3, threadId: offer.thread },
+      { offered: true, offerId: idOf(offer.n), note: "The card is in the chat." },
+    );
+    now.finish();
+  }
+}

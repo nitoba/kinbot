@@ -6,7 +6,8 @@ import type { Bot, ThreadShell } from "../types";
 import { createChat } from "./chatActions";
 import { fold } from "./chatSearch";
 import { botChats, groupChats, type ChatRow } from "./chats";
-import { chatLive, type ChatLive } from "./chatStatus";
+import { isOpen, useSkillOffers } from "./skillOffers";
+import { chatLive, withOffer, type ChatLive } from "./chatStatus";
 import { useQuietPass } from "./useQuietPass";
 import { useLiveStuck } from "./useStuck";
 import { isStuckSignal } from "./watchdog";
@@ -38,16 +39,21 @@ export function useBotChats(bot: Bot, query = "") {
   // What each chat is doing (its live line, its unread dot), from the shells the app already holds.
   const quiet = useQuietPass();
   const stuck = useLiveStuck(); // a working chat the watchdog flagged (#57)
+  const offers = useSkillOffers((state) => state.offers);
   const lives = useMemo(() => {
     const result: Record<string, ChatLive> = {};
     for (const chat of [...(main ? [main] : []), ...open, ...archived]) {
       const shell = all[chat.threadId];
       const live = chatLive(shell, undefined, !!shell && quiet(shell as ThreadShell)); // a quiet pass is no news
       result[chat.threadId] =
-        live.kind === "working" && isStuckSignal(stuck[chat.threadId]) ? { ...live, stuck: true } : live;
+        live.kind === "working" && isStuckSignal(stuck[chat.threadId])
+          ? { ...live, stuck: true }
+          : offers.some((offer) => isOpen(offer) && offer.place.threadId === chat.threadId)
+            ? withOffer(live)
+            : live;
     }
     return result;
-  }, [all, main, open, archived, quiet, stuck]);
+  }, [all, main, open, archived, quiet, stuck, offers]);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   // Archived chats live outside the live shell: read them for the count when the list mounts (the page remounts it per

@@ -23,7 +23,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { commitBotState, commitFiles, ensureBotGitRepo, isGitRepo } from "./bot-git.mts";
-import { MAX_FILE_BYTES, plainRepository, UnsafeRepository } from "./safe-git.mts";
+import { runGit } from "./adopted-bots.mts";
+import { repairWorktrees } from "./import-model.mts";
+import { MAX_FILE_BYTES, plainRepository, safeGit, UnsafeRepository } from "./safe-git.mts";
 
 function plainGit(cwd: string, ...args: string[]) {
   const result = spawnSync(
@@ -318,4 +320,120 @@ test("a config that includes another file is refused before git reads it", async
     await assert.rejects(commitBotState(bot, "m"), /includes another file/, include);
     assert.ok(Date.now() - started < 5000, "refused at once, not after git's timeout");
   }
+});
+
+test("(#279) the config of the worktree is held to the same", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const file = path.join(bot, ".git", "config.worktree");
+  writeFileSync(file, "[core]\n\tsparseCheckout = true\n");
+  assert.equal(await plainRepository(bot), true);
+  writeFileSync(file, `[include]\n\tpath = ${root}/other\n`);
+  await assert.rejects(plainRepository(bot), /config\.worktree includes another file/);
+});
+
+test("(#279) the import looks at a bot's repository before it repairs its worktrees, and never says to run git there", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const tree = path.join(root, "tree");
+  plainGit(bot, "worktree", "add", "-q", tree);
+  const said: string[] = [];
+  const old = "gitdir: /old/bot/.git/worktrees/tree\n"; // as a move leaves it
+  const link = path.join(tree, ".git");
+  // Git hides the file on Windows, where a hidden one can't be written over.
+  const leave = () => {
+    rmSync(link);
+    writeFileSync(link, old);
+  };
+  leave();
+  await repairWorktrees(root, (line) => said.push(line));
+  assert.equal(said.join("\n"), "");
+  assert.notEqual(readFileSync(link, "utf8"), old, "one that is plain is repaired");
+  leave();
+  writeFileSync(path.join(bot, ".git", "commondir"), `${root}/owner\n`);
+  await repairWorktrees(root, (line) => said.push(line));
+  assert.match(said.join("\n"), /^Left the git worktrees of bot as they were: .*commondir/);
+  assert.equal(readFileSync(link, "utf8"), old);
+});
+
+test("(#279) git in a project a bot was made from takes nothing from the GIT_ variables of this process", async (t) => {
+  const { bot, root } = hostileRepo(t);
+  const before = { ...process.env };
+  t.after(() => {
+    for (const name of ["GIT_DIR", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"])
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+  });
+  Object.assign(process.env, {
+    GIT_DIR: `${root}/nowhere`,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "user.name",
+    GIT_CONFIG_VALUE_0: "from-outside",
+  });
+  assert.doesNotMatch(await runGit(bot, ["config", "--list"]), /from-outside/);
+});
+
+/** (#279) A repository with one commit whose folder `d` is missing from its objects, and a remote whose program leaves a mark. */
+function brokenRepo(t: TestContext) {
+  const root = mkdtempSync(path.join(tmpdir(), "safe-git-remote-")).replaceAll("\\", "/");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = `${root}/repo`;
+  mkdirSync(`${repo}/d`, { recursive: true });
+  writeFileSync(`${repo}/a`, "a\n");
+  writeFileSync(`${repo}/d/b`, "b\n");
+  plainGit(repo, "init", "-q");
+  plainGit(repo, "add", "-A");
+  plainGit(repo, "commit", "-qm", "first");
+  plainGit(repo, "sparse-checkout", "init", "--cone", "--sparse-index");
+  plainGit(repo, "sparse-checkout", "set", "nothing");
+  const id = plainGit(repo, "rev-parse", "HEAD:d");
+  rmSync(`${repo}/.git/objects/${id.slice(0, 2)}/${id.slice(2)}`, { force: true });
+  for (const [name, value] of [
+    ["core.repositoryformatversion", "1"],
+    ["extensions.partialClone", "o"],
+    ["remote.o.promisor", "true"],
+    ["remote.o.url", `ext::touch ${root}/mark`],
+    ["protocol.ext.allow", "always"],
+  ])
+    plainGit(repo, "config", name!, value!);
+  const ran = () => {
+    const mark = existsSync(`${root}/mark`);
+    rmSync(`${root}/mark`, { force: true });
+    return mark;
+  };
+  return { repo, ran };
+}
+
+test("(#279) the gateway's git reaches no remote for an object that is missing, so nothing the repository names runs", async (t) => {
+  const { repo, ran } = brokenRepo(t);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  spawnSync("git", ["ls-tree", "-r", "HEAD"], { cwd: repo, env });
+  assert.ok(ran(), "this git runs it; without that the test proves nothing");
+  await safeGit(repo, ["ls-tree", "-r", "HEAD"]).catch(() => {});
+  assert.equal(ran(), false, "a bot's repository");
+  // An older git has no switch of its own for this: the list of protocols holds alone.
+  await safeGit(repo, ["ls-tree", "-r", "HEAD"], { env: { GIT_NO_LAZY_FETCH: "0" } }).catch(() => {});
+  assert.equal(ran(), false, "a bot's repository, with an older git");
+  await runGit(repo, ["ls-files", "-z", "--", "a"]).catch(() => {});
+  assert.equal(ran(), false, "a project a bot was made from");
+});
+
+test("(#279) a repository a bot made inside its own runs nothing when the gateway commits the bot's files", async (t) => {
+  const { bot, marks } = hostileRepo(t);
+  const inner = path.join(bot, "inner");
+  mkdirSync(inner);
+  writeFileSync(path.join(inner, "file"), "x\n");
+  plainGit(inner, "init", "-q");
+  plainGit(inner, "add", "-A");
+  plainGit(inner, "commit", "-qm", "inner");
+  plainGit(bot, "update-index", "--add", "--cacheinfo", `160000,${plainGit(inner, "rev-parse", "HEAD")},inner`);
+  const program = `${marks}/../inner.sh`;
+  writeFileSync(program, `#!/bin/sh\ntouch ${marks}/inner\n`);
+  chmodSync(program, 0o755);
+  plainGit(inner, "config", "core.fsmonitor", program);
+  spawnSync("git", ["-c", "core.hooksPath=/dev/null", "status"], { cwd: inner });
+  assert.ok(existsSync(`${marks}/inner`), "this git runs it; without that the test proves nothing");
+  rmSync(`${marks}/inner`);
+  writeFileSync(path.join(bot, "AGENTS.md"), "# bot, changed\n");
+  await commitBotState(bot, "state");
+  assert.equal(plainGit(bot, "show", "HEAD:AGENTS.md"), "# bot, changed");
+  assert.equal(existsSync(`${marks}/inner`), false);
 });

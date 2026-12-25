@@ -87,7 +87,7 @@ export function TemplatesBody({
         label={t("newBotUi.templates.tabs")}
         value={tab}
         onChange={onTab}
-        className="self-start"
+        className="max-w-full self-start"
         items={[
           { id: "everyday", label: t("newBotUi.templates.everyday") },
           { id: "coders", label: t("newBotUi.templates.coders") },

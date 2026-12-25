@@ -927,7 +927,7 @@ test("the dialog opens on the everyday templates, Home picked; the technical one
   assert.match(sheet().textContent!, /Comes with 2 routines, off until you turn them on\./);
   await click(document.querySelector('[role="tab"][data-id="coders"]'));
   assert.deepEqual(cards(), ["reviewer", "server"]);
-  assert.ok(byText(/Create Code reviewer/), "the first of the tab is picked");
+  assert.ok(byText(/Create the Code reviewer bot/), "the first of the tab is picked");
   assert.equal(created().length, 0, "looking makes nothing");
 });
 

@@ -658,9 +658,17 @@ button {
 .mobile-home .bot-row > span:nth-child(2) {
   padding-right: 0;
 }
+/* A name takes a second line before it loses its end. */
 .mobile-home .bot-row-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 17.5px;
-  line-height: 24px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  white-space: normal;
 }
 .mobile-home .bot-row-time {
   display: block;

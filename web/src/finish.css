@@ -511,6 +511,13 @@
     }
   }
 
+  /* Two or three short lines leave no word alone on the last. */
+  @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+    :is(.kf-row-title, .kf-row-detail, .kf-page-sub, .kf-section-hint, .kf-section-note) {
+      text-wrap: balance;
+    }
+  }
+
   /* A pane that scrolls under a head or over a foot fades at the edge that hides something, and only there. Its first and
    * last pixels are whole at either end. Where a browser has no scroll timelines the edge is plain, as it was. */
   @supports (animation-timeline: scroll(self)) {

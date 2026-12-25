@@ -896,7 +896,7 @@ test("Updates: the version that is running is in the list once, with the day it 
   await section("UpdatesSection");
   const rows = $$(".kf-row").filter((row) => row.textContent!.startsWith("0.2.1"));
   assert.equal(rows.length, 1);
-  assert.match(rows[0].textContent!, /Running now · Dec 9, installed/);
+  assert.match(rows[0].textContent!, /Running now\s· Dec 9, installed/);
 });
 
 test("Updates: while the check runs there's a shimmer card, and a failure can be asked again", async () => {

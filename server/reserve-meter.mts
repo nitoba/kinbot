@@ -13,7 +13,12 @@ import { readJson } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
 
 type Reading = { inputTokens?: unknown; cachedInputTokens?: unknown; outputTokens?: unknown; usedTokens?: unknown };
-type FinalUse = Reading & { usageStatus?: unknown; cacheCreationTokens?: unknown };
+type FinalUse = Reading & {
+  usageStatus?: unknown;
+  cacheCreationTokens?: unknown;
+  /** What Claude's helpers inside the turn used: T3 says it only here, when the turn ends. */
+  otherUsage?: { inputTokens?: unknown; outputTokens?: unknown } | null;
+};
 type Turn = {
   id?: unknown;
   status?: unknown;
@@ -40,6 +45,8 @@ export type Metered = {
   last: Tokens;
   steps: number;
   running: boolean;
+  /** T3 said all the turn used, by kind: before that, what was read anew may have been written to the cache. */
+  exact?: boolean;
 };
 type Entry = Metered & { read: number };
 export type Followed = { instanceId: string; model: string };
@@ -110,7 +117,7 @@ export function createReserveMeter({
       ? (saved as { turns: Entry[] }).turns
       : [])
       if (entry && typeof entry.key === "string" && entry.tokens && entry.last && !turns.has(entry.key))
-        turns.set(entry.key, entry);
+        turns.set(entry.key, { ...entry, running: false }); // running again when T3 says so: it may have ended meanwhile
   });
 
   function save() {
@@ -138,6 +145,7 @@ export function createReserveMeter({
     const key = `${threadId}:${turn.id}`;
     const known = turns.get(key);
     const ended = typeof turn.completedAt === "string" && !!turn.completedAt;
+    if (ended) items.delete(key);
     // A turn that ended before this conversation was followed is the ledger's alone.
     if (!known && ended) return;
     const entry: Entry = known ?? {
@@ -170,8 +178,8 @@ export function createReserveMeter({
       entry.tokens = add(entry.tokens, entry.last, made - entry.steps);
       entry.steps = made;
     }
+    entry.running = !ended;
     if (ended) {
-      entry.running = false;
       const final = turn.turnTokenUsage;
       if (final?.usageStatus === "complete") {
         const cached = count(final.cachedInputTokens);
@@ -182,8 +190,13 @@ export function createReserveMeter({
           cacheWrite,
           output: count(final.outputTokens),
         };
+        entry.tokens = add(entry.tokens, {
+          ...NO_TOKENS,
+          input: count(final.otherUsage?.inputTokens),
+          output: count(final.otherUsage?.outputTokens),
+        });
+        entry.exact = true;
       }
-      items.delete(key);
     }
     turns.set(key, entry);
     save();
@@ -201,6 +214,10 @@ export function createReserveMeter({
 
   function frame(threadId: string, on: Followed, it: ThreadFrame) {
     if (it.kind === "snapshot") {
+      // It opens with the whole conversation: what isn't going in it has ended, also when nobody saw the end.
+      const ids = new Set((it.projection?.providerTurns ?? []).flatMap((turn) => (turn.completedAt ? [] : [turn.id])));
+      for (const entry of turns.values())
+        if (entry.key.startsWith(`${threadId}:`)) entry.running = ids.has(entry.key.slice(threadId.length + 1));
       for (const item of it.projection?.turnItems ?? []) noticeItem(threadId, item);
       for (const turn of it.projection?.providerTurns ?? []) notice(threadId, on, turn, true);
     } else if (it.event?.type === "provider-turn.updated")
@@ -234,6 +251,7 @@ export function createReserveMeter({
     here.handle?.cancel();
     // A turn whose end nobody saw isn't running.
     for (const entry of turns.values()) if (entry.key.startsWith(`${threadId}:`)) entry.running = false;
+    for (const key of items.keys()) if (key.startsWith(`${threadId}:`)) items.delete(key);
   }
 
   return {
@@ -247,10 +265,14 @@ export function createReserveMeter({
       await loaded.catch(() => {});
       return [...turns.values()].filter((entry) => entry.instance === instanceId);
     },
-    /** Whether a conversation works on and its provider says nothing of what it uses. */
+    /** Whether the answer a conversation is giving now works on and its provider says nothing of what it uses. */
     blind: (threadId: string) =>
       [...items].some(
-        ([key, made]) => key.startsWith(`${threadId}:`) && made.size >= BLIND_ITEMS && !turns.get(key)?.steps,
+        ([key, made]) =>
+          key.startsWith(`${threadId}:`) &&
+          made.size >= BLIND_ITEMS &&
+          turns.get(key)?.running === true &&
+          !turns.get(key)!.steps,
       ),
     stop: () => [...open.keys()].forEach(leave),
   };

@@ -58,6 +58,7 @@ async function serve(t: TestContext, isolated = false) {
     covered: () => (isolated ? ["claude", "claude2"] : null),
     dispatch: none,
     projection: none,
+    whole: none,
     withAccess: (_slug, _id, send) => send(),
     setTaskModel: none,
     pins: { get: none, hold: async () => false, adopted: async () => true, release: none },

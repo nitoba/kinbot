@@ -187,6 +187,10 @@ test("(#423) a message the gateway holds isn't sent; one it can't be asked about
   });
   await sendMessage("roka", "Continue");
   assert.equal(asked.mock.callCount(), 1);
+  const sent = dispatch.mock.callCount();
+  answer(500);
+  await assert.rejects(sendMessage("roka", "Continue"), { name: "AccessNotApplied" }, "not without that note");
+  assert.equal(dispatch.mock.callCount(), sent);
   useReserve.setState({ view: null });
 });
 

@@ -47,15 +47,25 @@ export const limitsWarning = (version: string, ignored: readonly string[]) =>
 
 /**
  * (#423) What the conversations on a reserve model are left with in a version that knows nothing of it: they stay there, and the
- * money accepted for one paid by use isn't held. Null when there is none, or the version has it.
+ * money accepted for one paid by use isn't held; a message kept for later is never sent. Null when there is none, or the version has it.
  */
 export function reserveLeft(target: string, appDir: string): string | null {
   if (existsSync(path.join(target, "server", "reserve.mts"))) return null;
   try {
-    const { moves = {} } = JSON.parse(readFileSync(path.join(appDir, "reserve-state.json"), "utf8"));
+    const { moves = {}, kept = {} } = JSON.parse(readFileSync(path.join(appDir, "reserve-state.json"), "utf8"));
     const count = Object.keys(moves).length;
-    if (!count) return null;
-    return `${count === 1 ? "1 conversation is" : `${count} conversations are`} on a reserve model and ${count === 1 ? "stays" : "stay"} on it: ${path.basename(target)} doesn't know to bring ${count === 1 ? "it" : "them"} back, nor to stop at the money you accepted. Turn the reserve model off and send a message in each first, or change the model there. Routines go back by themselves.`;
+    const waiting = Object.keys(kept).length;
+    const said: string[] = [];
+    if (count)
+      said.push(
+        `${count === 1 ? "1 conversation is" : `${count} conversations are`} on a reserve model and ${count === 1 ? "stays" : "stay"} on it: ${path.basename(target)} doesn't know to bring ${count === 1 ? "it" : "them"} back, nor to stop at the money you accepted. Turn the reserve model off and send a message in each first, or change the model there. Routines go back by themselves.`,
+      );
+    // T3's own "go on when the plan is back" was switched off for these, so nothing would ever send them.
+    if (waiting)
+      said.push(
+        `${waiting === 1 ? "1 message is kept until an AI plan is back, and won't" : `${waiting} messages are kept until an AI plan is back, and won't`} be sent by ${path.basename(target)}: write ${waiting === 1 ? "it" : "them"} again there.`,
+      );
+    return said.join(" ") || null;
   } catch {
     return null; // never used, or not readable: nothing to say
   }

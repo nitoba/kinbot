@@ -1,6 +1,7 @@
 // The `reserve` fixture (#423): the routines scenario's five bots on Claude (the plan is near its end), Codex with room, and
 // Gemini paid by use. No provider runs. A message is answered by a scripted line a moment later; one with "limite" in it stops
-// half way at the plan's limit, as T3 records it (one with "e-mail" too stops in the middle of an app call).
+// half way at the plan's limit, as T3 records it (one with "e-mail" too stops in the middle of an app call; one with
+// "longa" does it after an e-mail that was sent and 120 commands: more than T3's window has).
 // POST /fixture/reserve { claude?, codex?, resetsInMinutes?, codexSignedOut?, claudeOnly? } changes what the plans say.
 import type { FixtureItem, FixtureRun, FixtureThread } from "./fixture-scenarios.mts";
 
@@ -57,6 +58,7 @@ export function seedReserve({
   };
   for (const task of tasks) task.modelSelection = structuredClone(CLAUDE);
   for (const thread of threads) thread.modelSelection = structuredClone(CLAUDE) as never;
+  const told = new Map<string, string>();
   const main = threads.find((thread) => /Atlas/u.test(thread.title) || thread.id.includes("atlas")) ?? threads[0]!;
   const chat = (id: string, title: string, minutes: number, said: [string, string]) => {
     const at = ago(minutes);
@@ -154,9 +156,11 @@ export function seedReserve({
         }),
       ].slice(0, now.claudeOnly ? 1 : undefined),
     priceOverrides: { "gemini-3-pro": { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2 } },
-    control: (body: Control) => Object.assign(now, body),
+    /** `told`: what a conversation was last sent. */
+    control: (body: Control) => ({ ...Object.assign(now, body), told: Object.fromEntries(told) }),
     /** Ends the run a message started: an answer, or the plan's limit. */
     answer(thread: FixtureThread, run: FixtureRun, text: string, publish: () => void) {
+      told.set(thread.id, text);
       run.modelSelection = structuredClone(thread.modelSelection);
       Object.assign(thread, { limitRecovery: null });
       const line = (type: string, extra: object) => {
@@ -183,6 +187,14 @@ export function seedReserve({
         const at = new Date().toISOString();
         if (stops) {
           now[account] = 100;
+          if (/longa/iu.test(text)) {
+            line("dynamic_tool", {
+              toolName: "gmail.send_email",
+              input: { to: "ana@exemplo.test" },
+              output: "sent 42",
+            });
+            for (let file = 0; file < 120; file++) line("command_execution", { input: `cat ${file}.md`, output: "ok" });
+          }
           if (/e-mail/iu.test(text))
             line("dynamic_tool", { toolName: "gmail.send_email", input: { to: "ana@exemplo.test" }, status: "failed" });
           else line("assistant_message", { text: "Comecei pelos hotéis que aceitam animais." });

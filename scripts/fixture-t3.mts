@@ -1,4 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
+import { MAX_MESSAGE, windowOf } from "./t3-rules.mts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
@@ -899,6 +900,7 @@ export async function startFakeT3(
       };
   }
   const receipts = new Map<string, { sequence: number }>();
+  const refused = new Set<string>(); // T3 keeps a refusal with its id
   const discussionRequests = new Map<string, FixtureRequest[]>(); // An approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<
     FixtureSocket,
@@ -1580,7 +1582,7 @@ export async function startFakeT3(
           // T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId))
             return fail(ws, id, "Unknown fixture thread", "ProjectionStoreThreadNotFoundError");
-          return exit(ws, id, projection(payload.threadId));
+          return exit(ws, id, windowOf(projection(payload.threadId)));
         }
         if (tag === "orchestration.subscribeThread") {
           if (!items.has(payload.threadId)) return fail(ws, id, "Unknown fixture thread");
@@ -1847,6 +1849,12 @@ export async function startFakeT3(
           const thread = threads.find((thread) => thread.id === payload.threadId);
           if (!thread) return fail(ws, id, "Unknown fixture thread");
           if (receipts.has(payload.commandId)) return exit(ws, id, receipts.get(payload.commandId));
+          if (refused.has(payload.commandId))
+            return fail(ws, id, "Refused before", "OrchestratorCommandPreviouslyRejectedError");
+          if (String(payload.text ?? "").length > MAX_MESSAGE) {
+            refused.add(payload.commandId);
+            return fail(ws, id, "The message is too long", "OrchestratorDispatchError");
+          }
           const now = new Date().toISOString();
           const threadRuns = runs.get(thread.id)!;
           if (payload.type === "message.dispatch") {

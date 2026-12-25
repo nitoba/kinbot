@@ -2,7 +2,7 @@
 
 Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway vê de verdade, porque o recibo não promete mais do que isso. Lido no código do Kinbot, no do Executor (público, UsefulSoftwareCo/executor, branch `v2`, commit `b96e676f`, a linha 2.0 ainda em teste) e na definição pública das APIs do Google, em 2026-12-24. **Nada foi conferido com uma conta real do Google.**
 
-**Executor mais antigo.** O 1.6.12, o último da linha 1, não tem a ferramenta `call`: ali o bot só usa os apps por programa (`execute`). O recibo mostra uma linha por programa, com o aviso de que não é conferido e com "Pedir para desfazer". Não há "Desfazer" em nenhuma linha, porque o Kinbot não sabe o que cada programa mudou e não tem como chamar a volta.
+**Executor mais antigo.** O 1.6.12, o último da linha 1, não tem a ferramenta `call`: ali o bot só usa os apps por programa (`execute`). O recibo mostra uma linha por programa, com o aviso de que não é conferido e com "Pedir para desfazer". Não há "Desfazer" em nenhuma linha, porque o Kinbot não sabe o que cada programa mudou e não tem como chamar a volta. A resposta dele tem outra forma, lida na tag `v1.6.12`: `completed` com `result` e sem `execution` é feito, `error` é "deu erro", e `waiting_for_interaction` (ou `user_approval_required`, quando o sim é dado na página do Executor) é uma pausa. Nas pausas, o número é `executionId`, e a mesma linha segue até o fim.
 
 ## O que o gateway vê passar
 
@@ -20,17 +20,19 @@ Decisão: DESIGN.md, 2026-12-24, seção 53 (#424). Aqui fica o que o gateway v�
 
 ## Quando uma chamada dá errado
 
-O Executor diz o erro com um nome e um número dele. O número que o app respondeu só aparece no texto, depois de "responded with HTTP".
+O Executor diz o erro com um nome e um número dele. O número que o app respondeu só aparece no texto: depois de "responded with HTTP" em `ToolCallFailed`, e como "(HTTP 403)" em `AppProviderFailed`, o nome que ele dá a 401, 403, 429 e 5xx.
 
 | O Executor responde | O recibo |
 | --- | --- |
 | `InputInvalid`, `ToolBlocked`, `ToolApprovalRequired`, `ToolKindMismatch`, `AppAccountRequired`, `ToolNotRunYet`, ferramenta que não existe, sem lugar (`capacity-exceeded`), um não da pessoa | sem linha: é certo que nada rodou |
-| `ToolCallFailed`, com qualquer número do app, ou um nome que o Kinbot não conhece | "deu erro": pode ter mudado algo no caminho |
+| `ToolCallFailed` ou `AppProviderFailed`, com qualquer número do app, ou um nome que o Kinbot não conhece | "deu erro": pode ter mudado algo no caminho |
 | `ToolResultTooLarge` (413) | feito: a ferramenta terminou, só a resposta não coube |
 | `approval-required`, numa chamada só | sem linha até a resposta: ainda não rodou |
 | `input-required` | a linha fica à vista, esperando: a ferramenta já tinha começado quando perguntou |
 
 Um número sozinho nunca tira uma linha, porque os apps também mandam os deles.
+
+**Limite.** Um app pode declarar um erro com o mesmo nome e o mesmo número de um do Executor (`InputInvalid`, 422). Os dois chegam iguais, e o Kinbot entende que nada rodou: a linha dessa chamada some, mesmo que o app tenha mudado algo antes.
 
 ## O que as ferramentas devolvem
 

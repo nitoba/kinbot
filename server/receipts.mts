@@ -247,7 +247,7 @@ export function createReceipts({
         one.line.part = { index: asked.calls.findIndex((call) => call === one.call), of: asked.calls.length };
     if (asked.kind === "resume") {
       const { lines } = await store.read(slug);
-      for (const line of lines.filter((one) => one.requestId === asked.requestId && one.outcome === "paused")) {
+      for (const line of lines.filter((one) => asked.ids.includes(one.requestId ?? "") && one.outcome === "paused")) {
         const { index, of } = line.part ?? { index: 0, of: 1 };
         // Its arguments were never kept, so what is known of it is what its app answers.
         const call = line.what.kind === "program" ? null : { app: line.app.id, tool: line.tool, input: null };

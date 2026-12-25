@@ -180,13 +180,14 @@ test("a line goes only when it is sure that nothing ran; a number alone, or the 
     await ends(
       fails.app(insertion, 403, "Forbidden"),
       fails.app(insertion, 500, "Backend Error"),
+      fails.app(insertion, 400, "Missing end time."),
       fails.silent(insertion),
       fails.thrown("InputInvalid (HTTP 422): Input failed validation"),
       // A number with a name nobody knows: it may have come from the app, midway.
       { ok: false, error: { kind: "ToolFailure", message: "no", response: { code: "QuotaExceeded", status: 403 } } },
       { ok: false, error: { kind: "ToolFailure", message: "no", response: { code: "InputInvalid", status: 500 } } },
     ),
-    ["error", "error", "error", "error", "error", "error"],
+    Array(7).fill("error"),
   );
   assert.deepEqual(await ends(fails.tooLarge()), ["done"], "it ran: only its answer didn't fit");
 });
@@ -221,6 +222,72 @@ test("a program is a program; only when Executor itself lists nothing but reads 
     all.map((one) => one.what),
     ["sends", "odd", "no list"].map((code) => ({ kind: "program", code, cut: false })),
   );
+});
+
+// The answers of Executor 1.6.12, as its `formatExecuteResult` and `formatPausedExecution` write them (packages/core/execution/src/
+// engine.ts, tag v1.6.12) and its MCP server sends them (packages/hosts/mcp/src/tool-server.ts).
+const LINE_1 = {
+  completed: {
+    content: [{ type: "text", text: '{\n  "id": "e"\n}' }],
+    structuredContent: { status: "completed", result: { id: "e" }, logs: [] },
+  },
+  error: {
+    content: [{ type: "text", text: "Error: boom" }],
+    structuredContent: { status: "error", error: "boom", logs: [] },
+    isError: true,
+  },
+  waiting: (executionId: string) => ({
+    content: [{ type: "text", text: `Execution paused: Allow it?\n\nexecutionId: ${executionId}` }],
+    structuredContent: {
+      status: "waiting_for_interaction",
+      executionId,
+      interaction: {
+        kind: "form",
+        message: "Allow it?",
+        instructions: "Ask the user whether to approve the paused tool call.",
+        address: "google.user.main.calendar.events.insert",
+        args: {},
+        requestedSchema: {},
+      },
+    },
+  }),
+};
+
+test("a program of Executor 1.6.12 is done, wrong or waiting as it says, and one that waited stays one line", async (t) => {
+  const { tool, executor, lines } = await setup(t);
+  executor.state.on = () => LINE_1.completed;
+  await tool("execute", { code: "fine" });
+  executor.state.on = () => LINE_1.error;
+  await tool("execute", { code: "wrong" });
+  const ends = async (count: number) =>
+    (await lines((now) => now.length >= count && now.every((one) => one.outcome !== "sent"))).map((one) => one.outcome);
+  assert.deepEqual(await ends(2), ["done", "error"]);
+  executor.state.on = () => LINE_1.waiting("exec_1");
+  await tool("execute", { code: "asks" });
+  const [, , waits] = await lines((now) => now[2]?.outcome === "paused");
+  assert.equal(shown(waits!)!.outcome, "waiting");
+  // It asks again, by another name, and then ends.
+  executor.state.on = () => LINE_1.waiting("exec_2");
+  await tool("resume", { executionId: "exec_1", action: "accept", content: "{}" });
+  await lines((now) => now[2]?.requestId === "exec_2" && now[2].outcome === "paused");
+  executor.state.on = () => LINE_1.completed;
+  await tool("resume", { requestId: "none", executionId: "exec_2", action: "accept", content: "{}" });
+  assert.deepEqual(await ends(3), ["done", "error", "done"]);
+  // One answered in Executor's own page, where the bot says neither yes nor no.
+  executor.state.on = () => ({
+    content: [{ type: "text", text: "User approval required." }],
+    structuredContent: {
+      status: "user_approval_required",
+      executionId: "exec_3",
+      approvalUrl: "http://executor.test/resume/exec_3",
+      resumePrompt: "Tell them.",
+    },
+  });
+  await tool("execute", { code: "asks in the page" });
+  await lines((now) => now[3]?.outcome === "paused");
+  executor.state.on = () => LINE_1.completed;
+  await tool("resume", { executionId: "exec_3" });
+  assert.deepEqual(await ends(4), ["done", "error", "done", "done"]);
 });
 
 const shown = (line: StoredLine) => lineView({ slug: "atlas", name: "Atlas" }, line, OWNER);

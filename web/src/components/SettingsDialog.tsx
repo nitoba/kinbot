@@ -1376,7 +1376,7 @@ function Computer({ s }: { s: Settings }) {
             state.kind === "loading"
               ? t("words.loading")
               : state.kind === "ready"
-                ? `T3 Code ${state.value.serverVersion}`
+                ? state.value.serverVersion
                 : t("words.unavailable")
           }
         />
@@ -1533,7 +1533,7 @@ export function T3Version() {
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
       <Row
-        title="T3 Code"
+        title={t("words.engine")}
         desc={
           state.kind === "loading"
             ? t("words.loading")

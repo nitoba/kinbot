@@ -539,7 +539,7 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
   assert.match(
     editor().textContent,
-    /On the T3 server's clock/,
+    /On the Kinbot server's clock/,
     "a time zone of its own isn't drawn: the schedule has none",
   );
   assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access/);
@@ -585,12 +585,12 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
   // Round 6a keeps the page's note out of the list: it is a hint beside the page's summary.
   assert.match(
     host.querySelector("[data-zone]").getAttribute("aria-label"),
-    /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/,
+    /Times are in America\/Fortaleza \(GMT-3\), the Kinbot server's time zone/,
   );
   await pick("brief");
   assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "7:30");
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
-  assert.match(editor().textContent, /In America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
+  assert.match(editor().textContent, /In America\/Fortaleza \(GMT-3\), the Kinbot server's time zone/);
   await pick("trip");
   assert.equal(
     editor().querySelector('[role="group"][aria-label="Date and time"]').getAttribute("data-value"),
@@ -682,12 +682,12 @@ test("a save T3 refused keeps the form and offers Try again", async () => {
   await pick("brief");
   t3.call = async (tag, payload) => {
     calls.push({ tag, payload });
-    throw new Error("T3 Code didn't answer.");
+    throw new Error("Kinbot's engine didn't answer.");
   };
   await type(editor().querySelector("input:not([type])"), "Morning brief");
   await click(byText("Save routine", editor()));
   assert.match(editor().textContent, /Couldn't save Morning brief/);
-  assert.match(editor().textContent, /T3 Code didn't answer\./);
+  assert.match(editor().textContent, /Kinbot's engine didn't answer\./);
   assert.equal(
     editor().querySelector<HTMLInputElement>("input:not([type])").value,
     "Morning brief",
@@ -1255,7 +1255,7 @@ test("offline, a strip says so: you can look, but not change", async () => {
   const strip = host.querySelector(".routines-offline");
   assert.ok(strip, "the strip is there");
   assert.equal(strip.getAttribute("role"), "status", "and a screen reader hears it");
-  assert.match(strip.textContent, /No connection to T3 Code\. You can look, but not change\./);
+  assert.match(strip.textContent, /No connection to Kinbot's engine\. You can look, but not change\./);
 });
 
 test("More options is closed until someone wants it, and then holds the model and the spending limit", async () => {

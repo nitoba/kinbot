@@ -498,7 +498,7 @@ function enforcerWorld(opts: { rules?: ApprovalRule[]; level?: string; items?: (
       return item;
     },
     respond: async (threadId, requestId, decision) => {
-      if (world.failRespond) throw new Error("T3 didn't answer");
+      if (world.failRespond) throw new Error("Kinbot's engine didn't answer");
       answers.push({ threadId, requestId, decision });
     },
     record: async (requestId, effect) => void recorded.push({ requestId, effect }),
@@ -659,7 +659,7 @@ test("when T3 doesn't take the answer the request stays the person's and is trie
   enforcer.noticeShell(updated(waiting()));
   await enforcer.idle();
   assert.deepEqual(world.answers, []);
-  assert.ok(world.lines.some((line) => line.includes("T3 didn't answer")));
+  assert.ok(world.lines.some((line) => line.includes("Kinbot's engine didn't answer")));
   world.failRespond = false;
   enforcer.noticeShell(updated(waiting()));
   await enforcer.idle();
@@ -1109,7 +1109,7 @@ test("a rule that touches a Never is applied before the answer, and a failure is
   const { call, store } = await serve(t, {
     apply: async (slug) => {
       applied.push(slug);
-      if (failing) throw new Error("T3 didn't answer the mode change.");
+      if (failing) throw new Error("Kinbot's engine didn't answer the mode change.");
     },
   });
   assert.equal((await call("POST", "/api/bots/alpha/approval-rules", { effect: "allow", scope: scopeA })).status, 201);
@@ -1124,7 +1124,7 @@ test("a rule that touches a Never is applied before the answer, and a failure is
   });
   assert.equal(refused.status, 502);
   assert.equal(refused.body.code, "not-applied");
-  assert.match(refused.body.error, /Saved, but not active yet: T3 didn't answer the mode change\./);
+  assert.match(refused.body.error, /Saved, but not active yet: Kinbot's engine didn't answer the mode change\./);
   assert.equal(refused.body.rules.length, 3, "the rule is saved, and the answer lists it");
   assert.equal((await store.get("alpha")).length, 3);
   const removed = await call(

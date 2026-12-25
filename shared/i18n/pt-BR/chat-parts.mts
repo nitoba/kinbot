@@ -31,14 +31,14 @@ export const PT_CHAT_PARTS: Record<keyof typeof EN_CHAT_PARTS, string> = {
   "remote.back": "Voltar",
   "remote.thread": "Conversa",
   "remote.viaLive":
-    "Ao vivo pelo link do T3 com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
+    "Ao vivo pelo vínculo com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
   "remote.viaRead":
-    "Lido pelo link do T3 com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
+    "Lido pelo vínculo com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
   "remote.anotherMachine": "outro computador",
   "remote.pairLink": "conectar direto",
   "remote.connecting": "Conectando…",
   "remote.connect": "Conectar direto",
-  "remote.latest": "Mostrando as mensagens mais recentes. As anteriores estão no T3 Code em {machine}.",
+  "remote.latest": "Mostrando as mensagens mais recentes. As anteriores estão em {machine}.",
   "remote.thatMachine": "aquele computador",
   "remote.working": "Trabalhando em {machine}…",
   "remote.otherMachine": "o outro computador",

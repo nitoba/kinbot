@@ -236,10 +236,10 @@ test("a failed write says why, and Try again repeats the same write", async () =
   let calls = 0;
   const write = async () => {
     calls++;
-    if (calls === 1) throw new Error("T3 didn't answer");
+    if (calls === 1) throw new Error("Kinbot's engine didn't answer");
   };
   assert.equal(await saver.run(write), false);
-  assert.deepEqual(seen.at(-1), { kind: "error", message: "T3 didn't answer" });
+  assert.deepEqual(seen.at(-1), { kind: "error", message: "Kinbot's engine didn't answer" });
   assert.equal(await saver.retry(), true);
   assert.equal(calls, 2);
   assert.deepEqual(kinds().slice(-2), ["saving", "saved"]);
@@ -247,8 +247,8 @@ test("a failed write says why, and Try again repeats the same write", async () =
 });
 
 test("a failure without words still says something", () => {
-  assert.equal(failureText(new Error("  ")), "T3 didn't answer");
-  assert.equal(failureText("boom"), "T3 didn't answer");
+  assert.equal(failureText(new Error("  ")), "Kinbot's engine didn't answer");
+  assert.equal(failureText("boom"), "Kinbot's engine didn't answer");
   assert.equal(failureText(new Error("Disk full")), "Disk full");
 });
 

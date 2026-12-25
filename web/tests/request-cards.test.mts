@@ -500,7 +500,7 @@ test("the secret card's words are Kinbot's: what the bot calls it and the addres
   assert.equal(host.querySelector(".rich-title")!.textContent, "Atlas asks for a password or key");
   assert.match(
     host.querySelector(".rich-sub")!.textContent!,
-    /T3 Code keeps it on the bot's computer, for the bot to use/,
+    /Kinbot keeps it on the bot's computer, for the bot to use/,
   );
   const [named, address] = [...host.querySelectorAll("[data-said-value]")].map((value) => value.textContent!);
   assert.match(host.querySelector(".rich-inset-label")!.textContent!, /The name the bot gave it/);

@@ -41,7 +41,7 @@ export const EN_SETTINGS_SYSTEM = {
   "update.undone.restored": "{reason} Kinbot is on v{version} again, with your data as it was before the update.",
   "update.waiting": "v{version} is waiting",
   "update.waiting.detail": "{reason} Kinbot stays on v{version} until then.",
-  "update.waiting.t3": "{reason} Kinbot stays on v{version} and tries again when T3 Code answers.",
+  "update.waiting.t3": "{reason} Kinbot stays on v{version} and tries again when its engine answers.",
   "update.failed": "v{version} wasn't installed",
   "update.failed.detail":
     "{reason} Kinbot stays on v{running} and won't try v{next} again on its own. Update from Settings → Updates when you want to try again.",
@@ -77,7 +77,7 @@ export const EN_SETTINGS_SYSTEM = {
   "stats.blocked.env": "Off because KINBOT_TELEMETRY=0 is set on the computer running {product}.",
   "computer.addressScheme": "Use an http or https address, without a username or password.",
   "computer.addressFull": "Enter a full web address, like https://my-server.ts.net:6080/vnc.html.",
-  "computer.useT3": "Use T3's browser",
+  "computer.useT3": "Use Kinbot's browser",
   "computer.thisComputer": "This computer",
   "computer.connected": "Connected",
   "computer.connecting": "Connecting",
@@ -89,7 +89,7 @@ export const EN_SETTINGS_SYSTEM = {
   "computer.loading": "Loading…",
   "computer.unavailable": "Unavailable",
   "computer.usesRemote": "Bots use a remote desktop",
-  "computer.usesT3": "Bots use T3's browser",
+  "computer.usesT3": "Bots use Kinbot's browser",
   "computer.shows": "The Computer view shows {host}.",
   "computer.addRemote":
     "Add a remote desktop address below to show a desktop your bots share, such as noVNC on a virtual screen, in the Computer view.",

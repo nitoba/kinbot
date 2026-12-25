@@ -345,7 +345,7 @@ test("when the chat can't be made the sheet stays and says so", async () => {
   assert.equal(byText("New chat", sheet()).disabled, false);
 });
 
-test("a bot with no T3 project yet can't start a chat", async () => {
+test("a bot with no Project yet can't start a chat", async () => {
   await act(async () => root.render(h(Harness, { bot: { ...bot, projectId: null } })));
   await click(trigger());
   assert.equal(byText("New chat", sheet()).disabled, true);

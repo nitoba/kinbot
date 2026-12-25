@@ -64,7 +64,7 @@ export const EN_PLAN = {
   "plan.api.title": "{name} · paid by use",
   "plan.api.limit": "{spent} this month · limit of {limit}",
   "plan.api.noLimit": "{spent} this month · no limit set",
-  "plan.api.unknown": "This month's cost is unknown: T3 has no price for the models used.",
+  "plan.api.unknown": "This month's cost is unknown: there is no price for the models used.",
   "plan.api.note": "This limit warns you here. What stops work is the limit of each bot.",
 
   "plan.unit.percent": "% of plan",
@@ -94,7 +94,7 @@ export const EN_PLAN = {
   "plan.none": "No AI account is connected yet.",
   "plan.none.hint": "Connect one in Models and this page will say how long its plan lasts.",
   "plan.failed": "Couldn't read your usage.",
-  "plan.failedProvider": "Couldn't read your plans from T3.",
+  "plan.failedProvider": "Couldn't read your plans.",
 
   "plan.cap.percentOfPlan": "of the plan",
   "plan.cap.about": "about {money}",

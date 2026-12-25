@@ -689,7 +689,7 @@ test("pinned mobile menu starts with read state and retains lifecycle actions in
   assert.ok(labels().includes("Rename Bot"));
 });
 
-test("a Bot whose T3 project is archived in T3 Code moves to Hidden Bots, and Unhide unarchives it", async () => {
+test("a Bot whose Project is archived in T3 Code moves to Hidden Bots, and Unhide unarchives it", async () => {
   const calls = [];
   t3.call = async (tag, payload) => {
     calls.push({ tag, payload });

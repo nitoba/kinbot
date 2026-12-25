@@ -15,18 +15,17 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "hd.lastOk": "Última conferência do registro: {at} ({by}), de {before} para {after}.",
   "hd.lastFailed": "Última conferência do registro: {at} ({by}), falhou: {error}.",
   "hd.lastNone": "O registro ainda não foi conferido.",
-  "hd.t3NotHere": "O banco de dados do T3 Code não está neste computador, então não há o que medir aqui.",
-  "hd.t3Other": "O T3 Code é executado em outro computador, então os dados dele não são medidos aqui.",
+  "hd.t3NotHere": "O banco de dados do motor do Kinbot não está neste computador, então não há o que medir aqui.",
+  "hd.t3Other": "O motor do Kinbot é executado em outro computador, então os dados dele não são medidos aqui.",
   "hd.lookedIn": "Procurei em {dir}",
   "hd.t3Grown":
-    "O banco de dados do T3 Code cresceu para {size}. Ele guarda toda mensagem e todo evento de toda conversa, e o disco vai enchendo devagar.",
+    "O banco de dados do motor do Kinbot cresceu para {size}. Ele guarda toda mensagem e todo evento de toda conversa, e o disco vai enchendo devagar.",
   "hd.t3Huge":
-    "O banco de dados do T3 Code é enorme ({size}). Deixado assim, ele pode encher o disco e parar os seus bots.",
+    "O banco de dados do motor do Kinbot é enorme ({size}). Deixado assim, ele pode encher o disco e parar os seus bots.",
   "hd.t3Log": "O registro de trabalho dele cresceu para {size} e deveria ficar pequeno.",
-  "hd.t3Takes": "O banco de dados do T3 Code ocupa {size}.",
+  "hd.t3Takes": "O banco de dados do motor do Kinbot ocupa {size}.",
   "hd.logFile": "{file}\nArquivo de registro: {size}",
-  "hd.g1":
-    "O {product} só olha o tamanho dos arquivos do T3 Code. Ele nunca os abre, limpa ou apaga: os dados são do T3 Code.",
+  "hd.g1": "O {product} só olha o tamanho dos arquivos do motor dele. Ele nunca os abre, limpa ou apaga.",
   "hd.g2": "Apague no T3 Code as conversas de que você não precisa (as arquivadas também contam).",
   "hd.g3":
     "O T3 Code guarda os eventos de uma conversa apagada (problema 17845 do T3 Code), então o arquivo pode não diminuir. Se não diminuir, copie o arquivo para um lugar seguro e peça ao suporte do T3 Code para compactá-lo.",
@@ -47,7 +46,7 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "hd.memHigh": "O {product} está usando {size} de memória, mais do que deveria. Reiniciar devolve a memória.",
   "hd.restart": "Reiniciar",
   "hd.restartConfirm":
-    "O {product} reinicia por alguns segundos. Os seus bots não perdem o trabalho, e o que está em execução no T3 Code continua.",
+    "O {product} reinicia por alguns segundos. Os seus bots não perdem o trabalho, e o que está em execução continua.",
   "hd.closeOpen": "Feche o {product} e abra de novo.",
   "hd.serviceInstall": "Para ele abrir sozinho e reiniciar direito, execute: {command}",
   "hd.noDisk": "Este sistema não diz quanto espaço livre há no disco.",
@@ -58,7 +57,7 @@ export const PT_REST_HEALTH2: Record<keyof typeof EN_REST_HEALTH2, string> = {
   "hd.diskTotal": "{path}\n{size} no total",
   "hd.diskFreeText": "{size} livres",
   "hd.d1": "Apague arquivos de que você não precisa mais, ou mude pastas grandes para outro disco.",
-  "hd.d2": "O banco de dados do T3 Code costuma ser a maior coisa aqui: veja “Dados do T3 Code” acima.",
+  "hd.d2": "O banco de dados do motor do Kinbot costuma ser a maior coisa aqui: veja “Dados do motor do Kinbot” acima.",
   "hd.checkpointFailed": "Não deu para esvaziar o registro.",
   "hd.logWent": "O registro foi de {before} para {after}.",
   "hd.copied": "Copiei o banco de dados do {product} ({size}).",

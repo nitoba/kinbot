@@ -438,7 +438,7 @@ test(
 );
 
 test(
-  "a T3 project in a git repo becomes a Bot in place, keeps git status clean, and turns back without losing anything",
+  "a Project in a git repo becomes a Bot in place, keeps git status clean, and turns back without losing anything",
   { timeout: 60000 },
   async () => {
     const fixture = await createFixture({ scenario: "adopt" });
@@ -536,7 +536,7 @@ test(
         [["app-keeper", repo, "local", "project-app"]],
       );
 
-      // Discovery, memory and the T3 project, which keeps its own name.
+      // Discovery, memory and the Project, which keeps its own name.
       const bot = (await fixture.request("/api/bots")).body.bots.find((b: Json) => b.slug === "app-keeper");
       assert.equal(bot.workspaceRoot, repo);
       const memory = await fixture.request("/api/memory?slug=app-keeper");
@@ -623,7 +623,7 @@ test(
         [],
       );
       const projectsAfter = (await fixture.request("/t3/api/projects")).body.projects;
-      assert.equal(projectsAfter.find((p: Json) => p.id === "project-app").title, "Sample App", "the T3 project stays");
+      assert.equal(projectsAfter.find((p: Json) => p.id === "project-app").title, "Sample App", "the Project stays");
       assert.ok(
         !(await readFile(path.join(fixture.root, "codex", "config.toml"), "utf8").catch(() => "")).includes(repo),
         "Codex trust adoption added is taken back",
@@ -1542,4 +1542,4 @@ test(
   },
 );
 
-// Kinbot's chats are T3 threads in the bot's project; the fake T3 keeps the commands the chat list sends.
+// Kinbot's chats are Conversations in the bot's project; the fake T3 keeps the commands the chat list sends.

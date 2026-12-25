@@ -20,9 +20,9 @@ export const PT_USAGE: Record<keyof typeof EN_USAGE, string> = {
   "usage.updated": "Atualizado em {when}",
   "usage.tokens": "{count} tokens",
   "usage.botsUsed":
-    "Os bots usaram {bots} de {all} tokens. O custo é uma estimativa do T3. Limites e custo são medidos separadamente.",
+    "Os bots usaram {bots} de {all} tokens. O custo é uma estimativa. Limites e custo são medidos separadamente.",
   "usage.botsUsedUnpriced":
-    "Os bots usaram {bots} de {all} tokens. O custo é uma estimativa do T3; {count, plural, one {# registro está} other {# registros estão}} sem preço. Limites e custo são medidos separadamente.",
+    "Os bots usaram {bots} de {all} tokens. O custo é uma estimativa; {count, plural, one {# registro está} other {# registros estão}} sem preço. Limites e custo são medidos separadamente.",
   "usage.inOut": "{in} de entrada · {out} de saída",
   "usage.bigTokens": "{count} tokens",
   "usage.summary": "{in} de entrada · {out} de saída · {cache}% do cache · {since} – {until}",

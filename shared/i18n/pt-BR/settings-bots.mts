@@ -23,15 +23,15 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
     "O Kinbot garante estas. “Nunca permitir” bloqueia a ação em qualquer nível, inclusive no Acesso total; “Sempre permitir” pula a pergunta só para o que ela cita.",
   "rules.title": "Regras",
   "rules.count": "{count, plural, =0 {Nenhuma regra} one {# regra} other {# regras}}",
-  "rules.mode": "Com uma regra Nunca permitir, o Kinbot faz o T3 perguntar sobre cada ação de {bot}.",
+  "rules.mode": "Com uma regra Nunca permitir, o Kinbot pergunta sobre cada ação de {bot}.",
   "rules.mode.full": "O que nenhuma regra bloqueia continua passando sem perguntar a você.",
   "rules.mode.ask": "O que nenhuma regra cobre continua perguntando a você, como antes.",
   "rules.mode.auto":
-    "O que nenhuma regra cobre pergunta a você, porque o revisor do T3 não conta ao Kinbot o que ele deixa passar.",
+    "O que nenhuma regra cobre pergunta a você, porque o revisor automático não conta ao Kinbot o que ele deixa passar.",
   "rules.files":
     "Mudanças em arquivos também perguntam antes: um arquivo que o bot altera pode fazer um comando depois executar outra coisa.",
   "rules.pending":
-    "Salva, mas ainda não vale: o Kinbot ainda não conseguiu fazer o T3 perguntar sobre as ações de {bot}. Ele continua tentando.",
+    "Salva, mas ainda não vale: o motor do Kinbot ainda não pergunta sobre as ações de {bot}. O Kinbot continua tentando.",
   "rules.never.long": "Nunca permitir",
   "rules.allow.long": "Sempre permitir",
   "rules.never.short": "Nunca",
@@ -69,8 +69,9 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "isolation.fix": "Esta mudança resolve. Rode num terminal do computador onde o Kinbot roda e ligue a opção de novo.",
   "isolation.off": "Desligado. Os bots executam o Claude Code como você, com acesso aos arquivos do Kinbot.",
   "isolation.noAnswer":
-    "Ligado. O T3 Code não está respondendo, então o Kinbot não consegue confirmar que ele está usando o sandbox.",
-  "isolation.notLaunching": "Ligado, mas o T3 Code não está abrindo o sandbox. Desligue e ligue de novo para aplicar.",
+    "Ligado. O motor do Kinbot não está respondendo, então não dá para confirmar que ele está usando o sandbox.",
+  "isolation.notLaunching":
+    "Ligado, mas o motor do Kinbot não está abrindo o sandbox. Desligue e ligue de novo para aplicar.",
   "isolation.on":
     "Ligado. As sessões do Claude Code que começam agora são executadas no sandbox; uma conversa já aberta fica com o isolamento de quando começou, e as que precisam reiniciar aparecem abaixo. O Kinbot pede a sua senha neste computador também. Um bot executado antes pode ter copiado a sua senha do Kinbot, a chave do cofre e os tokens do Kinbot: troque as chaves abaixo e mude a sua senha (o Kinbot não consegue saber se ela foi copiada).",
   "sessions.title":
@@ -79,7 +80,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "sessions.lead":
     "Uma conversa fica com o isolamento que tinha quando começou. Reinicie para valer o de agora: nada do que foi dito se perde.",
   "sessions.lead.notLaunching":
-    "O T3 Code não está abrindo o sandbox agora, então reiniciar não protegeria nada. Antes, desligue e ligue o isolamento.",
+    "O motor do Kinbot não está abrindo o sandbox agora, então reiniciar não protegeria nada. Antes, desligue e ligue o isolamento.",
   "sessions.unknown":
     "O Kinbot não conseguiu verificar as conversas em andamento, então não sabe dizer se elas têm esta proteção.",
   "sessions.kind.room": "em uma sala",
@@ -133,7 +134,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.sshKeysMac":
     "No Mac este bot não lê suas chaves SSH (~/.ssh): o ssh continua usando o seu agente e os servidores que você já conhece",
   "access.project.yours":
-    "Suas próprias sessões do T3 neste projeto também não usam suas chaves GPG nem o seu acesso à AWS",
+    "Suas próprias sessões neste projeto, fora do Kinbot, também não usam suas chaves GPG nem o seu acesso à AWS",
   "access.unhardened":
     "O sandbox do próprio Claude não está ativo neste bot: o .claude/settings.local.json dele é rastreado pelo git ou não é JSON. Os comandos dele ainda gravam na sua pasta pessoal e podem criar um arquivo de inicialização, como ~/.zlogin, ou um servidor em ~/.claude.json que roda depois como você.",
   "access.profilesElsewhere":
@@ -143,7 +144,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.containers.on":
     "Liberados: {bot} pode sair do sandbox a partir da próxima sessão, e usar suas chaves de SSH, senhas salvas, a tela e o som.",
   "access.containers.project":
-    "Suas próprias sessões do T3 neste projeto também não usam nenhum dos dois, a menos que você libere este bot.",
+    "Suas próprias sessões neste projeto, fora do Kinbot, também não usam nenhum dos dois, a menos que você libere este bot.",
   "access.containers.failed": "Não deu para mudar isso",
   "access.containers.confirm": "Deixar {bot} usar o Podman e o Docker?",
   "access.containers.confirm.out":
@@ -153,19 +154,19 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.containers.confirm.allow": "Deixar sair do sandbox",
   "access.uncovered": "Não está isolado",
   "access.uncovered.text": "Bots no {provider} ainda não são cobertos. {name} é executado como você aqui.",
-  "access.conversations.own": "Conversas do T3 Code: só as próprias, e pode mandar mensagem a outro bot",
-  "access.conversations.all": "Alcança todas as conversas do T3 Code",
-  "access.conversations.thread": "Conversas do T3 Code: só aquela em que ele roda",
+  "access.conversations.own": "Conversas: só as próprias, e pode mandar mensagem a outro bot",
+  "access.conversations.all": "Alcança todas as conversas deste computador",
+  "access.conversations.thread": "Conversas: só aquela em que ele roda",
   "access.reads": "Lê: o resto dos seus arquivos, menos o que está escondido",
   "access.reads.later": "Lê: o resto dos seus arquivos, menos o que vai ficar escondido",
   "access.hidden.none": "Nada está escondido",
   "access.hidden.off": "Nada está escondido com o isolamento desligado",
   "access.hidden.now": "Escondido: {what}",
-  "access.hidden.later": "Escondido quando o T3 usar o sandbox: {what}",
+  "access.hidden.later": "Escondido quando o motor do Kinbot usar o sandbox: {what}",
   "access.hidden.more": "mais {count}",
   "access.hidden.short.kinbot-keys": "suas chaves",
   "access.hidden.short.kinbot-data": "banco de dados e registros do Kinbot",
-  "access.hidden.short.t3-data": "dados do T3",
+  "access.hidden.short.t3-data": "dados do motor",
   "access.hidden.short.other-bots": "outros bots",
   "access.hidden.short.browsers": "cookies dos navegadores",
   "access.hidden.short.credentials": "chaves GPG e acesso à AWS",
@@ -176,7 +177,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.short.containers": "Podman e Docker",
   "access.hidden.kinbot-keys": "Chaves e configurações do Kinbot",
   "access.hidden.kinbot-data": "Banco de dados, registros e bots apagados do Kinbot",
-  "access.hidden.t3-data": "Dados e transcrições do T3 Code",
+  "access.hidden.t3-data": "Dados e transcrições do motor do Kinbot",
   "access.hidden.other-bots": "Pastas dos outros bots",
   "access.hidden.browsers": "Cookies e senhas dos navegadores",
   "access.hidden.credentials": "Suas chaves GPG e o seu acesso à AWS",
@@ -191,7 +192,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "rules.example.ask": "Apagar arquivos fora de ~/bots",
   "rules.example.allow": "Ler a minha agenda",
   "rules.boundary":
-    "O Kinbot garante as regras Sempre permitir e Nunca permitir de cada bot: ele responde com elas aos pedidos de aprovação do T3. As listas Sempre perguntar e Nunca perguntar são instruções no prompt de cada bot: o bot segue, e nada impede um que não seguir.",
+    "O Kinbot garante as regras Sempre permitir e Nunca permitir de cada bot: ele responde com elas aos pedidos de aprovação. As listas Sempre perguntar e Nunca perguntar são instruções no prompt de cada bot: o bot segue, e nada impede um que não seguir.",
   "models.accounts": "Suas contas",
   "models.addAccount": "Adicionar conta",
   "accounts.add.title": "Adicionar uma conta de IA",
@@ -207,7 +208,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "accounts.line.opencode": "Modelos de várias empresas num lugar só",
   "accounts.line.kiro": "O assistente da Amazon, com a sua conta Kiro",
   "accounts.line.pi": "Um agente pequeno e aberto, que usa as chaves que você der",
-  "accounts.line.other": "Outra IA que o T3 Code conhece",
+  "accounts.line.other": "Outra IA que o Kinbot conhece",
   "accounts.have.title": "Contas de {name}",
   "accounts.have.list": "Contas conectadas",
   "accounts.another": "Conectar outra conta de {name}",
@@ -236,7 +237,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "accounts.why.signedOut": "Ninguém entrou em {name}, então seus bots não conseguem usar.",
   "accounts.why.missing": "{name} não está instalado neste computador.",
   "accounts.why.off": "{name} está desligado no T3 Code.",
-  "accounts.why.unknown": "O T3 Code diz que {name} está com um problema.",
+  "accounts.why.unknown": "O motor do Kinbot diz que {name} está com um problema.",
   "accounts.more": "e mais {count}",
   "accounts.again": "Entrar de novo",
   "accounts.again.hint": "Quando parou de responder, ou para trocar de conta",
@@ -247,7 +248,8 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "accounts.signingOut": "Saindo…",
   "accounts.remove": "Remover esta conta",
   "accounts.remove.ask": "Remover {name} do Kinbot? Os bots que usam essa conta vão precisar de outra.",
-  "accounts.remove.cannotCheck": "O T3 Code não conseguiu ver se há alguém conectado. Tente de novo daqui a pouco.",
+  "accounts.remove.cannotCheck":
+    "O motor do Kinbot não conseguiu ver se há alguém conectado. Tente de novo daqui a pouco.",
   "accounts.remove.loginLeft":
     "O login desta conta ainda está neste computador. Entre de novo, saia e então remova a conta.",
   "accounts.removing": "Removendo…",
@@ -262,8 +264,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
     "O modelo reserva fica desligado enquanto você tiver mais de uma organização: ele responderia as conversas de uma organização com a conta de outra.",
   "models.automatic": "Automático",
   "models.avatar.chosen": "Em Automático, o Kinbot escolhe um modelo rápido para desenhar os rostos.",
-  "models.avatar.fast":
-    "Os rostos usam um modelo rápido que o T3 oferece: GPT-6 Luna (Fast) ou, sem ele, Claude Haiku.",
+  "models.avatar.fast": "Os rostos usam um modelo rápido: GPT-6 Luna (Fast) ou, sem ele, Claude Haiku.",
   "models.avatar.none": "Nenhum modelo rápido disponível, então cada bot desenha o próprio rosto com o modelo dele.",
   "botsPage.moveTo": "Mover para {section}",
   "botsPage.chats": "{count, plural, one {# conversa} other {# conversas}}",

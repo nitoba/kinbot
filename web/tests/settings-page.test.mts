@@ -722,12 +722,12 @@ test("a save that fails keeps what was typed, says why and offers Try again", as
   input.focus();
   handle = async (req) =>
     req.url === "/api/settings" && req.method === "PUT"
-      ? Response.json({ error: "T3 didn't answer" }, { status: 502 })
+      ? Response.json({ error: "Kinbot's engine didn't answer" }, { status: 502 })
       : defaultHandler(req);
   await type(input, "Ana");
   await blur(input);
   await settle();
-  assert.equal(status("account.name"), "Couldn't save · T3 didn't answer Try again");
+  assert.equal(status("account.name"), "Couldn't save · Kinbot's engine didn't answer Try again");
   assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Ana", "what was typed stays");
   assert.ok(!status("account.invite"), "nowhere else");
   handle = defaultHandler;
@@ -788,7 +788,7 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   assert.match(row("permissions.isolation").parentElement!.textContent!, /bots on Codex aren't isolated/);
   assert.match(
     row("permissions.isolation").parentElement!.textContent!,
-    /bots use T3's tools only on their own conversations/,
+    /bots use the engine's tools only on their own conversations/,
   );
   // It ships as experimental: the tag beside the title, and the plain sentence under it.
   assert.equal(row("permissions.isolation").querySelector("[data-setting-tag]")?.textContent, "Experimental");
@@ -992,7 +992,7 @@ test("the remote desktop address is checked before it is saved", async () => {
   assert.deepEqual(puts().at(-1)!.body, {
     desktop: { url: "https://desk.example.ts.net:6080/vnc.html", howTo: "Chrome over CDP at 127.0.0.1:9333" },
   });
-  await click(button("Use T3's browser"));
+  await click(button("Use Kinbot's browser"));
   await settle();
   assert.deepEqual(puts().at(-1)!.body, { desktop: null });
 });
@@ -1157,7 +1157,8 @@ function controls(scope: ParentNode, skip: (el: HTMLElement) => boolean = () => 
 /** What the modal had that the page names differently or no longer has, and why. Everything else is on the page as it was. */
 const CHANGED: Record<string, string> = {
   Close: "the page has no close button",
-  "Transcribe on T3 Code": "Voice's \"On this computer\", with T3's local speech models (board 40 · Dictation)",
+  "Transcribe on Kinbot's computer":
+    "Voice's \"On this computer\", with T3's local speech models (board 40 · Dictation)",
   Back: "the page's Back is the history step",
   "Export logins (CSV)": "the page offers the exports once the vault has something saved",
   "Export contact info (CSV)": "the page offers the exports once the vault has something saved",
@@ -1166,7 +1167,7 @@ const CHANGED: Record<string, string> = {
   Save: "the remote desktop address and note save by themselves, like every other field",
   Skills: "a row of Bots whose name also says what Skills are",
   "Connect appsSearch plugins": "Connect apps is a row of Computer, and its name also says what it is",
-  "Make a Bot from a projectPick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.":
+  "Make a Bot from a projectPick one of this computer's projects. The Bot works in its folder, and git never sees its files.":
     "the Bots header has From a project",
   "Turn back into a plain project": "it is in the bot's … menu on Bots",
   "Follow System": "the theme tile is called System",

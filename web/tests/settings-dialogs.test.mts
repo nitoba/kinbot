@@ -575,7 +575,7 @@ test("Computer/Updates report metadata and retry a genuine failure", async () =>
     Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
   await click(button("Retry"));
   assert.match(document.body.textContent, /Test computer/);
-  assert.match(document.body.textContent, /T3 Code 1.2.3/);
+  assert.match(document.body.textContent, /1\.2\.3/);
   await click(button("Updates", document.querySelector("nav")));
   assert.match(document.body.textContent, /Server 1.2.3 · protocol 2/);
 });
@@ -711,12 +711,12 @@ test("T3 is the final unlabeled grid tile and keeps the color palette visible", 
     throw Error(`Unexpected request ${url}`);
   };
   await render(h(AvatarDialog, { bot: saved, onClose() {} }));
-  await click(labeled("T3 avatar"));
-  assert.equal(labeled("T3 avatar").getAttribute("aria-pressed"), "true");
+  await click(labeled("The project's icon"));
+  assert.equal(labeled("The project's icon").getAttribute("aria-pressed"), "true");
   assert.ok(document.querySelector(".avatar-colors"));
-  assert.equal(labeled("T3 avatar").parentElement.lastElementChild, labeled("T3 avatar"));
-  assert.equal(labeled("T3 avatar").querySelector("text"), null);
-  assert.equal(labeled("T3 avatar").querySelectorAll(":scope > span").length, 1);
+  assert.equal(labeled("The project's icon").parentElement.lastElementChild, labeled("The project's icon"));
+  assert.equal(labeled("The project's icon").querySelector("text"), null);
+  assert.equal(labeled("The project's icon").querySelectorAll(":scope > span").length, 1);
   assert.equal(requests.length, 0);
   await click(button("Done"));
   assert.equal(saved.shape, "t3");
@@ -724,7 +724,7 @@ test("T3 is the final unlabeled grid tile and keeps the color palette visible", 
   await act(async () => root.unmount());
   root = createRoot(host);
   await render(h(AvatarDialog, { bot: saved, onClose() {} }));
-  assert.equal(labeled("T3 avatar").getAttribute("aria-pressed"), "true");
+  assert.equal(labeled("The project's icon").getAttribute("aria-pressed"), "true");
   await click(labeled("cloud shape"));
   assert.ok(document.querySelector(".avatar-colors"));
   await click(labeled("blue"));
@@ -1060,7 +1060,7 @@ test("T3 weather follows the mood: sleep tide, storm lightning and celebration",
   }
 });
 
-test("small T3 avatars only light the rim for trouble and drop the fine detail", () => {
+test("small The project's icons only light the rim for trouble and drop the fine detail", () => {
   const busy = t3Scene("working", 28),
     angry = t3Scene("angry", 28),
     calm = t3Scene("idle", 28),

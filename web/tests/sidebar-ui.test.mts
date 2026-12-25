@@ -490,12 +490,12 @@ test("the footer says whether T3 is connected, and the gear opens Settings", asy
   await seed({}, { connection: "open", settings: { userName: "Nitoba" } });
   await env.mount(h(mod.SidebarFooter));
   assert.ok(document.body.textContent!.includes("Nitoba"));
-  assert.ok(document.body.textContent!.includes("T3 connected"));
+  assert.ok(document.body.textContent!.includes("Kinbot's engine connected"));
   assert.ok(document.querySelector(".kin-conn-dot")!.classList.contains("bg-success"));
   await seed({}, { connection: "connecting" });
-  assert.ok(document.body.textContent!.includes("T3 connecting"));
+  assert.ok(document.body.textContent!.includes("Kinbot's engine connecting"));
   await seed({}, { connection: "closed" });
-  assert.ok(document.body.textContent!.includes("T3 disconnected"));
+  assert.ok(document.body.textContent!.includes("Kinbot's engine disconnected"));
   await env.click(document.querySelector('button[aria-label="Settings"]'));
   assert.equal(mod.useApp.getState().page, "settings", "Settings is a page");
 });

@@ -129,7 +129,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.notReady.apps":
     "O Executor não está respondendo, então o Kinbot não consegue anotar quais apps os bots já têm, e o novo entraria sem limite. Nada foi conectado. Tente de novo daqui a pouco.",
   "tools.notReady.servers":
-    "O T3 Code não está respondendo, então o Kinbot não consegue anotar quais servidores os bots já têm, e um novo entraria sem limite. Nada foi mudado. Tente de novo daqui a pouco.",
+    "O motor do Kinbot não está respondendo, então não dá para anotar quais servidores os bots já têm, e um novo entraria sem limite. Nada foi mudado. Tente de novo daqui a pouco.",
   "tools.saveFailed": "Não deu para salvar. Tente de novo.",
   "tools.saved": "Salvo",
 
@@ -236,7 +236,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.always.removeLabel": "Remover o “sempre” de {tool} para {recipient}",
   "tools.oldRules.title": "Regras antigas “Sempre permitir”",
   "tools.oldRules.text":
-    "Valem para o que o T3 pergunta (comandos, arquivos e as ferramentas dele), sem limite de destinatário nem de valor.",
+    "Valem para o que o bot pede (comandos, arquivos e as ferramentas dele), sem limite de destinatário nem de valor.",
   "orgLog.vault.useApproved": "{actor} aprovou um uso de {item} por {bot} em {site}",
   "orgLog.vault.useDenied": "{actor} recusou um uso de {item} por {bot} em {site}",
   "call.vault.signIn": "{bot} quer entrar em {title}",

@@ -61,7 +61,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "column.resize.details": "Redimensionar os detalhes",
   "share.uploading": "Enviando {name}",
   "provider.flow.codeValue": "Código {code}",
-  "field.noAnswer": "O T3 Code não respondeu",
+  "field.noAnswer": "O motor do Kinbot não respondeu",
   "allChats.results": "{count, plural, one {# resultado} other {# resultados}} em {chats}",
   "allChats.searched":
     "{results} · arquivadas {archived, select, yes {incluídas} other {de fora da busca}}{capped, select, yes { · pode haver mais} other {}}",
@@ -86,7 +86,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "allChats.botGone": "{name} não está mais aqui.",
   "words.searchUnavailable": "Busca indisponível",
   "words.needsYou": "Precisa de você",
-  "chatActions.noProject": "{name} ainda não tem um projeto no T3.",
+  "chatActions.noProject": "{name} ainda não tem um projeto.",
   "chatActions.notArrived": "A conversa nova não chegou neste aparelho. Tente de novo.",
   "chatActions.needsName": "Uma conversa precisa de um nome.",
   "chatActions.archiveFirst": "Arquive a conversa antes de apagar.",
@@ -140,7 +140,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "words.deleteForever": "Apagar para sempre",
   "words.clearSelection": "Limpar seleção",
   "allParts.offline":
-    "Sem internet · mostrando as conversas de {since}. A busca funciona no que está guardado; Arquivar, Apagar e Reabrir ficam desligados até o T3 voltar.",
+    "Sem internet · mostrando as conversas de {since}. A busca funciona no que está guardado; Arquivar, Apagar e Reabrir ficam desligados até o motor do Kinbot voltar.",
   "allParts.gettingStarted": "Primeiros passos",
   "allParts.eachBot": "{count} {noun}, uma conversa cada",
   "allParts.startTopic": "Comece uma conversa por assunto: todas aparecem aqui e dá para buscar.",

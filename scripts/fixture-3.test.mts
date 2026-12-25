@@ -1218,7 +1218,7 @@ test("a bot that already works in the home folder keeps working, and Health says
         body: JSON.stringify({ id: alpha.id, workspaceRoot }),
       });
     assert.equal((await moveTo(home)).status, 200);
-    assert.match(String(((await homeRow())?.guide as string[])[0]), new RegExp(`: ${home}$`));
+    assert.ok(((await homeRow())?.guide as string[])[0]!.endsWith(`: ${home}`));
     await moveTo(alpha.workspaceRoot as string);
     await mkdir(path.join(home, ".bot", "memory"), { recursive: true });
     await writeFile(path.join(home, ".bot", "bot.json"), JSON.stringify({ name: "Vega", createdAt: "2026-12-01" }));

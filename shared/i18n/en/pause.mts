@@ -109,7 +109,6 @@ export const EN_PAUSE = {
   "pause.othersUntil": "Back {when}. Your message is kept until then.",
   "pause.othersOpen": "Your message is kept until it is back.",
   "pause.roomKept": "The message is kept for it.",
-  "pause.sectionSub": "Routines, rooms and messages wait until it is back.",
   "pause.pauseVerb": "Pause",
   "pause.routineHeld": "Paused with {name}",
   "pause.error": "Couldn't do that. Try again.",

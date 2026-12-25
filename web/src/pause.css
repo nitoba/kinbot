@@ -103,6 +103,10 @@
     }
   }
 
+  .details-pause {
+    margin-bottom: 20px;
+  }
+
   /* The window, and the page on a phone. */
   .kin-pause-page {
     display: flex;

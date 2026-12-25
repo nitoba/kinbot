@@ -75,7 +75,7 @@ export function RoomChannelHeader({
           aria-label={t("words.search")}
           title={t("words.search")}
           onClick={() => openDialog("search")}
-          className="kin-head-btn"
+          className="kin-head-btn kin-room-search"
         >
           <SearchIcon size={15} aria-hidden="true" />
         </button>

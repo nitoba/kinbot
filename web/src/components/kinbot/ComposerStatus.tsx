@@ -111,6 +111,15 @@ export function ComposerStatus({
   }, [shown, escStops]);
   const view = status ?? last;
   if (!mounted || !view) return null;
+  // Every sentence that says what a bot does starts with its name; a phone leaves the name out (composer.css).
+  const words = view.text.startsWith(`${bot.name} `) ? (
+    <>
+      <span className="kin-composer-who">{bot.name} </span>
+      <span className="kin-composer-does">{view.text.slice(bot.name.length + 1)}</span>
+    </>
+  ) : (
+    view.text
+  );
   return (
     <div
       ref={root}
@@ -129,7 +138,7 @@ export function ComposerStatus({
         />
       )}
       <span key={view.text} className="kin-swap min-w-0 flex-1 truncate">
-        {view.tone === "working" && !inline ? <ShimmerText>{view.text}</ShimmerText> : view.text}
+        {view.tone === "working" && !inline ? <ShimmerText>{words}</ShimmerText> : words}
       </span>
       {view.tone === "working" && going !== null && !inline && (
         <span className="kin-composer-time" aria-hidden="true">

@@ -1,6 +1,6 @@
 // English, the source of the words of settings misc. Its keys are the type of the other catalogs.
 export const EN_SETTINGS_MISC = {
-  "quota.claudeNote": "Claude runs through T3 count about 1.6 to 1.7 times on the 5-hour meter.",
+  "quota.claudeNote": "Claude runs through Kinbot count about 1.6 to 1.7 times on the 5-hour meter.",
   "quota.fiveHour": "5-hour",
   "quota.weekly": "Weekly",
   "usageUi.summary":
@@ -18,7 +18,7 @@ export const EN_SETTINGS_MISC = {
   "rings.notReporting": "{name} isn't reporting its limits.",
   "rings.noProvider": "No provider is connected.",
   "rings.plan": "Plan limits",
-  "rings.failed": "Couldn't read your plan limits from T3.",
+  "rings.failed": "Couldn't read your plan limits.",
   "spendLib.failed": "Couldn't read spending.",
   "usageUi.previewFailed": "Couldn't build the preview.",
   "usageUi.nextPing": "Next usage stats ping",

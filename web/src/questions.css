@@ -107,6 +107,21 @@
       transform: translateY(-2px) rotate(-7deg);
     }
   }
+  /* How many wait after it goes under the question on a phone, where it left the title one letter a line. */
+  @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+    .kin-qd-head:has(> :is(.kin-qd-more, .kin-qd-progress)) {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .kin-qd-head:has(> :is(.kin-qd-more, .kin-qd-progress))::after {
+      flex-basis: 100%;
+      content: "";
+    }
+    .kin-qd-head > :is(.kin-qd-more, .kin-qd-progress) {
+      order: 1;
+      margin-top: 8px;
+    }
+  }
   .kin-qd-headtext {
     display: flex;
     min-width: 0;
@@ -125,7 +140,7 @@
     font-size: 15.5px;
     line-height: 1.3;
     font-weight: 600;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .kin-qd-card[data-folded] .kin-qd-title,
   .kin-qd-offer .kin-qd-title {

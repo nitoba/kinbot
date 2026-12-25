@@ -1,6 +1,7 @@
 // The phone's long-press menu ("Long-press menu", frame J41DrP): the rest of the sheet dims, the pressed row is lifted
 // to just under the bot faces, and the menu opens below it. The menu is the shared Menu (its Esc, its outside tap, its
 // items); this adds the lift, and the keyboard a touch menu otherwise lacks: focus enters it, the arrows move, Tab stays in.
+import { pageRect } from "../../lib/kinbot/pageUnits";
 import { useEffect, useRef, useState } from "react";
 import type { ChatLive } from "../../lib/kinbot/chatStatus";
 import type { ChatRow } from "../../lib/kinbot/chats";
@@ -44,9 +45,10 @@ export function SheetMenu({
   }, []);
   // The row is lifted to just under the faces (the board's place); where there are none, it stays at the row's own place.
   const [place] = useState(() => {
-    const sheet = document.querySelector<HTMLElement>(".kin-sheet")?.getBoundingClientRect();
-    const strip = document.querySelector<HTMLElement>(".kin-bot-strip")?.getBoundingClientRect();
-    const own = rowOf(chat.threadId)?.getBoundingClientRect();
+    const boxOf = (element: HTMLElement | null | undefined) => element && pageRect(element.getBoundingClientRect());
+    const sheet = boxOf(document.querySelector<HTMLElement>(".kin-sheet"));
+    const strip = boxOf(document.querySelector<HTMLElement>(".kin-bot-strip"));
+    const own = boxOf(rowOf(chat.threadId));
     return {
       top: strip?.height ? strip.bottom + 6 : (own?.top ?? 120),
       left: (sheet?.left ?? 0) + 16,

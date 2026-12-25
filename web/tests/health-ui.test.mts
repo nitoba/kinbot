@@ -56,16 +56,16 @@ const providerOffPath = {
 const t3Big = {
   id: "data-t3",
   group: "data",
-  title: "T3 Code's data",
+  title: "The engine's data",
   state: "warn",
   message:
-    "T3 Code's database has grown to 6 GB. It keeps every message and event of every chat, and the disk fills up slowly.",
+    "The engine's database has grown to 6 GB. It keeps every message and event of every chat, and the disk fills up slowly.",
   detail: "/home/sample/.t3/userdata/statev2.sqlite\nLog file: 40 MB",
   meter: { value: 6 * GiB, warn: 5 * GiB, problem: 15 * GiB, unit: "bytes" },
   needsYou: true,
   action: { id: "guide", label: "Show me how" },
   guide: [
-    "Kinbot never deletes T3 Code's data: it is yours, and T3 owns it.",
+    "Kinbot never deletes The engine's data: it is yours, and T3 owns it.",
     "Delete the chats you don't need in T3 Code.",
   ],
 };
@@ -218,7 +218,7 @@ test("Details opens the technical part of a row and the steps of a guide", async
   // A guide's button opens its steps in the row.
   const data = row("data-t3")!;
   await click(buttonNamed("Show me how", data));
-  assert.match(text(data), /Kinbot never deletes T3 Code's data/);
+  assert.match(text(data), /Kinbot never deletes The engine's data/);
   assert.equal(data.querySelectorAll("ol li").length, 2);
 });
 
@@ -454,7 +454,7 @@ test("when the restarted gateway still can't see the command the row says so, in
   assert.match(text(note), /Kinbot restarted, but this still isn't fine/);
 });
 
-test("Needs you shows one card for one cause: T3's data and a full disk, Kinbot's database and its log", async () => {
+test("Needs you shows one card for one cause: the engine's data and a full disk, Kinbot's database and its log", async () => {
   const disk = {
     id: "disk",
     group: "data",

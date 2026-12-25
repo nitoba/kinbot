@@ -93,13 +93,13 @@ export const PT_SYSTEM: Record<keyof typeof EN_SYSTEM, string> = {
   "machinesUi.code": "Código de pareamento",
   "machinesUi.pairing": "Pareando…",
   "machinesUi.pair": "Parear",
-  "machinesUi.direct": "Conectar direto pela ligação do T3 (sem código)",
+  "machinesUi.direct": "Conectar direto pelo vínculo entre os computadores (sem código)",
   "words.connect": "Conectar",
   "machinesUi.showFiles": "Mostrar arquivos e conversas ativas deste computador",
   "machinesUi.pairOnline": "Pareie enquanto o computador estiver ligado",
   "machinesUi.seenNow": "Visto agora há pouco",
   "machinesUi.lastSeen": "Visto pela última vez {when}",
-  "machinesUi.t3Unknown": "Versão do T3 desconhecida",
+  "machinesUi.t3Unknown": "Versão do motor do Kinbot desconhecida",
   "machinesUi.kinbotVersion": "Kinbot {version}",
   "machinesUi.noKinbot": "Nenhum Kinbot encontrado",
   "machinesUi.handoff": "Pronto para receber trabalho",
@@ -122,14 +122,14 @@ export const PT_SYSTEM: Record<keyof typeof EN_SYSTEM, string> = {
   "machinesUi.joinAnother": "Entrar em outro computador",
   "machinesUi.syncNow": "Sincronizar agora",
   "machinesUi.intro":
-    "Os computadores que o T3 Code vinculou ou que o Tailscale encontrou. Conversas e bots podem rodar ou se mudar para qualquer computador conectado.",
+    "Os computadores vinculados ou que o Tailscale encontrou. Conversas e bots podem ser executados ou se mudar para qualquer computador conectado.",
   "machinesUi.oldT3":
     "Este T3 Code não compartilha os computadores vinculados (precisa do T3 Code 0.1.9 ou mais novo). Os de T3_ENVIRONMENTS_FILE continuam funcionando.",
   "machinesUi.none":
     "Nenhum outro computador ainda. Vincule um no T3 Code (Configurações → Conexões → Ambientes vinculados) e ele aparece aqui.",
   "machinesUi.whereCoding": "Onde o trabalho de código roda",
   "machinesUi.chooseStart":
-    "Cada bot pode escolher diferente nos detalhes dele. Ligações do T3 com acesso total conectam com um clique; códigos de pareamento manual do",
+    "Cada bot pode escolher diferente nos detalhes dele. Vínculos com acesso total conectam com um clique; códigos de pareamento manual do",
   "machinesUi.chooseEnd": " também funcionam.",
   "badge.asleep": "Em repouso",
   "badge.unreachable": "Sem resposta",

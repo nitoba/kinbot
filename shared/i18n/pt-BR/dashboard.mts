@@ -101,6 +101,6 @@ export const PT_DASHBOARD: Record<keyof typeof EN_DASHBOARD, string> = {
 
   "dash.noBot": "Esse bot não está mais aqui.",
   "dash.remoteBot": "Este bot roda em outro computador: por enquanto, os cartões dele não se atualizam daqui.",
-  "dash.noRoutine": "O T3 não salvou a rotina.",
+  "dash.noRoutine": "A rotina não foi salva.",
   "dash.routineTitle": "Painel: {title}",
 };

@@ -1777,3 +1777,53 @@
   font-size: 12.5px;
   line-height: 17px;
 }
+
+@media (max-width: 760px) {
+  /* The button goes under when it leaves the words a narrow column; a name takes a second line before it loses its end. */
+  .kin-cx-need {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .kin-cx-need > .kin-cx-need-copy {
+    flex: 999 1 150px;
+  }
+  :is(.kin-cx-need-line, .kin-cx-tile-name, .kin-cx-exec-line.truncate) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 760px) {
+  .kin-cx-exec [data-executor-row] {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .kin-cx-exec [data-executor-row] > button:first-child {
+    flex: 999 1 220px;
+  }
+}
+
+/* Two logos say it on a phone, so the words have the room of the third. */
+@media (max-width: 760px) {
+  .kin-cx-connect-peek {
+    width: 78px;
+  }
+  .kin-cx-connect-peek > .app-logo:nth-child(3) {
+    display: none;
+  }
+  .kin-cx-connect.kf-card {
+    gap: 12px;
+  }
+}
+
+/* The largest text on the narrowest phone: whose an app is waits for its page, so its name and state are read. */
+@container kf-narrow (max-width: 290px) {
+  .kin-cx-tile-bots,
+  .kin-cx-connect-peek {
+    display: none;
+  }
+}

@@ -536,7 +536,7 @@ test("a helper whose work is gone, whose computer is off or that has no conversa
   world([none], {});
   await mount(openFor([none]));
   assert.deepEqual(subscribed, []);
-  assert.match(text(), /T3 doesn't send this helper's steps/);
+  assert.match(text(), /This helper's steps don't come here/);
 });
 
 // ---------- the states ----------
@@ -746,7 +746,7 @@ test("offline keeps what arrived and cannot stop; an archived conversation is re
   const members = [sub("a")];
   world(members, { a: {} }, { offline: true });
   await mount(openFor(members));
-  assert.match(q(".kin-hp-notice[data-notice=offline]")!.textContent!, /No connection to T3 Code/);
+  assert.match(q(".kin-hp-notice[data-notice=offline]")!.textContent!, /No connection to Kinbot's engine/);
   assert.equal(q<HTMLButtonElement>(".kin-hp-stop .kin-ht-btn")!.disabled, true, "Stop waits for the connection");
   world(
     members,

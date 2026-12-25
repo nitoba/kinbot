@@ -278,7 +278,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             disabled={downloadState === "preparing"}
             aria-label={t("words.downloadNamed", { name: attachment.name })}
             title={t("words.downloadNamed", { name: attachment.name })}
-            className="absolute right-1 bottom-1 grid size-9 shrink-0 place-items-center rounded-full border border-line bg-elevated/90 text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+            className="kf-hit absolute right-1 bottom-1 grid size-9 shrink-0 place-items-center rounded-full border border-line bg-elevated/90 text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
           >
             {downloadState === "preparing" ? <Spinner size={15} /> : <DownloadIcon size={15} aria-hidden="true" />}
           </button>

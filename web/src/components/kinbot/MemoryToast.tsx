@@ -133,7 +133,7 @@ export function MemoryToaster() {
       onFocus={hold}
       onBlur={release}
       className={clsx(
-        "kin-mr-toast kin-notice pop-in fixed right-5 bottom-5 z-40 w-[min(420px,calc(100vw-32px))] overflow-hidden max-[640px]:right-4 max-[640px]:bottom-24 max-[640px]:left-4 max-[640px]:w-auto",
+        "kin-mr-toast kin-notice pop-in fixed right-5 bottom-5 z-40 w-[min(420px,calc(var(--screen-w)-32px))] overflow-hidden max-[640px]:right-4 max-[640px]:bottom-24 max-[640px]:left-4 max-[640px]:w-auto",
         failed && "kin-notice-bad",
       )}
     >

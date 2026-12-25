@@ -410,7 +410,7 @@
 @media (max-width: 767px) {
   /* It never takes the conversation's place, and each bot has the whole line. */
   .rsv-room {
-    max-height: 46dvh;
+    max-height: calc(var(--screen-h) * 0.46);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -424,34 +424,4 @@
 }
 .rsv-room-list strong {
   font-weight: 600;
-}
-
-/* The phone's header: what the bot is doing is read whole. Where both don't fit, its name goes (its face and the chat's title are
- * right there), and before that the context's meter, which Details has too. */
-.kin-phone-head .kin-crumb {
-  container: phone-crumb / inline-size;
-}
-@container phone-crumb (max-width: 112px) {
-  .kin-phone-bot:has(+ .kin-conv-status),
-  .kin-phone-dot {
-    display: none;
-  }
-  .kin-phone-head .kin-conv-status {
-    max-width: 100%;
-  }
-}
-@media (max-width: 330px) {
-  .kin-phone-head .kin-ctx-chip {
-    display: none;
-  }
-}
-@media (max-width: 363px) {
-  :root[data-zoom="110"] .kin-phone-head .kin-ctx-chip {
-    display: none;
-  }
-}
-@media (max-width: 412px) {
-  :root[data-zoom="125"] .kin-phone-head .kin-ctx-chip {
-    display: none;
-  }
 }

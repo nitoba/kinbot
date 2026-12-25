@@ -22,8 +22,7 @@ export const PT_REST_MCP: Record<keyof typeof EN_REST_MCP, string> = {
   "mcp.signOutOf": "Sair de {name}",
   "mcp.signOut": "Sair",
   "mcp.add": "Adicionar ferramenta",
-  "mcp.syncTitle":
-    "Envia estas ferramentas MCP para todas as máquinas ligadas que estão online, pelas configurações do T3 Code",
+  "mcp.syncTitle": "Envia estas ferramentas MCP para todos os computadores ligados que estão online",
   "mcp.syncing": "Sincronizando…",
   "mcp.syncTo": "{count, plural, one {Sincronizar com # máquina} other {Sincronizar com # máquinas}}",
   "mcp.nextSessionRemote": "Os bots de {label} recebem as mudanças quando a próxima sessão deles começar.",

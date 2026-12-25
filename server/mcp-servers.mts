@@ -355,7 +355,7 @@ export function createMcpServers({
     const value =
       (await callRpc(environmentId, "server.getSettings", {}).catch(() => null)) ??
       (await callRpc(environmentId, "server.getConfig", {}).catch(() => null))?.settings;
-    if (!value) throw failure("T3 Code didn't answer. Try again in a moment.", 503);
+    if (!value) throw failure("Kinbot's engine didn't answer. Try again in a moment.", 503);
     return value;
   }
   // T3 Code before MCP server settings (late 2026) has no `mcpServers`; the app then shows nothing to manage.
@@ -617,7 +617,7 @@ export function createMcpServers({
   ) {
     if (!envRpc || !directMachines) throw failure("Multi-machine MCP sync is not configured.", 409);
     const source = await settings(input.sourceEnvironmentId);
-    if (!supported(source)) throw failure("The source T3 Code can't manage MCP servers.", 409);
+    if (!supported(source)) throw failure("The source computer's engine can't manage MCP servers.", 409);
     const allSource = (source.mcpServers ?? {}) as T3Servers;
     const selectedNames = (
       Array.isArray(input.names) && input.names.length ? input.names : Object.keys(allSource)
@@ -646,7 +646,7 @@ export function createMcpServers({
             label: target.label,
             synced: [],
             needsSecrets: [],
-            error: "T3 Code on this machine can't manage MCP servers.",
+            error: "This computer's engine can't manage MCP servers.",
           });
           continue;
         }

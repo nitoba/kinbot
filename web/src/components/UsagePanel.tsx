@@ -171,7 +171,7 @@ function UsageChart({ series, days }: { series: UsageSeries[]; days: string[] })
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const measure = () => setWidth(box.current?.getBoundingClientRect().width || 700);
+    const measure = () => setWidth(box.current?.offsetWidth || 700);
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);

@@ -18,6 +18,7 @@ import {
 import { CheckIcon, CopyIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
+import { pageRect } from "../../lib/kinbot/pageUnits";
 
 export type RichTone = "bot" | "warn" | "danger";
 
@@ -193,7 +194,7 @@ export function Settle({
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    const height = element.getBoundingClientRect().height;
+    const height = pageRect(element.getBoundingClientRect()).height;
     const last = before.current;
     before.current = { key: stateKey, height };
     if (!last || last.key === stateKey || Math.abs(last.height - height) < 2) return;

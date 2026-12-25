@@ -555,10 +555,10 @@ test("the service row: ok, in a window, signed out of the machine", async () => 
 
 test("the T3 row: connected, unreachable, outside the supported range", async () => {
   const home = temp();
-  assert.equal((await t3Checks(deps({ home })))[0].message, "T3 Code 0.1.27 is connected.");
+  assert.equal((await t3Checks(deps({ home })))[0].message, "Kinbot's engine 0.1.27 is connected.");
   const down = (await t3Checks(deps({ home, t3Config: async () => Promise.reject(new Error("ECONNREFUSED")) })))[0];
   assert.equal(down.state, "problem");
-  assert.match(down.message, /can't reach T3 Code/);
+  assert.match(down.message, /can't reach its engine/);
   assert.ok(down.guide?.some((step) => step.includes("systemctl --user restart t3code")));
   const mac = (
     await t3Checks(deps({ home, platform: "darwin", t3Config: async () => Promise.reject(new Error("ECONNREFUSED")) }))
@@ -784,7 +784,7 @@ test("GET report, GET one check, and POST actions refuse what they should", asyn
     assert.equal((await fetch(`${base}/api/health/checks/nope`)).status, 404);
     assert.equal((await fetch(`${base}/api/health/report`, { method: "POST" })).status, 405);
     assert.equal((await post("rm-rf")).status, 404);
-    assert.equal((await post("checkpoint-t3")).status, 404, "there is no action that touches T3's database");
+    assert.equal((await post("checkpoint-t3")).status, 404, "there is no action that touches the engine's database");
     assert.equal((await post("checkpoint-kinbot", { headers: { origin: "https://evil.example" } })).status, 403);
     const shrink = await post("checkpoint-kinbot");
     assert.deepEqual(await shrink.json(), { ok: true, message: "The log went from 2 KB to 0 B." });

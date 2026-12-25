@@ -396,7 +396,7 @@ export function queuedSender(
       text: prefix ? message.text.slice(prefix[0].length) : message.text,
     };
   }
-  return message.createdBy === "agent" ? { kind: "server", label: "T3 Code", text: message.text } : null;
+  return message.createdBy === "agent" ? { kind: "server", label: t("words.engine"), text: message.text } : null;
 }
 export const activeWork = (state: WorkState) =>
   state.runs.findLast((run) => ["preparing", "starting", "running", "waiting"].includes(run.status));

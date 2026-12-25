@@ -28,7 +28,7 @@ export function linkedThreadUrl(links: unknown, { environmentId, threadId }: Thr
     ? (links as (ThreadLink | null | undefined)[]).find((entry) => entry?.environmentId === environmentId)
     : null;
   if (!link || link.status === "expired")
-    throw Object.assign(new Error("This machine is no longer linked in T3 Code."), { status: 404 });
+    throw Object.assign(new Error("This machine is no longer linked."), { status: 404 });
   for (const base of Array.isArray(link.urls) ? link.urls : []) {
     try {
       const url = new URL(base);
@@ -42,7 +42,7 @@ export function linkedThreadUrl(links: unknown, { environmentId, threadId }: Thr
       /* A malformed stored address is not a redirect destination. */
     }
   }
-  throw Object.assign(new Error("This linked machine has no usable T3 Code address."), { status: 502 });
+  throw Object.assign(new Error("This linked machine has no usable address."), { status: 502 });
 }
 
 /** Use T3's supported CLI for public connection metadata; credentials never leave T3. */

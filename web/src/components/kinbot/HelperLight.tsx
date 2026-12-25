@@ -1,6 +1,7 @@
 // The soft light along a helper card's line and border (lib/kinbot/helperLight.ts has the geometry and timing). Strokes
 // stacked into a glow, animated with the Web Animations API on the dash offset: no dot, no filter, nothing in the DOM under
 // reduced motion. It pauses while the card is off screen or the tab is hidden (`awake`), and a finished lap removes itself.
+import { pageRect } from "../../lib/kinbot/pageUnits";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "../../lib/kinbot/faceMotion";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -69,9 +70,9 @@ export function HelperLight({
       const area = tree();
       setPaths(
         lightPaths(
-          card.getBoundingClientRect(),
-          line?.getBoundingClientRect() ?? null,
-          area?.getBoundingClientRect() ?? null,
+          pageRect(card.getBoundingClientRect()),
+          line ? pageRect(line.getBoundingClientRect()) : null,
+          area ? pageRect(area.getBoundingClientRect()) : null,
           parseFloat(getComputedStyle(card).borderTopLeftRadius), // the card's own corner, whatever the CSS says
         ),
       );

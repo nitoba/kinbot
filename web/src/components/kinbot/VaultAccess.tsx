@@ -104,7 +104,7 @@ function VaultDialog({
     <Modal
       onClose={() => !busy && onClose()}
       title={t("acc.vault.title", { bot: name })}
-      className="kin-cx-dialog w-[min(520px,94vw)]"
+      className="kin-cx-dialog w-[min(520px,calc(var(--screen-w)*0.94))]"
     >
       <div className="dialog-body flex flex-col gap-4 p-4 sm:p-5" data-vault-choice>
         {items === null && !failure ? (

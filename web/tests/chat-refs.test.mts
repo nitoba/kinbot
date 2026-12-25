@@ -36,7 +36,7 @@ const all = threads(
   thread("budget", { title: "Budget for março", updatedAt: "2026-01-09T14:00:00.000Z" }),
   thread("old", { title: "Old monitor idea", archivedAt: "2026-01-02T00:00:00.000Z" }),
   thread("beta-chat", { title: "Beta's monitor", projectId: "project-beta" }),
-  thread("loose", { title: "My own T3 thread", tags: [] }),
+  thread("loose", { title: "My own Conversation", tags: [] }),
 );
 
 test("the menu offers the bot's main conversation and open chats, never other bots' chats or archived ones", () => {

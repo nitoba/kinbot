@@ -230,6 +230,84 @@ test("what the last gateway left of the shared file is joined at the start, as n
   assert.equal(times(t.read(t.sharedFile), "- The office closes at 6"), 0);
 });
 
+const CODE = "```\ndeploy --now\n```\n";
+for (const [how, soon] of [
+  ["the gateway stops", false],
+  ["the memory is split", true],
+] as const)
+  test(
+    `a code block written late in a file with an open one is joined once, as ${how}`,
+    { ...notOnWindows("no file somebody has open is replaced"), timeout: 10_000 },
+    async () => {
+      const t = await setup();
+      const fence = `${START}\n\`\`\`\n- never closed\n`;
+      writeFileSync(t.file, fence);
+      const open = openSync(t.file, "a");
+      const saving = replaceMemory({ file: t.file, root: t.botDir }, fence, `${fence}- New\n`, { soon });
+      await until(() => t.read().includes("- New"), "the swap");
+      writeSync(open, CODE);
+      closeSync(open);
+      await saving;
+      await settleMemory();
+      assert.equal(times(t.read(), "deploy --now"), 1);
+      assert.deepEqual(beside(t.file), []);
+      for (let reads = 0; reads < 3; reads += 1) await readMemory({ file: t.file, root: t.botDir });
+      assert.equal(times(t.read(), "deploy --now"), 1);
+    },
+  );
+
+test("a leftover that can't be removed is joined once all the same", async () => {
+  const t = await setup();
+  const target = { file: t.file, root: t.botDir };
+  const fence = `${START}\n\`\`\`\n- never closed\n`;
+  writeFileSync(t.file, fence);
+  await replaceMemory(target, fence, `${fence}- New\n`);
+  appendFileSync(leftBy(t.file), CODE);
+  await settleMemory();
+  const real = fs.rm;
+  fs.rm = async (file, options) => {
+    if (!String(file).includes(".999999999.")) await real(file, options);
+  };
+  try {
+    for (let reads = 0; reads < 4; reads += 1) await readMemory(target);
+  } finally {
+    fs.rm = real;
+  }
+  assert.equal(times(t.read(), "deploy --now"), 1);
+});
+
+test("a list that was cut, emptied or damaged brings nothing back", async () => {
+  for (const damage of [
+    (text: string) => text.slice(0, -2),
+    () => "",
+    (text: string) => "\0".repeat(text.length),
+    (text: string) => text.split("\n")[0]!,
+  ]) {
+    const t = await setup();
+    const target = { file: t.file, root: t.botDir };
+    await replaceMemory(target, START, START_LESS);
+    const list = leftBy(t.file).replace(".was.", ".known.");
+    writeFileSync(list, damage(readFileSync(list, "utf8")));
+    assert.equal(await readMemory(target), START_LESS);
+  }
+});
+
+test("with the disk full and something left aside the memory is still read, and it is joined once there is room", async () => {
+  const t = await setup();
+  const target = { file: t.file, root: t.botDir };
+  await replaceMemory(target, START, START_LESS);
+  appendFileSync(leftBy(t.file), `${LINE}\n`);
+  await settleMemory();
+  const release = fullDisk(() => true);
+  try {
+    assert.equal(await readMemory(target), START_LESS);
+    assert.equal((await t.ledger.reconcile(t.bot, SETTINGS, async () => chat)).restored, 0);
+  } finally {
+    release();
+  }
+  assert.equal(times(await readMemory(target), LINE), 1);
+});
+
 test("a folder or a pipe a bot puts at such a name holds nothing up", { timeout: 10_000 }, async () => {
   const t = await setup();
   const name = (kind: string, n: number) =>

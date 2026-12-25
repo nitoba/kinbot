@@ -8,6 +8,7 @@
 // Conflict rule:
 // - For `.bot/bot.json`: higher `placementEpoch` always wins, then `updatedAt`, then `mtimeMs`.
 // - For all other files: different SHA-256 -> newer `mtimeMs` wins.
+import { isUtf8 } from "node:buffer";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
@@ -464,7 +465,9 @@ export function createNodeSync({
       await utimes(full, time, time);
       return true;
     }
-    if (local && (/^[^/]+\/memory\/MEMORY\.md$/u.test(rel) || rel === ".botapp/shared-memory.md")) {
+    const isMemory = /^[^/]+\/memory\/MEMORY\.md$/u.test(rel) || rel === ".botapp/shared-memory.md";
+    // What isn't text all through goes as it is, below: read as text, its bytes would change.
+    if (local && isMemory && isUtf8(bytes) && isUtf8(local.bytes)) {
       const root = rel.startsWith(".botapp/") ? null : path.join(botsRoot, rel.split("/")[0]!);
       const text = bytes.toString("utf8");
       // What came in here since the two were compared is joined, and the file is then newer than the sender's. The date goes with the

@@ -188,6 +188,24 @@ test("another machine's memory has the sender's date before it takes its place: 
   }
 });
 
+test("a memory that isn't text all through goes over byte for byte", async () => {
+  const node = await makeNode("node-bytes-");
+  try {
+    const sync = createNodeSync({ botsRoot: node.root, ...node });
+    const file = path.join(node.root, "ops", "memory", "MEMORY.md");
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, "- old\n");
+    const latin = Buffer.from("- caf\u00e9\n", "latin1");
+    const later = Date.now() + 60_000;
+    assert.equal(await sync.applyIncomingFile("ops/memory/MEMORY.md", latin, later), true);
+    assert.deepEqual(await readFile(file), latin);
+    assert.equal(await sync.applyIncomingFile("ops/memory/MEMORY.md", Buffer.from("- text\n"), later + 1000), true);
+    assert.equal(await readFile(file, "utf8"), "- text\n");
+  } finally {
+    await rm(node.root, { recursive: true });
+  }
+});
+
 test("an AGENTS.md from another machine is written over the one the bot's sessions have mounted, at the sender's time", async () => {
   const node = await makeNode("node-agents-");
   try {

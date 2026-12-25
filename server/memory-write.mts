@@ -64,6 +64,7 @@ const asideOf = (file: string) =>
   path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.was.tmp`);
 const LEFT = /^\.(.+)\.(\d+)\.[0-9a-f-]{36}\.(?:was|known)\.tmp$/u;
 /** `known`, by hash, for the gateway that finds the aside after this one stopped. */
+const LIST_END = "end";
 const listOf = (aside: string) => aside.replace(/\.was\.tmp$/u, ".known.tmp");
 
 const write = async ({ file, root, mode }: MemoryTarget, text: string, kept: { aside?: string; mtime?: Date }) => {
@@ -74,7 +75,11 @@ const write = async ({ file, root, mode }: MemoryTarget, text: string, kept: { a
 };
 async function keep(target: MemoryTarget, aside: string, known: ReadonlySet<string>) {
   waiting.set(aside, { target, known });
-  await write({ file: listOf(aside), root: target.root, mode: 0o600 }, [...known].map(hashed).join("\n"), {});
+  await write(
+    { file: listOf(aside), root: target.root, mode: 0o600 },
+    [...[...known].map(hashed), LIST_END].join("\n"),
+    {},
+  );
 }
 const removeAside = async ({ root }: MemoryTarget, aside: string) => {
   // The list last: with none, an aside says nothing that can be told from what was taken out.
@@ -83,13 +88,17 @@ const removeAside = async ({ root }: MemoryTarget, aside: string) => {
   waiting.delete(aside);
 };
 
+/** The asides already joined: what is joined may read as something else there (inside an open code fence), and never goes in twice. */
+const joinedOnce = new Set<string>();
 /** Joins to the file what an aside has that isn't known, in the file's turn. */
 async function lookAgain(target: MemoryTarget, aside: string, isKnown: (key: string) => boolean, soon = false) {
-  const late = memoryFrom((await textOf(aside)) ?? "", ({ key }) => !isKnown(key));
+  const late = joinedOnce.has(aside) ? "" : memoryFrom((await textOf(aside)) ?? "", ({ key }) => !isKnown(key));
+  waiting.delete(aside); // the write below looks at the ones that wait: not at this one again. If it fails, the next read does
   if (late) {
     const now = (await textOf(target.file)) ?? "";
     const more = newIn(late, keysOf(now));
     if (more) await replaceMemory(target, now, joined(now, more), { soon });
+    joinedOnce.add(aside);
   }
   await removeAside(target, aside);
 }
@@ -163,11 +172,13 @@ export async function readMemory(target: MemoryTarget): Promise<string> {
     if (!stats?.isFile()) continue;
     const running = Number(pid) !== process.pid && processAlive(Number(pid));
     if (running && Date.now() - stats.ctimeMs < LEFT_MS) continue; // another process is at it
-    const list = await textOf(listOf(aside));
-    if (list === null) await removeAside(target, aside);
+    const list = (await textOf(listOf(aside)))?.split("\n");
+    // One that was cut, or is damaged, can't say what was taken out: as with none, nothing is brought back.
+    if (list?.at(-1) !== LIST_END) await removeAside(target, aside);
     else {
-      const known = new Set(list.split("\n"));
-      await lookAgain(target, aside, (key) => known.has(hashed(key)));
+      const known = new Set(list);
+      // What can't be joined now (a full disk) stays there for the next read: the file is read all the same.
+      await lookAgain(target, aside, (key) => known.has(hashed(key))).catch(() => {});
     }
   }
   return fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {

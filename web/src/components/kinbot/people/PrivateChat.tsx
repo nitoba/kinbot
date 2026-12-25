@@ -3,6 +3,7 @@
 // own column. A pane on the left lists the person's conversations with the bot; the column has the messages, what the bot asks to
 // remember (a card that is the person's yes or no), what it waits on, and a composer, which is a card of its own when the
 // conversation is closed (an admin turned it off) or a limit was reached. Nothing here asks T3: it is the gateway's reduced view.
+import { OthersReserve } from "../ReserveCard"; // (#423)
 import {
   Fragment,
   useEffect,
@@ -314,7 +315,10 @@ function Conversation({
         ) : limit ? (
           <LimitCard limit={limit} org={org} onRetry={() => setLimit(null)} />
         ) : writer ? (
-          <PrivateComposer chat={chat} botName={bot?.name ?? chat.slug} running={running} onLimit={setLimit} />
+          <>
+            <OthersReserve members={chat.members} />
+            <PrivateComposer chat={chat} botName={bot?.name ?? chat.slug} running={running} onLimit={setLimit} />
+          </>
         ) : null}
       </div>
     </section>

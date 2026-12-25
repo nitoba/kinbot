@@ -1282,6 +1282,10 @@ async function main() {
     console.log(
       "Scenario: spend. The routines scenario plus token usage with prices from the fake T3 (Atlas is about $14 this month; Dev is on a model with no price), plan limits for two providers and none for Claude. Set a cap with PUT /api/spend/caps/bot%3Aatlas.",
     );
+  if (scenario === "reserve")
+    console.log(
+      'Scenario: reserve (#423). The routines scenario\'s bots on Claude near its limit, Codex with room and Gemini paid by use. Atlas has a chat "Viagem para Floripa". A message with "limite" stops at the plan\'s limit. POST /fixture/reserve {"claude": 92, "codex": 41, "resetsInMinutes": 137, "codexSignedOut": false} on the fake T3 changes what the plans say.',
+    );
   if (scenario === "routines")
     console.log(
       "Scenario: routines. Atlas, Dev, Finanças, Pesquisa and Saúde with seven routines, one in each state: on schedule, running now, failed, waiting for an approval, and paused; and one whose history has every run state (ran, quiet, failed, ran twice, and a run T3 missed, which waits in Needs you). The editor changes them like T3 does; no run does any work.",

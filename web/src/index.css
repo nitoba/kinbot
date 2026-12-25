@@ -3564,6 +3564,9 @@ select optgroup {
 .room-event-danger {
   color: var(--danger);
 }
+.room-event-warn {
+  color: var(--warn-text);
+}
 
 .room-needs-you {
   display: flex;

@@ -5,6 +5,7 @@
 // and a composer that is a sentence for a Visitor. Nothing here asks T3: the room's turns come from the gateway, which keeps a
 // person off the bots' own conversations, and with each bot's answer (`turn.replies`: its words, what it is doing, its files). The
 // room is read when it opens and then kept by the live channel (`GET /api/room-live`, roomLive.ts), not read again.
+import { OthersReserve } from "../ReserveCard"; // (#423)
 import {
   Fragment,
   useEffect,
@@ -318,6 +319,8 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
         <CallRequests bots={room.members.map((member) => member.slug)} place={{ roomId }} />
       </div>
 
+      <OthersReserve members={room.members} />
+
       {writer ? (
         <Composer roomId={roomId} name={room.name} />
       ) : (
@@ -386,6 +389,8 @@ const ENDED: Record<string, MessageKey> = {
 /** Why a bot has no words, when it hasn't. */
 function endedLine(reply: TurnReply, name: string): string | null {
   if (reply.status === "working" || reply.text) return null;
+  if (reply.why === "plan")
+    return t(reply.status === "waiting" ? "reserve.reply.waits" : "reserve.reply.out", { name }); // (#423)
   if (reply.why === "timeout") return t("people.reply.timeout", { name });
   if (reply.why === "no-reply") return t("people.reply.noReply", { name });
   if (reply.why === "passed") return t("people.reply.passed", { name });

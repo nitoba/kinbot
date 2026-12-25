@@ -1,5 +1,5 @@
 // What the tests of the receipt share: the real proxy, gate, levels and receipt, in front of a little Executor with a made-up Google
-// Calendar and Gmail whose tools have the real ones' names and answer in their shape.
+// Calendar and Gmail (fake-google.mts).
 import { promises as fs } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,26 +9,97 @@ import type { TestContext } from "node:test";
 import { createCallApprovals, type CallPlace } from "./call-approvals.mts";
 import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
-import { APP_TOOLS, fakeGoogle } from "./fake-google.mts";
+import { APP_TOOLS, fails, fakeGoogle } from "./fake-google.mts";
 import { createReceiptStore } from "./receipt-store.mts";
 import { createReceipts, type ReceiptDeps } from "./receipts.mts";
 import { createReceiptUndo, type UndoDeps } from "./receipt-undo.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate } from "./tool-gate.mts";
+import { parseToolPath } from "./tool-path.mts";
 
 type Json = Record<string, any>;
 
-/** A little Executor. `on` may answer a message in its place: a result, `"hang"`, `"cut"`, or a status. */
+/** What a call waits for before it is made, one after another: a person's yes, or something its tool asks midway. */
+type Step = "approval" | "input";
+type Asking = { index: number; one: Json; steps: Step[] };
+type Running = { asking: Asking[]; values: Json[]; single: boolean };
+
+/**
+ * A little Executor, which answers as the real one does (branch v2, b96e676f): at most 100 calls in one message, only so many
+ * messages at once (`room`), and the calls that ask something ask one at a time, holding their place until they are answered.
+ * `on` may answer a message in its place: a result, `"hang"`, `"cut"`, or a status.
+ */
 export async function fakeExecutor(t: TestContext) {
   const google = fakeGoogle();
   const calls: { path: string; input: any }[] = [];
-  const state: { on: ((message: Json) => unknown) | null; batch: unknown[] | null; client: string } = {
-    on: null,
-    batch: null,
-    client: "",
-  };
+  const state: {
+    on: ((message: Json) => unknown) | null;
+    asks: ((path: string) => Step[]) | null;
+    batch: unknown[] | null;
+    client: string;
+    room: number;
+  } = { on: null, asks: null, batch: null, client: "", room: 64 };
+  const open = new Set<Running>();
+  const waiting = new Map<string, Running>();
+  let asked = 0;
   let sessions = 0;
   const clients = new Map<string, string>();
+
+  const run = (one: Json) => {
+    // A path only this reads isn't one Kinbot may leave out.
+    const { app, tool } = parseToolPath(one.path) ?? { app: "", tool: String(one.path) };
+    calls.push({ path: `${app}.${tool}`, input: one.input });
+    return { path: one.path, ...google.call(tool, one.input) };
+  };
+  /** Its next question, or its end. */
+  const drive = (one: Running): Json => {
+    const step = one.asking[0]?.steps[0];
+    if (!step) {
+      open.delete(one);
+      const value = one.single ? one.values[0] : one.values;
+      return { status: "completed", execution: { ok: true, value, toolCalls: [] } };
+    }
+    const requestId = `${step === "approval" ? "apr" : "elc"}_${++asked}`;
+    waiting.set(requestId, one);
+    return { status: `${step}-required`, requestId };
+  };
+  function call(given: Json | Json[]): Json {
+    const all = [given].flat();
+    if (open.size >= state.room) return { status: "capacity-exceeded" };
+    if (all.length > 100)
+      return { status: "completed", execution: { ok: false, error: { kind: "ToolCallLimitExceeded", message: "" } } };
+    const values: Json[] = [];
+    const asking: Asking[] = [];
+    for (const [index, one] of all.entries()) {
+      const steps = state.asks?.(String(one.path)) ?? [];
+      if (steps.length) asking.push({ index, one, steps: [...steps] });
+      else values[index] = run(one);
+    }
+    const running = { asking, values, single: !Array.isArray(given) };
+    open.add(running);
+    return drive(running);
+  }
+  function resume({ requestId, response }: Json): Json {
+    const one = waiting.get(requestId);
+    if (!one) return { status: "unavailable", requestId, reason: "not-found", message: "", pending: [] };
+    waiting.delete(requestId);
+    const now = one.asking[0]!;
+    if (response?.action !== "accept") {
+      const step = now.steps[0];
+      one.values[now.index] = {
+        path: now.one.path,
+        ...(step === "approval" ? fails.denied() : fails.thrown("nobody answered")),
+      };
+      one.asking.shift();
+    } else {
+      now.steps.shift();
+      if (!now.steps.length) {
+        one.values[now.index] = run(now.one);
+        one.asking.shift();
+      }
+    }
+    return drive(one);
+  }
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -61,22 +132,24 @@ export async function fakeExecutor(t: TestContext) {
     }
     if (typeof special === "number") return void res.writeHead(special).end("{}");
     if (special) return answer(special);
-    if (message.params?.name !== "call") return answer({ structuredContent: { status: "completed" } });
-    const given = message.params.arguments.calls;
-    const run = (one: Json) => {
-      const [, app, ...tool] = String(one.path).split(".");
-      calls.push({ path: `${app}.${tool.join(".")}`, input: one.input });
-      return { path: one.path, ...google.call(tool.join("."), one.input) };
-    };
-    const value = Array.isArray(given) ? given.map(run) : run(given);
-    answer({ structuredContent: { status: "completed", execution: { ok: true, value, toolCalls: [] } } });
+    const say = (body: Json) => answer({ structuredContent: body });
+    if (message.params?.name === "resume") return say(resume(message.params.arguments));
+    if (message.params?.name !== "call") return say({ status: "completed", execution: { ok: true, value: null } });
+    say(call(message.params.arguments.calls));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.closeAllConnections();
     server.close();
   });
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, google, calls, state };
+  return {
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    google,
+    calls,
+    state,
+    waiting,
+    sessions: () => sessions,
+  };
 }
 
 export const PLACE: CallPlace = { threadId: "chat-1", rooms: [], privateChat: false };
@@ -94,7 +167,8 @@ export async function setup(
   > = {},
 ) {
   const dir = given ?? (await fs.mkdtemp(path.join(tmpdir(), "kinbot-receipts-")));
-  if (!given) t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  // A line may still be on its way to the disk.
+  if (!given) t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const executor = await fakeExecutor(t);
   const catalog = createToolCatalog({
     source: () => ({

@@ -60,9 +60,12 @@ const ownChat = (from: readonly CallPlace[] | null, who: Onlooker) =>
 /** Whether it was, or may have been, done in somebody's private chat. */
 const inPrivate = (from: readonly CallPlace[] | null) => Boolean(from?.some((place) => place.privateChat));
 
-/** Waiting for a yes in Executor, one call hasn't run. Of several, or of a program, some may have. */
-const wasDone = ({ outcome, what, part }: StoredLine) =>
-  outcome !== "paused" || what.kind === "program" || (part?.of ?? 1) > 1;
+/** Waiting for a yes in Executor, one call hasn't run. Of several, or of a program, some may have; so may one that asked midway. */
+const wasDone = ({ outcome, what, part, midway }: StoredLine) =>
+  outcome !== "paused" || what.kind === "program" || (part?.of ?? 1) > 1 || midway === true;
+
+/** The start of a day here. */
+const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 
 /** A line as whoever is looking sees it, or null when it isn't theirs to see, or there is nothing done to show. */
 export function lineView(
@@ -178,12 +181,14 @@ export function createReceiptRoutes({
         const book = await store.read(slug);
         const bot = { slug, name: await botName(slug) };
         for (const line of book.lines) {
-          if (Number.isFinite(since) && Date.parse(line.at) < since) continue;
-          // Of somebody's private chat the owner is told how much was done, and in which app: nothing of what, when or whose.
+          // Of somebody's private chat the owner is told how much was done, and in which app: nothing of what, when or whose. It is
+          // counted by whole days, whatever time was asked: asking again with another would give the time of each.
           if (who.owner && only && inPrivate(line.from)) {
-            if (wasDone(line)) elsewhere.set(line.app.name, (elsewhere.get(line.app.name) ?? 0) + 1);
+            const counts = !Number.isFinite(since) || dayOf(Date.parse(line.at)) >= dayOf(since);
+            if (counts && wasDone(line)) elsewhere.set(line.app.name, (elsewhere.get(line.app.name) ?? 0) + 1);
             continue;
           }
+          if (Number.isFinite(since) && Date.parse(line.at) < since) continue;
           const view = lineView(bot, line, who);
           if (!view || (thread && view.threadId !== thread) || (room && !inRoom(line.from?.[0], room))) continue;
           if (room && !view.roomId) continue;

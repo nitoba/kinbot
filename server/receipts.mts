@@ -38,6 +38,9 @@ const MAX_ANSWER = 8 << 20;
 /** How long a call waits for its line to be on the disk. */
 const SAVE_MS = 250;
 
+/** The numbers a message is turned down with before any of it runs: who asks, a session nobody knows, a shape, too many at once. */
+const AT_THE_DOOR = new Set([400, 401, 403, 404, 405, 406, 415, 429]);
+
 /** What the app a call names is, and what it says of the tool; `tool` null when that can't be told now. */
 export type CallFacts = { appName: string; tool: ToolFacts | null };
 
@@ -178,7 +181,12 @@ export function createReceipts({
     const change = (edit: (now: StoredLine) => StoredLine | null) => store.change(slug, line.id, edit);
     if (end.state === "not-run") return void (await change(() => null));
     if (end.state === "paused")
-      return void (await change((found) => ({ ...found, outcome: "paused", requestId: end.requestId })));
+      return void (await change((found) => ({
+        ...found,
+        outcome: "paused",
+        requestId: end.requestId,
+        ...(end.midway ? { midway: true as const } : {}),
+      })));
     const outcome = end.state;
     if (!call) {
       if (tools && (await onlyRead(slug, tools).catch(() => false))) return void (await change(() => null));
@@ -250,7 +258,8 @@ export function createReceipts({
           ? endOfProgram
           : (one: Json) => ({
               // A no to the only call there was: it never ran, however that is worded.
-              end: asked.accepts || of > 1 ? endsOfCalls(one, of)[index]! : ({ state: "not-run" } as const),
+              end:
+                asked.accepts || of > 1 || line.midway ? endsOfCalls(one, of)[index]! : ({ state: "not-run" } as const),
             });
         out.push({ line, call, end });
       }
@@ -320,8 +329,7 @@ export function createReceipts({
 
     let cancelled = false;
     let status = 200;
-    /** Turned down at the door (an unknown session, too many requests): nothing ran. 408 says no such thing. */
-    const turnedAway = () => cancelled || (status >= 400 && status < 500 && status !== 408);
+    const turnedAway = () => cancelled || AT_THE_DOOR.has(status);
     /** Each line's last writing, so its words never come after its answer's. */
     const filled = new Map<Draft, Promise<boolean>>();
     for (const one of made)

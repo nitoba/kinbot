@@ -68,6 +68,13 @@ test("what has just gone is said, whatever the button, and nothing goes again", 
   assert.equal(world.delivered, 0);
 });
 
+test("one taken out on another device isn't said to have been sent", async () => {
+  const { world, actions } = fakeT3({ a: "running" });
+  assert.equal(await actions.sendNow("t", "b"), "left");
+  assert.equal(await actions.edit("t", "b", "new words"), "left");
+  assert.equal(world.delivered, 0);
+});
+
 test("an answer that never came: the same id again, one delivery", async () => {
   const { world, actions } = fakeT3({ a: "running", b: "queued" });
   world.lose = true;
@@ -82,8 +89,8 @@ test("an answer that never came: the same id again, one delivery", async () => {
   other.world.lose = true;
   assert.equal(await other.actions.sendNow("t", "b"), "unknown");
   other.world.lose = false;
-  // T3 no longer has it in line: it went, and it isn't sent a second time.
-  assert.equal(await other.actions.sendNow("t", "b"), "gone");
+  // The same command again: T3 answers that it took it, and it isn't sent a second time.
+  assert.equal(await other.actions.sendNow("t", "b"), "done");
   assert.equal(other.world.delivered, 1);
 });
 

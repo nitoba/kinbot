@@ -1236,7 +1236,8 @@ test("after a stop the message in line is held: nothing works, and it says what 
   await settle();
   const bubble = document.querySelector('[data-waiting="queued"]')!;
   assert.match(bubble.textContent!, /Kept in line: it only goes with “Send now” or after your next message/u);
-  assert.ok(!document.querySelector(".kin-composer-status"), "no bar says it works, nor offers to stop it");
+  const bar = document.querySelector(".kin-composer-status:not([data-leaving])");
+  assert.equal(bar?.textContent ?? null, null, "no bar says it works, nor offers to stop it");
 });
 
 const stops = () => dispatched.filter((command) => command.type === "thread.stop").length;

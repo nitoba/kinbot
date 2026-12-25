@@ -14,6 +14,8 @@ export const PT_UNREAD_QUEUE: Record<keyof typeof EN_UNREAD_QUEUE, string> = {
   "queue.saving": "Salvando…",
   "queue.cancel": "Cancelar",
   "queue.editLabel": "Editar a mensagem que está na fila",
+  "queue.left": "Ela não está mais na fila",
+  "queue.draftOut": "A mensagem saiu da fila como estava. O que você escrevia está no campo abaixo.",
   "queue.gone": "Já foi enviada",
   "queue.goneEdit": "Já foi enviada como estava. A sua mudança não foi salva.",
   "queue.sent": "Enviada",

@@ -2,6 +2,7 @@
 // person's, kept by the gateway for somebody with an account and by this device for the server's owner.
 import { markRoomSeen, markRoomUnread, markThreadRead, markThreadUnread, toast, useApp } from "../../store";
 import { t } from "../i18n";
+import { hasOpenOverlay } from "./overlayExit";
 import { threadNeedsRead, unreadAt } from "../notificationDots";
 
 type Subject = { chat: string } | { room: string };
@@ -23,7 +24,7 @@ export async function setUnread(subject: Subject, unread: boolean): Promise<void
     else if (!(await markRoomUnread(subject.room))) return toast(t("unread.nothing"));
     toast(t("unread.done"));
   } catch (error) {
-    toast((error instanceof Error && error.message) || t("unread.failed"));
+    toast(t((error as { code?: unknown } | null)?.code === "nothing" ? "unread.nothing" : "unread.failed"));
   }
 }
 
@@ -33,13 +34,15 @@ const FIELD =
 /** The chat or room the key is for: the row that has the focus, else the one on screen. Null in a field, a menu or a dialog. */
 export function unreadSubject(target: EventTarget | null): Subject | null {
   const element = target instanceof Element ? target : null;
-  if (element?.closest(FIELD) || document.querySelector('[aria-modal="true"], [role="menu"]')) return null;
+  if (element?.closest(FIELD) || hasOpenOverlay() || document.querySelector("dialog[open]")) return null;
   const chat = element?.closest<HTMLElement>("[data-unread-chat]")?.dataset.unreadChat;
   if (chat) return { chat };
   const room = element?.closest<HTMLElement>("[data-unread-room]")?.dataset.unreadRoom;
   if (room) return { room };
   const state = useApp.getState();
-  if (state.page === "room") return state.selectedRoom ? { room: state.selectedRoom } : null;
+  // A private chat is no room of the list: it has no mark of its own.
+  if (state.page === "room")
+    return state.selectedRoom && !state.selectedRoom.startsWith("dm_") ? { room: state.selectedRoom } : null;
   if (state.page !== null) return null;
   const open = state.selectedThreadId ?? (state.selected ? state.bots[state.selected]?.mainThreadId : null);
   return open ? { chat: open } : null;

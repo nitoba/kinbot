@@ -918,6 +918,7 @@ function BotRow({
     <div ref={enterOnce} className="roster-row relative" data-status={st}>
       {/* Arrives once */}
       <RosterButton
+        data-unread-chat={bot.mainThreadId ?? undefined}
         aria-label={t("sidebarMain.chatWith", { name: bot.name, state: notificationStateSuffix(dot, working) })}
         onClick={() => select(bot.slug)}
         onMenu={(e) => onMenu(e, bot)}

@@ -102,7 +102,10 @@ export function markHomeSeen(roomId: string) {
 /** The person marks the room unread: its last news is to read again, for them alone and on every device of theirs. */
 export async function markHomeUnread(roomId: string): Promise<void> {
   const answer = await fetch("/api/home/seen", json({ roomId, unread: true }));
-  if (!answer.ok) throw new Error(((await answer.json().catch(() => null)) as { error?: string } | null)?.error ?? "");
+  if (!answer.ok) {
+    const { code } = ((await answer.json().catch(() => null)) as { code?: string } | null) ?? {};
+    throw Object.assign(new Error("The room wasn't marked"), { code });
+  }
   const home = useHome.getState().home;
   if (home)
     useHome.setState({

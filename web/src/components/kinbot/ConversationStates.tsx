@@ -16,7 +16,8 @@ import {
   UserRoundIcon,
   WifiOffIcon,
 } from "../../icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEditsOut } from "../../lib/kinbot/queueEdits";
 import { archiveChat, createChat } from "../../lib/kinbot/chatActions";
 import { chatDraft } from "../../lib/chatDrafts";
 import { t3AppLink } from "../../lib/botThreads";
@@ -240,7 +241,14 @@ export function OutboxBubbles({ threadId }: { threadId: string }) {
  * so it is drawn from the runtime queue (Kinbot's "1 queued message" block is left out of a bot's chat for it).
  */
 export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string }) {
-  const queue = queuedWork(useRuntimeWork(threadId));
+  const state = useRuntimeWork(threadId);
+  const queue = queuedWork(state);
+  const line = state.loaded && !state.error ? queue.map(({ run }) => run.id).join() : null;
+  useEditsOut(
+    bot,
+    threadId,
+    useMemo(() => (line === null ? null : line.split(",").filter(Boolean)), [line]),
+  );
   const tasks = useApp((s) => s.tasks);
   const botsByThread = useBotsByThread();
   if (!queue.length) return null;

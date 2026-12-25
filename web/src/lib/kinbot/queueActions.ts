@@ -3,7 +3,8 @@
 // didn't come isn't a no: the same press sends the same command id again, which T3 answers without doing it twice. A refused id is
 // refused for ever, so it is let go.
 
-export type QueueResult = "done" | "gone" | "refused" | "unknown";
+/** `gone`: the bot has it. `left`: it is no longer in line, and not with the bot either (taken out elsewhere). */
+export type QueueResult = "done" | "gone" | "left" | "refused" | "unknown";
 type Command = { type: string } & Record<string, unknown>;
 export type QueuePort = {
   dispatch: (threadId: string, command: Command) => Promise<unknown>;
@@ -18,19 +19,32 @@ export type QueuePort = {
 const GOING = new Set(["preparing", "starting", "running", "waiting"]);
 
 export function createQueueActions(port: QueuePort) {
-  /** The command id of a press whose answer never came. */
-  const unanswered = new Map<string, string>();
+  /** The command of a press whose answer never came: the same press sends it again, as it was. */
+  const unanswered = new Map<string, Command>();
 
-  async function act(threadId: string, runId: string, what: string, command: () => Promise<Command | null>) {
+  async function whereabouts(threadId: string, runId: string) {
+    const status = (await port.runs(threadId)).find((run) => run.id === runId)?.status;
+    if (status === "queued") return "queued" as const;
+    return status === undefined || status === "cancelled" ? ("left" as const) : ("gone" as const);
+  }
+  async function act(
+    threadId: string,
+    runId: string,
+    what: string,
+    command: () => Promise<Command | null>,
+  ): Promise<QueueResult> {
     const key = `${threadId} ${runId} ${what}`;
-    const commandId = unanswered.get(key) ?? port.id();
     let handed = false;
     try {
-      const body = await command();
-      if (!body) return "gone" as const;
+      const body = unanswered.get(key) ?? (await command());
+      if (!body) {
+        const now = await whereabouts(threadId, runId);
+        return now === "queued" ? "refused" : now;
+      }
       handed = true;
-      unanswered.set(key, commandId);
-      await port.dispatch(threadId, { ...body, commandId });
+      const sent = { commandId: port.id(), ...body };
+      unanswered.set(key, sent);
+      await port.dispatch(threadId, sent);
       unanswered.delete(key);
       port.refresh(threadId);
       return "done" as const;
@@ -38,9 +52,8 @@ export function createQueueActions(port: QueuePort) {
       if (!port.refused(error)) return "unknown" as const;
       if (handed) unanswered.delete(key);
       port.refresh(threadId);
-      const runs = await port.runs(threadId).catch(() => null);
-      if (!runs) return "unknown" as const;
-      return runs.find((run) => run.id === runId)?.status === "queued" ? ("refused" as const) : ("gone" as const);
+      const now = await whereabouts(threadId, runId).catch(() => "unknown" as const);
+      return now === "queued" ? "refused" : now;
     }
   }
 

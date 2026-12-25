@@ -495,12 +495,12 @@ export function createRoomRequests(deps: RequestsDeps) {
       return needs;
     },
 
-    /** The viewer's Needs you and the news of their rooms. */
     /** `beforeLastNews` of a room the person may open. */
     async unreadFrom(viewer: Viewer, roomId: string): Promise<string | null> {
       const room = (await roomsNow()).find((one) => one.id === roomId);
       return room && mayOpen(viewer, room) ? beforeLastNews(room, viewer.personId) : null;
     },
+    /** The viewer's Needs you and the news of their rooms. */
     async home(viewer: Viewer): Promise<HomeView> {
       const rooms = (await roomsNow()).filter((room) => mayOpen(viewer, room));
       const needs: NeedView[] = [];

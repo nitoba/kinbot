@@ -5,11 +5,13 @@ import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
 import type { QueueResult } from "../../lib/kinbot/queueActions";
 import { queueActions } from "../../lib/kinbot/queueT3";
+import { keepEdit, useQueueEdits } from "../../lib/kinbot/queueEdits";
 import { toast } from "../../store";
 import { Pill } from "../ui";
 
 const SAYS: Partial<Record<QueueResult, MessageKey>> = {
   gone: "queue.gone",
+  left: "queue.left",
   refused: "queue.refused",
   unknown: "queue.unknown",
 };
@@ -30,7 +32,9 @@ export function QueuedMessage({
   editable: boolean;
 }) {
   const [busy, setBusy] = useState<"now" | "save" | "remove" | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
+  const draft = useQueueEdits((state) => state.edits[runId]?.draft ?? null);
+  const setDraft = (words: string | null) =>
+    keepEdit(runId, words === null ? null : { threadId, was: text, draft: words });
   const pressing = useRef(false);
   const run = async (what: NonNullable<typeof busy>, work: () => Promise<QueueResult>, done: MessageKey) => {
     if (pressing.current) return;

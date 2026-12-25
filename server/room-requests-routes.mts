@@ -75,7 +75,8 @@ export function createRequestRoutes({
         if (typeof roomId !== "string" || !(await requests.canOpen(viewer, roomId))) return (nothing(res), true);
         // Marked unread: from its last news on, by the gateway's clock and for this person alone. A room with none has nothing to read.
         const from = unread === true ? await requests.unreadFrom(viewer, roomId) : undefined;
-        if (from === null) return (send(res, 409, { error: "There is nothing to read in that room." }, NO_STORE), true);
+        if (from === null)
+          return (send(res, 409, { error: "There is nothing to read in that room.", code: "nothing" }, NO_STORE), true);
         return (send(res, 200, { seenAt: await seen.mark(viewer.personId, roomId, from) }, NO_STORE), true);
       }
 

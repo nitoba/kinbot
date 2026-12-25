@@ -140,6 +140,8 @@ const endOfPaused = ({ part, midway }: StoredLine, accepts: boolean) => {
   });
 };
 
+/** An id as the apps make them. Another one an app chose may be words for whoever reads it. */
+const PLAIN_ID = /^[\w@.-]{1,128}$/;
 /** An action a person took back, or may have, by what the bot itself knows of it: nothing of what the app holds. */
 export type Undone = { tool: string; ids: string[]; result: "undone" | "partly undone" | "maybe undone, check it" };
 const UNDONE: Partial<Record<string, Undone["result"]>> = {
@@ -151,7 +153,7 @@ const UNDONE: Partial<Record<string, Undone["result"]>> = {
 };
 /**
  * What was undone of what was done since `since` in some conversations. One that may be of a person's private chat (`from` null) counts
- * only when `known` says that what it changed is in these.
+ * only when `known` says that what it changed is in these, by an id long enough not to be in any text.
  */
 export function undoneIn(
   lines: readonly StoredLine[],
@@ -163,8 +165,11 @@ export function undoneIn(
     let result = UNDONE[undo?.state ?? ""];
     if (undo?.state === "partial" && !undo.back) result = undefined;
     if (!result || Date.parse(at) < since) return [];
-    const ids = !back ? [] : back.kind === "labels" ? back.mails.map(({ id }) => id) : [back.eventId];
-    const here = from?.length ? from.some((one) => threadIds.includes(one.threadId)) : from !== null || ids.some(known);
+    const all = !back ? [] : back.kind === "labels" ? back.mails.map(({ id }) => id) : [back.eventId];
+    const ids = all.filter((id) => PLAIN_ID.test(id));
+    const here = from?.length
+      ? from.some((one) => threadIds.includes(one.threadId))
+      : from !== null || ids.some((id) => id.length >= 5 && known(id));
     return here ? [{ tool: `${app.id}.${tool}`, ids: ids.slice(0, 20), result }] : [];
   });
 }

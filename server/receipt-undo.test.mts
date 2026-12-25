@@ -1269,3 +1269,56 @@ test("a call that waited in Executor counts for what it changed, and for nothing
   await kit.call(calendar("Patch"), { path: at("other"), body: LATER });
   await kit.lines((lines) => lines.at(-1)?.back !== undefined);
 });
+
+test("a calendar whose `updated` doesn't move with a change still has its Undo said: the version the bot left tells", async (t) => {
+  const kit = await setup(t);
+  const { google } = kit.executor;
+  google.state.still = true;
+  for (const id of ["coloured", "gone"]) google.addEvent(id, { ...EVENT, colorId: "3" });
+  await kit.call(calendar("Patch"), { path: at("coloured"), body: { colorId: "5" } });
+  await kit.call(calendar("Delete"), { path: at("gone") });
+  const all = await kit.lines((lines) => undoables(lines) === 2);
+  for (const { id } of all) assert.equal(stateOf(await kit.undo.press("atlas", id, BRUNO, null)), "done");
+  assert.equal(google.events.get("coloured")!.colorId, "3");
+  assert.equal(google.events.get("gone")!.status, "confirmed");
+});
+
+test("a deletion and an answer too large count too, for what is read next", async (t) => {
+  const cases: Record<string, (kit: Kit) => Promise<unknown>> = {
+    deleted: async (kit) => {
+      await kit.call(calendar("Delete"), { path: at("ev") });
+      kit.executor.google.change("ev", { status: "confirmed" });
+    },
+    "too large": async (kit) => {
+      kit.executor.state.on = (message) =>
+        botsOwn(kit, message) ? (change(kit), completed([fails.tooLarge()])) : null;
+      await kit.call(calendar("Patch"), FIRST);
+    },
+  };
+  for (const [name, first] of Object.entries(cases))
+    await t.test(name, async (inner) => {
+      const kit = await setup(inner);
+      assert.equal(await wayAfter(kit, () => first(kit)), "ask");
+    });
+});
+
+test("an Undo whose answer is lost counts too: what the bot had left may be what is read next", async (t) => {
+  const kit = await setup(t);
+  const { google, state } = kit.executor;
+  google.addEvent("ev", EVENT);
+  await kit.call(calendar("Patch"), FIRST);
+  const [line] = await kit.lines(undoable);
+  const left = structuredClone(google.events.get("ev")!);
+  state.on = (message: any) => {
+    if (state.client !== "kinbot-undo" || !/EventsPatch"/.test(JSON.stringify(message.params ?? {}))) return null;
+    google.change("ev", { summary: EVENT.summary });
+    return "cut";
+  };
+  assert.equal(stateOf(await kit.undo.press("atlas", line!.id, BRUNO, null)), "done");
+  state.on = null;
+  google.stale("ev", left);
+  await kit.call(calendar("Patch"), { path: at("ev"), body: { summary: "Last" } });
+  await kit.settled();
+  await pause(150);
+  assert.equal((await kit.store.read("atlas")).lines[1]!.way, "ask");
+});

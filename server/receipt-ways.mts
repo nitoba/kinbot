@@ -57,6 +57,8 @@ export type Back = { mark?: string } & (
       old: string;
       /** When it had last been updated then. */
       updated: number;
+      /** Its version once deleted. */
+      etag: string;
       status: string;
     }
   | {
@@ -322,13 +324,13 @@ const updatedAt = (event: Json) => Date.parse(said(event.updated));
 export function leftBy(call: SeenCall, sure: { answer: unknown } | null, was: Before | null): [string, Left][] {
   const { path, body } = inputOf(call.input);
   if (calendarTool(call.tool)) {
-    if (!sure)
-      return alters(call.tool) && said(path.eventId)
-        ? [[eventKey(path.eventId), { updated: -Infinity, doubt: true }]]
-        : [];
-    const { answer } = sure;
-    if (!object(answer) || !said(answer.id) || !Number.isFinite(updatedAt(answer))) return [];
-    return [[eventKey(answer.id), { updated: updatedAt(answer) }]];
+    const answer = sure?.answer;
+    if (object(answer) && said(answer.id) && Number.isFinite(updatedAt(answer)))
+      return [[eventKey(answer.id), { updated: updatedAt(answer) }]];
+    // Also one that was made and says nothing of itself: a deletion, or an answer that didn't fit.
+    return alters(call.tool) && said(path.eventId)
+      ? [[eventKey(path.eventId), { updated: -Infinity, doubt: true }]]
+      : [];
   }
   const mail = gmailTool(call.tool) ?? "";
   if (!LABELS.has(mail)) return [];
@@ -425,6 +427,7 @@ export async function wayBack(
           calendarId,
           eventId: path.eventId,
           ...version,
+          etag: said(gone.etag),
           status: old.status === "tentative" ? "tentative" : "confirmed",
         },
         what: { kind: "event", did: "deleted", ...eventOf(gone) },
@@ -528,13 +531,18 @@ function isBack(back: EventBack, event: Json): boolean {
   return back.kind === "event-gone" || Object.entries(back.was).every(([key, was]) => sameField(key, event[key], was));
 }
 
-/** What the app told of the changes: all taken, some surely not made (and for good, when `why`), or nothing sure. */
-type Told = { all: "taken" | "refused" | "unsure"; why?: "input" | "approval" };
+/**
+ * What the app told of the changes: all taken, some surely not made (and for good, when `why`), or nothing sure. `etag`: the version
+ * an event got by it.
+ */
+type Told = { all: "taken" | "refused" | "unsure"; why?: "input" | "approval"; etag?: string };
 async function change(run: Run, calls: readonly AppCall[]): Promise<Told> {
   const told = await run(calls, { writes: true }).catch(() => null);
   if (!told) return { all: "unsure" };
   const not = told.flatMap((one) => (one.ok === true ? [] : [one]));
-  if (!not.length) return { all: "taken" };
+  const [first] = told;
+  if (!not.length)
+    return { all: "taken", ...(first?.ok && object(first.value) ? { etag: said(first.value.etag) } : {}) };
   const why = not.find((one) => one.why)?.why;
   return { all: not.every((one) => one.refused) ? "refused" : "unsure", ...(why ? { why } : {}) };
 }
@@ -549,9 +557,13 @@ const notBack = ({ all, why }: Told): UndoEnd =>
       : { state: all === "refused" ? "failed" : "unknown" };
 
 async function undoEvent(back: EventBack, run: Run, seen: string | null, later: Later): Promise<UndoEnd> {
+  /** Versions that are surely of after the bot's change, whatever `updated` says: what it left, and what this undo makes. */
+  const since = new Set(back.etag ? [back.etag] : []);
   /** Read as it was before the bot's change: it looks undone, and isn't. */
   const old = (event: Json) =>
-    back.kind !== "event-made" && (event.etag === back.old || !(updatedAt(event) > back.updated));
+    back.kind !== "event-made" &&
+    !since.has(said(event.etag)) &&
+    (event.etag === back.old || !(updatedAt(event) > back.updated));
   let event = await readEvent(back, run);
   if (event === undefined) return { state: "failed" }; // Nothing was sent yet
   if (event && (old(event) || isBack(back, event))) {
@@ -588,6 +600,7 @@ async function undoEvent(back: EventBack, run: Run, seen: string | null, later: 
           body: back.kind === "event-gone" ? { status: back.status } : back.was,
         },
   ]);
+  if (told.etag) since.add(told.etag);
   // Whatever it answered, what counts is what there is now.
   let after = await readEvent(back, run);
   // It was there a moment ago, and the app took the deletion.

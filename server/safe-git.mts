@@ -25,6 +25,7 @@ import { constants, promises as fs, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { gitError, limitedGit } from "./git-limits.mts";
 
 /** Git's own name for the null device: Git for Windows maps it, and refuses Node's `\\.\nul` ("Invalid argument"), so every command failed. */
 const devNull = "/dev/null";
@@ -103,11 +104,11 @@ type RunOptions = { input?: string | Buffer; env?: Record<string, string>; timeo
 
 /** Runs `git <args>` in `dir`'s repository with the repository's own config unable to run anything. Rejects on a non-zero exit. */
 export function safeGit(dir: string, args: string[], options: RunOptions = {}): Promise<string> {
-  const argv = [...NEUTRAL_CONFIG.flatMap((setting) => ["-c", setting]), ...args];
+  const git = limitedGit("git", [...NEUTRAL_CONFIG.flatMap((setting) => ["-c", setting]), ...args]);
   return new Promise((resolve, reject) => {
     const child = execFile(
-      "git",
-      argv,
+      git.command,
+      git.args,
       {
         cwd: dir,
         env: gitEnv(dir, options.env),
@@ -116,7 +117,7 @@ export function safeGit(dir: string, args: string[], options: RunOptions = {}): 
         encoding: "buffer",
       },
       (error, stdout, stderr) => {
-        if (error) return reject(Object.assign(error, { stderr: String(stderr) }));
+        if (error) return reject(Object.assign(gitError(error), { stderr: String(stderr) }));
         resolve(String(stdout));
       },
     );

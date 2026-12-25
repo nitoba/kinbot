@@ -15,9 +15,16 @@ export function limitedGit(git: string, args: string[], platform: NodeJS.Platfor
   return { command: "/bin/sh", args: ["-c", script, "git", String(GIT_MEMORY_KB), git, ...args] };
 }
 
-/** An error of what `limitedGit` started, as if git had been started by name: the shell's 127 is a git that isn't there. */
-export function gitError<T extends { code?: unknown }>(error: T): T {
-  return error.code === 127 ? Object.assign(error, { code: "ENOENT" }) : error;
+/**
+ * An error of what `limitedGit` started, as if git had been started by name: the shell's 127 is a git that isn't there, and its message is
+ * what git said, never the line it was started with.
+ */
+export function gitError<T extends Error & { code?: unknown; signal?: unknown }>(error: T, stderr: string) {
+  if (error.code === 127) error.code = "ENOENT";
+  // A number is git's own status, and a signal is what ended it; the rest (too much output) says itself what it is.
+  if (typeof error.code === "number" || error.signal || error.code === "ENOENT")
+    error.message = stderr.trim() || `git stopped (${String(error.signal ?? error.code)})`;
+  return Object.assign(error, { stderr });
 }
 
 /** Whether git stopped for want of memory: its status is then the one it has for "no repository" and "no such commit". */

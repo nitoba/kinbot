@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -81,4 +81,37 @@ test("a lower limit that is there already stays, a hard one or not", onLinux, ()
   assert.deepEqual(under(":").slice(0, 2), [own, own]);
   assert.deepEqual(under("ulimit -d 300000").slice(0, 2), ["300000", "300000"]);
   assert.equal(under("ulimit -S -d 300000")[0], "300000");
+});
+
+test("an error says what git said, and never how it was started", onLinux, async (t) => {
+  const dir = repo(t);
+  for (const git of [safeGit, runGit])
+    await assert.rejects(git(dir, ["rev-parse", "--verify", "nothing"]), {
+      message: "fatal: Needed a single revision",
+    });
+  big(path.join(dir, ".git", "commondir"));
+  await assert.rejects(gitRepo(dir), /^Error: Couldn't read this project's git repo: fatal: [Oo]ut of memory[^\n]*$/);
+});
+
+test("a commit stops when git can't say how the repository keeps things, and guesses nothing", onLinux, async (t) => {
+  for (const what of ["--show-object-format", "--show-ref-format", "symbolic-ref"]) {
+    const dir = repo(t);
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(
+      path.join(bin, "git"),
+      `#!/bin/sh\ncase " $* " in *" ${what} "*) exit 128;; esac\nexec ${real} "$@"\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(path.join(dir, "a"), "a\n");
+    const before = process.env.PATH;
+    process.env.PATH = `${bin}:${before}`;
+    try {
+      await assert.rejects(commitAll(dir, "x"), { message: "git stopped (128)" }, what);
+    } finally {
+      process.env.PATH = before;
+    }
+    assert.equal(await commitAll(dir, "x"), true, "and goes on when it can");
+  }
 });

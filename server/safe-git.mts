@@ -25,7 +25,7 @@ import { constants, promises as fs, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts";
-import { gitError, limitedGit, outOfMemory } from "./git-limits.mts";
+import { gitError, limitedGit } from "./git-limits.mts";
 
 /** Git's own name for the null device: Git for Windows maps it, and refuses Node's `\\.\nul` ("Invalid argument"), so every command failed. */
 const devNull = "/dev/null";
@@ -80,7 +80,7 @@ function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.Process
   const gitDir = path.join(dir, ".git");
   return {
     ...withoutGitVariables(),
-    LC_ALL: "C", // `outOfMemory` reads what git says
+    LC_ALL: "C",
     GIT_DIR: gitDir,
     GIT_COMMON_DIR: gitDir,
     GIT_OBJECT_DIRECTORY: path.join(gitDir, "objects"),
@@ -118,7 +118,7 @@ export function safeGit(dir: string, args: string[], options: RunOptions = {}): 
         encoding: "buffer",
       },
       (error, stdout, stderr) => {
-        if (error) return reject(Object.assign(gitError(error), { stderr: String(stderr) }));
+        if (error) return reject(gitError(error, String(stderr)));
         resolve(String(stdout));
       },
     );
@@ -177,7 +177,7 @@ export async function plainRepository(dir: string, maxEntries = MAX_GIT_ENTRIES)
 const split0 = (text: string) => text.split("\0").filter(Boolean);
 
 async function objectFormat(dir: string): Promise<"sha1" | "sha256"> {
-  const format = (await safeGit(dir, ["rev-parse", "--show-object-format"]).catch(() => "sha1")).trim();
+  const format = (await safeGit(dir, ["rev-parse", "--show-object-format"])).trim();
   return format === "sha256" ? "sha256" : "sha1";
 }
 
@@ -329,9 +329,9 @@ async function stagedAll(
   return { next, known };
 }
 
-/** No such commit; but git out of memory is an error, and never a repository with nothing in it. */
+/** What was asked for with `-q` isn't there (status 1); any other error is one, and never a repository with nothing in it. */
 const noAnswer = (error: unknown) => {
-  if (outOfMemory(error)) throw error;
+  if ((error as { code?: unknown }).code !== 1) throw error;
   return "";
 };
 async function headCommit(dir: string): Promise<string | null> {
@@ -364,13 +364,13 @@ async function commitIndex(
  * A repository whose refs aren't files (`reftable`, written by renames only) still goes through `update-ref`.
  */
 async function moveHead(dir: string, commit: string, head: string | null) {
-  const refFormat = (await safeGit(dir, ["rev-parse", "--show-ref-format"]).catch(() => "files")).trim();
+  const refFormat = (await safeGit(dir, ["rev-parse", "--show-ref-format"])).trim();
   if (refFormat !== "files") {
     const zero = ZERO((await objectFormat(dir)) === "sha256" ? 64 : 40);
     await safeGit(dir, ["update-ref", "HEAD", commit, head ?? zero]);
     return;
   }
-  const branch = (await safeGit(dir, ["symbolic-ref", "-q", "HEAD"]).catch(() => "")).trim();
+  const branch = (await safeGit(dir, ["symbolic-ref", "-q", "HEAD"]).catch(noAnswer)).trim();
   const ref = branch || "HEAD";
   if (
     branch &&

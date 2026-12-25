@@ -194,7 +194,7 @@ export const runGit: Git = (cwd, args) =>
       git.command,
       git.args,
       { timeout: 15_000, maxBuffer: 8 << 20, env: { ...withoutGitVariables(), ...systemConfig(), ...SAFE_GIT_ENV } },
-      (error, stdout, stderr) => (error ? reject(Object.assign(gitError(error), { stderr })) : resolve(stdout)),
+      (error, stdout, stderr) => (error ? reject(gitError(error, stderr)) : resolve(stdout)),
     ); // SAFE_GIT_*, binary
   });
 

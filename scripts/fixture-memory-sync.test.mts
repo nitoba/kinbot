@@ -27,7 +27,11 @@ test(
     const a = await open();
     const typed = await b.owner.post("/api/bots/alpha/memory/entries", { text: "Typed on the other" });
     assert.equal(typed.status, 201, JSON.stringify(typed.body));
+    // With its gateway off: a running one may save its own ledger over the one written here.
+    await a.fixture.stop();
     a.remembers(SAVED.map((text, n) => [`mem_${n}`, text, n ? null : OWNERS] as const));
+    await a.fixture.restart();
+    await until(async () => (await a.owner.get("/api/bots/alpha/memory/review")).status === 200, "the gateway again");
     await until(() => SAVED.every((line) => a.agents().includes(line)), "the memory in AGENTS.md");
 
     const { code } = (await a.owner.post("/api/cluster/join-code", {})).body;

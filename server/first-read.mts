@@ -51,6 +51,33 @@ export async function readJson(file: string, log: (line: string) => void = conso
   }
 }
 
+/**
+ * What a store saved, for one that keeps a copy of its last save beside it (`<file>.last`). The copy takes the place of a damaged file,
+ * which is kept beside it, and of one that isn't there: the gateway may have stopped between the two. `again`: it has to be written.
+ */
+export async function readOrLast<T>(
+  file: string,
+  take: (saved: object | null) => T,
+  log: (line: string) => void,
+): Promise<{ value: T; again: boolean }> {
+  let damaged = false;
+  try {
+    const saved = await readObject(file);
+    if (saved) return { value: take(saved), again: false };
+  } catch (error) {
+    if (!(error instanceof DamagedFile)) throw error; // can't be read now: asked again
+    log(`${path.basename(file)} is damaged; kept as ${setAside(file)}`);
+    damaged = true;
+  }
+  try {
+    const copy = await readObject(`${file}.last`);
+    return { value: take(copy), again: damaged || copy !== null };
+  } catch (error) {
+    if (!(error instanceof DamagedFile)) throw error;
+    return { value: take(null), again: true };
+  }
+}
+
 /** Does `job` now, and again every `everyMs` until it goes through: a file that couldn't be read at the start. Settles after the first try. */
 export async function keepTrying(job: () => Promise<unknown>, failed: (error: Error) => void, everyMs = 30_000) {
   try {

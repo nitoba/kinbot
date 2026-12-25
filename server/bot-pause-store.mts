@@ -4,9 +4,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { KeptKind, MissedRoutine, PauseRunning } from "../shared/bot-pause.mts";
 import type { Command, PauseTask } from "./bot-pause-types.mts";
-import { DamagedFile, firstRead, readObject } from "./first-read.mts";
+import { DamagedFile, firstRead, readOrLast } from "./first-read.mts";
 import { replaceFile } from "./safe-write.mts";
-import { setAside } from "./set-aside.mts";
 
 /** A routine this pause switched off (or is about to), with what tells the times it missed. */
 export type Off = { id: string; title: string; next: string | null; schedule: PauseTask["schedule"]; quiet?: boolean };
@@ -32,8 +31,8 @@ export type Kept = {
   from?: { threadId: string; messageId: string };
   /** This run of it was stopped as it began: it goes again only once T3 says that run ended without an answer. */
   stopped?: { threadId: string; runId: string };
-  /** It is in T3's queue as this run and must come out of it. */
-  taking?: string;
+  /** It is in T3's queue as this run, there, and must come out of it. */
+  taking?: { threadId: string; runId: string };
   /** Kinbot can't tell whether it was answered: a person says. */
   ask?: boolean;
   commandId?: string;
@@ -75,14 +74,10 @@ export function createPauseStore(file: string, log: (line: string) => void) {
         throw new DamagedFile("not a pauses file");
       return { version: 1, bots: saved?.bots ?? {}, kept: saved?.kept ?? [], gone: saved?.gone ?? [] };
     };
-    try {
-      state = take(await readObject(file));
-    } catch (error) {
-      if (!(error instanceof DamagedFile)) throw error; // can't be read now: nothing starts until it can
-      log(`pause: ${path.basename(file)} is damaged; kept as ${setAside(file)}`);
-      state = take(await readObject(`${file}.last`).catch(() => null));
-      await save(); // or the next start would find no file, and nobody paused
-    }
+    // While it can't be read this throws, and nothing starts.
+    const { value, again } = await readOrLast(file, take, (line) => log(`pause: ${line}`));
+    state = value;
+    if (again) await save();
     return state;
   }
   let writing: Promise<unknown> = Promise.resolve();

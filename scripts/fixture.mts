@@ -46,7 +46,7 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const serverDir = path.join(repo, "server");
 const sharedDir = path.join(repo, "shared");
 const staticDir = path.join(repo, "web", "dist");
-// The version the gateway reports (package.json), for the release-notes scenario's releases.
+// The version the gateway reports (package.json), for the made-up releases.
 const packageVersion: string = JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")).version;
 
 // Node's permission model forbids fsync even for an allowed FileHandle. On macOS,
@@ -127,7 +127,6 @@ export function gatewayInvocation(
   executorPort?: number,
   {
     git = false,
-    releases = false,
     allowGlobalConfig = false,
     executorEnv,
     healthLimits,
@@ -136,7 +135,6 @@ export function gatewayInvocation(
     machineBwrap,
   }: {
     git?: boolean;
-    releases?: boolean;
     allowGlobalConfig?: boolean;
     executorEnv?: Record<string, string>;
     healthLimits?: string;
@@ -239,13 +237,9 @@ export function gatewayInvocation(
       KINBOT_TELEMETRY_URL: "http://127.0.0.1:9/v1/ping",
       // Look at linked machines every second, so an outage shows within a test's time.
       KINBOT_MACHINE_POLL_MS: "1000",
-      // The release-notes scenario's fake releases, from the fake T3; otherwise GitHub's real list.
       ...(filesDir ? { KINBOT_WHATS_NEW_DIR: filesDir } : {}), // (#200) The What's new scenario's own files
-      ...(releases
-        ? {
-            KINBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}`,
-          }
-        : {}),
+      // The fake T3 has the list of releases: never GitHub's, whose slow minutes failed tests that only read the version.
+      KINBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}`,
       ...(executorPort === undefined
         ? {}
         : {
@@ -842,7 +836,6 @@ export async function createFixture({
         {
           executorEnv: { ...executorEnv, ...skills?.env, ...(appUrl ? { APP_URL: appUrl } : {}) },
           git: scenario === "adopt" || scenario === "connectors" || scenario === "skills",
-          releases: scenario === "release-notes" || scenario === "whats-new",
           ...(scenario === "whats-new" ? { whatsNewFiles: whatsNewDir(root) } : {}),
           allowGlobalConfig,
           ...(scenario === "health" ? { healthLimits: HEALTH_LIMITS } : {}),

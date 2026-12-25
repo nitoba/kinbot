@@ -938,7 +938,13 @@ test(
   async () => {
     const fixture = await createFixture({ scenario: "basic" });
     try {
-      const running = (await fixture.request("/api/system")).body.version;
+      const system = (await fixture.request("/api/system")).body;
+      const running = system.version;
+      assert.deepEqual(
+        [system.error, system.latest?.version],
+        [null, running],
+        "the fixture's own list, never GitHub's",
+      );
       assert.equal((await fixture.request("/api/settings")).body.whatsNewSeen, running);
       assert.deepEqual(
         (await fixture.request(`/api/whats-new?since=${running}`)).body.versions.map((x: any) => x.version),

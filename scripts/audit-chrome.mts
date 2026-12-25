@@ -35,6 +35,8 @@ export async function openChrome() {
       "--headless",
       "--no-sandbox",
       "--hide-scrollbars",
+      // A whole Chrome keeps the pages left behind, with their streams: six of those and the next page's requests wait a minute.
+      "--disable-features=BackForwardCache",
       "--lang=pt-BR",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,

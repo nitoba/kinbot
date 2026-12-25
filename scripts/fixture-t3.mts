@@ -1231,6 +1231,11 @@ export async function startFakeT3(
         return json(res, 200, fixtureReleases(String(url.searchParams.get("current"))).list);
       if (scenario === "whats-new" && url.pathname === "/fixture/releases" && req.method === "GET")
         return json(res, 200, whatsNewReleases(String(url.searchParams.get("current")))); // (#200) GitHub's list for the What's new scenario
+      if (url.pathname === "/fixture/releases" && req.method === "GET") {
+        const current = String(url.searchParams.get("current"));
+        const running = fixtureReleases(current).list.filter((one) => one.tag_name === `v${current}`);
+        return json(res, 200, running); // any other scenario: nothing newer than what runs
+      }
       if (voiceModels && (await voiceModels.http(req, url, (status, body) => json(res, status, body)))) return;
       if (replyVoices && (await replyVoices.http(req, url, (status, body) => json(res, status, body), res))) return;
       if (latest && url.pathname === "/api/voice/status" && req.method === "GET")

@@ -379,8 +379,10 @@ test("one yes for each thing that goes back; what Executor asks past that is tur
   // A question before a read is turned down too, and the call goes on.
   google.addEvent("ev", EVENT);
   state.asks = (asked) => (asked.endsWith("Get") ? ["approval"] : []);
+  const reads = () => kit.executor.calls.filter((one) => one.path.endsWith("EventsGet")).length;
+  const read = reads();
   await kit.call(calendar("Patch"), { path: at("ev"), body: LATER });
-  assert.equal(waiting.size, 0);
+  assert.deepEqual([waiting.size, reads()], [0, read], "nobody said yes to it");
   assert.deepEqual(google.events.get("ev")!.start.dateTime, LATER.start.dateTime);
 });
 
@@ -474,6 +476,9 @@ test("only the number the app itself answered says a thing is gone, never Execut
     await answers({ ok: false, error: { kind: "ToolFailure", message: "x", response: notFound } }),
     "failed",
   );
+  // An app's own error, with a name of its own and that sentence for its words.
+  const own = { code: "Gone", status: 404, message: `The app's API call failed: ${quoting}` };
+  assert.equal(await answers({ ok: false, error: { kind: "ToolFailure", message: "x", response: own } }), "failed");
   assert.equal(await answers(fails.app(one, 404)), "missing");
   assert.equal(await answers(fails.app(one, 410, "Resource has been deleted")), "missing");
   state.on = null;
@@ -514,6 +519,12 @@ test("many changes in one message are read together, and one with no place free 
   // Executor has no place, then the gateway has none.
   state.room = 0;
   assert.equal(stateOf(await kit.undo.press("atlas", all[0]!.id, BRUNO, null)), "unreachable");
+  // No place for the change itself: it surely wasn't made.
+  state.on = (message: any) => {
+    state.room = /EventsPatch"/.test(JSON.stringify(message.params ?? {})) ? 0 : 64;
+    return null;
+  };
+  assert.equal(stateOf(await kit.undo.press("atlas", all[0]!.id, BRUNO, null)), "failed");
   state.room = 64;
   state.on = (message: any) =>
     state.client === "kinbot-undo" && message.method === "tools/call" ? pause(200).then(() => null) : null;

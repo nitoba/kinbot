@@ -276,10 +276,19 @@
     color: var(--fg);
   }
   /* "When it ends": the number, the day, the last date. */
+  .kin-end-of {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
   .kin-end-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 10px 14px;
     margin-top: 14px;
     padding: 14px 16px;
     border-radius: 16px;
@@ -290,8 +299,16 @@
     margin-top: 0;
   }
   .kin-end-row > span:first-child {
-    flex: 1;
+    flex: 1 1 130px;
     min-width: 0;
+  }
+  /* The switch stays beside its words. */
+  .kin-end-row:has(> .switch) {
+    flex-wrap: nowrap;
+  }
+  .kin-end-row > .kin-select {
+    flex: 0 1 auto;
+    height: 46px;
   }
   .kin-end-row b {
     display: block;
@@ -328,6 +345,7 @@
   }
   .kin-end-stepper input {
     width: 48px;
+    height: 44px;
     text-align: center;
     font-size: 16px;
     font-weight: 600;

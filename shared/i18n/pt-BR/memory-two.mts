@@ -26,6 +26,7 @@ export const PT_MEMORY_TWO: Record<keyof typeof EN_MEMORY_TWO, string> = {
   "memTwo.from.file": "Arquivo · {label}",
   "memTwo.from.other": "De fora · {label}",
   "memTwo.from.you": "Você escreveu",
+  "memTwo.from.elsewhere": "De outro computador seu",
   "memTwo.from.unknown": "Sem origem conhecida",
 
   "memTwo.readers": "Quem mais fala com {name}",

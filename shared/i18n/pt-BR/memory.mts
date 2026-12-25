@@ -80,6 +80,7 @@ export const PT_MEMORY: Record<keyof typeof EN_MEMORY, string> = {
   "memRecent.savedRunning": "Guardado enquanto executava “{label}”.",
   "memRecent.inNotes": "Isto já estava nas anotações antes de a Memória mostrar de onde as coisas vêm.",
   "memRecent.unknownChat": "O Kinbot não soube de qual conversa isto veio, então perguntou a você.",
+  "memRecent.elsewhere": "Isto veio de outro computador seu, então o bot perguntou a você.",
   "memRecent.youAt": "Você · {time}",
   "memRecent.openPage": "Abrir página",
   "words.saveThatFailed": "Não deu para salvar isso",

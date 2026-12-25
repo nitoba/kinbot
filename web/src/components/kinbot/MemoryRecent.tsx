@@ -113,7 +113,9 @@ export function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat
         </p>
       )}
       {source.kind === "earlier" && <p className="leading-5 text-muted">{t("memRecent.inNotes")}</p>}
-      {source.kind === "unknown" && <p className="leading-5 text-muted">{t("memRecent.unknownChat")}</p>}
+      {source.kind === "unknown" && (
+        <p className="leading-5 text-muted">{t(source.elsewhere ? "memRecent.elsewhere" : "memRecent.unknownChat")}</p>
+      )}
       <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-text-subtle">
         {source.kind === "chat" && source.quote ? (
           <span>{t("memRecent.youAt", { time: time(source.quoteAt ?? entry.createdAt) })}</span>
@@ -372,7 +374,9 @@ function Row({
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
                 {locked && <LockIcon size={11} aria-label={t("memRecent.locked")} className="shrink-0" />}
-                <span className="min-w-0 truncate">{sourceLine(entry.source)}</span>
+                <span className="min-w-0 truncate">
+                  {entry.source.elsewhere ? t("memTwo.from.elsewhere") : sourceLine(entry.source)}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{time(entry.createdAt)}</span>
               </p>

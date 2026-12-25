@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import type { RequestAnswer } from "../shared/room-people.mts";
+import { EN_SERVER_ERRORS } from "../shared/i18n/en/server-errors.mts";
 import { createUsageLedger, type UsageEntry } from "./bot-usage.mts";
 import { createTelegramConfig } from "./channel-config.mts";
 import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
@@ -528,6 +529,16 @@ test("a damaged access.json mended before the gateway tries again is kept, with 
   assert.deepEqual(await fs.readdir(dir), ["access.json"]);
 });
 
+test("a password set as the damaged file is being repaired is the one that stays", async (t) => {
+  const file = path.join(await folder(t), "access.json");
+  await fs.writeFile(file, "{ half");
+  const store = createAccessStore(file);
+  const password = await hashPassword("a new password");
+  await Promise.all([store.repair(), store.update({ password }), store.update({ tunnel: { enabled: true } })]);
+  const saved = await createAccessStore(file).read();
+  assert.deepEqual([saved.password, saved.tunnel], [password, { enabled: true }]);
+});
+
 test("a password with no whole salt and hash, or a broken link in the file's place, is a locked one", async (t) => {
   for (const put of [
     (file: string) =>
@@ -547,16 +558,27 @@ test("a password with no whole salt and hash, or a broken link in the file's pla
   }
 });
 
+/** Said in words the catalog has, with no path in them: that is for who runs Kinbot. */
+const isIn = (file: string, words: RegExp) => (error: Error & { file?: string }) => {
+  assert.match(error.message, words);
+  assert.ok(!error.message.includes(path.dirname(file)));
+  assert.equal(error.file, file);
+  assert.ok(Object.values(EN_SERVER_ERRORS).includes(error.message as never));
+  return true;
+};
 test("a folder or a link loop in a file's place says, in words, to take it away", async (t) => {
   const dir = await folder(t);
   await fs.mkdir(path.join(dir, "folder.json"));
   await assert.rejects(
     readObject(path.join(dir, "folder.json")),
-    /There is a folder where .*folder\.json\. Take it away/,
+    isIn(path.join(dir, "folder.json"), /^A folder is where/),
   );
   if (process.platform === "win32") return;
   await fs.symlink("loop.json", path.join(dir, "loop.json"));
-  await assert.rejects(readObject(path.join(dir, "loop.json")), /There is a link .*loop\.json\. Take it away/);
+  await assert.rejects(
+    readObject(path.join(dir, "loop.json")),
+    isIn(path.join(dir, "loop.json"), /^A link that leads back to itself is where/),
+  );
 });
 
 test("a private memory's copy goes after its days, and only it", async (t) => {

@@ -15,6 +15,11 @@ export function firstRead<T>(held: () => T | null | undefined, read: () => Promi
     }));
 }
 
+const IN_THE_WAY: Record<string, string> = {
+  EISDIR: "A folder is where one of Kinbot's files should be. Take it away and try again.",
+  ELOOP: "A link that leads back to itself is where one of Kinbot's files should be. Take it away and try again.",
+};
+
 /** A file that was read and isn't what a store writes: it never will be. */
 export class DamagedFile extends Error {}
 
@@ -30,10 +35,10 @@ export async function readObject(file: string): Promise<object | null> {
     const { code } = error as NodeJS.ErrnoException;
     if (code === "ENOENT") return null;
     // Neither goes away by itself, and nothing is saved over it.
-    const what = { EISDIR: "a folder", ELOOP: "a link that leads back to itself" }[code ?? ""];
-    if (!what) throw error;
-    const words = `There is ${what} where Kinbot keeps ${path.basename(file)}. Take it away and try again: ${file}`;
-    throw Object.assign(new Error(words, { cause: error }), { code, status: 503 });
+    const words = IN_THE_WAY[code ?? ""];
+    if (!words) throw error;
+    // Where it is goes to who runs Kinbot (the log, a command), not in words a page may show to anybody.
+    throw Object.assign(new Error(words, { cause: error }), { code, status: 503, file });
   }
   let value: unknown = null;
   try {

@@ -76,14 +76,25 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
     if (damaged) [cache, damaged] = [undefined, false];
     return read();
   };
-  const write = async (next: AccessState) => {
+  /** One change at a time, each from what the one before left: of two that began together, the second would write over the first's. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    const run = last.then(work);
+    last = run.catch(() => {});
+    return run;
+  };
+  const save = async (next: AccessState) => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     beforeWrite?.(); // The gateway refuses to write into a keys' folder a bot swapped for a link
     if (damaged) {
       // A copy, never a move: with no file at all the next start would find no password.
       const link =
         (await fs.lstat(file).catch(() => null))?.isSymbolicLink() && !(await fs.stat(file).catch(() => null));
-      if (!link) console.warn(`${path.basename(file)} is damaged; kept as ${copyAside(file)}`);
+      // Of a link that leads nowhere there is nothing to copy but where it led.
+      const name = path.basename(file);
+      if (link)
+        console.warn(`${name} was a link to ${await fs.readlink(file)}, which isn't there: a file took its place`);
+      else console.warn(`${name} is damaged; kept as ${copyAside(file)}`);
     }
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
     damaged = false;
@@ -92,15 +103,16 @@ export function createAccessStore(file: string, { beforeWrite }: { beforeWrite?:
   };
   return {
     read,
-    write,
-    update: async (patch: Partial<AccessState>) => write({ ...(await now()), ...patch }),
+    write: (next: AccessState) => inTurn(() => save(next)),
+    update: (patch: Partial<AccessState>) => inTurn(async () => save({ ...(await now()), ...patch })),
     /** At the gateway's start: a damaged file is kept aside and the locked one takes its place. Whether it was. */
-    async repair(): Promise<boolean> {
-      const state = await now();
-      if (!damaged) return false;
-      await write(state);
-      return true;
-    },
+    repair: (): Promise<boolean> =>
+      inTurn(async () => {
+        const state = await now();
+        if (!damaged) return false;
+        await save(state);
+        return true;
+      }),
     damaged: () => damaged,
   };
 }

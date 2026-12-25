@@ -15,7 +15,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "../../icons";
-import { getLocale, t } from "../../lib/i18n";
+import { dots, getLocale, t } from "../../lib/i18n";
 import { focusKeepAwake } from "../../lib/kinbot/routineChecks";
 import { weekdayName, type RoutineView } from "../../lib/kinbot/routines";
 import {
@@ -133,13 +133,13 @@ export function MonthView({
   /** Whether what is kept says all that happened that day. */
   const record = (index: number) => (month ? keptOf(span.days[index]!, zone, month, shownIds) : "all");
   const sub = month
-    ? [
-        ...(counts.ran || !counts.ahead ? [t("routines.weekView.ran", { count: counts.ran })] : []),
-        ...(counts.failed ? [t("routines.weekView.failed", { count: counts.failed })] : []),
-        ...(counts.ahead ? [t("routines.weekView.ahead", { count: counts.ahead })] : []),
-      ]
-        .map((part) => part.replaceAll(" ", "\u00a0")) // a line ends between two of them, never inside one
-        .join("\u00a0· ")
+    ? dots(
+        [
+          (counts.ran > 0 || !counts.ahead) && t("routines.weekView.ran", { count: counts.ran }),
+          counts.failed > 0 && t("routines.weekView.failed", { count: counts.failed }),
+          counts.ahead > 0 && t("routines.weekView.ahead", { count: counts.ahead }),
+        ].map((part) => part && part.replaceAll(" ", "\u00a0")), // a line ends between two of them, never inside one
+      )
     : t(failed ? "month.error" : "month.loading");
 
   const empty = month !== null && views.length > 0 && !all.length && span.from >= month.oldest;

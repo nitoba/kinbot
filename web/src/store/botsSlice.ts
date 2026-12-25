@@ -1,3 +1,4 @@
+import { readyForRoutine } from "../lib/kinbot/reserve";
 import { inPersonMode } from "../lib/kinbot/people/mode";
 import { changeRoleBot, loadRoleBots } from "../lib/kinbot/people/roleBots";
 import { forgetAside } from "../lib/kinbot/composerField";
@@ -267,6 +268,7 @@ export async function setTaskEnabled(id: string, enabled: boolean) {
 }
 
 export async function runTaskNow(id: string) {
+  if (!get().tasks.find((task: ScheduledTask) => task.id === id)?.environmentId) await readyForRoutine(id); // (#423) on its reserve model, or back, before it starts
   await taskClient(id).call("scheduledTasks.runNow", { id });
 }
 
@@ -342,6 +344,7 @@ export function botStatus(bot: Bot, s = get()): BotStatus {
       : t.latestRunCompletedAt;
   if (unreadAt && (!t.lastVisitedAt || unreadAt > t.lastVisitedAt) && s.selected !== bot.slug) return "unread";
   if (isSettled(t) && s.settings?.beta?.settleBotThreads !== true) return t.status === "failed" ? "failed" : "done";
+  if (t.status === "plan-wait" || t.status === "plan-ask") return "waiting"; // (#423)
   if (t.status === "failed" || t.lastErrorClass) return "failed";
   return "idle";
 }

@@ -28,6 +28,7 @@ import { botTokens } from "../lib/kinbot/botTokens";
 import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
 import { BotTurn, LiveWork, RunSteps, WorkingLine, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
+import { ChatReceipt } from "./kinbot/AppReceipt"; // (section 53) what the turn changed in apps without asking, with Undo
 import { RedoMark, WhatIDid } from "./kinbot/WhatIDid"; // (#64) "What I did" under a turn that did something, and the line a redo leaves
 import {
   ArchivedBar,
@@ -770,6 +771,13 @@ export function Chat({
                         />
                         <RunSteps entryId={e.id} color={identity.color} />
                         {/* The run's steps recorded after this entry */}
+                        <ChatReceipt
+                          entryId={e.id}
+                          bot={bot}
+                          identity={identity}
+                          threadId={threadId!}
+                          readOnly={archived}
+                        />
                         <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
                         {/* (#64) What the turn did, checked */}
                         {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (

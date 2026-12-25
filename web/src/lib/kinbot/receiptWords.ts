@@ -1,0 +1,152 @@
+// The receipt's lines in words (shared/receipt.mts): what the bot did, whether it can go back, and which lines are never folded away.
+// Every title, subject and name in it is an app's text: it goes in quotes, or beside the app's name, and is drawn as plain text.
+import type { ReceiptLine, ReceiptWhen } from "../../../../shared/receipt.mts";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
+import { fmt, getLocale, t } from "../i18n";
+
+export const clock = (at: string | number) => fmt.date(new Date(at), "time");
+
+const DAY = 86_400_000;
+const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+/** "hoje às 10:43", "amanhã às 10:43", or the day and the time. */
+export function whenText(at: string, now = Date.now()): string {
+  const time = clock(at);
+  const days = Math.round((dayOf(Date.parse(at)) - dayOf(now)) / DAY);
+  if (days === 0) return t("receipt.today", { time });
+  if (days === 1) return t("receipt.tomorrow", { time });
+  return t("receipt.onDay", { day: fmt.date(new Date(at), "dayMonthLong"), time });
+}
+
+const dateOf = ({ at, allDay }: ReceiptWhen) => new Date(allDay ? `${at}T12:00:00` : at);
+const valid = (when: ReceiptWhen | null | undefined): when is ReceiptWhen =>
+  Boolean(when) && !Number.isNaN(dateOf(when!).getTime());
+/** "qui, 8 de janeiro, 14:00" */
+export function eventWhen(when: ReceiptWhen | null | undefined): string {
+  if (!valid(when)) return "";
+  const at = dateOf(when);
+  const day = new Intl.DateTimeFormat(getLocale(), { weekday: "short", day: "numeric", month: "long" })
+    .format(at)
+    .replace(".", "");
+  return when.allDay ? day : `${day}, ${fmt.date(at, "time")}`;
+}
+
+const people = (names: readonly string[], more: number) =>
+  fmt.list(more > 0 ? [...names, t("receipt.mail.more", { count: more })] : names);
+
+/** What was done, as the line's title. */
+export function whatText({ what, toolTitle }: Pick<ReceiptLine, "what" | "toolTitle">): string {
+  switch (what.kind) {
+    case "event": {
+      if (!what.title) return t(`receipt.event.${what.did}No`);
+      const { title, start, before } = what;
+      if (what.did === "changed" && valid(start) && valid(before?.start) && before!.title === title) {
+        const [from, to] = [dateOf(before!.start!), dateOf(start)];
+        // Another time of the same day is the whole of it; another day says itself below.
+        if (!start.allDay && !before!.start!.allDay && dayOf(+from) === dayOf(+to) && +from !== +to)
+          return t("receipt.event.changedTime", { title, from: fmt.date(from, "time"), to: fmt.date(to, "time") });
+      }
+      return t(`receipt.event.${what.did}`, { title });
+    }
+    case "mail-sent":
+      return what.to.length ? t("receipt.mail.sent", { to: people(what.to, what.more) }) : t("receipt.mail.sentNo");
+    case "mail-draft":
+      return t("receipt.mail.draft");
+    case "mail-marked":
+      return t(`receipt.mail.${what.did}`, { count: what.count });
+    case "sheet":
+      return what.rows === null ? t("receipt.sheetNo") : t("receipt.sheet", { count: what.rows });
+    case "program":
+      return t("receipt.program");
+    case "hidden":
+      return t(`receipt.hidden.${what.of}`);
+    case "tool":
+      return t("receipt.tool", { tool: toolTitle });
+  }
+}
+
+/** Under it: the app, and what tells this one from another. */
+export function detailText({ what, app }: Pick<ReceiptLine, "what" | "app">): string {
+  if (what.kind === "program") return t("receipt.programWarn");
+  const said =
+    what.kind === "event"
+      ? eventWhen(what.start)
+      : (what.kind === "mail-sent" || what.kind === "mail-draft") && what.subject
+        ? t("receipt.quoted", { text: what.subject })
+        : what.kind === "mail-marked" && what.from.length
+          ? t("receipt.mail.from", { who: people(what.from, Math.max(0, what.count - what.from.length)) })
+          : "";
+  return [app.name, said].filter(Boolean).join(" · ");
+}
+
+/** What the title says while it goes back, and once it is back. */
+export function backText({ what }: Pick<ReceiptLine, "what">, step: "doing" | "done"): string {
+  if (what.kind === "event" && what.title)
+    return t(`receipt.${step}.${what.did}` as MessageKey, { title: what.before?.title || what.title });
+  if (what.kind === "mail-marked") return t(`receipt.${step}.mail`, { count: what.count });
+  return t(`receipt.${step}.other`);
+}
+
+/** "4 ações, sem pedir antes" */
+export function countText(lines: readonly ReceiptLine[]): string {
+  const programs = lines.filter(
+    ({ what }) => what.kind === "program" || (what.kind === "hidden" && what.of === "program"),
+  );
+  return t("receipt.count", { actions: lines.length - programs.length, programs: programs.length });
+}
+
+/** Whether a line may wait behind "See all": only one that went well, and that can go back or be asked about. */
+export const mayFold = (line: ReceiptLine) =>
+  line.outcome === "done" &&
+  line.way !== "none" &&
+  !line.undo &&
+  !line.asked &&
+  line.what.kind !== "program" &&
+  line.what.kind !== "hidden";
+
+/** The lines shown before "See all" is pressed: the first `room`, and every one that must not be hidden. */
+export function firstLines(lines: readonly ReceiptLine[], room: number): ReceiptLine[] {
+  if (lines.length <= room) return [...lines];
+  let left = room - lines.filter((line) => !mayFold(line)).length;
+  const shown = lines.filter((line) => !mayFold(line) || left-- > 0);
+  // One line behind a button takes the room it saves.
+  return lines.length - shown.length === 0 ? [...lines] : shown;
+}
+
+/** Whether there is nothing left to press for: it went back, all that could, or it isn't there. */
+const isOver = ({ undo }: ReceiptLine) =>
+  undo?.state === "done" || undo?.state === "gone" || (undo?.state === "partial" && !undo.again);
+
+/** Until when something here can still be undone, on the server's clock; null when nothing can, `over` when it could. */
+export function untilOf(lines: readonly ReceiptLine[]): { at: string } | "over" | null {
+  const open = lines.filter((line) => line.way === "undo" && line.outcome === "done" && line.mayUndo && !isOver(line));
+  if (!open.length) return null;
+  const left = open.filter((line) => !line.late).map((line) => line.until!);
+  return left.length ? { at: left.toSorted()[0]! } : "over";
+}
+
+export type Placed = { id: string; startedAt?: string | null; requestedAt?: string | null };
+/** The lines of each turn: a line is of the last turn that had begun when it was made. */
+export function linesByRun(lines: readonly ReceiptLine[], runs: readonly Placed[]): Map<string, ReceiptLine[]> {
+  const began = runs
+    .map((run) => ({ id: run.id, at: Date.parse(run.startedAt ?? run.requestedAt ?? "") }))
+    .filter(({ at }) => Number.isFinite(at))
+    .toSorted((a, b) => a.at - b.at);
+  const out = new Map<string, ReceiptLine[]>();
+  for (const line of lines) {
+    const run = began.findLast(({ at }) => at <= Date.parse(line.at) + 1_000);
+    if (run) out.set(run.id, [...(out.get(run.id) ?? []), line]);
+  }
+  return out;
+}
+
+/** In a room, each bot's lines go under its first answer after them. */
+export function linesOfReply(
+  lines: readonly ReceiptLine[],
+  reply: { slug: string; at: string },
+  replies: readonly { slug: string; at: string }[],
+): ReceiptLine[] {
+  const before = replies
+    .filter((one) => one.slug === reply.slug && one.at < reply.at)
+    .reduce((last, one) => (one.at > last ? one.at : last), "");
+  return lines.filter((line) => line.bot.slug === reply.slug && line.at <= reply.at && line.at > before);
+}

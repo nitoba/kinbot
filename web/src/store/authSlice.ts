@@ -25,6 +25,7 @@ import { markEnded, refreshAccountState } from "../lib/kinbot/account/accountSto
 import { forgetWorkerCaches } from "../lib/kinbot/account/workerCaches"; // the service worker's pictures and shares go with the person
 import { loadDismissed, receiveDismissed } from "../lib/kinbot/needsDismissedSync"; // Failures dismissed from Needs you
 import { loadCallApprovals, receiveCallApprovals } from "../lib/kinbot/callApprovals";
+import { receiveReceipts } from "../lib/kinbot/receipts";
 import { receiveToolAccess } from "../lib/kinbot/toolAccess";
 import { loadApprovalRules, receiveApprovalRules } from "../lib/kinbot/approvalRules"; // Always allow and Never rules (#62)
 import { loadApprovalNotice } from "../lib/kinbot/approvalNotice"; // bots whose apps are approved without asking (#197)
@@ -525,6 +526,7 @@ function startRuntime() {
     onApprovalRules: receiveApprovalRules, // a rule saved on another device
     onCallApprovals: receiveCallApprovals, // ("Acesso fino") a call waiting, or answered
     onToolAccess: receiveToolAccess,
+    onReceipts: receiveReceipts, // (section 53) a bot did something in an app, or it was undone
     onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
     onMemory: receiveMemoryEvent, // (#66) What a bot remembers changed
     onRouter: routerChanged, // (#125) The room router changed on another device
@@ -548,6 +550,7 @@ function startRuntime() {
       void loadApprovalRules();
       void loadHelperRequests();
       void loadCallApprovals();
+      receiveReceipts();
       void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
       void loadToRead();
       void loadDashboard();

@@ -179,6 +179,16 @@ Para o dono conferir. Escolhi o primeiro de cada linha.
 | Profile | perfil | Um perfil separado neste computador. |
 | Server refusals (gateway) | frases curtas, sem sigla | Uma recusa do gateway que não tem tradução vira "Algo deu errado. Tente de novo.", e o texto técnico em inglês fica à parte (campo `detail`). |
 
+## Recibo com Desfazer (seção 53)
+
+| Inglês | Português | Observação |
+| --- | --- | --- |
+| Receipt (what a bot did in apps) | recibo | "O que eu fiz nos seus apps"; numa sala, "O que Atlas fez nos apps". |
+| Undo / Ask to undo / Can't be undone | Desfazer / Pedir para desfazer / Não dá para desfazer | Os três caminhos de uma ação. |
+| Undone at 10:49 | Desfeito às 10:49 | Com outra pessoa: "Ana já desfez isto às 10:50". |
+| Ran a program | Executou um programa | Nunca "rodou". |
+| Everything Atlas did today | Tudo o que Atlas fez hoje | Só o que foi sem pedir. |
+
 ## Mensagens do gateway
 
 O gateway responde em português quando o dono escolheu português (ou o navegador pediu): `server/error-words.mts` traduz as recusas conhecidas (`shared/i18n/*/server-errors.mts`) e troca as desconhecidas por uma frase simples. Para traduzir uma recusa nova, acrescente a frase em inglês e a tradução nos dois arquivos; a chave é `srv.err.<primeiras palavras>`.

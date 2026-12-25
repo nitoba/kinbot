@@ -1,0 +1,468 @@
+/* "What I did in your apps" (AppReceipt.tsx; section 53 of the design): the first part of "What I did", open, with a line for each
+ * thing a bot changed without asking. A line's tile wears the colour of what it is about (the calendar, the mail, a sheet), the card
+ * the bot's. On a phone the buttons go under the words; what can't be read whole wraps, and nothing in a line is ever cut.
+ * Motion is transform and opacity only: the card comes in as the block under it does, a panel fades up in its place. */
+.kin-rcp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block: 12px;
+}
+.kin-rcp-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid color-mix(in srgb, var(--bot) 16%, var(--edge));
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.kin-rcp-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  max-height: 320px;
+  background: radial-gradient(72% 100% at 0% 0%, color-mix(in srgb, var(--bot) 17%, transparent), transparent);
+  pointer-events: none;
+}
+.kin-rcp-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px 14px;
+}
+.kin-rcp-head-icon {
+  flex: none;
+  margin-inline: 3px 2px;
+  color: var(--bot-text);
+}
+.kin-rcp-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+  color: var(--fg);
+}
+.kin-rcp-count {
+  margin: 1px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+
+/* ---- The lines ---- */
+.kin-rcp-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-rcp-line {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 0 14px;
+  align-items: start;
+  padding: 14px 18px;
+  border-top: 1px solid var(--hairline);
+}
+.kin-rcp-tile {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bot) calc(var(--tint-tile) + 4%), var(--surface-raised));
+  color: var(--bot-text);
+  transition: opacity var(--motion-fast) ease-out;
+}
+.kin-rcp-main {
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.kin-rcp-words {
+  min-width: min(100%, 220px);
+  flex: 1 1 0;
+}
+.kin-rcp-what {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.kin-rcp-detail {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.kin-rcp-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.kin-rcp-status > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.kin-rcp-status[data-tone="ok"] {
+  color: var(--success-text);
+}
+.kin-rcp-status[data-tone="warn"] {
+  color: var(--warn-text);
+}
+.kin-rcp-line[data-back] .kin-rcp-what {
+  color: var(--fg-muted);
+}
+.kin-rcp-line[data-back] .kin-rcp-tile {
+  opacity: 0.7;
+}
+
+/* ---- What can be done ---- */
+.kin-rcp-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.kin-rcp-actions:empty {
+  display: none;
+}
+.kin-rcp-actions[data-end] {
+  justify-content: flex-end;
+}
+.kin-rcp-btn {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 15px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-tile);
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-rcp-btn > svg {
+  flex: none;
+}
+.kin-rcp-btn[data-look="line"] {
+  border-color: var(--edge);
+  background: transparent;
+}
+.kin-rcp-btn[data-look="warn"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+/* On the panel's own surface a button needs an edge, or the light theme loses it. */
+.kin-rcp-panel .kin-rcp-btn[data-look="soft"] {
+  border-color: var(--edge);
+}
+.kin-rcp-btn:disabled {
+  opacity: 0.5;
+}
+.kin-rcp-btn:not(:disabled):active {
+  scale: 0.965;
+}
+:is(.kin-rcp-btn, .kin-rcp-cant, .kin-rcp-all, .kin-rcp-day):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .kin-rcp-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fg) 14%, var(--surface-raised));
+  }
+  .kin-rcp-btn[data-look="line"]:hover:not(:disabled) {
+    border-color: var(--edge-hover);
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .kin-rcp-btn[data-look="warn"]:hover:not(:disabled) {
+    background: var(--warn);
+    filter: brightness(1.07);
+  }
+  .kin-rcp-cant:hover {
+    color: var(--fg);
+  }
+}
+.kin-rcp-cant {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 7px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---- A line's own panel: why not, what changed, whether to ask ---- */
+.kin-rcp-panel {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-inset);
+}
+.kin-rcp-panel[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 62%, transparent);
+}
+.kin-rcp-panel[data-tone="bad"] {
+  border-color: color-mix(in srgb, var(--danger) 62%, transparent);
+}
+.kin-rcp-panel-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--surface-tile);
+  color: var(--fg);
+}
+.kin-rcp-panel[data-tone="warn"] .kin-rcp-panel-icon {
+  color: var(--warn-text);
+}
+.kin-rcp-panel[data-tone="bad"] .kin-rcp-panel-icon {
+  color: var(--danger-text);
+}
+.kin-rcp-panel-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 20px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.kin-rcp-panel-text {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.kin-rcp-panel .kin-rcp-actions {
+  margin-top: 11px;
+}
+.kin-rcp-change {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 10px 0 0;
+}
+.kin-rcp-change dt {
+  color: var(--fg-muted);
+}
+.kin-rcp-change dd {
+  margin: 0;
+  color: var(--fg);
+}
+.kin-rcp-code,
+.kin-rcp-left {
+  flex: 1 0 100%;
+  margin: 4px 0 0;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface-inset);
+}
+.kin-rcp-code {
+  max-height: 340px;
+  overflow: auto;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--fg-muted);
+}
+.kin-rcp-code pre {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kin-rcp-code pre + p {
+  margin: 10px 0 0;
+}
+.kin-rcp-left {
+  padding: 4px 14px;
+  list-style: none;
+  font-size: 13px;
+  line-height: 19px;
+}
+.kin-rcp-left li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.kin-rcp-left li + li {
+  border-top: 1px solid var(--hairline);
+}
+.kin-rcp-left-why {
+  color: var(--fg-muted);
+}
+
+/* ---- The foot, and the row of the whole day ---- */
+.kin-rcp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 11px 18px 12px;
+  border-top: 1px solid var(--hairline);
+}
+.kin-rcp-until {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.kin-rcp-until > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.kin-rcp-all {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  color: var(--bot-text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.kin-rcp-all > svg {
+  transition: rotate var(--motion-fast) ease-out;
+}
+.kin-rcp-day {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 13px;
+  padding: 8px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), var(--surface-raised);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  transition: border-color var(--motion-fast) ease-out;
+}
+.kin-rcp-day > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.kin-rcp-day-count {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+  .kin-rcp-day:hover {
+    border-color: var(--edge-hover);
+  }
+}
+.kin-rcp-sheet-body {
+  padding: 4px 0 18px;
+}
+.kin-rcp-sheet-sub,
+.kin-rcp-sheet-note {
+  margin: 0;
+  padding: 10px 18px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--fg-muted);
+}
+.kin-rcp-sheet-note[data-tone="warn"] {
+  color: var(--warn-text);
+}
+.kin-rcp-day-lines {
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* In a room the card starts where the answer's words do. */
+@media (min-width: 641px) {
+  .kin-rcp[data-room] {
+    margin-left: 42px;
+  }
+}
+
+/* A phone: the buttons go under the words, tall enough for a thumb. */
+@media (max-width: 640px) {
+  .kin-rcp-head {
+    padding: 16px 18px 13px;
+  }
+  .kin-rcp-line {
+    padding: 15px 18px;
+  }
+  .kin-rcp-words {
+    flex-basis: 100%;
+  }
+  .kin-rcp-actions[data-end] {
+    justify-content: flex-start;
+  }
+  .kin-rcp-btn {
+    min-height: 46px;
+    padding-inline: 17px;
+    border-radius: 14px;
+    font-size: 14px;
+  }
+  .kin-rcp-cant {
+    min-height: 44px;
+    margin: -8px 0 -8px -7px;
+  }
+  .kin-rcp-all {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-rcp-panel,
+  .kin-rcp-code,
+  .kin-rcp-left {
+    animation: kin-rcp-in 180ms ease-out both;
+  }
+  .kin-rcp-line[data-back] .kin-rcp-status > svg {
+    animation: kin-rcp-pop 220ms var(--ease-kin) both;
+  }
+}
+@keyframes kin-rcp-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes kin-rcp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}

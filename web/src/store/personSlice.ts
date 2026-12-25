@@ -15,6 +15,7 @@ import {
   type OrgColor,
   type Organization,
 } from "../lib/kinbot/organizations";
+import { receiveReceipts } from "../lib/kinbot/receipts";
 import { setPersonMode } from "../lib/kinbot/people/mode";
 import { whatChanged, type PersonSession, type SessionMembership } from "../lib/kinbot/people/model";
 import { onRoleLost } from "../lib/kinbot/people/roleRequest";
@@ -216,8 +217,8 @@ function startPersonEvents() {
     onBots: () => {},
     onMachines: () => {},
     onMcp: () => {},
-    onRooms: () => resync(false),
-    onReconnect: () => resync(true),
+    onRooms: () => (resync(false), receiveReceipts()), // a person hears of a room only by this
+    onReconnect: () => (resync(true), receiveReceipts()),
     // The gateway ends a device's streams the moment its access ends: a closed stream is worth one question.
     onClosed: () => void refreshPerson(),
   });

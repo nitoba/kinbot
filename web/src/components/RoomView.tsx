@@ -55,8 +55,9 @@ import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // 
 import { useRoomVisit } from "./kinbot/useRoomVisit";
 import { newSinceIndex } from "../lib/kinbot/roomUnread";
 import { RoomWelcome } from "./kinbot/RoomWelcome";
+import { RoomReceipt } from "./kinbot/AppReceipt";
 import { RoomBlock } from "./kinbot/WhatIDid";
-import { useComposerFill } from "../lib/kinbot/composerFill";
+import { fillRoomComposer, useComposerFill } from "../lib/kinbot/composerFill";
 import {
   needsYouCount,
   outsideBots,
@@ -252,6 +253,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   }, [room?.turns, events, replies, delegated, cards, uiCards, placed.loose, joinRows]);
 
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]);
+  /** Whose answer came when: what a bot did in apps goes under its first answer after it. */
+  const answered = useMemo(() => replies.map(({ member, at }) => ({ slug: member.slug, at })), [replies]);
   // (#75) The words of the room's last replies, for dictation in its composer to keep as the bots spelled them
   useEffect(() => {
     rememberReplies(
@@ -545,6 +548,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                       </div>
                     </div>
                   </div>
+                  <RoomReceipt
+                    roomId={roomId}
+                    member={row.reply.member}
+                    at={row.reply.at}
+                    replies={answered}
+                    fill={(text) => fillRoomComposer(roomId, text)}
+                  />
                   <RoomBlock member={row.reply.member} runId={row.reply.runId} />
                   {/* (#64) What this bot did, one block per bot */}
                   {placed.byRun.has(row.reply.runId) && (

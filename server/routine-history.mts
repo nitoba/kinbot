@@ -7,6 +7,7 @@ import type { KinbotDb } from "./db.mts";
 import type { SeenRun } from "./routine-end.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
+import { scheduledIn } from "../shared/scheduled-message.mts";
 import {
   classifyRuns,
   dispatchedAtOf,
@@ -418,7 +419,12 @@ export function createRoutineHistory({
         const rows: RoutineHistoryRow[] = [];
         const results: RoutineResult[] = [];
         for (const run of projection.runs ?? []) {
-          const message = messages.get(run.userMessageId);
+          // T3 leaves older messages out of what it gives; the id of a routine's says whose it is.
+          const there = (projection.messages ?? []).some((one) => one.id === run.userMessageId);
+          const named = there ? null : scheduledIn(run.userMessageId);
+          const message: ProjectionMessage | undefined =
+            messages.get(run.userMessageId) ??
+            (named && taskIds.has(named) ? { id: run.userMessageId, scheduledTaskId: named } : undefined);
           if (!message || !id(run.id) || !id(run.threadId) || !stamp(run.requestedAt) || typeof run.status !== "string")
             continue;
           // Kept above only when it is one of taskIds.

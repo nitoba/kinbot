@@ -26,9 +26,9 @@ test("a closed link the app has not yet called offline is still trying", () => {
 });
 
 test("the words and the favicons come from the same four states", () => {
-  assert.equal(MARK_STATUS.ok, "T3 connected", "the footer's own words");
-  assert.equal(MARK_STATUS.down, "T3 disconnected");
-  assert.equal(markLabel("Kinbot", "down"), "Kinbot · T3 disconnected");
+  assert.equal(MARK_STATUS.ok, "Kinbot's engine connected", "the footer's own words");
+  assert.equal(MARK_STATUS.down, "Kinbot's engine disconnected");
+  assert.equal(markLabel("Kinbot", "down"), "Kinbot · Kinbot's engine disconnected");
   assert.equal(FAVICON.ok, "/favicon-32.png");
   assert.equal(FAVICON.working, "/favicon-32-working.png");
   assert.equal(FAVICON.reconnecting, "/favicon-32-reconnecting.png");

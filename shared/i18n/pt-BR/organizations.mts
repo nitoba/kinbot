@@ -162,7 +162,7 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.profiles.step1": "Uma organização nova é criada com o nome do perfil.",
   "org.profiles.step2": "Bots, salas, rotinas, cofre e memória vão junto. Nada é apagado.",
   "org.profiles.step3":
-    "O perfil para e fica como estava, e dá para voltar enquanto ele existir. O T3 Code dele fica como está.",
+    "O perfil para e fica como estava, e dá para voltar enquanto ele existir. O motor dele fica como está.",
   // Levar um perfil: a folha
   "org.move.title": "Levar {name} para uma organização",
   "org.move.lead": "Uma organização nova nasce deste perfil. O perfil em si não muda.",
@@ -177,7 +177,7 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.move.routines": "{count, plural, =0 {Nenhuma rotina} one {# rotina} other {# rotinas}}",
   "org.move.routinesSub": "chegam pausadas, para você ler antes",
   "org.move.routinesUnknown": "Rotinas",
-  "org.move.routinesUnknownSub": "O T3 Code do perfil não respondeu, então não dá para contar",
+  "org.move.routinesUnknownSub": "O motor do perfil não respondeu, então não dá para contar",
   "org.move.vault": "{count, plural, =0 {Nenhum item do cofre} one {# item do cofre} other {# itens do cofre}}",
   "org.move.vaultSub": "selados de novo com a chave deste Kinbot, e cada bot fica com os que podia usar",
   "org.move.memory": "Memória",
@@ -188,8 +188,8 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.move.start": "Levar",
   "org.move.starting": "Começando…",
   // Avisos, na folha e no resultado
-  "org.move.note.chats": "As conversas ficam no T3 Code do perfil. Os bots chegam com conversas novas.",
-  "org.move.note.room-history": "As salas chegam vazias: as conversas delas ficam no T3 Code do perfil.",
+  "org.move.note.chats": "As conversas ficam guardadas no perfil. Os bots chegam com conversas novas.",
+  "org.move.note.room-history": "As salas chegam vazias: as conversas delas ficam guardadas no perfil.",
   "org.move.note.own-memory":
     "O que {name} lembra só com você fica no perfil. Se quiser levar, junte antes a memória dele na aba Memória.",
   "org.move.note.adopted": "{name} trabalha numa pasta de projeto sua, então fica com o perfil.",

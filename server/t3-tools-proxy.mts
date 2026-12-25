@@ -363,7 +363,9 @@ export function createT3ToolsProxy({
       const status = answer.statusCode ?? 502;
       if (status === 401 || (status >= 300 && status < 400)) {
         answer.resume();
-        return json(res, 502, { error: "T3 Code didn't take this session's tools. Start the conversation again." });
+        return json(res, 502, {
+          error: "Kinbot's engine didn't take this session's tools. Start the conversation again.",
+        });
       }
       const out: Record<string, string> = {};
       for (const name of FORWARDED_RESPONSE) {
@@ -383,11 +385,11 @@ export function createT3ToolsProxy({
             res.writeHead(status, out);
             res.end(text);
           },
-          () => json(res, 502, { error: "T3 Code's answer couldn't be read." }),
+          () => json(res, 502, { error: "The engine's answer couldn't be read." }),
         );
     });
     upstream.on("error", () => {
-      if (!res.destroyed) json(res, 502, { error: "T3 Code didn't answer." });
+      if (!res.destroyed) json(res, 502, { error: "Kinbot's engine didn't answer." });
     });
     res.on("close", () => {
       session.open--;
@@ -438,7 +440,7 @@ export function createT3ToolsProxy({
     // Not a 401, which would send the client looking for a sign-in: the relay speaks for its session again within seconds of a restart.
     if (!session) return json(res, 503, { error: DOWN });
     if (!["POST", "GET", "DELETE"].includes(req.method ?? "")) return json(res, 405, { error: "Method not allowed" });
-    if (session.open >= MAX_OPEN) return json(res, 429, { error: "Too many T3 requests open for this bot." });
+    if (session.open >= MAX_OPEN) return json(res, 429, { error: "Too many requests open for this bot." });
     let body: Buffer | undefined;
     if (req.method === "POST")
       try {

@@ -60,7 +60,7 @@ function setup(t: TestContext, { organizations = 2 }: { organizations?: 1 | 2 } 
     ownsProject: async (projectId) =>
       projectId === "p-ana" ? { slug: "ana" } : projectId === "p-bia" ? { slug: "bia" } : null,
     catalog: async () => {
-      if (catalog.fails) throw new Error("T3 didn't answer");
+      if (catalog.fails) throw new Error("Kinbot's engine didn't answer");
       return { providers, preferences: {} };
     },
     dispatch: async (command) => void dispatched.push(command),
@@ -194,7 +194,7 @@ function fakeT3(initial: any, { drops = false }: { drops?: boolean } = {}) {
   return { pool, writes, now: () => settings };
 }
 
-test("a bot's T3 project has the other organizations' accounts switched off, so T3 refuses them before a turn starts", async () => {
+test("a bot's Project has the other organizations' accounts switched off, so T3 refuses them before a turn starts", async () => {
   const t3 = fakeT3({
     providerInstances: { claudeAgent: {}, "claudeAgent_kinbot-company": {}, codex: {} },
     textGenerationModelSelection: { instanceId: "codex", model: "gpt" },

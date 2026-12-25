@@ -127,7 +127,7 @@ export async function serviceChecks(d: SourceDeps): Promise<HealthCheck[]> {
 }
 
 export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
-  const base = { id: "t3", group: "kinbot", title: "T3 Code" } as const;
+  const base = { id: "t3", group: "kinbot", title: tr("words.engine") } as const;
   let version: string | null;
   try {
     const served = (await d.t3Config())?.environment?.serverVersion;
@@ -496,6 +496,8 @@ export type FoldersReport = {
   setAside?: SetAsideFile[];
   /** Files above the bots' folders that their sessions read or run (`findAbove`). */
   above?: { planted: FoundAbove[]; yours: FoundAbove[] };
+  /** (#280) Bots whose folder is the home folder, or holds it. */
+  homeBots?: { name: string; folder: string }[];
 };
 
 /** The words for each file of the keys' folder that Health can name; any other is named by its file. */
@@ -509,6 +511,7 @@ const KEY_WORDS: Record<string, MessageKey> = {
   "approval-decisions.json": "health.keys.what.rules",
   "bot-settings.json": "health.keys.what.bots",
   "container-access.json": "health.keys.what.containers",
+  "accepted-repo-runs.json": "health.keys.what.repos",
   "router.json": "health.keys.what.router",
   "voice-service.json": "health.keys.what.voice",
   "vault-key": "health.keys.what.vault",
@@ -561,6 +564,25 @@ export function foldersChecks(report: FoldersReport | null): HealthCheck[] {
       message: tr("health.copies.message", { count: report.leftovers.length }),
       action: { id: "guide", label: tr("health.copies.show") },
       guide: [...report.leftovers, tr("health.copies.how")],
+      needsYou: true,
+    });
+  const { homeBots = [] } = report;
+  if (homeBots.length)
+    rows.push({
+      id: "home-bots",
+      group: "data",
+      title: tr("health.home.title"),
+      state: "warn",
+      message: tr("health.home.message", {
+        count: homeBots.length,
+        names: homeBots.map(({ name }) => name).join(", "),
+      }),
+      action: { id: "guide", label: tr("health.home.show") },
+      guide: [
+        ...homeBots.map(({ name, folder }) => `${name}: ${folder}`),
+        tr("health.home.back", { action: tr("botsPage.plainProject") }),
+        tr("health.home.again", { action: tr("adoptUi.title") }),
+      ],
       needsYou: true,
     });
   const { planted = [], yours = [] } = report.above ?? {};

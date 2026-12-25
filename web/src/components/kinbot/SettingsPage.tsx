@@ -27,6 +27,7 @@ import { ProfileLink } from "./SettingsProfile";
 import { BoneRows, Empty, Loading, Note, PageHead } from "./finish";
 import { SettingsHeadSlots, SettingsView } from "./SettingRows";
 import { t } from "../../lib/i18n";
+import { reserveUsed, useReserve } from "../../lib/kinbot/reserve"; // (#423)
 import { useAccount } from "../../lib/kinbot/account/accountStore";
 import { CloudState, useCloudTranscription } from "./SettingsYou";
 import type { CloudTranscription } from "../../lib/cloudSpeech";
@@ -40,6 +41,7 @@ function useEnv(cloud: CloudTranscription | null): Env {
   const router = !!useRouterView().view?.provider; // the daily limit row exists once a decision model is set up
   const accountStatus = useAccount((store) => store.state?.status); // the account's rows exist once there is one
   const appPassword = useAccount((store) => store.state?.appPassword === true); // an install with a password has a session to leave too
+  const reserve = useReserve((state) => !!state.view && reserveUsed(state.view.settings));
   return useMemo(
     () => ({
       fullscreen: fullscreenSupported(),
@@ -48,11 +50,12 @@ function useEnv(cloud: CloudTranscription | null): Env {
       "cloud-provider": provider,
       "cloud-model": provider,
       router,
+      reserve,
       account: accountStatus === "ready",
       "no-account": accountStatus === "none",
       "sign-out": accountStatus === "ready" || (accountStatus === "none" && appPassword),
     }),
-    [t3, provider, router, accountStatus, appPassword],
+    [t3, provider, router, reserve, accountStatus, appPassword],
   );
 }
 
@@ -206,7 +209,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             >
               <ArrowLeftIcon size={20} aria-hidden="true" />
             </button>
-            <h1 className="min-w-0 flex-1 truncate font-display text-[28px] leading-9 font-semibold">
+            <h1 className="min-w-0 flex-1 truncate font-display text-[min(28px,calc(var(--screen-w)*0.095))] leading-9 font-semibold">
               {t("settings.title")}
             </h1>
           </header>

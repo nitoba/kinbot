@@ -33,7 +33,7 @@ export const EN_HELPER_PANEL = {
   "panel.steps": "Steps",
   "panel.steps.done": "{count, plural, one {# done} other {# done}}",
   "panel.steps.none": "No steps yet",
-  "panel.steps.noThread": "T3 doesn't send this helper's steps.",
+  "panel.steps.noThread": "This helper's steps don't come here.",
   "panel.steps.gone": "Its steps aren't available anymore.",
   "panel.steps.away": "The steps don't show while it's off.",
   "panel.unread": "Couldn't open this helper's work.",
@@ -52,7 +52,7 @@ export const EN_HELPER_PANEL = {
   "panel.notice.interrupted": "It was interrupted. What it did stays here.",
   "panel.notice.silent": "No news for {time}. It may be stuck. You can stop it.",
   "panel.notice.offline":
-    "No connection to T3 Code. What already arrived stays here; it can't be stopped from here until it's back.",
+    "No connection to Kinbot's engine. What already arrived stays here; it can't be stopped from here until it's back.",
   "panel.notice.gone": "Its work isn't available anymore. What was asked and the answer stay here.",
   "panel.notice.away": "{machine} is off. The steps come back when it's on.",
   "panel.notice.remote": "It runs on {machine}.",

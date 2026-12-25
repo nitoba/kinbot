@@ -50,6 +50,10 @@
 .kin-phone-head .kin-ctx-num {
   min-width: 3ch;
 }
+/* A number that asks for nothing yet leaves its room to the chat's title; the ring and Details have it. */
+.kin-phone-head .kin-ctx-chip[data-band="calm"] .kin-ctx-num {
+  display: none;
+}
 
 /* The ring. */
 .kin-ctx-ring {
@@ -230,6 +234,25 @@
   border-radius: 12px;
   font-size: 13px;
 }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  /* The words keep the line beside their icon and the X; what to do goes under. */
+  .kin-ctx-strip {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .kin-ctx-strip > .kin-ctx-strip-text {
+    flex: 1 1 calc(100% - 82px);
+  }
+  .kin-ctx-strip > .kin-ctx-strip-btn {
+    min-height: 44px;
+    order: 2;
+  }
+  .kin-ctx-strip > .kin-ctx-strip-x {
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
+  }
+}
 .kin-ctx-strip[data-tone="danger"] {
   background: var(--danger-bg);
   border-color: color-mix(in srgb, var(--danger) 22%, transparent);
@@ -399,4 +422,15 @@
       opacity: 0;
     }
   }
+}
+
+/* The conversation scrolls under the strip: its ground is whole, with the tone over it. */
+.kin-ctx-strip[data-tone] {
+  background-color: var(--bg-chat);
+}
+.kin-ctx-strip[data-tone="danger"] {
+  background-image: linear-gradient(var(--danger-bg), var(--danger-bg));
+}
+.kin-ctx-strip[data-tone="quiet"] {
+  background-image: linear-gradient(var(--fill-1), var(--fill-1));
 }

@@ -56,16 +56,16 @@ const providerOffPath = {
 const t3Big = {
   id: "data-t3",
   group: "data",
-  title: "T3 Code's data",
+  title: "The engine's data",
   state: "warn",
   message:
-    "T3 Code's database has grown to 6 GB. It keeps every message and event of every chat, and the disk fills up slowly.",
+    "The engine's database has grown to 6 GB. It keeps every message and event of every chat, and the disk fills up slowly.",
   detail: "/home/sample/.t3/userdata/statev2.sqlite\nLog file: 40 MB",
   meter: { value: 6 * GiB, warn: 5 * GiB, problem: 15 * GiB, unit: "bytes" },
   needsYou: true,
   action: { id: "guide", label: "Show me how" },
   guide: [
-    "Kinbot never deletes T3 Code's data: it is yours, and T3 owns it.",
+    "Kinbot never deletes The engine's data: it is yours, and T3 owns it.",
     "Delete the chats you don't need in T3 Code.",
   ],
 };
@@ -218,7 +218,7 @@ test("Details opens the technical part of a row and the steps of a guide", async
   // A guide's button opens its steps in the row.
   const data = row("data-t3")!;
   await click(buttonNamed("Show me how", data));
-  assert.match(text(data), /Kinbot never deletes T3 Code's data/);
+  assert.match(text(data), /Kinbot never deletes The engine's data/);
   assert.equal(data.querySelectorAll("ol li").length, 2);
 });
 
@@ -300,6 +300,45 @@ test("the PATH fix asks first, then adds exactly the folder the row named", asyn
   const post = requests.find((r) => r.method === "POST")!;
   assert.equal(post.path, "/api/health/actions/fix-path");
   assert.deepEqual(post.body, { param: "/home/sample/.bun/bin" });
+});
+
+test("a row's second button is under its steps, asks first, and sends what the row showed", async () => {
+  const repo = {
+    id: "repo-runs:1",
+    group: "data",
+    title: "A repository in Vega's folder runs programs",
+    state: "warn",
+    message: "A file in /bots/vega/repos/tool would start a program as you.",
+    place: "/bots/vega/repos/tool",
+    files: [{ file: ".git/config", says: ["a.b = c", "a.b = c"] }],
+    guide: ["Look at it.", "Look at it."],
+    action: { id: "guide", label: "See" },
+    also: { id: "accept-repo", label: "Accept", param: "repo-runs:1/abc", confirm: "Kinbot stops warning." },
+  };
+  current = report([...fine, repo]);
+  await page();
+  await env.act(async () => flush());
+  await click(buttonNamed("See", row("repo-runs:1")!));
+  // What a bot may have written stands apart from the page's own sentence, and equal lines are each there.
+  const place = row("repo-runs:1")!.querySelector("[data-place]")!;
+  assert.deepEqual([text(place), place.getAttribute("dir")], ["/bots/vega/repos/tool", "ltr"]);
+  assert.equal(text(row("repo-runs:1")!).split("a.b = c").length, 3);
+  assert.equal(text(row("repo-runs:1")!).split("Look at it.").length, 3);
+  // A list that fits says nothing of scrolling; one that doesn't says it.
+  assert.equal(row("repo-runs:1")!.querySelector("[data-scrolls]"), null);
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+  Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => 900 });
+  current = report([...fine, { ...repo, files: [...repo.files, { file: ".git/hooks", says: ["d"] }] }]);
+  await click(buttonNamed("Check again")!);
+  await env.act(async () => flush());
+  assert.match(text(row("repo-runs:1")!.querySelector("[data-scrolls]")!), /scroll it/);
+  Object.defineProperty(Element.prototype, "scrollHeight", height);
+  await click(buttonNamed("Accept", row("repo-runs:1")!));
+  assert.ok(!requests.some((r) => r.method === "POST"), "nothing is sent before the person agrees");
+  await click(buttonNamed("Accept", q('[role="dialog"]')!));
+  const post = requests.find((r) => r.method === "POST")!;
+  assert.equal(post.path, "/api/health/actions/accept-repo");
+  assert.deepEqual(post.body, { param: "repo-runs:1/abc" });
 });
 
 test("the cleanup asks first; the log shrink goes straight through and the row turns fine", async () => {
@@ -454,7 +493,7 @@ test("when the restarted gateway still can't see the command the row says so, in
   assert.match(text(note), /Kinbot restarted, but this still isn't fine/);
 });
 
-test("Needs you shows one card for one cause: T3's data and a full disk, Kinbot's database and its log", async () => {
+test("Needs you shows one card for one cause: the engine's data and a full disk, Kinbot's database and its log", async () => {
   const disk = {
     id: "disk",
     group: "data",

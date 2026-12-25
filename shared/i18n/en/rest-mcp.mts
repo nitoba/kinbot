@@ -19,7 +19,7 @@ export const EN_REST_MCP = {
   "mcp.signOutOf": "Sign out of {name}",
   "mcp.signOut": "Sign out",
   "mcp.add": "Add server",
-  "mcp.syncTitle": "Push these MCP server definitions to all online paired machines via T3 settings",
+  "mcp.syncTitle": "Push these MCP server definitions to all online paired machines",
   "mcp.syncing": "Syncing…",
   "mcp.syncTo": "{count, plural, one {Sync to # machine} other {Sync to # machines}}",
   "mcp.nextSessionRemote": "Bots on {label} get changes when their next session starts.",

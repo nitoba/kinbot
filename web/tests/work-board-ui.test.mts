@@ -1,5 +1,5 @@
 // The Work board (delivery 7), driven the way a person does: the page mounted for real in happy-dom, the Work
-// overview's rows handed in, and T3 answered by the test. Columns, the range switch, paging, a card that opens its
+// overview's rows handed in, and Kinbot's engine answered by the test. Columns, the range switch, paging, a card that opens its
 // target, the empty and loading states and the phone's tabs.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";

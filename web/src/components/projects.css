@@ -240,7 +240,7 @@
 
 /* The item panel: a column on wide screens, the whole screen on a phone. */
 .projects-item-panel {
-  width: min(460px, 42vw);
+  width: min(460px, calc(var(--screen-w) * 0.42));
   flex-shrink: 0;
   border-left: 1px solid var(--border);
   background: var(--bg-details);

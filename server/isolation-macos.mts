@@ -62,7 +62,15 @@ export const wrapperStatus = (platform: NodeJS.Platform = process.platform): Bwr
 /** The wrapper for this platform (`renderWrapper` or `renderMacWrapper`), and the profile beside it on macOS. */
 export function renderPlatformWrapper(
   platform: NodeJS.Platform,
-  args: { bwrap: string; claude: string; plan: IsolationPlan; relay?: T3Relay; name: string; binDir: string },
+  args: {
+    bwrap: string;
+    claude: string;
+    plan: IsolationPlan;
+    relay?: T3Relay;
+    gitFirst?: string;
+    name: string;
+    binDir: string;
+  },
 ): { script: string; profile?: string; people?: string; own?: string } {
   if (platform !== "darwin") {
     const { relay, binDir } = args;

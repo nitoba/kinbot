@@ -236,10 +236,10 @@ test("a failed write says why, and Try again repeats the same write", async () =
   let calls = 0;
   const write = async () => {
     calls++;
-    if (calls === 1) throw new Error("T3 didn't answer");
+    if (calls === 1) throw new Error("Kinbot's engine didn't answer");
   };
   assert.equal(await saver.run(write), false);
-  assert.deepEqual(seen.at(-1), { kind: "error", message: "T3 didn't answer" });
+  assert.deepEqual(seen.at(-1), { kind: "error", message: "Kinbot's engine didn't answer" });
   assert.equal(await saver.retry(), true);
   assert.equal(calls, 2);
   assert.deepEqual(kinds().slice(-2), ["saving", "saved"]);
@@ -247,8 +247,8 @@ test("a failed write says why, and Try again repeats the same write", async () =
 });
 
 test("a failure without words still says something", () => {
-  assert.equal(failureText(new Error("  ")), "T3 didn't answer");
-  assert.equal(failureText("boom"), "T3 didn't answer");
+  assert.equal(failureText(new Error("  ")), "Kinbot's engine didn't answer");
+  assert.equal(failureText("boom"), "Kinbot's engine didn't answer");
   assert.equal(failureText(new Error("Disk full")), "Disk full");
 });
 
@@ -309,4 +309,11 @@ test("a group's name finds its sections, and a password is found in the Vault", 
   for (const id of ["room-router", "machines", "computer", "usage-stats", "beta"] as const)
     assert.ok(ids("advanced").includes(id) && ids("Adv").includes(id), id);
   assert.ok(ids("password").includes("vault"));
+});
+
+const usageRows = (query: string, env: Env) => [...(searchSettings(query, env).rows.get("usage") ?? [])];
+test("(#423) a search finds the reserve model before anyone uses it, and its rows only once somebody does", () => {
+  assert.deepEqual(usageRows("reserve model", EVERYTHING), ["usage.reservePlans"]);
+  assert.deepEqual(usageRows("switch when the plan", EVERYTHING), []);
+  assert.deepEqual(usageRows("switch when the plan", { ...EVERYTHING, reserve: true }), ["usage.reserveAt"]);
 });

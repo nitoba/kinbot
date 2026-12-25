@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 const storeUrl = fileURLToPath(new URL("../src/store.ts", import.meta.url));
 const threadsUrl = fileURLToPath(new URL("../src/store/threadsSlice.ts", import.meta.url));
 const t3Url = fileURLToPath(new URL("../src/lib/t3.ts", import.meta.url));
+const authUrl = fileURLToPath(new URL("../src/store/authSlice.ts", import.meta.url));
+const reserveUrl = fileURLToPath(new URL("../src/lib/kinbot/reserve.ts", import.meta.url));
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
@@ -16,7 +18,7 @@ const bundle = await buildOnce({
       resolveId: (id) => (id.endsWith("virtual:send-message-test") ? "\0send-message-test" : undefined),
       load: (id) =>
         id === "\0send-message-test"
-          ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { t3 } from ${JSON.stringify(t3Url)};`
+          ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { t3 } from ${JSON.stringify(t3Url)}; export { useReserve } from ${JSON.stringify(reserveUrl)}; export { watchWaits } from ${JSON.stringify(authUrl)};`
           : undefined,
     },
   ],
@@ -26,7 +28,7 @@ const bundle = await buildOnce({
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} } as unknown as Storage;
-const { sendMessage, flushPendingOutbox, useApp, t3 } = await import(
+const { sendMessage, flushPendingOutbox, useApp, useReserve, watchWaits, t3 } = await import(
   `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
 );
 
@@ -157,4 +159,54 @@ test("a reconnect delivers queued messages once, including messages queued durin
   );
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
+});
+
+const answer = (status: number, code?: string) =>
+  mock.method(globalThis, "fetch", async () => Response.json({ error: "no", code }, { status }));
+test("(#423) a message the gateway holds isn't sent; one it can't be asked about is, unless it would spend money", async () => {
+  const google = { instanceId: "google", model: "pro" };
+  const view = (limit?: object, on = true) => ({
+    settings: { on, at: 90, plans: { claude: { model: google, ...(limit ? { limit } : {}) } }, bots: {} },
+    threads: { main: { bot: "roka", events: [], on: { from: { instanceId: "claude", model: "opus" }, to: google } } },
+    runs: [],
+  });
+  const dispatch = captureDispatch();
+  useReserve.setState({ view: view() });
+  answer(409, "reserve-hold");
+  await assert.rejects(sendMessage("roka", "Continue"), { name: "AccessNotApplied" });
+  answer(500);
+  await sendMessage("roka", "Continue");
+  assert.equal(dispatch.mock.callCount(), 1);
+  useReserve.setState({ view: view({ amount: 50, currency: "BRL" }) });
+  await assert.rejects(sendMessage("roka", "Continue"));
+  assert.equal(dispatch.mock.callCount(), 1);
+  // Turned off, with the note of what was done still owed: the gateway is asked first all the same.
+  const asked = answer(200);
+  useReserve.setState({
+    view: { ...view(undefined, false), threads: { main: { bot: "roka", events: [], owes: true } } },
+  });
+  await sendMessage("roka", "Continue");
+  assert.equal(asked.mock.callCount(), 1);
+  const sent = dispatch.mock.callCount();
+  answer(500);
+  await assert.rejects(sendMessage("roka", "Continue"), { name: "AccessNotApplied" }, "not without that note");
+  assert.equal(dispatch.mock.callCount(), sent);
+  useReserve.setState({ view: null });
+});
+
+test("(#423) a thread whose message waits is put right whoever speaks first, T3 or the gateway", () => {
+  const stop = watchWaits();
+  const failed = { id: "main", status: "failed", latestRunId: "r1", lastErrorClass: "usage_limit", lastError: "limit" };
+  const status = () => useApp.getState().threads.main.status;
+  useApp.setState({ threads: { main: failed } });
+  assert.equal(status(), "failed");
+  const waiting = { until: null, runId: "r1" };
+  useReserve.setState({ view: { threads: { main: { bot: "roka", events: [], waiting } } } });
+  assert.equal(status(), "plan-wait");
+  useApp.setState({ threads: { main: { ...useApp.getState().threads.main, ...failed } } });
+  assert.equal(status(), "plan-wait", "T3 says failed again");
+  useReserve.setState({ view: null });
+  assert.equal(status(), "failed");
+  assert.equal(useApp.getState().threads.main.lastErrorClass, "usage_limit");
+  stop();
 });

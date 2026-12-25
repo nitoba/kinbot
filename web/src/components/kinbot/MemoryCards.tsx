@@ -214,7 +214,7 @@ export function KeepCard({
           </span>
         </p>
         {entry.source.why && <p className="kin-mr-why mt-0.5 text-[12.5px] text-muted">{entry.source.why}</p>}
-        <div className="mt-3 flex justify-end gap-2 max-[640px]:grid max-[640px]:grid-cols-[1.2fr_1fr]">
+        <div className="mt-3 flex justify-end gap-2 max-[640px]:grid max-[640px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <Pill
             variant="soft"
             className="h-9 px-4 max-[640px]:order-2 max-[640px]:h-11"
@@ -342,7 +342,7 @@ export function AboutYou({
         <button
           type="button"
           onClick={onSeeAll}
-          className="inline-flex min-h-8 items-center gap-1 font-medium text-bot-text hover:underline"
+          className="kf-hit inline-flex min-h-8 items-center gap-1 font-medium text-bot-text hover:underline"
         >
           {expanded ? t("memCards.showFewer") : t("memCards.seeAll", { total })}{" "}
           <ChevronRightIcon size={14} aria-hidden="true" className={expanded ? "-rotate-90" : undefined} />

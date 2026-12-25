@@ -555,10 +555,10 @@ test("the service row: ok, in a window, signed out of the machine", async () => 
 
 test("the T3 row: connected, unreachable, outside the supported range", async () => {
   const home = temp();
-  assert.equal((await t3Checks(deps({ home })))[0].message, "T3 Code 0.1.27 is connected.");
+  assert.equal((await t3Checks(deps({ home })))[0].message, "Kinbot's engine 0.1.27 is connected.");
   const down = (await t3Checks(deps({ home, t3Config: async () => Promise.reject(new Error("ECONNREFUSED")) })))[0];
   assert.equal(down.state, "problem");
-  assert.match(down.message, /can't reach T3 Code/);
+  assert.match(down.message, /can't reach its engine/);
   assert.ok(down.guide?.some((step) => step.includes("systemctl --user restart t3code")));
   const mac = (
     await t3Checks(deps({ home, platform: "darwin", t3Config: async () => Promise.reject(new Error("ECONNREFUSED")) }))
@@ -784,7 +784,7 @@ test("GET report, GET one check, and POST actions refuse what they should", asyn
     assert.equal((await fetch(`${base}/api/health/checks/nope`)).status, 404);
     assert.equal((await fetch(`${base}/api/health/report`, { method: "POST" })).status, 405);
     assert.equal((await post("rm-rf")).status, 404);
-    assert.equal((await post("checkpoint-t3")).status, 404, "there is no action that touches T3's database");
+    assert.equal((await post("checkpoint-t3")).status, 404, "there is no action that touches the engine's database");
     assert.equal((await post("checkpoint-kinbot", { headers: { origin: "https://evil.example" } })).status, 403);
     const shrink = await post("checkpoint-kinbot");
     assert.deepEqual(await shrink.json(), { ok: true, message: "The log went from 2 KB to 0 B." });
@@ -829,6 +829,33 @@ test("Stop and delete runs from any device for what its button named, and says w
     outcome = "deleted";
     assert.deepEqual(await ask(), [200, "Stopped and deleted."]);
     assert.deepEqual(new Set(asked), new Set(["mark"]));
+  } finally {
+    await served.close();
+  }
+});
+
+test("Accept takes only what its row showed, and says when it changed", async () => {
+  const asked: unknown[] = [];
+  const served = await serve(
+    createHealthRoutes({
+      health: { forget: () => {} } as never,
+      data: {} as never,
+      service: control(temp()).service,
+      acceptRepo: async (shown) => (asked.push(shown), shown === "row/now"),
+      send,
+      readBody,
+      requireJson: () => {},
+      checkOrigin: () => true,
+      isRemote: () => true,
+    }),
+  );
+  const ask = async (param: string) => {
+    const body = JSON.stringify({ param });
+    return (await fetch(`${served.base}/api/health/actions/accept-repo`, { method: "POST", body })).status;
+  };
+  try {
+    assert.deepEqual([await ask("row/now"), await ask("row/before")], [200, 409]);
+    assert.deepEqual(asked, ["row/now", "row/before"]);
   } finally {
     await served.close();
   }

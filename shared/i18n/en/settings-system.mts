@@ -3,7 +3,7 @@ export const EN_SETTINGS_SYSTEM = {
   "updates.wentWrong": "Something went wrong",
   "updates.checkingLabel": "Checking for updates",
   "updates.loading": "Loading…",
-  "updates.server": "Server {version} · protocol {protocol}",
+  "updates.server": "Version {version} · protocol {protocol}",
   "updates.unavailable": "Unavailable",
   "updates.checking": "Checking…",
   "updates.checkNow": "Check now",
@@ -41,7 +41,7 @@ export const EN_SETTINGS_SYSTEM = {
   "update.undone.restored": "{reason} Kinbot is on v{version} again, with your data as it was before the update.",
   "update.waiting": "v{version} is waiting",
   "update.waiting.detail": "{reason} Kinbot stays on v{version} until then.",
-  "update.waiting.t3": "{reason} Kinbot stays on v{version} and tries again when T3 Code answers.",
+  "update.waiting.t3": "{reason} Kinbot stays on v{version} and tries again when its engine answers.",
   "update.failed": "v{version} wasn't installed",
   "update.failed.detail":
     "{reason} Kinbot stays on v{running} and won't try v{next} again on its own. Update from Settings → Updates when you want to try again.",
@@ -77,7 +77,7 @@ export const EN_SETTINGS_SYSTEM = {
   "stats.blocked.env": "Off because KINBOT_TELEMETRY=0 is set on the computer running {product}.",
   "computer.addressScheme": "Use an http or https address, without a username or password.",
   "computer.addressFull": "Enter a full web address, like https://my-server.ts.net:6080/vnc.html.",
-  "computer.useT3": "Use T3's browser",
+  "computer.useT3": "Use Kinbot's browser",
   "computer.thisComputer": "This computer",
   "computer.connected": "Connected",
   "computer.connecting": "Connecting",
@@ -89,7 +89,7 @@ export const EN_SETTINGS_SYSTEM = {
   "computer.loading": "Loading…",
   "computer.unavailable": "Unavailable",
   "computer.usesRemote": "Bots use a remote desktop",
-  "computer.usesT3": "Bots use T3's browser",
+  "computer.usesT3": "Bots use Kinbot's browser",
   "computer.shows": "The Computer view shows {host}.",
   "computer.addRemote":
     "Add a remote desktop address below to show a desktop your bots share, such as noVNC on a virtual screen, in the Computer view.",
@@ -143,6 +143,7 @@ export const EN_SETTINGS_SYSTEM = {
   "health.keys.what.rules": "the approval rules",
   "health.keys.what.bots": "each bot's model and app approval",
   "health.keys.what.containers": "which bots may use Podman and Docker",
+  "health.keys.what.repos": "what you accepted that your bots' repositories run",
   "health.keys.what.router": "the room router's key",
   "health.keys.what.voice": "the transcription service's key",
   "health.keys.what.vault": "the vault key: the vault stays locked until it is back",
@@ -163,6 +164,14 @@ export const EN_SETTINGS_SYSTEM = {
   "health.above.yoursTitle": "Your files that bots also read",
   "health.above.yours":
     "{count, plural, one {A file in your own folders is read by bots too, because it is above theirs.} other {# files in your own folders are read by bots too, because they are above theirs.}} If you put {count, plural, one {it} other {them}} there, there is nothing to do.",
+  "health.home.title": "A bot works in your home folder",
+  "health.home.message":
+    "{names} {count, plural, one {works} other {work}} in your whole home folder, or in one that holds it, and can change your other programs' settings there. {count, plural, one {It keeps working} other {They keep working}}, but a smaller folder is safer.",
+  "health.home.show": "What to do",
+  "health.home.back":
+    "In Settings › Bots, open the bot's menu and choose “{action}”. Your files and the conversations stay, and the bot's memory is kept in an archive.",
+  "health.home.again":
+    "In T3 Code, open the folder of the project it works on as a project of its own. Then choose “{action}” here and pick that one.",
   "health.aside.title": "A damaged file started again",
   "health.aside.message": "{what} couldn’t be read on {date}. {product} kept a copy and started a new file.",
   "health.aside.show": "What to do",

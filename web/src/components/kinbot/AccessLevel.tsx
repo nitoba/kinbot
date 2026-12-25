@@ -160,7 +160,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
             disabled={access.busy || access.locked(null)}
             title={access.locked(null) ? serverOwnerOnlyWords() : undefined}
             onClick={() => access.choose(null)}
-            className="underline underline-offset-2 hover:text-fg disabled:opacity-60"
+            className="kf-hit underline underline-offset-2 hover:text-fg disabled:opacity-60"
           >
             {t("access.useDefault", { level: accessLabel(access.globalLevel) })}
           </button>

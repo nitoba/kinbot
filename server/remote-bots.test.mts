@@ -296,6 +296,21 @@ test("createRemoteBotOnEnvironment creates the project and launches the main thr
   );
 });
 
+test("(#280) createRemoteBotOnEnvironment refuses that machine's home folder before asking it anything", async () => {
+  const { pool, calls } = fakePool({ "env-nas": { projects: [] } });
+  await assert.rejects(
+    createRemoteBotOnEnvironment({
+      pool,
+      targetEnvironmentId: "env-nas",
+      bot: { name: "Ana" },
+      workspaceRoot: "/home/ana",
+      machines: MACHINES,
+    }),
+    (error: any) => error.status === 409 && /home folder/.test(error.message),
+  );
+  assert.deepEqual(calls, []);
+});
+
 test("createRemoteBotOnEnvironment reuses a project already at that folder", async () => {
   const { pool, calls } = fakePool({
     "env-nas": { projects: [{ id: "existing", workspaceRoot: "/srv/bots/archivist/" }] },
@@ -540,7 +555,7 @@ test("(#306) createRemoteBotOnEnvironment opens no main thread while the new bot
       ids: { projectId: "proj-1" },
       beforeThread: async (projectId) => {
         seen.push(projectId);
-        throw new Error("T3 Code didn't answer");
+        throw new Error("Kinbot's engine didn't answer");
       },
     }),
     /didn't answer/,

@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { installSessionGit } from "./bot-repos.mts";
 import {
   type BwrapStatus,
   type IsolationPaths,
@@ -182,7 +183,7 @@ export function withBinaryPath(existing: Instance | undefined, binaryPath: strin
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(failure("T3 didn't answer in time.")), ms);
+    timer = setTimeout(() => reject(failure("Kinbot's engine didn't answer in time.")), ms);
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
@@ -296,7 +297,12 @@ export function createIsolation({
     const name = wrapperName(id);
     const { runtime, t3ToolsInfo: info } = paths;
     const relay = runtime && info ? { runtime, script: installRelay(binDir), info, dir: binDir } : undefined;
-    installWrapper({ binDir, name, ...renderPlatformWrapper(platform, { bwrap, claude, plan, relay, name, binDir }) });
+    const gitFirst = platform === "linux" ? installSessionGit(binDir) : undefined;
+    installWrapper({
+      binDir,
+      name,
+      ...renderPlatformWrapper(platform, { bwrap, claude, plan, relay, gitFirst, name, binDir }),
+    });
     return path.join(binDir, name);
   };
 

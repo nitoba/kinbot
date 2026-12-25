@@ -471,6 +471,9 @@
   .kin-health-row {
     align-items: start;
   }
+  .kin-health-row .kf-row-title {
+    overflow-wrap: anywhere;
+  }
   .kin-health-row > .kf-row-end {
     align-self: center;
   }
@@ -552,5 +555,12 @@
   }
   .kin-health-toggle > svg {
     transition: rotate 180ms var(--ease-kin);
+  }
+}
+
+/* On a phone what was found and where are two lines: no dot starts the second. */
+@media (max-width: 760px) {
+  .kin-search-row > span:nth-child(2) > span:last-child:has(> span:not(:empty))::before {
+    content: none;
   }
 }

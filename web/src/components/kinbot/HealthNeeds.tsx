@@ -7,7 +7,7 @@ import { useHealthNeeds } from "../../lib/kinbot/health";
 import type { HealthCheck } from "../../../../shared/health.mts";
 import { openHealth } from "../../store";
 import { Pill } from "../ui";
-import { HealthButton, Meter, RowNote } from "./HealthRows";
+import { HealthButton, Meter, Place, RowNote } from "./HealthRows";
 import { IconTile, RichBody, RichCard, RichFooter, RichHeader } from "./RichCard";
 
 export function HealthNeeds() {
@@ -45,6 +45,7 @@ export function HealthCard({ check }: { check: HealthCheck }) {
         subtitle={check.message}
       />
       <RichBody>
+        <Place check={check} />
         <Meter check={check} />
         <RowNote id={check.id} />
       </RichBody>

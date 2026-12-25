@@ -65,7 +65,7 @@ export function AccountDialog({
       bare
       onClose={onClose}
       onDismiss={onDismiss}
-      className={stage ? "w-[min(540px,94vw)]" : "w-[min(460px,94vw)]"}
+      className={stage ? "w-[min(540px,calc(var(--screen-w)*0.94))]" : "w-[min(460px,calc(var(--screen-w)*0.94))]"}
     >
       <form
         className="acc-dialog"

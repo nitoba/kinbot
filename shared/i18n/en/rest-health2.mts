@@ -12,17 +12,17 @@ export const EN_REST_HEALTH2 = {
   "hd.lastOk": "Last log check: {at} ({by}), {before} to {after}.",
   "hd.lastFailed": "Last log check: {at} ({by}), failed: {error}.",
   "hd.lastNone": "The log hasn't been checked yet.",
-  "hd.t3NotHere": "T3 Code's database isn't on this computer, so there is nothing to measure here.",
-  "hd.t3Other": "T3 Code runs on another computer, so its data isn't measured here.",
+  "hd.t3NotHere": "The engine's database isn't on this computer, so there is nothing to measure here.",
+  "hd.t3Other": "Kinbot's engine runs on another computer, so its data isn't measured here.",
   "hd.lookedIn": "Looked in {dir}",
   "hd.t3Grown":
-    "T3 Code's database has grown to {size}. It keeps every message and event of every chat, and the disk fills up slowly.",
-  "hd.t3Huge": "T3 Code's database is huge ({size}). Left like this, it can fill the disk and stop your bots.",
+    "The engine's database has grown to {size}. It keeps every message and event of every chat, and the disk fills up slowly.",
+  "hd.t3Huge": "The engine's database is huge ({size}). Left like this, it can fill the disk and stop your bots.",
   "hd.t3Log": "Its working log has grown to {size}, and it should stay small.",
-  "hd.t3Takes": "T3 Code's database takes {size}.",
+  "hd.t3Takes": "The engine's database takes {size}.",
   "hd.logFile": "{file}\nLog file: {size}",
   "hd.g1":
-    "{product} only looks at the size of T3 Code's files. It never opens, cleans or deletes them: T3 Code owns its data.",
+    "{product} only looks at the size of the files of its engine, which is T3 Code. It never opens, cleans or deletes them.",
   "hd.g2": "Delete the chats you don't need in T3 Code (archived chats still count).",
   "hd.g3":
     "T3 Code keeps the events of a deleted chat (T3 Code issue 17845), so the file may not shrink. If it doesn't, copy the file somewhere safe first, then ask T3 Code's support to compact it.",
@@ -41,8 +41,7 @@ export const EN_REST_HEALTH2 = {
   "hd.memUse": "{product} is using {size} of memory.",
   "hd.memHigh": "{product} is using {size} of memory, more than it should. Restarting it gives the memory back.",
   "hd.restart": "Restart",
-  "hd.restartConfirm":
-    "{product} restarts for a few seconds. Your bots keep their work, and what is running in T3 Code goes on.",
+  "hd.restartConfirm": "{product} restarts for a few seconds. Your bots keep their work, and what is running goes on.",
   "hd.closeOpen": "Close {product} and open it again.",
   "hd.serviceInstall": "To have it start by itself and restart cleanly, run: {command}",
   "hd.noDisk": "This system doesn't say how much disk space is left.",
@@ -52,7 +51,7 @@ export const EN_REST_HEALTH2 = {
   "hd.diskTotal": "{path}\n{size} in total",
   "hd.diskFreeText": "{size} free",
   "hd.d1": "Delete files you no longer need, or move large folders to another disk.",
-  "hd.d2": "T3 Code's database is usually the biggest thing here: see \"T3 Code's data\" above.",
+  "hd.d2": "The engine's database is usually the biggest thing here: see \"The engine's data\" above.",
   "hd.checkpointFailed": "The log couldn't be emptied.",
   "hd.logWent": "The log went from {before} to {after}.",
   "hd.copied": "Copied {product}'s database ({size}).",
@@ -105,6 +104,64 @@ export const EN_REST_HEALTH2 = {
     "Still working, from a room or private chat that was deleted: {names}. Until it ends, its bot can’t use the Vault and other protected tools.",
   "hd.leftWith": "{name} and {count, plural, one {# helper conversation} other {# helper conversations}} it started",
   "hd.leftPrivate": "a private chat",
+  "repos.source": "The repositories in your bots' folders",
+  "repos.title": "{name}: programs in a repository",
+  "repos.message":
+    "Something here could start a program as you, or lead git elsewhere, if you or another program of yours uses git in this folder. The bot can write in it.",
+  "repos.messageProject":
+    "Something here could start a program as you, or lead git elsewhere, when git is used in this folder. It may be yours (husky and Git LFS do this), but the bot can write in this project too.",
+  "repos.scroll": "This list goes on: scroll it to see the rest.",
+  "repos.show": "See",
+  "repos.leads": "leads to {to}, outside the bot's folder",
+  "repos.leadsWithin": "leads to {to}",
+  "repos.unfollowed": "leads to {to}, which can't be followed from here",
+  "repos.endless": "a link that couldn't be followed to its end, so nobody can say where git would write",
+  "repos.tooBig": "too big to look at",
+  "repos.tooMany": "leads to more than {count} files",
+  "repos.tooMuch": "has more than fits here",
+  "repos.more": "and {count} more",
+  "repos.hidden": "(hidden, it may be a password)",
+  "repos.moreFiles": "{count, plural, one {One more file is} other {# more files are}} shown after you accept these.",
+  "repos.moreRows":
+    "{count, plural, one {One more repository} other {# more repositories}} of this bot's could do the same. This is the list.",
+  "repos.moreRowsHow": "What you accept makes room for the next ones.",
+  "repos.linksTitle": "{name}: links that lead out of the folder",
+  "repos.links":
+    "{count, plural, one {A link in this folder leads} other {# links in this folder lead}} to another place, which isn't looked at. Using git through {count, plural, one {it} other {them}} is using it there, and one inside .git, or in a folder .git leads to, makes git write there.",
+  "repos.remote": "a remote at {to}, outside the bot's folder: a push there runs that place's own hooks",
+  "repos.hooks":
+    "{count, plural, one {A hook} other {# hooks}} git starts by itself: {names}. What {count, plural, one {it does isn't} other {they do isn't}} shown here: read {count, plural, one {it} other {them}} in this folder.",
+  "repos.hiddenFiles": "{count, plural, one {One thing} other {# things}} here couldn't be looked at",
+  "repos.moreCut": "{count, plural, one {One more file isn't} other {# more files aren't}} shown.",
+  "repos.blindTitle": "{name}: repositories that can't be looked at",
+  "repos.blind":
+    "{count, plural, one {A repository of this bot's couldn't be looked at whole} other {# repositories of this bot's couldn't be looked at whole}}: a file can't be read or is too big, or git gave no answer. So nobody can say what git would do there.",
+  "repos.unasked": "git gave no answer about this repository, so something in it may be missing here",
+  "repos.halfway":
+    "an operation git was left in the middle of (a rebase, for example): going on with it runs the commands saved here, which aren't shown",
+  "repos.unread": "can't be read, so nobody can say what it runs",
+  "repos.how":
+    "If you don't recognize it, don't use git in that folder. Ask {name} what it is, or delete the file or that line.",
+  "repos.acceptWhen":
+    "If it is yours, or one you expected, accept it. You are asked again if it changes, but not if it goes back to what you accepted before.",
+  "repos.cantAccept": "What isn't shown whole here can't be accepted: open the file and look at it.",
+  "repos.accept": "Accept",
+  "repos.confirm":
+    "{product} stops warning about these files as they are now. It changes nothing in them, and warns again if one changes to something you haven't accepted.",
+  "repos.accepted": "Accepted. You are warned again if it changes to something you haven't accepted.",
+  "repos.changed": "Something changed in this repository since you looked. Check again and read it once more.",
+  "repos.elsewhere": "{name}: repositories outside the place for them",
+  "repos.elsewhereText":
+    "{count, plural, one {A repository is} other {# repositories are}} in a bot's main folder. New ones go in {dir}/, inside the bot's folder. {count, plural, one {This one keeps} other {These keep}} working where {count, plural, one {it is} other {they are}}.",
+  "repos.move": "To tidy up, ask the bot to move each one to {dir}/. Nothing is moved by itself.",
+  "repos.partial": "{name}: not all of the folder was looked at",
+  "repos.partialText":
+    "The search for repositories that run programs couldn't look at some places, so there may be more than is shown here.",
+  "repos.missedUnread": "can't be read",
+  "repos.missedBig": "has too much in it to look at all of it",
+  "repos.missedTime": "there wasn't time yet",
+  "repos.partialHow":
+    "Check again in a moment. If a place stays here, don't use git in it before you know what is there. A bot's folder normally has none that can't be read.",
   "hd.leftClear": "Stop and delete",
   "hd.leftConfirm":
     "{product} stops and deletes for good, with everything written there: {names}. Routines that post there are moved out first. If you wrote in one after deleting the room, it is kept.",

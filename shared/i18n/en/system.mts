@@ -90,13 +90,13 @@ export const EN_SYSTEM = {
   "machinesUi.code": "Pairing code",
   "machinesUi.pairing": "Pairing…",
   "machinesUi.pair": "Pair",
-  "machinesUi.direct": "Connect directly using T3's peer link (no code needed)",
+  "machinesUi.direct": "Connect directly using the link between the computers (no code needed)",
   "words.connect": "Connect",
   "machinesUi.showFiles": "Show files and live threads from this machine",
   "machinesUi.pairOnline": "Pair while the machine is online",
   "machinesUi.seenNow": "Seen just now",
   "machinesUi.lastSeen": "Last seen {when}",
-  "machinesUi.t3Unknown": "T3 version unknown",
+  "machinesUi.t3Unknown": "Kinbot's engine version unknown",
   "machinesUi.kinbotVersion": "Kinbot {version}",
   "machinesUi.noKinbot": "No Kinbot detected",
   "machinesUi.handoff": "Handoff ready",
@@ -119,14 +119,14 @@ export const EN_SYSTEM = {
   "machinesUi.joinAnother": "Join another node",
   "machinesUi.syncNow": "Sync now",
   "machinesUi.intro":
-    "The computers your T3 Code links or Tailscale discovers. Threads and Bots can run on or move between any connected machine.",
+    "The linked computers and those Tailscale discovers. Threads and Bots can run on or move between any connected machine.",
   "machinesUi.oldT3":
     "This T3 Code doesn't share its linked machines (it needs T3 Code 0.1.9 or later). Machines in T3_ENVIRONMENTS_FILE still work.",
   "machinesUi.none":
     "No other machines yet. Link one in T3 Code (Settings → Connections → Linked environments) and it shows up here.",
   "machinesUi.whereCoding": "Where coding work runs",
   "machinesUi.chooseStart":
-    "Each Bot can choose differently in its details. Full-access T3 links connect directly in one click; manual pairing codes from",
+    "Each Bot can choose differently in its details. Full-access links connect directly in one click; manual pairing codes from",
   "machinesUi.chooseEnd": "still work too.",
   "badge.asleep": "Asleep",
   "badge.unreachable": "Unreachable",

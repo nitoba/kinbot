@@ -86,7 +86,7 @@ function ComputerCard() {
             state.kind === "loading" ? (
               <Bone width={120} height={10} radius={5} />
             ) : state.kind === "ready" ? (
-              `T3 Code ${state.value.serverVersion}`
+              state.value.serverVersion
             ) : (
               t("computer.unavailable")
             )

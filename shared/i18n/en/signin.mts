@@ -56,7 +56,7 @@ export const EN_SIGNIN = {
     "{provider} didn't accept {expected} as the place to send you back. Sign in on your computer instead.",
   "sheet.fail.thisAddress": "this address",
   "sheet.fail.delivery":
-    "{provider} accepted the sign-in, but T3 Code didn't take it. Check that T3 Code is running, then try again.",
+    "{provider} accepted the sign-in, but Kinbot's engine didn't take it. Check in Health that it is answering, then try again.",
   "sheet.fail.unreachable": "Kinbot couldn't reach {provider}. Check the connection and try again.",
   "sheet.fail.refused": "{provider} turned the sign-in down. Nothing was connected: try again.",
   "sheet.fail.changed": "This app's address changed while you were signing in, so nothing was connected. Try again.",

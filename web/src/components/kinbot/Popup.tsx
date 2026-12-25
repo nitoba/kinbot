@@ -2,6 +2,7 @@
 // never clips it), is placed from its trigger's box, opens below and flips above when there is no room, follows the
 // trigger on resize and scroll, and closes on a press outside, on Escape and on Tab (a dialog popup keeps Tab inside). The trigger keeps the keyboard
 // focus unless the popup asks for it (`autoFocus`), so a dialog's focus trap never sees focus leave its panel.
+import { pageRect, pageWindow } from "../../lib/kinbot/pageUnits";
 import { clsx } from "clsx";
 import {
   useEffect,
@@ -88,13 +89,8 @@ export function Popup({
       const trigger = anchor.current;
       const panel = box.current;
       if (!trigger || !panel) return;
-      const rect = trigger.getBoundingClientRect();
-      const next = placePopup(
-        rect,
-        { width: panel.offsetWidth, height: panel.scrollHeight },
-        { width: window.innerWidth, height: window.innerHeight },
-        want,
-      );
+      const rect = pageRect(trigger.getBoundingClientRect());
+      const next = placePopup(rect, { width: panel.offsetWidth, height: panel.scrollHeight }, pageWindow(), want);
       setAt((current) =>
         current &&
         current.left === next.left &&
@@ -105,12 +101,22 @@ export function Popup({
           : next,
       );
     };
+    // It follows its trigger while that is in sight, and goes with it: left behind it would lie over the page's head.
+    const scrolled = (event: Event) => {
+      const pane = event.target instanceof Element ? event.target : null;
+      if (pane && anchor.current && pane.contains(anchor.current)) {
+        const own = anchor.current.getBoundingClientRect();
+        const view = pane.getBoundingClientRect();
+        if (own.bottom < view.top || own.top > view.bottom) return close.current();
+      }
+      place();
+    };
     place();
     window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("scroll", scrolled, true);
     return () => {
       window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("scroll", scrolled, true);
     };
   }, [anchor, want]);
 

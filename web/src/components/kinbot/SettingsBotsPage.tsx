@@ -266,7 +266,7 @@ export function BotsSection() {
         </Action>
         {naming !== null && (
           <form
-            className="flex w-full items-center gap-2"
+            className="flex w-full flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               createSection();
@@ -286,7 +286,7 @@ export function BotsSection() {
                   setNaming(null);
                 }
               }}
-              className="settings-input w-64 max-w-full"
+              className="settings-input w-64 max-w-full max-md:w-full"
             />
             <Pill type="submit" disabled={!naming.trim()}>
               {t("botsPage.addSection")}

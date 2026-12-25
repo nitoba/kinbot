@@ -254,7 +254,7 @@ test("one that a restart can't help has no button, and neither has any while T3 
   isolation.active = false;
   answer.sessions = [atlas, nova];
   await show(h(IsolationSetting));
-  assert.match(list(), /T3 Code isn't starting the sandbox right now/);
+  assert.match(list(), /Kinbot's engine isn't starting the sandbox right now/);
   assert.ok(!button("Restart"), "no button");
 });
 

@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 import { openAllChats, openDialog, setDetailsOpen, useApp } from "../../store";
 import { botFace, botLine } from "../../lib/kinbot/chatStatus";
 import { pausedLine } from "../../lib/kinbot/spend";
+import { useReserveThread } from "../../lib/kinbot/reserve";
 import { useBudgetPausedBot } from "../../lib/kinbot/spendHooks";
 import type { BotChats } from "../../lib/kinbot/useBotChats";
 import type { Bot } from "../../lib/types";
@@ -36,7 +37,11 @@ const TEXT = {
 export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   const detailsOpen = useApp((state) => state.detailsOpen);
   // A bot its cap holds says so, in place of "Ready when you are".
-  const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? botLine(chats.lives, chats.selected);
+  const paused = pausedLine(useBudgetPausedBot(bot.slug));
+  const reserve = useReserveThread(chats.selected); // (#423) said when nothing else is
+  const busy = botLine(chats.lives, chats.selected);
+  const line =
+    paused ?? (reserve?.on && busy.tone === "idle" ? ({ text: t("reserve.line"), tone: "waiting" } as const) : busy);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuItem[] = [

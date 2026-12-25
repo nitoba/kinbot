@@ -671,7 +671,7 @@ test("Cancel goes back, Escape too, and the button is off when offline and gone 
   assert.ok(buttonNamed("Stop all"), "Escape cancels");
   await act(async () => useApp.setState({ offline: true }));
   assert.equal(buttonNamed("Stop all")!.disabled, true, "offline: it cannot be sent");
-  assert.match(document.querySelector(".kin-ht")!.textContent!, /No connection to T3 Code/);
+  assert.match(document.querySelector(".kin-ht")!.textContent!, /No connection to Kinbot's engine/);
   await act(async () => useApp.setState({ offline: false, bots: { atlas: { ...bot, mainThreadId: "other" } } }));
   assert.equal(Boolean(buttonNamed("Stop all")), false, "an archived bot's card is read only");
   assert.ok(card("a"), "it still shows");

@@ -56,7 +56,7 @@ test("an update held back until T3 Code answers says it tries again by itself", 
       ...rolledBack,
       phase: "deferred",
       code: "t3-down",
-      reason: "T3 Code isn't answering, so v0.3.0 waits until it does",
+      reason: "Kinbot's engine isn't answering, so v0.3.0 waits until it does",
       restored: null,
     },
     "0.2.0",
@@ -64,7 +64,7 @@ test("an update held back until T3 Code answers says it tries again by itself", 
   assert.equal(outcome.kind, "waiting");
   assert.equal(
     outcome.detail,
-    "T3 Code isn't answering, so v0.3.0 waits until it does. Kinbot stays on v0.2.0 and tries again when T3 Code answers.",
+    "Kinbot's engine isn't answering, so v0.3.0 waits until it does. Kinbot stays on v0.2.0 and tries again when its engine answers.",
   );
 });
 

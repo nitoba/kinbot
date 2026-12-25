@@ -630,14 +630,14 @@ test("what arrives while Kinbot is down is handed over on return, with a note; T
     pushDue();
     await env.parts.hub.tick();
   }
-  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /can't reach T3 Code right now/), "the held note");
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /can't reach its engine right now/), "the held note");
   env.kinbot.state.t3Down = false;
   pushDue();
   await env.until(
     () => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: while T3 is away/),
     "delivery when T3 is back",
   );
-  assert.equal(env.telegram.sent(OWNER.id).filter((call) => /can't reach T3 Code/.test(call.body.text)).length, 1);
+  assert.equal(env.telegram.sent(OWNER.id).filter((call) => /can't reach its engine/.test(call.body.text)).length, 1);
 });
 
 test("a turn still running when the gateway stops is answered after the restart", async (t) => {
@@ -730,7 +730,7 @@ test("a file Telegram won't hand over (over 20 MB) is said once; the words and t
   );
   assert.equal(env.telegram.sent(OWNER.id).filter((call) => /too big to pass on/.test(call.body.text)).length, 1);
   assert.ok(
-    !env.telegram.sent(OWNER.id).some((call) => /can't reach T3 Code/.test(call.body.text)),
+    !env.telegram.sent(OWNER.id).some((call) => /can't reach its engine/.test(call.body.text)),
     "T3 is not blamed",
   );
 

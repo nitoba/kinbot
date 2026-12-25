@@ -37,6 +37,7 @@ import { readT3Range } from "./t3-compat.mts";
 import { run } from "./release.mts";
 import type { Provider } from "./providers.mts";
 import { LEFT_CHECK } from "./left-cleanup.mts";
+import { isRepoCheck, REPO_RUNS_CHECK, type createRepoNotices } from "./repo-notices.mts";
 import { tr } from "./owner-language.mts";
 
 const fixed = (
@@ -96,6 +97,7 @@ export function createGatewayHealth({
   folders,
   routineSleep,
   leftChats,
+  repos,
   send,
   readBody,
   requireJson,
@@ -128,10 +130,12 @@ export function createGatewayHealth({
   /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
   backup?: () => BackupReport | null;
   /** (#162, #175) The keys' folder that started again, and copies of hidden folders. Null: no rows. */
-  folders?: () => FoldersReport | null;
+  folders?: () => Promise<FoldersReport | null>;
   /** (#299) This computer usually sleeps when routines are due, or couldn't be kept awake: a notice, else no row. */
   routineSleep?: () => Promise<HealthCheck[]>;
   /** What deleted rooms left working and Kinbot couldn't end: a row, else none (left-cleanup.mts). */
+  /** (#279) What the repositories in the bots' folders would run (repo-notices.mts). */
+  repos?: ReturnType<typeof createRepoNotices>;
   leftChats?: {
     checks: () => HealthCheck[];
     clear: (shown: unknown) => Promise<"deleted" | "kept" | "failed" | "changed">;
@@ -213,7 +217,7 @@ export function createGatewayHealth({
     fixed(
       "t3",
       "kinbot",
-      () => "T3 Code",
+      () => tr("words.engine"),
       () => t3Checks(deps),
     ),
     {
@@ -275,11 +279,11 @@ export function createGatewayHealth({
           {
             owns: (id: string) =>
               id.startsWith(ASIDE_CHECK) ||
-              ["keys-lost", "hidden-copies", "files-above", "files-above-yours"].includes(id),
+              ["keys-lost", "hidden-copies", "files-above", "files-above-yours", "home-bots"].includes(id),
             get title() {
               return tr("hl.srcFolders");
             },
-            run: async () => foldersChecks(folders()),
+            run: async () => foldersChecks(await folders()),
             fallback: () => [],
           } satisfies Source,
         ]
@@ -308,6 +312,20 @@ export function createGatewayHealth({
           } satisfies Source,
         ]
       : []),
+    ...(repos
+      ? [
+          {
+            owns: isRepoCheck,
+            get title() {
+              return tr("repos.source");
+            },
+            run: repos.checks,
+            fallback: (error) => [
+              unanswered({ id: `${REPO_RUNS_CHECK}all`, group: "data", title: tr("repos.source") }, error),
+            ],
+          } satisfies Source,
+        ]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       get title() {
@@ -321,6 +339,7 @@ export function createGatewayHealth({
   const health = createHealth({ sources, checkpoints: () => data.checkpoints() });
   const routes = createHealthRoutes({
     clearLeft: leftChats?.clear,
+    acceptRepo: repos?.accept,
     health,
     data,
     service: {

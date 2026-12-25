@@ -51,8 +51,8 @@ test("the failed, silent and stuck pushes follow the owner's language", () => {
 
 test("the notices about Kinbot itself are in Portuguese too", () => {
   setOwnerLanguage({ language: "pt-BR" });
-  assert.equal(t3LinkNotice("lost").body, "A conexão com o T3 caiu. Seus bots esperam até ela voltar.");
-  assert.equal(t3LinkNotice("back").body, "Conectado ao T3 de novo. Seus bots voltaram ao trabalho.");
+  assert.equal(t3LinkNotice("lost").body, "A conexão com o motor do Kinbot caiu. Seus bots esperam até ela voltar.");
+  assert.equal(t3LinkNotice("back").body, "Conectado ao motor do Kinbot de novo. Seus bots voltaram ao trabalho.");
   assert.equal(restartNotice().body, "O Kinbot parou de repente e já está funcionando de novo.");
 });
 

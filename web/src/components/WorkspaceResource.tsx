@@ -285,7 +285,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
           rel="noreferrer"
           aria-label={t("res.download")}
           title={t("res.download")}
-          className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"
+          className="kf-hit grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"
         >
           <DownloadIcon size={16} />
         </a>

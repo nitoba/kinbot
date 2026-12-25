@@ -2,7 +2,7 @@
 import type { EN_SETTINGS_MISC } from "../en/settings-misc.mts";
 
 export const PT_SETTINGS_MISC: Record<keyof typeof EN_SETTINGS_MISC, string> = {
-  "quota.claudeNote": "As execuções do Claude pelo T3 contam cerca de 1,6 a 1,7 vez no medidor de 5 horas.",
+  "quota.claudeNote": "As execuções do Claude pelo Kinbot contam cerca de 1,6 a 1,7 vez no medidor de 5 horas.",
   "quota.fiveHour": "5 horas",
   "quota.weekly": "Semanal",
   "usageUi.summary":
@@ -20,7 +20,7 @@ export const PT_SETTINGS_MISC: Record<keyof typeof EN_SETTINGS_MISC, string> = {
   "rings.notReporting": "{name} não está informando os limites.",
   "rings.noProvider": "Nenhum provedor está conectado.",
   "rings.plan": "Limites do plano",
-  "rings.failed": "Não deu para ler os limites do plano no T3.",
+  "rings.failed": "Não deu para ler os limites do plano.",
   "spendLib.failed": "Não deu para ler os gastos.",
   "usageUi.previewFailed": "Não deu para montar a prévia.",
   "usageUi.nextPing": "Próximo envio de estatísticas",

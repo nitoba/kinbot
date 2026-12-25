@@ -1181,21 +1181,62 @@ test("the gateway never writes through a link a Bot planted in its own folder", 
 
 // a Bot can write its own folder, so a project folder that holds the Bots folder (and the gateway's
 // .botapp: access levels, settings, the session secret) can't become one.
-test("a T3 project whose folder holds the Bots folder is never offered or adopted", { timeout: 30000 }, async () => {
+test("a Project whose folder holds the Bots folder is never offered or adopted", { timeout: 30000 }, async () => {
   const fixture = await createFixture({ scenario: "adopt" });
   try {
     const listed = await fixture.request("/api/adoptable-projects");
     assert.equal(listed.status, 200);
-    assert.equal(
-      (listed.body.projects as Json[]).some((project) => project.id === "project-home"),
-      false,
-    );
+    // (#280) It holds the home folder too: listed with why, never to be picked.
+    const home = (listed.body.projects as Json[]).find((project) => project.id === "project-home");
+    assert.match(String(home?.blocked), /home folder/);
     const adopted = await fixture.request("/api/bots/adopt", "POST", {
       projectId: "project-home",
       name: "Home Keeper",
     });
     assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
+    assert.match(adopted.body.error, /home folder/);
     assert.equal(existsSync(path.join(fixture.root, ".bot")), false, "a refused adoption leaves nothing behind");
+  } finally {
+    await fixture.close();
+  }
+});
+
+// (#280) A bot from before the home folder was refused.
+test("a bot that already works in the home folder keeps working, and Health says so", { timeout: 60000 }, async () => {
+  const fixture = await createFixture({ scenario: "adopt" });
+  const home = path.join(fixture.root, "home");
+  const homeRow = async () =>
+    ((await fixture.request("/api/health/report?fresh=1")).body.checks as Json[]).find(({ id }) => id === "home-bots");
+  try {
+    assert.equal(await homeRow(), undefined);
+    // T3 gave a bot's project the home folder: its conversations start there, whatever folder it is registered in.
+    const { projects } = (await fixture.request("/t3/api/projects")).body as { projects: Json[] };
+    const alpha = projects.find(({ workspaceRoot }) => workspaceRoot === path.join(fixture.root, "bots", "alpha"))!;
+    const moveTo = (workspaceRoot: string) =>
+      fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/project-folder`, {
+        method: "POST",
+        body: JSON.stringify({ id: alpha.id, workspaceRoot }),
+      });
+    assert.equal((await moveTo(home)).status, 200);
+    assert.ok(((await homeRow())?.guide as string[])[0]!.endsWith(`: ${home}`));
+    await moveTo(alpha.workspaceRoot as string);
+    await mkdir(path.join(home, ".bot", "memory"), { recursive: true });
+    await writeFile(path.join(home, ".bot", "bot.json"), JSON.stringify({ name: "Vega", createdAt: "2026-12-01" }));
+    await writeFile(path.join(home, ".bot", "memory", "MEMORY.md"), "# Vega memory\n");
+    const registry = path.join(fixture.root, "bots", ".botapp", "adopted.json");
+    const entry = { slug: "vega", path: home, projectId: "project-home", git: null, files: [], createdDirs: [] };
+    await writeFile(registry, JSON.stringify({ version: 1, bots: [entry] }));
+    await fixture.restart();
+    const row = await homeRow();
+    assert.deepEqual([row?.state, row?.needsYou, (row?.guide as string[])[0]], ["warn", true, `Vega: ${home}`]);
+    const bot = ((await fixture.request("/api/bots")).body.bots as Json[]).find(({ slug }) => slug === "vega");
+    assert.equal(bot?.workspaceRoot, home);
+    assert.equal((await fixture.request("/api/bots/vega", "PUT", { label: "Renamed" })).status, 200);
+    assert.equal(await readFile(path.join(home, ".bot", "memory", "MEMORY.md"), "utf8"), "# Vega memory\n");
+    assert.deepEqual(
+      JSON.parse(await readFile(registry, "utf8")).bots.map((bot: Json) => bot.path),
+      [home],
+    );
   } finally {
     await fixture.close();
   }
@@ -1203,7 +1244,7 @@ test("a T3 project whose folder holds the Bots folder is never offered or adopte
 
 // The gateway checks a Bot's folder itself before writing into it, so a project whose folder is a link
 // would never work as a Bot; it isn't offered, and adopting it is refused before anything is written.
-test("a T3 project whose folder is a link is never offered or adopted", { timeout: 30000 }, async () => {
+test("a Project whose folder is a link is never offered or adopted", { timeout: 30000 }, async () => {
   const fixture = await createFixture({ scenario: "adopt" });
   try {
     const listed = await fixture.request("/api/adoptable-projects");
@@ -1250,7 +1291,7 @@ test(
 // a project whose folder can't be read (macOS answers EPERM for Documents and the like without Full Disk Access;
 // here a folder with no permissions) is refused on its own: the list and the other projects keep working.
 test(
-  "a T3 project whose folder can't be read is refused alone, and the others are still offered",
+  "a Project whose folder can't be read is refused alone, and the others are still offered",
   { timeout: 30000, skip: process.platform === "win32" || process.getuid?.() === 0 },
   async () => {
     const fixture = await createFixture({ scenario: "adopt" });
@@ -1269,7 +1310,7 @@ test(
         blocked.some((project) => project.id === "project-link-plain"),
         JSON.stringify(listed.body),
       );
-      for (const project of blocked)
+      for (const project of blocked.filter(({ id }) => id !== "project-home"))
         assert.match(project.blocked as string, /can't read this project's folder \(E(ACCES|PERM)\)/);
       const adopted = await fixture.request("/api/bots/adopt", "POST", {
         projectId: "project-link-plain",
@@ -1286,14 +1327,16 @@ test(
 
 // The adoption guard compares real paths, so a link above a project's folder can't hide that the folder
 // holds the Bots folder or the data folder, or that it is a Bot's own folder.
-test("a T3 project reached through a linked folder is judged by its real path", { timeout: 30000 }, async () => {
+test("a Project reached through a linked folder is judged by its real path", { timeout: 30000 }, async () => {
   const fixture = await createFixture({ scenario: "adopt" });
   try {
     const ids = ["project-via-link-home", "project-via-link-data", "project-via-link-bot"];
     const listed = await fixture.request("/api/adoptable-projects");
     assert.equal(listed.status, 200);
     assert.deepEqual(
-      (listed.body.projects as Json[]).map((project) => project.id).filter((id) => ids.includes(id as string)),
+      (listed.body.projects as Json[])
+        .filter((project) => !project.blocked && ids.includes(project.id as string))
+        .map((project) => project.id),
       [],
     );
     for (const projectId of ids) {

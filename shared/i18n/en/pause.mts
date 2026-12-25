@@ -54,7 +54,7 @@ export const EN_PAUSE = {
   "pause.cardSince": "Since {when}. What you write is kept.",
   "pause.backAnswer": "Bring back and answer",
   "pause.back": "Bring back now",
-  "pause.leaveKept": "Leave it kept",
+  "pause.leaveKept": "{count, plural, one {Leave it kept} other {Leave them kept}}",
   "pause.remove": "Remove",
   "pause.sent": "It was already sent",
   "pause.removed": "Message removed",

@@ -879,3 +879,171 @@ test("a routine that ended during the pause isn't switched on, nor asked about f
   assert.deepEqual(t3.world.enables, []);
   assert.equal(await pause.view("atlas"), null);
 });
+
+/** Between the reading of the conversation and the next message being taken out, the answer ends and T3 begins that message. */
+const endsJustThen = () => ({
+  dispatch: async (env: string | null, command: any) => {
+    const [first, second] = t3.world.threads.get("main")!.runs;
+    if (command.type === "queued-run.cancel" && first?.status === "running" && second) {
+      first.status = "completed";
+      second.status = "running";
+    }
+    return t3.dispatch(env, command);
+  },
+});
+test("the answer ends just as the pause takes the next message out: that one is stopped, kept and answered later", async () => {
+  for (const running of ["stop", "finish"] as const) {
+    t3 = fakeT3(() => now);
+    t3.add("main");
+    await rm(path.join(dir, "bot-pauses.json"), { force: true });
+    await rm(path.join(dir, "bot-pauses.json.last"), { force: true });
+    const pause = boot(endsJustThen());
+    const work = async () => {
+      t3.start("main", { id: "first" });
+      now += 10;
+      await t3.dispatch(null, message("second"));
+      now += 10;
+    };
+    if (running === "stop") await work();
+    await pause.pause("atlas", { until: null, running });
+    if (running === "finish") {
+      now += 10; // both came after the pause, by another door
+      await work();
+      await pause.settle("atlas");
+    }
+    const { kept } = (await pause.view("atlas"))!;
+    assert.deepEqual(
+      kept.map(({ text }) => text),
+      ["second"],
+      running,
+    );
+    await pause.resume("atlas");
+    await pause.pump("atlas");
+    assert.deepEqual(runsOf("main").at(-1), ["second:again", "running"], running);
+  }
+});
+
+test("back right after pausing: nothing more is taken or stopped, and what was taken goes by itself", async () => {
+  t3.start("main", { id: "first" });
+  for (const id of ["a", "b", "c"]) await t3.dispatch(null, message(id));
+  now += 10;
+  let back: Promise<unknown> | null = null;
+  const pause = boot({
+    dispatch: async (env, command: any) => {
+      const found = await t3.dispatch(env, command);
+      if (command.type === "queued-run.cancel") back ??= pause.resume("atlas");
+      return found;
+    },
+  });
+  await pause.pause("atlas", { until: null, running: "stop" });
+  await back;
+  await pause.pump("atlas");
+  assert.deepEqual(runsOf("main").slice(0, 3), [
+    ["first", "running"],
+    ["b", "queued"],
+    ["c", "queued"],
+  ]);
+  for (let n = 0; n < 4; n += 1) {
+    const { runs } = t3.world.threads.get("main")!;
+    runs.find(({ status }) => status === "running")!.status = "completed";
+    const next = runs.find(({ status }) => status === "queued");
+    if (next) next.status = "running";
+    await pause.pump("atlas");
+    if (runs.every(({ status }) => status === "completed")) break;
+  }
+  assert.deepEqual(
+    runsOf("main")
+      .map(([id]) => id)
+      .toSorted(),
+    ["a", "b", "c", "first"],
+  );
+  assert.deepEqual((await pause.view("atlas"))?.kept ?? [], []);
+});
+
+test("nothing is stopped for a pause the disk doesn't have yet", async () => {
+  t3.start("main", { id: "first" });
+  now += 10;
+  const pause = boot();
+  await pause.load();
+  const settled: string[][][] = [];
+  const paused = pause.pause("atlas", { until: null, running: "stop" });
+  await Promise.resolve();
+  await pause.settle("atlas").then(async () => {
+    const there = await readFile(path.join(dir, "bot-pauses.json"), "utf8").catch(() => null);
+    if (!there) settled.push(runsOf("main") as string[][]);
+  });
+  await paused;
+  assert.ok(settled.every(([run]) => run![1] === "running"));
+  assert.deepEqual(runsOf("main"), [["first", "interrupted"]]);
+});
+
+test("a message nobody can say was answered is shown again, also after 'Leave it'", async () => {
+  t3.start("main", { id: "first" });
+  await t3.dispatch(null, message("second"));
+  now += 10;
+  let lost = true;
+  const pause = boot({
+    dispatch: async (env, command: any) => {
+      const found = await t3.dispatch(env, command);
+      if (command.type === "queued-run.cancel" && lost) throw timeout();
+      return found;
+    },
+  });
+  await pause.pause("atlas", forever);
+  t3.world.away = true;
+  await pause.resume("atlas");
+  await pause.leave("atlas");
+  t3.world.away = lost = false;
+  now += 60_000;
+  await pause.tick();
+  await pause.pump("atlas");
+  assert.deepEqual(
+    (await pause.view("atlas"))!.kept.map(({ id, state }) => [id, state]),
+    [["second", "waiting"]],
+  );
+});
+
+test("a routine missing from the bot's list for a moment is switched on all the same", async () => {
+  t3.world.tasks.push({ id: "daily", enabled: true, schedule: null }, { id: "weekly", enabled: true, schedule: null });
+  let odd = false;
+  const pause = boot({
+    tasks: async () => t3.world.tasks.filter(({ id }) => !odd || id !== "daily").map((task) => ({ ...task })),
+  });
+  await pause.pause("atlas", forever);
+  odd = true; // whose it is can't be told
+  await pause.resume("atlas");
+  assert.deepEqual(t3.world.enables.toSorted(), ["daily", "weekly"]);
+});
+
+test("Kinbot's own notices never take a person's place among what waits", async () => {
+  const pause = boot();
+  await pause.pause("atlas", forever);
+  const notices = Array.from({ length: 600 }, (_, n) => pause.keepCommand("atlas", null, null, message(`notice-${n}`)));
+  const refusals = (await Promise.allSettled(notices)).filter(({ status }) => status === "rejected");
+  assert.ok(refusals.length > 0, "they have a limit of their own");
+  await pause.keepCommand("atlas", "telegram", null, message("mine"));
+  assert.ok((await pause.view("atlas"))!.kept.some(({ id }) => id === "mine"));
+});
+
+test("a stop between putting a damaged file aside and writing the new one: the copy is used", async () => {
+  await boot().pause("atlas", forever);
+  await rm(path.join(dir, "bot-pauses.json"));
+  const again = boot();
+  assert.ok(await again.paused("atlas"));
+  assert.match(await readFile(path.join(dir, "bot-pauses.json"), "utf8"), /"atlas"/u);
+});
+
+test("a room's message in the queue of its member's conversation comes out of that conversation", async () => {
+  t3.start("main", { id: "first" });
+  await t3.dispatch(null, message("asked"));
+  now += 10;
+  const held: string[] = [];
+  const pause = boot({
+    roomTurn: async (_thread, id) => (id === "asked" ? { id: "sala", name: "Sala", turnId: "t1", text: "Oi" } : null),
+    heldInRoom: async (_room, turn) => void held.push(turn),
+  });
+  const view = (await pause.pause("atlas", forever))!;
+  assert.equal(view.trouble, null);
+  assert.deepEqual(runsOf("main"), [["first", "running"]]);
+  assert.deepEqual([view.kept.map(({ kind }) => kind), held], [["room"], ["t1"]]);
+});

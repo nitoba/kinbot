@@ -33,6 +33,10 @@ const TRIES = 3;
 const SHOW_MS = 2 * 60_000;
 const STOP_WAIT_MS = 6_000;
 const MAX_KEPT = 500;
+/** Kinbot's own notices have a limit of their own: they never take a person's place. */
+const MAX_NOTICES = 200;
+/** How often a conversation is read again because something began while it was looked at. */
+const LOOKS = 5;
 
 const fail = (message: string, status: number) => Object.assign(new Error(message), { status });
 const refusedByT3 = (error: unknown) => !isT3Timeout(error) && (error as { cause?: unknown })?.cause !== undefined;
@@ -81,6 +85,10 @@ export function createBotPause(deps: BotPauseDeps) {
     const one = store.now()?.bots[slug];
     return one?.phase === "paused" ? one : undefined;
   };
+  /** Pauses on their way to the disk, by how many times: nothing is stopped for one that a stop of the gateway would forget. */
+  const unwritten = new Map<string, number>();
+  /** Whether this is still the pause to act for; one that was just changed is acted for once it is written (`pause`). */
+  const holds = (slug: string, since: string) => paused(slug)?.since === since && !unwritten.get(slug);
   const anyPaused = () => Object.values(store.now()?.bots ?? {}).some((one) => one.phase === "paused");
   const mine = (slug: string) => (store.now()?.kept ?? []).filter((one) => one.slug === slug);
   const quiet = () => !anyPaused() && store.now()?.kept.some(lined) === false;
@@ -111,12 +119,16 @@ export function createBotPause(deps: BotPauseDeps) {
 
   // ---- Keeping a message ----
 
-  async function put(one: Kept): Promise<void> {
+  /** `comes`: it goes by itself when the bot is back, so where it stands is told as it is written: the bot may be back since it was read. */
+  async function put(one: Kept, comes: boolean): Promise<void> {
     const s = await load();
     if (s.gone.includes(one.id)) return;
     // Here already: it is said to be kept only once the disk has it, also to who asks while the first is being written.
     if (s.kept.some((kept) => kept.id === one.id)) return save();
-    if (s.kept.length >= MAX_KEPT) throw fail("Too many messages are waiting for bots that are paused.", 429);
+    const alike = s.kept.filter((kept) => (kept.kind === "other") === (one.kind === "other"));
+    if (alike.length >= (one.kind === "other" ? MAX_NOTICES : MAX_KEPT))
+      throw fail("Too many messages are waiting for bots that are paused.", 429);
+    if (comes) one.state = arriving(one.slug);
     s.kept.push(one);
     try {
       await save();
@@ -126,7 +138,23 @@ export function createBotPause(deps: BotPauseDeps) {
     }
     changed();
   }
-  /** Where a message that comes for a bot now stands: it waits while the bot is paused, and else goes in its turn. */
+  /** It isn't kept after all, and may be again: T3 has it, and answers it. */
+  async function unkeep(one: Kept) {
+    const s = await load();
+    s.kept = s.kept.filter((kept) => kept !== one);
+    // Who had already looked at it (`pump`) finds nothing to do with T3 about it.
+    delete one.taking;
+    delete one.stopped;
+    await save();
+    changed();
+  }
+  /** Something of this bot's waits for a person again: what it left is shown, also after "Leave it". */
+  function showAgain(slug: string) {
+    const { bots } = store.now()!;
+    if (bots[slug]) delete bots[slug].seen;
+    else bots[slug] = { since: iso(), until: null, running: "finish", phase: "back", work: [], off: [], missed: [] };
+  }
+  /** Where a message that comes for a bot now stands: it waits while the bot is paused, and else goes after the older ones. */
   const arriving = (slug: string) => (paused(slug) ? ("waiting" as const) : ("go" as const));
   async function drop(one: Kept) {
     const s = await load();
@@ -143,19 +171,22 @@ export function createBotPause(deps: BotPauseDeps) {
     if (typeof text !== "string" || text.trim() === "/compact" || command.createdBy !== "user") return false;
     const slug = await deps.ownerOf(environmentId, { threadId });
     if (!slug) return false;
-    await put({
-      id: messageId,
-      slug,
-      kind: "own",
-      at: iso(),
-      text,
-      files: Array.isArray(command.attachments) ? command.attachments.length : 0,
-      env: environmentId,
-      threadId,
-      command,
-      commandId: typeof command.commandId === "string" ? command.commandId : messageId,
-      state: arriving(slug),
-    });
+    await put(
+      {
+        id: messageId,
+        slug,
+        kind: "own",
+        at: iso(),
+        text,
+        files: Array.isArray(command.attachments) ? command.attachments.length : 0,
+        env: environmentId,
+        threadId,
+        command,
+        commandId: typeof command.commandId === "string" ? command.commandId : messageId,
+        state: "waiting",
+      },
+      true,
+    );
     void pump(slug);
     return true;
   }
@@ -167,45 +198,69 @@ export function createBotPause(deps: BotPauseDeps) {
   /** What was decided of a run, by its id: each is judged once. */
   const allowed = new Set<string>();
 
-  /** Takes a message out of T3's queue and keeps it. Written down first, so a stop in between never loses it. */
-  async function takeOut(one: Kept): Promise<void> {
-    const runId = one.taking;
-    if (!runId) return; // done meanwhile
-    const done = async (found: "out" | "ran" | "unsure") => {
-      if (found === "ran") {
-        const s = await load();
-        s.kept = s.kept.filter((kept) => kept !== one);
-      } else {
-        if (one.room) await deps.heldInRoom?.(one.room.id, one.room.turnId, one.slug);
-        delete one.taking;
-        if (answering.get(one.slug)?.messageId === one.command?.messageId) answering.delete(one.slug); // nothing answers it now
-        one.commandId = anew(one); // T3 let the message go: only a command it hasn't seen brings it back
-        if (one.state === "sending") one.state = arriving(one.slug);
-        if (found === "unsure") {
-          one.ask = true;
-          one.state = "waiting";
-        }
+  /**
+   * Takes a message out of T3's queue and keeps it. Written down first, so a stop in between never loses it. The run, when it began
+   * before it could be taken out: the caller says what becomes of it, and it is on the list till then.
+   */
+  async function takeOut(one: Kept): Promise<Run | null> {
+    if (!one.taking) return null; // done meanwhile
+    const { threadId, runId } = one.taking;
+    const out = async (sure: boolean) => {
+      if (one.room) await deps.heldInRoom?.(one.room.id, one.room.turnId, one.slug);
+      delete one.taking;
+      if (answering.get(one.slug)?.messageId === one.command?.messageId) answering.delete(one.slug); // nothing answers it now
+      one.commandId = anew(one); // T3 let the message go: only a command it hasn't seen brings it back
+      if (one.state === "sending") one.state = arriving(one.slug);
+      if (!sure) {
+        one.ask = true;
+        one.state = "waiting";
+        showAgain(one.slug);
       }
       await save();
       changed();
+      return null;
     };
     try {
-      await deps.dispatch(one.env, { type: "queued-run.cancel", threadId: one.threadId, runId });
-      return await done("out");
+      await deps.dispatch(one.env, { type: "queued-run.cancel", threadId, runId });
+      return await out(true);
     } catch (error) {
       if (!refusedByT3(error)) throw error;
     }
     // T3 no longer has it in the queue: it began, or an earlier try took it out and the answer was lost.
-    const seen = await deps.projection(one.env, one.threadId!);
+    const seen = await deps.projection(one.env, threadId);
     const run = seen?.runs?.find((candidate) => candidate.id === runId);
     if (run?.status === "queued") throw new Error("a message is still in the queue");
-    await done(run && run.status !== "cancelled" ? "ran" : "unsure");
+    return run && run.status !== "cancelled" ? run : out(false);
+  }
+  /**
+   * `takeOut` for a bot that is paused. What began all the same is work under way when the pause lets that finish; else it stays on
+   * the list, to be stopped, and goes again under a name of its own once T3 says that it ended without an answer (`judge`).
+   */
+  async function takeBack(one: Kept): Promise<"out" | "began"> {
+    const threadId = one.taking?.threadId;
+    const run = await takeOut(one);
+    if (!run) return "out";
+    const pause = paused(one.slug);
+    const finishes = pause?.running === "finish" && Date.parse(run.requestedAt ?? "") <= Date.parse(pause.since);
+    if (!pause || finishes || run.status === "completed") return (await unkeep(one), "began");
+    const s = await load();
+    s.gone = [...s.gone, one.id].slice(-GONE_KEPT); // the page may still send it under the name it had
+    one.id = `${one.id}:again`;
+    if (one.command) one.command = { ...one.command, messageId: one.id };
+    one.commandId = anew(one);
+    one.stopped = { threadId: threadId!, runId: run.id };
+    delete one.taking;
+    if (one.state === "sending") one.state = arriving(one.slug);
+    await save();
+    changed();
+    return "began";
   }
 
   /** The routine's runs that were stopped as they began, so one seen twice is missed once. */
   const stoppedRuns = new Set<string>();
   function noteMissed(slug: string, taskId: string, at: string, count = 1, title = "") {
-    const one = store.now()!.bots[slug]!;
+    const one = store.now()?.bots[slug];
+    if (!one) return;
     title ||= one.off.find((off) => off.id === taskId)?.title ?? "";
     const known = one.missed.find((missed) => missed.taskId === taskId && missed.state !== "running");
     if (!known) one.missed.push({ taskId, title, at, count, state: "missed" });
@@ -213,6 +268,13 @@ export function createBotPause(deps: BotPauseDeps) {
       if (at > known.at) known.at = at;
       known.count += count;
     }
+  }
+  /** One run was noted as missed, and wasn't stopped after all. */
+  function unmiss(slug: string, taskId: string, runId: string) {
+    stoppedRuns.delete(runId);
+    const record = store.now()?.bots[slug];
+    const known = record?.missed.find((missed) => missed.taskId === taskId && missed.state === "missed");
+    if (known && (known.count -= 1) < 1) record!.missed = record!.missed.filter((missed) => missed !== known);
   }
 
   /** The entry for a message that is already in a conversation of the bot's, by who wrote it; null for one nobody waits for. */
@@ -289,18 +351,44 @@ export function createBotPause(deps: BotPauseDeps) {
     await save();
   }
 
-  /** One conversation of a paused bot with something going on: its queue is taken out, its run is left to finish or stopped. */
-  async function lookAt(
+  type Look = { what: "finishing" | "stopped" | "again" | null; held?: Set<string>; freeze?: boolean };
+  /** A message whose run is stopped as it begins, written down before that. Null for one nobody waits for. */
+  async function keepCut(slug: string, env: string | null, thread: PauseThread, message: Message, run: Run) {
+    const id = `${message.id}:again`;
+    const from = { threadId: thread.id, messageId: message.id };
+    const entry = await entryFor(slug, env, thread, message, id).catch((error: Error): Kept => {
+      log(`pause: whose a message is can't be told: ${error.message}`);
+      return { id, slug, kind: "private", at: iso(), text: "", files: 0, env, from, state: "waiting" };
+    });
+    if (!entry) return null;
+    const kept: Kept = { ...entry, stopped: { threadId: thread.id, runId: run.id } };
+    await put(kept, kept.kind === "own");
+    return kept;
+  }
+
+  /**
+   * One conversation of a paused bot with something going on: its queue is taken out, its run is left to finish or stopped. The bot may
+   * be back, and T3 may begin something else, at any word with it: before each thing is done it is looked at whether it still holds.
+   * "again": what was read is no longer so. `since`: the pause this is for. `held`: what T3 held in the queue before any of this, which
+   * waits for its person. `freeze`: a stop of ours has T3 hold the rest too, so that comes out even if the bot is back by now.
+   */
+  async function lookOnce(
     slug: string,
     env: string | null,
     thread: PauseThread,
-  ): Promise<"finishing" | "stopped" | null> {
+    since: string,
+    held: Set<string> | null,
+    freeze: boolean,
+  ): Promise<Look> {
+    const still = () => holds(slug, since);
+    const takes = () => freeze || still();
     const seen = await deps.projection(env, thread.id);
-    const one = paused(slug);
-    if (!one || !seen) return null;
+    if (!takes() || !seen) return { what: null };
+    held ??= new Set((seen.runs ?? []).filter((run) => run.status === "queued" && run.queueHeld).map(({ id }) => id));
     const messages = new Map((seen.messages ?? []).map((message) => [message.id, message]));
     for (const run of seen.runs ?? []) {
-      if (run.status !== "queued" || run.queueHeld) continue;
+      if (run.status !== "queued" || held.has(run.id)) continue;
+      if (!takes()) return { what: null };
       const message = messages.get(run.userMessageId ?? "");
       if (continues(message)) continue; // what the work under way asked for comes back to it
       if (message?.createdBy === "agent" && finishing.get(slug)?.has(parentOf(thread) ?? "")) continue; // to its helper
@@ -313,9 +401,11 @@ export function createBotPause(deps: BotPauseDeps) {
         continue;
       }
       if (!message) throw new Error("a queued message can't be read");
+      const taking = { threadId: thread.id, runId: run.id };
       let entry = mine(slug).find((kept) => (kept.command?.messageId ?? kept.id) === message.id);
       if (!entry) {
         const made = await entryFor(slug, env, thread, message, message.id);
+        if (!takes()) return { what: null };
         if (!made) {
           await deps.dispatch(env, { type: "queued-run.cancel", threadId: thread.id, runId: run.id });
           continue;
@@ -323,78 +413,108 @@ export function createBotPause(deps: BotPauseDeps) {
         // It may have waited before, and gone out: in T3's queue it is a message nobody answered yet.
         const s = await load();
         s.gone = s.gone.filter((id) => id !== message.id);
-        entry = { ...made, at: run.requestedAt ?? made.at, taking: run.id };
-        await put(entry);
+        entry = { ...made, at: run.requestedAt ?? made.at, taking };
+        await put(entry, entry.kind === "own");
+        if (!takes()) {
+          await unkeep(entry); // T3 has it and answers it
+          return { what: null };
+        }
       } else {
-        entry.taking = run.id;
+        entry.taking = taking;
         await save();
       }
-      await takeOut(entry);
+      if ((await takeBack(entry)) === "began") return { what: "again", held, freeze };
     }
+    if (!still()) return { what: null };
     const run = (seen.runs ?? []).findLast((candidate) => GOING.has(candidate.status));
-    if (!run) return null;
+    if (!run) return { what: null };
+    const { running, work: under } = paused(slug)!;
     const message = messages.get(run.userMessageId ?? "");
     const parent = parentOf(thread);
-    const before = Date.parse(run.requestedAt ?? "") <= Date.parse(one.since);
+    let kept = mine(slug).find(({ stopped }) => stopped?.runId === run.id) ?? null;
     const ours =
-      before ||
-      (one.work.includes(thread.id) && continues(message)) ||
-      Boolean(parent && finishing.get(slug)?.has(parent) && message?.createdBy !== "user");
-    if (ours && one.running === "finish") {
-      if (!one.work.includes(thread.id)) {
-        one.work.push(thread.id);
+      !kept &&
+      (Date.parse(run.requestedAt ?? "") <= Date.parse(since) ||
+        (under.includes(thread.id) && continues(message)) ||
+        Boolean(parent && finishing.get(slug)?.has(parent) && message?.createdBy !== "user"));
+    if (ours && running === "finish") {
+      if (!under.includes(thread.id)) {
+        under.push(thread.id);
         await save();
       }
       allowed.add(run.id);
-      return "finishing";
+      return { what: "finishing" };
     }
-    if (!ours) {
+    // "Stop now" stops what the bot was at; a message that was still in line then, and began since, is one nobody answered.
+    const inLine = message && !continues(message) && !parent && Date.parse(run.startedAt ?? "") > Date.parse(since);
+    let noted: string | null = null;
+    if (!kept && (!ours || inLine)) {
       const routine = routineOf(run, message);
       if (routine) {
-        if (!stoppedRuns.has(run.id)) noteMissed(slug, routine, run.requestedAt ?? iso());
+        if (!stoppedRuns.has(run.id)) {
+          noteMissed(slug, routine, run.requestedAt ?? iso());
+          noted = routine;
+        }
         stoppedRuns.add(run.id);
         await save();
       } else if (!message) throw new Error("the message under way can't be read");
-      else {
-        const id = `${message.id}:again`;
-        const entry = await entryFor(slug, env, thread, message, id).catch(
-          (error: Error): Kept | null => (
-            log(`pause: whose a message is can't be told: ${error.message}`),
-            {
-              id,
-              slug,
-              kind: "private",
-              at: iso(),
-              text: "",
-              files: 0,
-              env,
-              from: { threadId: thread.id, messageId: message.id },
-              state: "waiting",
-            }
-          ),
-        );
-        if (entry) await put({ ...entry, stopped: { threadId: thread.id, runId: run.id } });
+      else kept = await keepCut(slug, env, thread, message, run);
+    }
+    // Only the run that was judged is stopped.
+    const latest = await deps.projection(env, thread.id);
+    if (!still()) {
+      if (noted) unmiss(slug, noted, run.id);
+      if (kept) await unkeep(kept);
+      else await save();
+      return { what: null };
+    }
+    if (latest?.runs?.findLast((candidate) => GOING.has(candidate.status))?.id !== run.id)
+      return { what: "again", held, freeze };
+    const ended = new Set(
+      latest.runs!.flatMap(({ id, status }) => (GOING.has(status) || status === "queued" ? [] : [id])),
+    );
+    let behind = false;
+    try {
+      await deps.dispatch(env, {
+        type: "thread.stop",
+        threadId: thread.id,
+        stopDelegatedTasks: true,
+        reason: "The bot is paused",
+      });
+    } finally {
+      // T3 may have gone on to the next one as it was asked: what it cut in its place is kept too.
+      const after = await deps.projection(env, thread.id).catch(() => null);
+      for (const other of after?.runs ?? []) {
+        behind ||= other.status === "queued" && !held.has(other.id);
+        if (other.status !== "interrupted" || other.id === run.id || ended.has(other.id)) continue;
+        const its = after!.messages?.find((one) => one.id === other.userMessageId);
+        const known = mine(slug).some(({ stopped }) => stopped?.runId === other.id);
+        if (its && !known && !continues(its) && !routineOf(other, its)) await keepCut(slug, env, thread, its, other);
       }
     }
-    await deps.dispatch(env, {
-      type: "thread.stop",
-      threadId: thread.id,
-      stopDelegatedTasks: true,
-      reason: "The bot is paused",
-    });
-    return "stopped";
+    return behind ? { what: "again", held, freeze: true } : { what: "stopped" };
+  }
+  async function lookAt(slug: string, env: string | null, thread: PauseThread, since: string) {
+    let seen: Look = { what: "again" };
+    for (let times = 0; times < LOOKS; times += 1) {
+      seen = await lookOnce(slug, env, thread, since, seen.held ?? null, seen.freeze ?? false);
+      if (seen.what !== "again") return seen.what;
+    }
+    throw new Error("a conversation goes on faster than it can be read");
   }
 
   /** Everything the pause of a bot asks of T3, and what T3 says of it afterwards. Safe to run any time. */
   async function settle(slug: string): Promise<void> {
-    if (!paused(slug)) return;
+    const since = paused(slug)?.since;
+    if (!since || !holds(slug, since)) return;
+    const still = () => holds(slug, since);
     const found: NonNullable<BotPauseView["trouble"]> = { routines: [], work: 0, unread: false };
     const env = await deps.environmentOf(slug);
     // The routines first: one that fires while the conversations are read is seen there.
     try {
       const on = (await deps.tasks(slug)).filter((task) => task.enabled);
-      const one = paused(slug);
-      if (!one) return;
+      if (!still()) return;
+      const one = paused(slug)!;
       if (on.length) {
         // Written down before T3 is asked: a stop between the two never loses a routine this pause switched off.
         for (const task of on) {
@@ -412,9 +532,10 @@ export function createBotPause(deps: BotPauseDeps) {
         one.env = env;
         await save();
         for (const task of on)
-          await deps
-            .setTaskEnabled(env, task.id, false)
-            .catch((error: Error) => log(`pause: couldn't switch off a routine: ${error.message}`));
+          if (still())
+            await deps
+              .setTaskEnabled(env, task.id, false)
+              .catch((error: Error) => log(`pause: couldn't switch off a routine: ${error.message}`));
         const after = await deps.tasks(slug);
         found.routines = after
           .filter((task) => task.enabled)
@@ -426,18 +547,21 @@ export function createBotPause(deps: BotPauseDeps) {
     }
     try {
       for (const one of mine(slug)) {
-        if (one.taking) await takeOut(one);
+        if (!still()) return;
+        if (one.taking) await takeBack(one);
         if (one.from) await identify(one).catch((error: Error) => log(`pause: ${error.message}`));
       }
       const active = (await deps.threads(slug)).filter(goes);
       // A parent before what it started: whether a helper may finish is its parent's to say.
       active.sort((a, b) => Number(Boolean(parentOf(a))) - Number(Boolean(parentOf(b))));
-      finishing.set(slug, new Map());
+      if (!still()) return;
+      const ending = new Map<string, string>();
+      finishing.set(slug, ending);
       const stopped: PauseThread[] = [];
       for (const thread of active)
         try {
-          const what = await lookAt(slug, env, thread);
-          if (what === "finishing") finishing.get(slug)!.set(thread.id, thread.title ?? "");
+          const what = await lookAt(slug, env, thread, since);
+          if (what === "finishing") ending.set(thread.id, thread.title ?? "");
           else if (what === "stopped") stopped.push(thread);
         } catch (error) {
           found.work += 1;
@@ -446,7 +570,7 @@ export function createBotPause(deps: BotPauseDeps) {
       if (stopped.length) {
         const until = now() + STOP_WAIT_MS;
         let left = stopped.map((thread) => thread.id);
-        while (left.length) {
+        while (left.length && still()) {
           const threads = await deps.threads(slug);
           left = left.filter((id) => threads.some((thread) => thread.id === id && goes(thread)));
           if (!left.length || now() >= until) break;
@@ -459,7 +583,7 @@ export function createBotPause(deps: BotPauseDeps) {
       found.unread = true;
       log(`pause: couldn't read ${slug}'s conversations: ${(error as Error).message}`);
     }
-    if (!paused(slug)) return;
+    if (!still()) return;
     if (found.unread || found.work || found.routines.length) trouble.set(slug, found);
     else trouble.delete(slug);
     checked.set(slug, now());
@@ -518,7 +642,8 @@ export function createBotPause(deps: BotPauseDeps) {
     if (!one || one.phase !== "back") return;
     if (one.off.length) {
       const env = one.gone ? one.gone.env : await deps.environmentOf(slug);
-      const tasks = await (one.gone ? deps.tasksOn(env) : deps.tasks(slug));
+      // By the machine's whole list: whose a routine is may not be known for a moment, and this pause is what switched it off.
+      const tasks = await deps.tasksOn(env);
       for (const off of one.off) {
         if (store.now()?.bots[slug] !== one || one.phase !== "back") return;
         const task = tasks.find((candidate) => candidate.id === off.id);
@@ -626,8 +751,7 @@ export function createBotPause(deps: BotPauseDeps) {
       const nowhere = seen === null || Boolean(seen?.thread?.archivedAt ?? seen?.thread?.deletedAt);
       const answered = handed || Boolean(one.room) || seen !== undefined;
       if (refused) one.state = nowhere || (one.tries >= TRIES && answered) ? "failed" : "go";
-      const record = store.now()?.bots[one.slug];
-      if (one.state === "failed" && record) delete record.seen;
+      if (one.state === "failed") showAgain(one.slug);
       one.nextAt = now() + Math.min(5 * 60_000, 5_000 * 2 ** (one.tries - 1));
       await save();
       changed();
@@ -656,7 +780,7 @@ export function createBotPause(deps: BotPauseDeps) {
         if (!one) break;
         if (one.taking || one.stopped) {
           // T3 may still have it, from before the pause: first it is known where it is, or it would be there twice.
-          await work(slug, () => (one.taking ? takeOut(one) : judge(one))).catch(async (error: Error) => {
+          await work<unknown>(slug, () => (one.taking ? takeBack(one) : judge(one))).catch(async (error: Error) => {
             log(`pause: ${error.message}`);
             one.nextAt = now() + 5_000;
             await save();
@@ -871,12 +995,15 @@ export function createBotPause(deps: BotPauseDeps) {
       s.bots[slug] = next;
       // What was on its way out waits again; one T3 may have goes on being asked about.
       for (const kept of s.kept) if (kept.slug === slug && kept.state === "go") kept.state = "waiting";
+      unwritten.set(slug, (unwritten.get(slug) ?? 0) + 1);
       try {
         await save();
       } catch (error) {
         if (before) s.bots[slug] = before;
         else delete s.bots[slug];
         throw error;
+      } finally {
+        unwritten.set(slug, unwritten.get(slug)! - 1);
       }
       setAlarm();
       changed();
@@ -903,33 +1030,39 @@ export function createBotPause(deps: BotPauseDeps) {
       room: { id: string; name: string; turnId: string; private?: boolean },
       message: { text: string; files: number; who?: string; at: string },
     ) =>
-      put({
-        id: `room:${room.id}:${room.turnId}:${slug}`,
-        slug,
-        kind: room.private ? "private" : "room",
-        at: message.at,
-        text: room.private ? "" : message.text.slice(0, 2_000),
-        files: message.files,
-        ...(message.who && !room.private ? { who: message.who } : {}),
-        env: null,
-        room: { id: room.id, name: room.private ? "" : room.name, turnId: room.turnId },
-        state: arriving(slug),
-      }).then(() => void pump(slug)),
+      put(
+        {
+          id: `room:${room.id}:${room.turnId}:${slug}`,
+          slug,
+          kind: room.private ? "private" : "room",
+          at: message.at,
+          text: room.private ? "" : message.text.slice(0, 2_000),
+          files: message.files,
+          ...(message.who && !room.private ? { who: message.who } : {}),
+          env: null,
+          room: { id: room.id, name: room.private ? "" : room.name, turnId: room.turnId },
+          state: "waiting",
+        },
+        true,
+      ).then(() => void pump(slug)),
     /** A whole message for one of the bot's conversations: the owner's from a chat app (`who`: which), or one of Kinbot's own. */
     keepCommand: (slug: string, who: string | null, env: string | null, command: Command) =>
-      put({
-        id: String(command.messageId),
-        slug,
-        ...(who ? { kind: "channel", who } : { kind: "other" }),
-        at: iso(),
-        text: String(command.text ?? ""),
-        files: Array.isArray(command.attachments) ? command.attachments.length : 0,
-        env,
-        threadId: String(command.threadId),
-        command,
-        commandId: String(command.commandId ?? command.messageId),
-        state: arriving(slug), // the bot may be back, with older messages still going out: it goes after them
-      }).then(() => void pump(slug)),
+      put(
+        {
+          id: String(command.messageId),
+          slug,
+          ...(who ? { kind: "channel", who } : { kind: "other" }),
+          at: iso(),
+          text: String(command.text ?? ""),
+          files: Array.isArray(command.attachments) ? command.attachments.length : 0,
+          env,
+          threadId: String(command.threadId),
+          command,
+          commandId: String(command.commandId ?? command.messageId),
+          state: "waiting",
+        },
+        true,
+      ).then(() => void pump(slug)),
     /** Where a kept message stands, for who waits for its answer: still here, or taken away by a person. */
     async standing(id: string): Promise<"kept" | "gone" | null> {
       const s = await load();

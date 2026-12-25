@@ -166,7 +166,7 @@ export function PauseSlot({ bot, threadId }: { bot: Bot; threadId: string }) {
             {last && (
               <>
                 <Pill className="kin-pause-leave" variant="tonal" onClick={() => setLeft(last.id)}>
-                  {t("pause.leaveKept")}
+                  {t("pause.leaveKept", { count: kept.length })}
                 </Pill>
                 {kept.length === 1 && (
                   <Pill

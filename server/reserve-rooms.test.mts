@@ -98,17 +98,23 @@ test("the note for a model that took over goes on top of the room's message, and
   const { room, file, done } = await roomWith();
   const runtime = fakeRuntime();
   let owed = true;
+  const codex = { instanceId: "codex", model: "gpt" };
   const engine = createRoomEngine({
     rooms: createRooms({ file }),
     rpc: runtime,
     bots: async () => bots,
     defaults: async () => ({}),
     pollMs: 1,
-    carry: async () => (owed ? { text: "[Kinbot] sent 42", done: async () => void (owed = false) } : null),
+    carry: async () =>
+      owed
+        ? { text: "[Kinbot] sent 42", modelSelection: codex, model: codex, done: async () => void (owed = false) }
+        : null,
   } as Parameters<typeof createRoomEngine>[0]);
-  await engine.send(room.id, { text: "oi @Alpha" });
+  await engine.send(room.id, { text: "oi @Alpha ($deploy)" });
   await waitFor(() => runtime.dispatched.length === 1 && !owed, "the dispatch");
   assert.match(String(runtime.dispatched[0].text), /^\[Kinbot\] sent 42\n\n[^]*oi/u);
+  assert.deepEqual(runtime.dispatched[0].modelSelection, codex, "the message takes the conversation there");
+  assert.doesNotMatch(String(runtime.dispatched[0].text), /\$deploy/u, "and its words are only words for that one");
   await engine.stop(room.id);
   await done();
 });

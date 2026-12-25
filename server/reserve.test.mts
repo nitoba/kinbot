@@ -5,12 +5,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { sameModel, type ModelSelection } from "../shared/model.mts";
-import { continueId, type PlanProvider, type ReserveChoice, type ReserveSettings } from "../shared/reserve.mts";
+import {
+  continueId,
+  paidReserve,
+  type PlanProvider,
+  type ReserveChoice,
+  type ReserveSettings,
+} from "../shared/reserve.mts";
 import { createPinStore } from "./model-guard.mts";
 import { createReserve, type PaidUse, type ReserveTask } from "./reserve.mts";
 import { createReserveStore } from "./reserve-store.mts";
 import { quiet } from "../shared/prompt-words.mts";
-import { commandReceipts, MAX_MESSAGE, windowOf } from "../scripts/t3-rules.mts";
+import { commandReceipts, MAX_MESSAGE, messageQueue, wholeOf, windowOf } from "../scripts/t3-rules.mts";
 
 const HOUR = 3_600_000;
 const START = Date.parse("2026-12-24T13:00:00Z");
@@ -18,6 +24,12 @@ const OPUS: ModelSelection = { instanceId: "claude", model: "opus", options: [{ 
 const GPT: ModelSelection = { instanceId: "codex", model: "gpt" };
 const API: ModelSelection = { instanceId: "google", model: "gemini" };
 const iso = (at: number) => new Date(at).toISOString();
+
+/** Accounts paid by use can be a reserve (`paidReserve`): off for everybody for now, and tested for when it isn't. */
+const payable = (t: TestContext) => {
+  paidReserve.on = true;
+  t.after(() => void (paidReserve.on = false));
+};
 
 type World = Awaited<ReturnType<typeof world>>;
 async function world(
@@ -63,6 +75,11 @@ async function world(
     sent: new Map<string, { threadId: string; text: string; model: ModelSelection }>(),
     commands: [] as Record<string, unknown>[],
     receipts: commandReceipts(),
+    waiting: messageQueue(),
+    /** Every message in the order the models read them. */
+    answered: [] as { text: string; model: ModelSelection }[],
+    /** T3 fails to give one item. */
+    noItem: false,
     refuse: null as string | null,
     /** T3 does this one, and its answer is lost. */
     lose: null as string | null,
@@ -79,7 +96,7 @@ async function world(
     messages: [] as { id?: string; scheduledTaskId?: string }[],
     projection: async (threadId: string) => ({
       thread: { projectId: "p", modelSelection: t3.threads.get(threadId)?.modelSelection },
-      turnItems: t3.items[threadId] ?? [],
+      turnItems: itemsOf(threadId),
       runs: t3.runs,
       messages: t3.messages,
       ...(t3.cut ? { cut: true } : {}),
@@ -96,6 +113,8 @@ async function world(
     /** These conversations T3 refuses to stop. */
     unstoppable: [] as string[],
   };
+  const itemsOf = (threadId: string): { id: string; output?: unknown }[] =>
+    (t3.items[threadId] ?? []).map((item, index) => ({ id: `${threadId}-${index}`, ...item }));
   const pins = createPinStore({ file: path.join(dir, "routine-models.json") });
   const taskModels = new Map<string, ModelSelection>();
   const make = () => {
@@ -121,7 +140,15 @@ async function world(
             t3.commands.push(sent);
             if (sent.type === "thread.model-selection.set")
               t3.threads.get(sent.threadId)!.modelSelection = sent.modelSelection;
-            if (sent.type === "message.dispatch" && !t3.sent.has(sent.messageId))
+            if (sent.type === "thread.stop") t3.waiting.held = true;
+            if (sent.type !== "message.dispatch") return;
+            const there = t3.threads.get(sent.threadId)!;
+            const read = (text: string) => t3.answered.push({ text, model: there.modelSelection });
+            t3.waiting.before(there.modelSelection.instanceId).forEach(read);
+            if (sent.modelSelection) there.modelSelection = sent.modelSelection;
+            read(sent.text);
+            t3.waiting.before(there.modelSelection.instanceId).forEach(read);
+            if (!t3.sent.has(sent.messageId))
               t3.sent.set(sent.messageId, {
                 threadId: sent.threadId,
                 text: sent.text,
@@ -140,7 +167,11 @@ async function world(
       },
       whole: async (threadId) => {
         if (t3.silent) throw new Error("T3 timed out");
-        return t3.projection(threadId);
+        return wholeOf(await t3.projection(threadId));
+      },
+      turnItem: async (threadId, itemId) => {
+        if (t3.noItem) throw new Error("T3 timed out");
+        return itemsOf(threadId).find((item) => item.id === itemId) ?? null;
       },
       quiet,
       withAccess: async (_slug, threadId, send) => {
@@ -201,6 +232,7 @@ async function world(
       await settle();
     },
     async stops(runId = "r1", resetAt: number | null = START + 2 * HOUR, id = "t1") {
+      t3.waiting.limited.add(t3.threads.get(id)!.modelSelection.instanceId);
       await api.change(
         {
           status: "failed",
@@ -413,6 +445,7 @@ test("plan and reserve both out: kept once, sent once when one is back; cancelle
 });
 
 test("a reserve that runs out never hands on: the plan's rest is used, or the message waits", async (t) => {
+  payable(t);
   const w = await world(t, {
     plans: { claude: { model: GPT }, codex: { model: API, limit: { amount: 9, currency: "USD" } } },
   });
@@ -446,6 +479,7 @@ test("a bot that never switches waits for its plan, and one with its own model u
 });
 
 test("paid by use: only with an accepted limit, never past it, never with an unknown cost, and an answer stops at it", async (t) => {
+  payable(t);
   const none = await world(t, { plans: { claude: { model: API } } });
   none.plan("claude", 95);
   assert.deepEqual(await none.ask(), OPUS);
@@ -671,6 +705,7 @@ test("limits whose time is already past: plan and reserve don't hand an answer t
 });
 
 test("a reserve paid by use that refuses is out too, not asked again every half minute", async (t) => {
+  payable(t);
   const w = await world(t, { at: 100, plans: { claude: { model: API, limit: { amount: 10, currency: "USD" } } } });
   await w.stops("r1");
   await w.stops("r2", null);
@@ -701,7 +736,7 @@ test("the way back refused for a moment keeps the message, and it goes later", a
   const w = await world(t);
   w.plan("claude", 92);
   await w.ask();
-  w.t3.refuse = "thread.model-selection.set";
+  w.t3.refuse = "message.dispatch"; // the message takes the model along
   await w.stops("r2", START + 3 * HOUR);
   assert.equal(w.t3.sent.size, 0);
   w.t3.refuse = null;
@@ -733,6 +768,7 @@ test("a plan nobody chose a reserve for stops for good: one chosen later doesn't
 });
 
 test("the accepted money holds the answer going on also when the choice is taken away, and across a restart", async (t) => {
+  payable(t);
   const w = await world(t, { plans: { claude: { model: API, limit: { amount: 10, currency: "USD" } } } });
   w.plan("claude", 95);
   assert.deepEqual(await w.ask(), API);
@@ -751,6 +787,7 @@ test("the accepted money holds the answer going on also when the choice is taken
 const paid = (amount: number): ReserveChoice => ({ model: API, limit: { amount, currency: "USD" } });
 
 test("two bots on one paid account: each stops at its own limit", async (t) => {
+  payable(t);
   const w = await world(t, { plans: { claude: paid(50) } });
   w.plan("claude", 95);
   await w.add("t2");
@@ -825,6 +862,7 @@ test("a routine T3 didn't answer about is moved at the next look", async (t) => 
 });
 
 test("what a conversation just spent on a paid account counts after it left it, until the ledger has it", async (t) => {
+  payable(t);
   const w = await world(t, { plans: { claude: { model: API, limit: { amount: 10, currency: "USD" } } } });
   w.plan("claude", 95);
   await w.ask();
@@ -900,7 +938,7 @@ test("P1: a person writes on an answer cut in the middle of an app call: the oth
   await w.stops("r1");
   assert.ok((await w.reserve.view()).threads.t1?.waiting?.unsure);
   // "continua": the plan is out, so the conversation goes to the reserve.
-  assert.deepEqual(await w.ask(), GPT);
+  assert.deepEqual(await w.ask(), OPUS, "with the note, which goes first");
   assert.equal(w.t3.sent.size, 0, "not before the conversation has its access level");
   await w.reserve.beforeWork("t1");
   const [, note] = notes(w)[0]!;
@@ -919,8 +957,9 @@ test("P1: the same after 'Cancel the message', and with what was done, by an ans
   ];
   await w.stops("r2");
   await w.reserve.cancel("t1");
-  assert.deepEqual(await w.ask(), GPT);
+  await w.ask();
   await w.reserve.beforeWork("t1");
+  assert.deepEqual(notes(w)[0]![1].model, GPT);
   assert.match(notes(w)[0]![1].text, /gmail\.send_email.*sent 42[^]*notion\.create/u);
 });
 
@@ -985,13 +1024,17 @@ test("P1: a room puts that note on top of its own message, once", async (t) => {
   w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
   w.t3.runs = [{ id: "r1", status: "interrupted", modelSelection: OPUS }];
   w.plan("claude", 95);
-  assert.deepEqual(await w.ask(), GPT);
+  await w.ask();
   await w.reserve.beforeWork("t1");
   assert.equal(w.t3.sent.size, 0);
   const note = await w.reserve.carry("t1");
   assert.match(note!.text, /sent 42/u);
+  assert.deepEqual(note!.modelSelection, GPT, "the room's message takes it there");
+  assert.deepEqual(await kinds(w), [], "and until then it is where it was");
   await note!.done();
-  assert.equal(await w.reserve.carry("t1"), null);
+  assert.deepEqual(await kinds(w), ["switched"]);
+  const next = await w.reserve.carry("t1");
+  assert.deepEqual([next!.text, next!.modelSelection, next!.model], ["", undefined, GPT]);
 });
 
 const onPaid = async (t: TestContext) => {
@@ -1002,6 +1045,7 @@ const onPaid = async (t: TestContext) => {
 };
 
 test("P1: the limit counts the step that would come next, and stops before it", async (t) => {
+  payable(t);
   const w = await onPaid(t);
   await w.change({ status: "running", activeRunId: "r1", latestRunId: "r1" });
   assert.deepEqual(w.t3.followed, ["t1"], "what it uses is read as it goes");
@@ -1015,6 +1059,7 @@ test("P1: the limit counts the step that would come next, and stops before it", 
 });
 
 test("P2: one conversation T3 doesn't stop keeps no other going, a cost that can't be read stops, a silent one too", async (t) => {
+  payable(t);
   const w = await onPaid(t);
   await w.add("t2");
   await w.ask("t2");
@@ -1042,6 +1087,7 @@ test("P2: one conversation T3 doesn't stop keeps no other going, a cost that can
 });
 
 test("P2: past the limit with the way back refused, or its cost unread, the message isn't sent", async (t) => {
+  payable(t);
   for (const wrong of [{ paid: { usd: 10, unpriced: false } }, { unread: true }]) {
     const w = await onPaid(t);
     Object.assign(w.t3, wrong);
@@ -1053,6 +1099,7 @@ test("P2: past the limit with the way back refused, or its cost unread, the mess
 });
 
 test("P2: a stop T3 fails in the middle of is asked again, the money's too", async (t) => {
+  payable(t);
   const w = await world(t, { at: 100 });
   const { projection } = w.t3;
   w.t3.projection = () => Promise.reject(new Error("T3 timed out"));
@@ -1102,6 +1149,7 @@ test("P2: T3 refusing the switch says so once, and the card that waits stays wit
   w.t3.refuse = "thread.model-selection.set";
   await w.ask();
   await w.ask();
+  w.t3.refuse = "message.dispatch"; // an answer that goes on takes the model along
   await w.stops();
   for (let i = 0; i < 40; i++) await w.tick();
   assert.deepEqual(await kinds(w), ["failed", "waiting"]);
@@ -1418,4 +1466,138 @@ test("P3: a message that comes before T3's shell says the model was changed by h
   assert.deepEqual(await w.ask(), GPT);
   await w.reserve.beforeWork("t1");
   assert.equal(notes(w).length, 1);
+});
+
+/** What the models were asked, in their order: `kinbot` for Kinbot's own. */
+const read = (w: World) =>
+  w.t3.answered.map(({ text, model }) => [text.startsWith("[Kinbot]") ? "kinbot" : text, model.instanceId]);
+
+test("P1: a message queued behind the answer that stopped is read after what was already done, never before", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [call("r1", "gmail.send_email", "sent 42")];
+  w.t3.waiting.waiting.push("did the e-mail go?");
+  await w.stops("r1");
+  assert.deepEqual(read(w), [
+    ["kinbot", "codex"],
+    ["did the e-mail go?", "codex"],
+  ]);
+  assert.deepEqual(await kinds(w), ["switched"]);
+  assert.equal((await w.store.state()).moves.t1?.step, "there");
+
+  // The same when somebody writes first: the note goes ahead of what waited.
+  const note = await world(t, { at: 100 });
+  note.t3.items.t1 = [call("r1", "gmail.send_email")];
+  note.t3.runs = [{ id: "r1", status: "failed", modelSelection: OPUS }];
+  note.t3.waiting.waiting.push("did the e-mail go?");
+  await note.stops("r1");
+  await note.ask();
+  await note.reserve.beforeWork("t1");
+  assert.deepEqual(read(note), [
+    ["kinbot", "codex"],
+    ["did the e-mail go?", "codex"],
+  ]);
+});
+
+test("P1: a crash around the message that moves a conversation: it goes once, and the record is right", async (t) => {
+  const lost = await world(t, { at: 100 });
+  lost.t3.lose = "message.dispatch";
+  await lost.stops("r1");
+  assert.equal(lost.t3.sent.size, 1, "T3 took it, and only its answer was lost");
+  assert.deepEqual(await kinds(lost), ["switched"]);
+  assert.deepEqual((await lost.store.state()).kept, {});
+
+  const never = await world(t, { at: 100 });
+  never.t3.refuse = "message.dispatch";
+  await never.stops("r1");
+  assert.equal((await never.reserve.view()).threads.t1?.on, undefined, "it isn't there yet");
+  assert.deepEqual((await never.store.state()).moves.t1?.from, OPUS, "written before it goes");
+  await never.restart();
+  never.t3.refuse = null;
+  await never.tick();
+  assert.deepEqual(
+    sent(never).map((message) => message.model),
+    [GPT],
+  );
+  assert.deepEqual(await kinds(never), ["switched"]);
+  never.pass(3 * HOUR);
+  assert.deepEqual(await never.ask(), OPUS, "and it comes back");
+
+  // Its message never went and a person's comes: it is looked at anew, and goes by itself.
+  const other = await world(t, { at: 100 });
+  other.t3.refuse = "message.dispatch";
+  await other.stops("r1");
+  other.t3.refuse = null;
+  assert.deepEqual(await other.ask(), GPT);
+  assert.deepEqual(await kinds(other), ["switched"]);
+});
+
+test("P1: what a call returned is asked of T3; not given, the note says what may be made again", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [call("r1", "gmail.search", "three e-mails from Ana")];
+  await w.stops("r1");
+  assert.match(sent(w)[0]!.text, /gmail\.search.*three e-mails from Ana/u);
+  const not = await world(t, { at: 100 });
+  not.t3.items.t1 = [call("r1", "gmail.search", "three e-mails from Ana")];
+  not.t3.noItem = true;
+  await not.stops("r1");
+  assert.match(sent(not)[0]!.text, /made again only if it just reads; never one that sends/u);
+  assert.match(sent(not)[0]!.text, /gmail\.search.*result not available/u);
+});
+
+test("P3: a conversation T3 never gives is no silence: a card asks, and trying again looks at it", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [call("r1", "gmail.send_email")];
+  w.t3.silent = true;
+  await w.stops("r1");
+  for (let i = 0; i < 8; i++) await w.tick(60_000);
+  assert.deepEqual(await kinds(w), [], "T3 may only be restarting");
+  for (let i = 0; i < 4; i++) await w.tick(60_000);
+  assert.equal((await w.reserve.view()).threads.t1?.waiting?.ask, "stuck");
+  await assert.rejects(w.reserve.resume("t1"));
+  w.t3.silent = false;
+  await w.reserve.resume("t1");
+  assert.deepEqual((await w.reserve.view()).threads.t1?.waiting?.unsure, ["gmail.send_email"], "it says what it found");
+  assert.equal(w.t3.sent.size, 0);
+
+  const free = await world(t, { plans: {} });
+  free.t3.silent = true;
+  await free.stops("r1");
+  for (let i = 0; i < 14; i++) await free.tick(60_000);
+  assert.deepEqual(await kinds(free), [], "a plan with no reserve stops as it always did");
+});
+
+test("P3: a reserve whose plan T3 didn't read yet is neither paid by use nor used", async (t) => {
+  const w = await world(t);
+  w.plan("claude", 95);
+  const limits = w.plans.codex!.usageLimits;
+  delete w.plans.codex!.usageLimits;
+  assert.deepEqual(await w.ask(), OPUS);
+  assert.deepEqual(await kinds(w), [], "nothing is said of it");
+  w.plans.codex!.usageLimits = limits;
+  assert.deepEqual(await w.ask(), GPT);
+});
+
+test("paid by use is off for now: not chosen, not gone to, and a conversation already there comes back", async (t) => {
+  const w = await world(t, { plans: { claude: paid(50) } });
+  w.plan("claude", 95);
+  assert.deepEqual(await w.ask(), OPUS);
+  assert.equal(await w.reserve.problemOf("claude", paid(50)), "no-meter");
+  paidReserve.on = true;
+  assert.deepEqual(await w.ask(), API);
+  paidReserve.on = false;
+  assert.deepEqual(await w.ask(), OPUS);
+});
+
+test("P2: a helper inside the answer that T3 shows idle, with work going, isn't started again", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.items.t1 = [
+    { type: "subagent", runId: "r1", status: "failed", childThreadId: "h1", prompt: "Search the prices" },
+  ];
+  await w.add("h1", {
+    status: "idle",
+    activityRunStatus: "running",
+    lineage: { parentThreadId: "t1", relationshipToParent: "subagent" },
+  });
+  await w.stops("r1");
+  assert.match(sent(w)[0]!.text, /still working[^]*Search the prices/u);
 });

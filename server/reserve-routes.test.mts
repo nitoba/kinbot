@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import type { PlanProvider } from "../shared/reserve.mts";
+import { paidReserve, type PlanProvider } from "../shared/reserve.mts";
 import { createReserve } from "./reserve.mts";
 import { createReserveRoutes } from "./reserve-routes.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -112,7 +112,17 @@ test("another company is refused until the owner accepts that very one; the same
   assert.equal((await put({ plans: { claude: to("claude2", "opus") } })).status, 200);
 });
 
+test("paid by use is off for now: refused whatever is accepted", async (t) => {
+  const { put } = await serve(t);
+  const limit = { amount: 50, currency: "BRL" };
+  const asked = await put({ plans: { claude: to("google", "pro", { acceptsCompany: "Google", limit }) } });
+  assert.deepEqual([asked.status, asked.body.code], [409, "no-meter"]);
+  assert.match(asked.body.error, /isn't available yet/u);
+});
+
 test("an account paid by use needs a limit, and a price for the limit to hold", async (t) => {
+  paidReserve.on = true;
+  t.after(() => void (paidReserve.on = false));
   const { put } = await serve(t);
   const accepted = { acceptsCompany: "Google" };
   const limit = { amount: 50, currency: "BRL" };
@@ -129,6 +139,8 @@ test("an account paid by use needs a limit, and a price for the limit to hold", 
 });
 
 test("an account paid by use whose provider says nothing while it answers is refused", async (t) => {
+  paidReserve.on = true;
+  t.after(() => void (paidReserve.on = false));
   const { put } = await serve(t);
   const asked = to("cursor", "auto", { acceptsCompany: "Cursor", limit: { amount: 50, currency: "BRL" } });
   assert.equal((await put({ plans: { claude: asked } })).body.code, "no-meter");

@@ -2059,6 +2059,10 @@ const reserve = createReserve({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   whole: async (threadId) => wholeThread(await t3rpc(), threadId),
+  turnItem: async (threadId, itemId) => {
+    const seen = await (await t3rpc()).call("orchestration.getTurnItem", { threadId, itemId }, { timeoutMs: 10_000 });
+    return seen?.item ?? null;
+  },
   modelNow: async (threadId) =>
     parseModelSelection(
       (

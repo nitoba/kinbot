@@ -1,6 +1,6 @@
 {
   "name": "kinbot",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "Open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and AI subscriptions.",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "check": "node scripts/check.mts",
     "check:bun": "node scripts/check.mts bun",
     "lint": "bun tools/quality.mts lint",
+    "t3:real": "node scripts/t3-real.mts",
     "fmt": "bun tools/quality.mts fmt",
     "fmt:check": "bun tools/quality.mts fmt:check"
   },

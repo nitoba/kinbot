@@ -23,7 +23,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { commitBotState, commitFiles, ensureBotGitRepo, isGitRepo } from "./bot-git.mts";
-import { MAX_FILE_BYTES, plainRepository, UnsafeRepository } from "./safe-git.mts";
+import { runGit } from "./adopted-bots.mts";
+import { MAX_FILE_BYTES, plainRepository, safeGit, UnsafeRepository } from "./safe-git.mts";
 
 function plainGit(cwd: string, ...args: string[]) {
   const result = spawnSync(
@@ -318,4 +319,71 @@ test("a config that includes another file is refused before git reads it", async
     await assert.rejects(commitBotState(bot, "m"), /includes another file/, include);
     assert.ok(Date.now() - started < 5000, "refused at once, not after git's timeout");
   }
+});
+
+/** (#279) A repository with one commit whose folder `d` is missing from its objects, and a remote whose program leaves a mark. */
+function brokenRepo(t: TestContext) {
+  const root = mkdtempSync(path.join(tmpdir(), "safe-git-remote-")).replaceAll("\\", "/");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = `${root}/repo`;
+  mkdirSync(`${repo}/d`, { recursive: true });
+  writeFileSync(`${repo}/a`, "a\n");
+  writeFileSync(`${repo}/d/b`, "b\n");
+  plainGit(repo, "init", "-q");
+  plainGit(repo, "add", "-A");
+  plainGit(repo, "commit", "-qm", "first");
+  plainGit(repo, "sparse-checkout", "init", "--cone", "--sparse-index");
+  plainGit(repo, "sparse-checkout", "set", "nothing");
+  const id = plainGit(repo, "rev-parse", "HEAD:d");
+  rmSync(`${repo}/.git/objects/${id.slice(0, 2)}/${id.slice(2)}`, { force: true });
+  for (const [name, value] of [
+    ["core.repositoryformatversion", "1"],
+    ["extensions.partialClone", "o"],
+    ["remote.o.promisor", "true"],
+    ["remote.o.url", `ext::touch ${root}/mark`],
+    ["protocol.ext.allow", "always"],
+  ])
+    plainGit(repo, "config", name!, value!);
+  const ran = () => {
+    const mark = existsSync(`${root}/mark`);
+    rmSync(`${root}/mark`, { force: true });
+    return mark;
+  };
+  return { repo, ran };
+}
+
+test("(#279) the gateway's git reaches no remote for an object that is missing, so nothing the repository names runs", async (t) => {
+  const { repo, ran } = brokenRepo(t);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  spawnSync("git", ["ls-tree", "-r", "HEAD"], { cwd: repo, env });
+  assert.ok(ran(), "this git runs it; without that the test proves nothing");
+  await safeGit(repo, ["ls-tree", "-r", "HEAD"]).catch(() => {});
+  assert.equal(ran(), false, "a bot's repository");
+  // An older git has no switch of its own for this: the list of protocols holds alone.
+  await safeGit(repo, ["ls-tree", "-r", "HEAD"], { env: { GIT_NO_LAZY_FETCH: "0" } }).catch(() => {});
+  assert.equal(ran(), false, "a bot's repository, with an older git");
+  await runGit(repo, ["ls-files", "-z", "--", "a"]).catch(() => {});
+  assert.equal(ran(), false, "a project a bot was made from");
+});
+
+test("(#279) a repository a bot made inside its own runs nothing when the gateway commits the bot's files", async (t) => {
+  const { bot, marks } = hostileRepo(t);
+  const inner = path.join(bot, "inner");
+  mkdirSync(inner);
+  writeFileSync(path.join(inner, "file"), "x\n");
+  plainGit(inner, "init", "-q");
+  plainGit(inner, "add", "-A");
+  plainGit(inner, "commit", "-qm", "inner");
+  plainGit(bot, "update-index", "--add", "--cacheinfo", `160000,${plainGit(inner, "rev-parse", "HEAD")},inner`);
+  const program = `${marks}/../inner.sh`;
+  writeFileSync(program, `#!/bin/sh\ntouch ${marks}/inner\n`);
+  chmodSync(program, 0o755);
+  plainGit(inner, "config", "core.fsmonitor", program);
+  spawnSync("git", ["-c", "core.hooksPath=/dev/null", "status"], { cwd: inner });
+  assert.ok(existsSync(`${marks}/inner`), "this git runs it; without that the test proves nothing");
+  rmSync(`${marks}/inner`);
+  writeFileSync(path.join(bot, "AGENTS.md"), "# bot, changed\n");
+  await commitBotState(bot, "state");
+  assert.equal(plainGit(bot, "show", "HEAD:AGENTS.md"), "# bot, changed");
+  assert.equal(existsSync(`${marks}/inner`), false);
 });

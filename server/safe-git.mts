@@ -49,6 +49,13 @@ export const NEUTRAL_CONFIG = [
   "core.logAllRefUpdates=false",
 ];
 
+/**
+ * No remote is ever reached, whatever the repository's config says of its remotes and protocols (#279): reading an object that isn't there
+ * can make git fetch it, which runs a program. The first is git's own switch, for the versions that have it; the second allows no
+ * protocol (a list with no name in it), and wins over every `protocol.*` setting.
+ */
+export const NO_REMOTES = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: ":" };
+
 /** Files in `.git` that send git to another folder: a repository holding one is refused (`plainRepository`). */
 const REDIRECTS = [
   "commondir",
@@ -80,6 +87,7 @@ function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.Process
     GIT_ATTR_NOSYSTEM: "1",
     GIT_NO_REPLACE_OBJECTS: "1",
     GIT_TERMINAL_PROMPT: "0",
+    ...NO_REMOTES,
     GIT_PAGER: "cat",
     GIT_AUTHOR_NAME: PRODUCT_NAME,
     GIT_AUTHOR_EMAIL: "kinbot@local",

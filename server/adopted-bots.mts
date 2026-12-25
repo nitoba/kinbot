@@ -14,6 +14,7 @@ import { binary } from "./binaries.mts";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
+import { NO_REMOTES } from "./safe-git.mts";
 import { folderInside, mkdirInside, removeInside, replaceFile, writeInside } from "./safe-write.mts";
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
@@ -174,7 +175,12 @@ const SAFE_GIT_CONFIG = [
   "-c",
   "protocol.file.allow=never",
 ];
-const SAFE_GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+const SAFE_GIT_ENV = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
+  ...NO_REMOTES,
+};
 /** Runs the machine's git. Errors carry git's exit code, or ENOENT when git isn't installed. */
 export const runGit: Git = (cwd, args) =>
   new Promise((resolve, reject) => {

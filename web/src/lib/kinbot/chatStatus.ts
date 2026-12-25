@@ -7,7 +7,7 @@ import type { ModelSelection, Provider, ThreadShell } from "../types.ts";
 import { requestKindOf } from "./needsYou.ts";
 import type { FaceStatus } from "./faceBadge.ts";
 
-export type ChatKind = "working" | "approval" | "question" | "failed" | "offer";
+export type ChatKind = "working" | "approval" | "question" | "failed" | "offer" | "plan"; // plan: (#423) its message waits for the AI plan
 /** Whether a thread's latest run was a routine's quiet pass. The store knows (`quietRoutinePass`); these modules only ask. */
 export type QuietPass = (thread: ThreadShell) => boolean;
 export type ChatLive = {
@@ -65,13 +65,17 @@ export function chatLive(thread: LiveShell | undefined, phrase?: string | null, 
   }
   const status = thread.activityRunStatus ?? thread.status ?? "idle";
   if (WORKING.has(status)) return { kind: "working", unread, line: phrase ? `${phrase}…` : t("chat.line.working") };
+  if (status === "plan-wait") return { kind: "plan", unread: false, line: t("reserve.waitLine") };
+  if (status === "plan-ask") return { kind: "question", unread, line: t("reserve.askLine") };
   if (status === "failed") return { kind: "failed", unread, line: t("chat.line.failed") };
   return { kind: null, unread, line: null };
 }
 
 /** A chat where the bot offers to learn something (section 51) says so, when it has nothing more pressing to say. */
 export const withOffer = (live: ChatLive, instructions = false): ChatLive =>
-  live.kind ? live : { ...live, kind: "offer", line: t(instructions ? "offer.instructions.line" : "offer.line") };
+  live.kind && live.kind !== "plan"
+    ? live
+    : { ...live, kind: "offer", line: t(instructions ? "offer.instructions.line" : "offer.line") };
 
 /** The chats of a bot, as the header needs them: which one is selected and what each one is doing. */
 export type BotLine = { text: string; tone: "working" | "waiting" | "failed" | "idle" };
@@ -92,6 +96,8 @@ export function botLine(lives: Readonly<Record<string, ChatLive>>, selected: str
     return { text: t("chat.line.waitingElsewhere"), tone: "waiting" };
   if (here?.kind === "failed" || elsewhere.some((live) => live.kind === "failed"))
     return { text: t("chat.line.failed"), tone: "failed" };
+  if (here?.kind === "plan" || elsewhere.some((live) => live.kind === "plan"))
+    return { text: t("reserve.waitLine"), tone: "waiting" };
   return { text: t("chat.line.ready"), tone: "idle" };
 }
 
@@ -102,6 +108,7 @@ export function botFace(lives: Readonly<Record<string, ChatLive>>): FaceStatus {
     return Object.values(lives).some((live) => live.kind === "working" && live.stuck) ? "stuck" : "working";
   if (kinds.includes("approval") || kinds.includes("question") || kinds.includes("offer")) return "waiting";
   if (kinds.includes("failed")) return "failed";
+  if (kinds.includes("plan")) return "waiting";
   return "idle";
 }
 
@@ -112,7 +119,9 @@ export function phoneLine(live: ChatLive | undefined): string | null {
     ? t("wd.phoneWorking")
     : live.kind === "failed"
       ? t("wd.phoneFailed")
-      : t("wd.phoneWaits");
+      : live.kind === "plan"
+        ? t("reserve.phoneWait")
+        : t("wd.phoneWaits");
 }
 
 const effortName = (value: unknown) => String(value);

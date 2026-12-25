@@ -1,6 +1,7 @@
 // The editor's History tab ("30 · Routines"): what the gateway has seen of the routine's runs
 // (`GET /api/routine-history`), newest first, as a timeline: each run's result, its time and what it cost, and a way into the
 // conversation it ran in. The title of a run is how it ended: T3 doesn't keep a one-line summary of what it said.
+import { RoutineReserve } from "./ReserveCard"; // (#423)
 import {
   BanIcon,
   BellOffIcon,
@@ -144,6 +145,7 @@ export function RoutineRuns({
   }, [key, task.id]);
   const { result, error } = read.key === key ? read : { result: undefined, error: undefined };
   // The newest missed run, when no run came after it: the one "Run now" answers.
+  const newest = task.threadId ?? result?.rows.find((row) => row.threadId && row.runId)?.threadId;
   const openId = result ? openMissedId(result.rows) : null;
 
   return (
@@ -161,6 +163,7 @@ export function RoutineRuns({
           {t("routines.history.refresh")}
         </button>
       </div>
+      <RoutineReserve task={task} onOpen={newest ? () => onOpen(newest) : undefined} />
       {error ? (
         <p role="status" className="text-[13px] text-muted">
           {error}

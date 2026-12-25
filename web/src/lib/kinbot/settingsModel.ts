@@ -43,6 +43,7 @@ export type Need =
   | "router"
   | "account" // the install has an account
   | "no-account" // it is from before accounts, and nothing asked for one yet
+  | "reserve" // (#423) somebody chose a reserve model: until then its part of the page is one card
   | "sign-out"; // there is a session to leave: the account's, or the app password's
 
 /** `tag` is a pill beside the label ("Experimental"), and `caution` one sentence under the label, before the helper. */
@@ -360,6 +361,10 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "plan.sub",
     rows: [
       row("usage.forecast", "plan.row.forecast", "plan.row.forecast.help"),
+      row("usage.reserve", "reserve.row.auto", "reserve.row.auto.help", "reserve"),
+      row("usage.reservePlans", "reserve.title", "reserve.row.plans.help"),
+      row("usage.reserveAt", "reserve.row.at", "reserve.row.at.help", "reserve"),
+      row("usage.reserveBots", "reserve.row.bots", "reserve.hint", "reserve"),
       row("usage.prices", "plan.row.prices", "plan.row.prices.help"),
       row("usage.unit", "plan.row.unit", "plan.row.unit.help"),
       row("usage.warn", "plan.row.warn", "plan.row.warn.help"),

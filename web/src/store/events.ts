@@ -28,6 +28,7 @@ export type GatewayEventHandlers = {
   onRoutineHealth?: () => void;
   /** (#292) A routine's result to read on Home came, or was read here or on another device. */
   onToRead?: () => void;
+  onReserve?: () => void;
   /** (#307) A dashboard card was pinned, changed, redrawn or unpinned. */
   onDashboard?: () => void;
   /** (#293) A chat's name was given by its bot or by hand: whose it is changed. */
@@ -95,6 +96,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("helper-requests", () => handlers.onHelperRequests?.());
     es.addEventListener("routine-health", () => handlers.onRoutineHealth?.());
     es.addEventListener("to-read", () => handlers.onToRead?.());
+    es.addEventListener("reserve", () => handlers.onReserve?.());
     es.addEventListener("organizations", () => handlers.onOrganizations?.());
     es.addEventListener("dashboard", () => handlers.onDashboard?.());
     es.addEventListener("chat-titles", () => handlers.onChatTitles?.());

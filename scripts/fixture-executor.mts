@@ -57,7 +57,7 @@ const escaped = (value: unknown) =>
       (({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }) as Record<string, string>)[character],
   );
 
-type FixtureTool = { name: string; title?: string; description: string; readOnly?: boolean };
+type FixtureTool = { name: string; title?: string; description?: string; readOnly?: boolean };
 /** What each app has, as Executor's tool index says it. A test may change a list to make a tool appear. */
 export const fixtureTools = new Map<string, FixtureTool[]>([
   [
@@ -113,7 +113,8 @@ export async function startFakeExecutor(
   }: {
     sample?: boolean;
     fineAccess?: boolean;
-    watch?: boolean;
+    /** A Gmail and a calendar, connected; or the ones given, with their tools and what answers for them. */
+    watch?: boolean | { tools: Record<string, FixtureTool[]>; mcp: (message: any) => unknown };
     org?: string;
     tls?: { key: string; cert: string };
   } = {},
@@ -252,6 +253,8 @@ export async function startFakeExecutor(
   };
   // Routines that start with an app: a Gmail and a Google Calendar that can be read, connected.
   const watched = fakeApps();
+  const mail =
+    typeof watch === "object" ? watch : { tools: WATCH_TOOLS as Record<string, FixtureTool[]>, mcp: watched.mcp };
   const watchApps = () => {
     for (const [slug, name, label] of [
       ["gmail", "Gmail", "contas@empresa.test"],
@@ -360,7 +363,7 @@ export async function startFakeExecutor(
         return json(res, 200, { fixtureOnly: true, armed: true });
       }
       if (watch && pathname === `/org/${org}/mcp`) {
-        const answer = req.method === "POST" ? watched.mcp(await readBody(req)) : null;
+        const answer = req.method === "POST" ? mail.mcp(await readBody(req)) : null;
         res.setHeader("mcp-session-id", "fixture-session");
         return answer ? json(res, 200, answer) : (res.writeHead(202), res.end());
       }
@@ -383,7 +386,7 @@ export async function startFakeExecutor(
       if (tools && req.method === "GET") {
         const app = state.apps.get(decodeURIComponent(tools[1]!));
         return app
-          ? json(res, 200, { items: (watch && WATCH_TOOLS[app.slug as "gmail"]) || (fixtureTools.get(app.slug) ?? []) })
+          ? json(res, 200, { items: (watch && mail.tools[app.slug]) || (fixtureTools.get(app.slug) ?? []) })
           : json(res, 404, { error: "Unknown fixture app" });
       }
       if (route === "/catalog" && req.method === "GET") {

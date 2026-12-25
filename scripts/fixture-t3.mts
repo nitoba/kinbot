@@ -12,6 +12,7 @@ import { BOT_MAP_SAMPLES, seedBotMap } from "./fixture-bot-map.mts"; // The Bot 
 import { seedHelpers } from "./fixture-helpers.mts"; // (#220) the helpers' team card, every state
 import { SHOWCASE_SAMPLES, seedShowcase, showcaseRoomReply } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from "./fixture-conversation.mts"; // The Conversation screen's states
+import { RECEIPT_SAMPLES, seedAppReceipt } from "./fixture-app-receipt.mts";
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
 import { UI_EXAMPLES } from "../shared/ui-examples.mts";
 import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
@@ -272,7 +273,9 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
                           ? CONTEXT_SAMPLES
                           : scenario === SHARE_SCENARIO
                             ? SHARE_SAMPLES
-                            : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+                            : scenario === "app-receipt"
+                              ? RECEIPT_SAMPLES
+                              : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -829,6 +832,7 @@ export async function startFakeT3(
   if (scenario === "access") seedAccessSecrets({ items }); // (#67) a password and a token printed in Alpha's chat
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
+  if (scenario === "app-receipt") seedAppReceipt({ threads, items, runs, model: MODEL }); // what a bot did in apps without asking
   const ui =
     scenario === "generative-ui" || scenario === "dashboard" || scenario === "skill-offers"
       ? seedUi({
@@ -858,6 +862,7 @@ export async function startFakeT3(
       "conversation",
       "access",
       "what-i-did",
+      "app-receipt",
       "memory-review",
       "generative-ui",
       "dashboard",

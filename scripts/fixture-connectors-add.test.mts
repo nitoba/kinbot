@@ -213,7 +213,11 @@ test(
       // Beta has its own switch off: the same list, not the same file.
       await sleep(500);
       assert.doesNotMatch(codexOf(fixture.root, "beta"), /mcp_servers\.mytool/);
-      assert.match(codexOf(fixture.root, "gamma"), /mcp_servers\.mytool/);
+      const gamma = await until(
+        () => codexOf(fixture.root, "gamma"),
+        (value) => /mcp_servers\.mytool/.test(value),
+      );
+      assert.match(gamma, /mcp_servers\.mytool/);
       const compat = (await fixture.request("/api/connectors/bots")).body;
       const names = compat.codex.unresolved.map((entry: Json) => entry.name);
       assert.ok(

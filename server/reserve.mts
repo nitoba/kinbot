@@ -1505,7 +1505,8 @@ export function createReserve(deps: ReserveDeps) {
         swallow(threadId)(error);
       });
       const move = (await store.state()).moves[threadId];
-      if (move && (await openToPeople(move.bot, threadId, move.to.instanceId)))
+      // On its way back with the message that is about to go, it isn't there any more.
+      if (move && move.next?.kind !== "back" && (await openToPeople(move.bot, threadId, move.to.instanceId)))
         throw Object.assign(new Error("This bot can't answer people right now. Try again in a moment."), {
           status: 409,
         });

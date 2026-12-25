@@ -794,16 +794,17 @@ export function createRoomEngine({
         if (cut()) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
         const dispatchMessage = async () => {
-          const note = member.fresh === true ? null : await carry?.(member.threadId!);
+          const note = await carry?.(member.threadId!);
           await rpc.dispatch({
             type: "message.dispatch",
             threadId: member.threadId,
             messageId,
+            ...(note?.modelSelection ? { modelSelection: note.modelSelection } : {}), // (#423) it changes model with this message
             text: [
-              note?.text,
+              member.fresh === true ? "" : note?.text,
               promptFor({
                 room,
-                member,
+                member: note?.model ? { ...member, model: note.model } : member,
                 message,
                 lines: [...linesFor(room, member, before), ...floor],
                 nameOf,

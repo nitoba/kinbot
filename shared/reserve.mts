@@ -192,9 +192,16 @@ export function renewed(reading: PlanReading, at: ReserveAt, renewsAt: number | 
 
 // ---- Whose account ----
 
+const withKey = (provider: PlanProvider) => /api.?key/i.test(provider.auth?.type ?? "");
+/** The providers T3 reads a plan of. It says nothing of it until it did, a moment after it starts (`usageLimits` isn't there). */
+const PLANS: ReadonlySet<string> = new Set(["claudeAgent", "codex", "opencode", "cursor", "antigravity"]);
+/** T3 hasn't said yet whether this account has a plan: it isn't paid by use, and nothing goes to it before that is known. */
+export const planUnread = (provider: PlanProvider) =>
+  !withKey(provider) && !provider.usageLimits && PLANS.has(provider.driver ?? "");
 /** An account paid by use: an API key, or a provider that says it has no plan to report. */
 export function paidByUse(provider: PlanProvider): boolean {
-  if (/api.?key/i.test(provider.auth?.type ?? "")) return true;
+  if (withKey(provider)) return true;
+  if (planUnread(provider)) return false;
   const limits = provider.usageLimits;
   return !limits?.windows?.length && (!limits || limits.unavailable?.reason === "unsupported");
 }
@@ -205,7 +212,18 @@ export function paidByUse(provider: PlanProvider): boolean {
  * could only be seen crossed after it was.
  */
 const METERED: ReadonlySet<string> = new Set(["claudeAgent", "codex", "opencode", "pi"]);
-export const reportsUse = (provider: PlanProvider) => METERED.has(provider.driver ?? "");
+/**
+ * Accounts paid by use as a reserve: off, so each is refused (`no-meter`) where it is chosen, by the gateway, and in the conversations
+ * that were already on one, which go back. The code is all there, and its tests run with this on. Before it is turned on:
+ *  - What helpers spend. One inside an answer is `idle` in T3's shell with `activityRunStatus: "running"`, so `busy` (server/reserve.mts)
+ *    has to read `activityRunStatus ?? status` for it to be followed and counted. Its turns have no run, so their account and model
+ *    have to come from the conversation itself (`paidUseOf`, server/reserve-spend.mts, now files them under no account).
+ *  - The queue. `thread.stop` holds what waits in the conversation, and it stays held after the answer goes on: `queue.resume`.
+ *  - Kinbot not running while an answer goes on: nobody stops it at the limit then.
+ *  - The words of `no-meter` (shared/i18n), which say it isn't available yet and not that a provider doesn't tell what it spends.
+ */
+export const paidReserve = { on: false };
+export const reportsUse = (provider: PlanProvider) => paidReserve.on && METERED.has(provider.driver ?? "");
 
 const COMPANIES = { claude: "Anthropic", openai: "OpenAI", gemini: "Google" } as const;
 /** Who receives the conversations of an account. */

@@ -75,18 +75,7 @@ export function Choice({
 }
 
 /** The limit a month an account paid by use asks for: shown, and changed in place. */
-function Limit({
-  name,
-  limit,
-  helpers,
-  onChange,
-}: {
-  name: string;
-  limit: Money;
-  /** Its helpers' spending is only known when an answer ends. */
-  helpers: boolean;
-  onChange: (limit: Money | null) => void;
-}) {
+function Limit({ name, limit, onChange }: { name: string; limit: Money; onChange: (limit: Money | null) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const typed = (text: string) => {
     setDraft(text);
@@ -100,7 +89,6 @@ function Limit({
       </Tile>
       <p className="rsv-state-title">{t("reserve.paid.title", { model: name })}</p>
       <p className="rsv-state-text">{t("reserve.paid.text", { limit: money(limit) })}</p>
-      {helpers && <p className="rsv-state-text">{t("reserve.paid.helpers")}</p>}
       {draft === null ? (
         <Pill variant="soft" className="rsv-paid-change" onClick={() => setDraft(String(limit.amount))}>
           {t("reserve.paid.change")}
@@ -200,7 +188,7 @@ export function ReservePick({
   };
   const label = saving
     ? t("reserve.pick.saving")
-    : current?.paid
+    : current?.paid && !current.blocked
       ? t("reserve.paid.accept", { limit: money(limit ?? shownLimit) })
       : current
         ? t("reserve.pick.use", { model: current.name })
@@ -251,14 +239,11 @@ export function ReservePick({
               <AtChoices value={at} onChange={setAt} />
             </>
           )}
-          {current?.paid && (
+          {current?.paid && !current.blocked && (
             <Limit
               key={current.name}
               name={current.name}
               limit={limit ?? shownLimit}
-              helpers={
-                plans.find((entry) => entry.instanceId === current.choice.model.instanceId)?.driver === "claudeAgent"
-              }
               onChange={(next) => {
                 setLimit(next);
                 if (next) setShownLimit(next);

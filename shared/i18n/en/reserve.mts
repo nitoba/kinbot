@@ -22,9 +22,8 @@ export const EN_RESERVE = {
   "reserve.plan.gone": "{model} isn't available any more. The bots wait for the plan.",
   "reserve.plan.signIn": "{name} asks you to sign in again. The bots wait for the plan.",
   "reserve.hold": "It wasn't sent: this bot is changing models. Try again in a moment.",
-  "reserve.plan.noMeter":
-    "{name} is paid by use and doesn't say what it spends while it answers, so a limit wouldn't hold it. Choose another.",
-  "reserve.pick.noMeter": "Paid by use, and a limit wouldn't hold it",
+  "reserve.plan.noMeter": "Reserve paid by use: not available yet. Choose another.",
+  "reserve.pick.noMeter": "Reserve paid by use: not available yet",
   "reserve.plan.isolation":
     "Your bots are isolated, and that doesn't cover this account. Choose another Claude account.",
   "reserve.bots.count":
@@ -63,8 +62,6 @@ export const EN_RESERVE = {
   "reserve.pick.saving": "Saving…",
   "reserve.paid.title": "{model} costs money",
   "reserve.paid.text": "The bots stop using it when they reach the month's limit: {limit}.",
-  "reserve.paid.helpers":
-    "Claude only says what its helpers spent when the answer ends. So the bots stop with 15% of the limit left, and an answer with many helpers can still go past it.",
   "reserve.paid.accept": "Accept up to {limit}",
   "reserve.paid.change": "Change the limit",
   "reserve.paid.field": "Limit a month",

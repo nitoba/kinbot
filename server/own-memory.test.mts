@@ -497,6 +497,61 @@ test("a note written again takes the place of the one before, which is kept out 
   assert.match(readFileSync(path.join(older, readdirSync(older)[0]!), "utf8"), /due on the 5th/);
 });
 
+test("one conversation that makes a note, reads it and writes it again and again keeps one note, as it last wrote it", async () => {
+  const s = await filled();
+  const own = s.open();
+  await own.separate("atlas", []);
+  const page = async () => (await own.page("atlas", "own/notes/trip.md"))!.body;
+  const write = async (text: string) => {
+    mkdirSync(path.join(s.memory, "notes"), { recursive: true });
+    writeFileSync(path.join(s.memory, "notes", "trip.md"), text);
+    await own.sweep("atlas");
+  };
+  await write("# Trip\n\n- Leaves on the 3rd\n- Hotel in Lisbon\n");
+  for (let day = 4; day < 12; day += 1) {
+    await page();
+    const text = `# Trip\n\n- Leaves on the ${day}th\n`;
+    await write(text);
+    assert.equal(await page(), text, "corrected, and what it took out is out");
+  }
+});
+
+test("a room routine's note saved while T3 doesn't answer is read by its next run, and one of the owner's stays theirs", async () => {
+  const s = await filled();
+  const own = s.open();
+  await own.separate("atlas", []);
+  const routineId = "scheduled-task:room";
+  const tool = createRoutineProgressTools({
+    saving: (_auth, { slug, content }, save) => own.noteLater(slug, { routineId, content }, save),
+    place: (slug, id) => own.placeNote(slug, id),
+  });
+  const call = (name: string, more: object = {}) =>
+    tool(
+      name,
+      { routineId, threadId: "t-room", ...more },
+      { botFor: async () => ({ slug: "atlas", workspaceRoot: s.botDir }) as never },
+    );
+  const progress = async () => JSON.parse((await call("routine_progress_read")).content[0]!.text).progress;
+  s.record.away = true;
+  await call("routine_progress_save", { content: "Posted up to #75" });
+  await own.sweep("atlas");
+  assert.doesNotMatch(s.everything(), /#75/, "nobody can say yet that people read it");
+  const refused = await call("routine_progress_read");
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0]!.text, /Don't start the work over/);
+  s.record.away = false;
+  s.record.notes.push({ routineId, content: "Posted up to #75" });
+  assert.equal(await progress(), "Posted up to #75");
+  await own.sweep("atlas");
+  assert.equal(await progress(), "Posted up to #75", "and there it stays");
+
+  // One T3 has no record of in the room isn't said there.
+  await call("routine_progress_save", { content: "Waiting for the divorce papers" });
+  await own.sweep("atlas");
+  assert.equal(await progress(), null);
+  assert.match(readFileSync(routineProgressFile(own.ownDir("atlas"), routineId), "utf8"), /divorce/);
+});
+
 test("of a routine's two notes the last one saved is read, whole", async () => {
   const s = await filled();
   const own = s.open();

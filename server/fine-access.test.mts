@@ -568,6 +568,10 @@ test("the receipt of a private chat is its person's: the owner is told only how 
   assert.ok(!JSON.stringify(owner).includes("Terapia") && !JSON.stringify(owner).includes("dm_a"));
   assert.deepEqual((await see("room=dm_a")).lines, []);
   assert.deepEqual((await see("thread=t-dm_a")).lines, []);
+  // Nor by its address: nothing is undone there, nor said to be asked.
+  for (const what of ["undo", "asked"])
+    for (const n of [1, 4, 5])
+      assert.equal((await raw("POST", `/api/receipts/rcp_${String(n).padStart(24, "0")}/${what}`, {})).status, 404);
   const as = (personId: string, held: Held) => {
     PEOPLE[personId] = held;
     t.after(() => delete PEOPLE[personId]);

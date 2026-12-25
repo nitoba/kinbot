@@ -398,7 +398,7 @@ async function play(seed: number, steps: number) {
 }
 
 /** Found something once, each in its way: they are played every time. */
-const KNOWN: number[] = [160, 366, 2391, 3645, 4558, 5520, 8372];
+const KNOWN: number[] = [160, 366, 2391, 3645, 4558, 5520, 8372, 16081];
 test(
   "nothing a person wrote is lost, and nothing is answered twice, in any order",
   { timeout: 3_000_000 },

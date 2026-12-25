@@ -91,7 +91,10 @@ export function createBotPause(deps: BotPauseDeps) {
   const holds = (slug: string, since: string) => paused(slug)?.since === since && !unwritten.get(slug);
   const anyPaused = () => Object.values(store.now()?.bots ?? {}).some((one) => one.phase === "paused");
   const mine = (slug: string) => (store.now()?.kept ?? []).filter((one) => one.slug === slug);
-  const quiet = () => !anyPaused() && store.now()?.kept.some(lined) === false;
+  const quiet = () => {
+    const s = store.now();
+    return !!s && !anyPaused() && !s.kept.length && !s.gone.length;
+  };
 
   // ---- The gate ----
 
@@ -103,9 +106,15 @@ export function createBotPause(deps: BotPauseDeps) {
     if (quiet() || releasing.has(String(payload.commandId ?? ""))) return null;
     const start = startOf(tag, payload);
     if (!start) return null;
+    // The page, or a chat app, that never heard that it was kept sends it again: one that is here, or went out from here under another
+    // command id, isn't given to T3 a second time (`put` knows it).
+    const again = String((payload.type === "message.dispatch" && payload.messageId) || "");
+    const known =
+      again !== "" && (store.now()!.gone.includes(again) || store.now()!.kept.some(({ id }) => id === again));
+    if (!known && !anyPaused() && !store.now()!.kept.some(lined)) return null;
     const slug = await deps.ownerOf(environmentId, start);
     if (!slug) return null;
-    if (paused(slug)) return slug;
+    if (known || paused(slug)) return slug;
     const behind =
       payload.type === "message.dispatch" &&
       payload.createdBy === "user" &&

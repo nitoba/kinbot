@@ -21,6 +21,8 @@ import { randomUUID } from "node:crypto";
 import { isT3Timeout } from "./t3rpc.mts";
 
 const GOING = new Set(["preparing", "starting", "running", "waiting"]);
+/** T3 took it out of the queue this moment, and nobody has begun to answer it: it has no `startedAt` yet. */
+const justLeft = (run: Run) => !run.startedAt && (run.status === "preparing" || run.status === "starting");
 const BUSY = new Set(["preparing", "starting", "running", "queued"]);
 const GONE_KEPT = 500;
 const TICK_MS = 15_000;
@@ -33,7 +35,7 @@ const TRIES = 3;
 const SHOW_MS = 2 * 60_000;
 const STOP_WAIT_MS = 6_000;
 const MAX_KEPT = 500;
-/** Kinbot's own notices have a limit of their own: they never take a person's place. */
+/** Kinbot's own notices have a limit of their own, for each bot: they never take a person's place, nor another bot's. */
 const MAX_NOTICES = 200;
 /** How often a conversation is read again because something began while it was looked at. */
 const LOOKS = 5;
@@ -134,8 +136,9 @@ export function createBotPause(deps: BotPauseDeps) {
     if (s.gone.includes(one.id)) return;
     // Here already: it is said to be kept only once the disk has it, also to who asks while the first is being written.
     if (s.kept.some((kept) => kept.id === one.id)) return save();
-    const alike = s.kept.filter((kept) => (kept.kind === "other") === (one.kind === "other"));
-    if (alike.length >= (one.kind === "other" ? MAX_NOTICES : MAX_KEPT))
+    const notice = one.kind === "other";
+    const alike = s.kept.filter((kept) => (kept.kind === "other") === notice && (!notice || kept.slug === one.slug));
+    if (alike.length >= (notice ? MAX_NOTICES : MAX_KEPT))
       throw fail("Too many messages are waiting for bots that are paused.", 429);
     if (comes) one.state = arriving(one.slug);
     s.kept.push(one);
@@ -360,6 +363,45 @@ export function createBotPause(deps: BotPauseDeps) {
     await save();
   }
 
+  /**
+   * A stop that was asked for, until what came of it was read: T3 may cut another run in its place, takes a moment to, and holds what is
+   * in line. `at`: when it was asked; what is asked for later is no part of it.
+   */
+  type Stop = {
+    slug: string;
+    env: string | null;
+    thread: PauseThread;
+    run: string;
+    ended: Set<string>;
+    held: Set<string>;
+    at: number;
+  };
+  const stops = new Map<string, Stop>();
+  async function cameOf(stop: Stop): Promise<{ going: boolean; behind: boolean }> {
+    const { slug, env, thread, run, ended, held, at } = stop;
+    const after = await deps.projection(env, thread.id);
+    const runs = after?.runs ?? [];
+    const its = runs.filter(({ id, requestedAt }) => !ended.has(id) && !(Date.parse(requestedAt ?? "") > at));
+    for (const other of its) {
+      if (other.status !== "interrupted" || other.id === run) continue;
+      const message = after!.messages?.find((one) => one.id === other.userMessageId);
+      const known = mine(slug).some(({ stopped }) => stopped?.runId === other.id);
+      if (message && !known && !continues(message) && !routineOf(other, message))
+        await keepCut(slug, env, thread, message, other);
+    }
+    const going = its.some(({ status }) => GOING.has(status));
+    if (!going) stops.delete(thread.id);
+    return { going, behind: runs.some(({ id, status }) => status === "queued" && !held.has(id)) };
+  }
+  /** The stops whose outcome couldn't be read then, also once the bot is back: nothing they cut or left held is forgotten. */
+  async function readStops(slug: string): Promise<void> {
+    for (const stop of [...stops.values()].filter((one) => one.slug === slug)) {
+      const { going, behind } = await cameOf(stop);
+      if (behind && !going)
+        await lookAt(slug, stop.env, stop.thread, "", { what: "again", held: stop.held, freeze: true });
+    }
+  }
+
   type Look = { what: "finishing" | "stopped" | "again" | null; held?: Set<string>; freeze?: boolean };
   /** A message whose run is stopped as it begins, written down before that. Null for one nobody waits for. */
   async function keepCut(slug: string, env: string | null, thread: PauseThread, message: Message, run: Run) {
@@ -455,7 +497,11 @@ export function createBotPause(deps: BotPauseDeps) {
       return { what: "finishing" };
     }
     // "Stop now" stops what the bot was at; a message that was still in line then, and began since, is one nobody answered.
-    const inLine = message && !continues(message) && !parent && Date.parse(run.startedAt ?? "") > Date.parse(since);
+    const inLine =
+      message &&
+      !continues(message) &&
+      !parent &&
+      (justLeft(run) || Date.parse(run.startedAt ?? "") > Date.parse(since));
     let noted: string | null = null;
     if (!kept && (!ours || inLine)) {
       const routine = routineOf(run, message);
@@ -482,29 +528,35 @@ export function createBotPause(deps: BotPauseDeps) {
     const ended = new Set(
       latest.runs!.flatMap(({ id, status }) => (GOING.has(status) || status === "queued" ? [] : [id])),
     );
-    let behind = false;
-    try {
-      await deps.dispatch(env, {
+    const stop: Stop = { slug, env, thread, run: run.id, ended, held, at: now() };
+    stops.set(thread.id, stop);
+    const failure = await deps
+      .dispatch(env, {
         type: "thread.stop",
         threadId: thread.id,
         stopDelegatedTasks: true,
         reason: "The bot is paused",
-      });
-    } finally {
-      // T3 may have gone on to the next one as it was asked: what it cut in its place is kept too.
-      const after = await deps.projection(env, thread.id).catch(() => null);
-      for (const other of after?.runs ?? []) {
-        behind ||= other.status === "queued" && !held.has(other.id);
-        if (other.status !== "interrupted" || other.id === run.id || ended.has(other.id)) continue;
-        const its = after!.messages?.find((one) => one.id === other.userMessageId);
-        const known = mine(slug).some(({ stopped }) => stopped?.runId === other.id);
-        if (its && !known && !continues(its) && !routineOf(other, its)) await keepCut(slug, env, thread, its, other);
-      }
+      })
+      .then(
+        () => null,
+        (error: Error) => error,
+      );
+    stop.at = now();
+    let came = await cameOf(stop);
+    for (const until = now() + STOP_WAIT_MS; came.going && now() < until;) {
+      await wait(200);
+      came = await cameOf(stop);
     }
-    return behind ? { what: "again", held, freeze: true } : { what: "stopped" };
+    if (came.going) throw failure ?? new Error("what was stopped still goes on"); // else only its answer was lost
+    return came.behind ? { what: "again", held, freeze: true } : { what: "stopped" };
   }
-  async function lookAt(slug: string, env: string | null, thread: PauseThread, since: string) {
-    let seen: Look = { what: "again" };
+  async function lookAt(
+    slug: string,
+    env: string | null,
+    thread: PauseThread,
+    since: string,
+    seen: Look = { what: "again" },
+  ) {
     for (let times = 0; times < LOOKS; times += 1) {
       seen = await lookOnce(slug, env, thread, since, seen.held ?? null, seen.freeze ?? false);
       if (seen.what !== "again") return seen.what;
@@ -555,6 +607,7 @@ export function createBotPause(deps: BotPauseDeps) {
       log(`pause: couldn't read ${slug}'s routines: ${(error as Error).message}`);
     }
     try {
+      await readStops(slug);
       for (const one of mine(slug)) {
         if (!still()) return;
         if (one.taking) await takeBack(one);
@@ -647,6 +700,7 @@ export function createBotPause(deps: BotPauseDeps) {
 
   /** Switches on again the routines this pause switched off, those nothing else holds. What T3 didn't take stays on the list. */
   async function switchOn(slug: string): Promise<void> {
+    await readStops(slug).catch((error: Error) => log(`pause: ${error.message}`));
     const one = store.now()?.bots[slug];
     if (!one || one.phase !== "back") return;
     if (one.off.length) {
@@ -896,7 +950,7 @@ export function createBotPause(deps: BotPauseDeps) {
           else if (now() - (checked.get(slug) ?? 0) >= CHECK_MS) settleSoon(slug);
           continue;
         }
-        if (one?.off.length)
+        if (one?.off.length || [...stops.values()].some((stop) => stop.slug === slug))
           void work(slug, () => switchOn(slug)).catch((error: Error) => log(`pause: ${error.message}`));
         await checkRuns(slug).catch((error: Error) => log(`pause: ${error.message}`));
         for (const kept of mine(slug))

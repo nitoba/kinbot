@@ -30,7 +30,15 @@ function dice(seed: number) {
 const refusal = (message: string, name = "OrchestratorDispatchError") =>
   Object.assign(new Error(message), { cause: [{ _tag: "Fail", error: { name, message } }] });
 const silence = () => Object.assign(new Error("T3 did not answer"), { name: "T3TimeoutError" });
-type Run = { id: string; status: string; userMessageId: string; requestedAt: string; startedAt: string | null };
+type Run = {
+  id: string;
+  status: string;
+  userMessageId: string;
+  requestedAt: string;
+  startedAt: string | null;
+  queueHeld?: boolean;
+  began?: string;
+};
 /** The message as the person wrote it: one that was stopped as it began goes again under a name of its own. */
 const wrote = (id: string) => id.replace(/(:again)+$/u, "");
 /** Lets go what runs in the background, without waiting for what a dead T3 or gateway never answers. */
@@ -38,7 +46,8 @@ const breathe = async (turns = 12) => {
   for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
 const CHATS = ["main", "trip", "zap"];
-const ACTIVE = new Set(["running", "waiting"]);
+/** T3 shows a run `starting`, with no `startedAt`, for some 20 ms. */
+const ACTIVE = new Set(["starting", "running", "waiting"]);
 const ROUTINE = "scheduled-task-message:";
 
 /** Whether what waits has a reason to ask for a person's yes. */
@@ -71,23 +80,30 @@ async function play(seed: number, steps: number) {
   const begin = (chat: string) => {
     const { runs: line } = chats.get(chat)!;
     if (line.some((run) => ACTIVE.has(run.status))) return;
-    const first = line.find((run) => run.status === "queued");
-    if (first) Object.assign(first, { status: "running", startedAt: new Date(now).toISOString() });
+    const first = line.find((run) => run.status === "queued" && !run.queueHeld);
+    if (first) Object.assign(first, { status: "starting", began: new Date(now).toISOString() });
   };
   const finish = (chat: string) => {
     const run = chats.get(chat)!.runs.find((candidate) => ACTIVE.has(candidate.status));
     if (!run) return;
-    run.status = "completed";
+    Object.assign(run, { status: "completed", startedAt: run.startedAt ?? new Date(now).toISOString() });
     if (!run.userMessageId.startsWith(ROUTINE)) answered.push(wrote(run.userMessageId));
     begin(chat);
   };
   const arrives = (chat: string, message: { id: string; [key: string]: unknown }) => {
-    chats.get(chat)!.runs.push({
+    const { runs: line } = chats.get(chat)!;
+    // After a stop T3 holds its queue till a person writes: theirs goes first, and the rest after it.
+    const held = line.some((run) => run.queueHeld);
+    const releases = message.createdBy === "user";
+    if (releases) for (const run of line) delete run.queueHeld;
+    const goes = releases && held && !line.some((run) => ACTIVE.has(run.status));
+    line.push({
       id: `run-${++runs}`,
-      status: "queued",
+      status: goes ? "starting" : "queued",
       userMessageId: message.id,
       requestedAt: new Date(now).toISOString(),
       startedAt: null,
+      ...(goes ? { began: new Date(now).toISOString() } : held && !releases ? { queueHeld: true } : {}),
     });
     chats.get(chat)!.messages.push(message);
     begin(chat);
@@ -111,12 +127,17 @@ async function play(seed: number, steps: number) {
       const at = chat.runs.findIndex((run) => run.id === command.runId && run.status === "queued");
       if (at < 0) no("not queued");
       chat.runs.splice(at, 1);
-    } else if (command.type === "thread.stop")
-      for (const run of chat.runs.filter(({ status }) => ACTIVE.has(status))) {
-        const pause = disk()?.bots.atlas;
-        if (pause?.running === "stop" && run.startedAt! <= pause.since) letGo.add(wrote(run.userMessageId));
-        run.status = "interrupted";
-      }
+    } else if (command.type === "thread.stop") {
+      for (const run of chat.runs) if (run.status === "queued") run.queueHeld = true;
+      const pause = disk()?.bots.atlas;
+      const cut = chat.runs.filter(({ status }) => ACTIVE.has(status));
+      for (const run of cut)
+        if (pause?.running === "stop" && run.began! <= pause.since) letGo.add(wrote(run.userMessageId));
+      // T3 answers before the run shows as interrupted.
+      void breathe(one([0, 0, 1, 3, 8])).then(() => {
+        for (const run of cut) if (ACTIVE.has(run.status)) run.status = "interrupted";
+      });
+    }
     if (command.commandId) receipts.set(command.commandId, "taken");
     if (trouble === "lost") throw silence();
     return { sequence: 1 };
@@ -182,7 +203,10 @@ async function play(seed: number, steps: number) {
       words: async () => "Atlas is paused.",
       log: (line) => void story.push(`(${line})`),
       now: () => now,
-      sleep: async () => void (now += 500),
+      sleep: async () => {
+        now += 200;
+        await breathe(1);
+      },
     });
     return { life, pause, gate: createPageGate({ quiet: pause.quiet, check: pause.guard, keep: pause.keepFromPage }) };
   };
@@ -278,6 +302,12 @@ async function play(seed: number, steps: number) {
         scheduledTaskId: task.id,
       });
     },
+    starts: () => {
+      for (const { runs: line } of chats.values())
+        for (const run of line)
+          if (run.status === "starting")
+            Object.assign(run, { status: "running", startedAt: new Date(now).toISOString() });
+    },
     /** It asks for a yes, and is still at work. */
     asks: () => {
       const run = chats.get(one(CHATS))!.runs.find(({ status }) => status === "running");
@@ -320,7 +350,7 @@ async function play(seed: number, steps: number) {
     },
     trouble: () => (trouble = one(["none", "none", "away", "lost", "refuse"] as const)),
   };
-  const names = [...Object.keys(doing), "write", "finish", "pause", "resume", "finish"];
+  const names = [...Object.keys(doing), "write", "finish", "pause", "resume", "finish", "starts", "stopNow", "outside"];
   try {
     for (let step = 0; step < steps; step += 1) {
       const name = one(names);
@@ -370,6 +400,8 @@ async function play(seed: number, steps: number) {
       [],
       why("waits unseen"),
     );
+    const stuck = CHATS.flatMap((chat) => chats.get(chat)!.runs.filter(({ status }) => status === "queued"));
+    assert.deepEqual(stuck, [], why("held in T3's queue"));
     // And the person says yes to the rest.
     for (let round = 0; round < 40; round += 1) await goesOn(true);
     assert.equal(new Set(answered).size, answered.length, why("answered twice"));
@@ -398,8 +430,8 @@ async function play(seed: number, steps: number) {
   }
 }
 
-/** Found something once, each in its way: they are played every time. */
-const KNOWN: number[] = [160, 366, 2391, 3645, 4558, 5520, 8372, 16081];
+/** Each lost a message before a run that is only `starting` was taken for one that waits: they are played every time. */
+const KNOWN: number[] = [136, 1391, 1447, 1637, 1688, 2353, 2790];
 test(
   "nothing a person wrote is lost, and nothing is answered twice, in any order",
   { timeout: 3_000_000 },

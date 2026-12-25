@@ -115,6 +115,8 @@ export const MODES: Mode[] = [
 /** A 393 x 873 phone less its status bar and Chrome's own bar; with the keyboard open. */
 const TALL = 769;
 const TALL_KEYBOARD = 400;
+/** How long it waits for a page, or for what it is going to press, before saying it isn't there. */
+const PATIENCE = 20_000;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const nameOf = (mode: Mode) =>
   `${mode.width}${mode.text === "normal" ? "" : `:${mode.text}`}${mode.keyboard ? ":keyboard" : ""}`;
@@ -221,7 +223,7 @@ export async function auditPhone({
   const open = async (query: string) => {
     await size(first);
     await chrome.page("Page.navigate", { url: `${fixture.url}/${query}` });
-    for (let tries = 0; tries < 60; tries++) {
+    for (const until = Date.now() + PATIENCE; Date.now() < until;) {
       await wait(70);
       const ready = await chrome
         .run("document.querySelectorAll('button').length > 1 && !document.querySelector('.app-loading, .kin-boot')")
@@ -294,7 +296,7 @@ export async function auditPhone({
   const STAY = /sair|sign out|desligar|reiniciar|restart|apagar tudo|recarregar/i; // leaves the app, or the fixture
   /** The first thing on view whose words match: "settings:account > Editar" opens the page and presses it. */
   const find = async (words: string) => {
-    for (let tries = 0; tries < 40; tries++) {
+    for (const until = Date.now() + PATIENCE; Date.now() < until;) {
       const all = (await chrome.run(call(pressables))) as Target[];
       const one = all.find((each) => new RegExp(words, "i").test(each.name));
       if (one) return one;
@@ -303,14 +305,23 @@ export async function auditPhone({
   };
   const visit = async (place: string, query: string, trail: (Target | string)[] = []) => {
     if (states - before >= max) return;
+    const missing = (step: Target | string) => {
+      say(`  ${place}: nothing to press for ${typeof step === "string" ? step : step.name}`);
+      return false;
+    };
     const arrive = async () => {
       await open(query);
       for (const step of trail) {
         const target = typeof step === "string" ? await find(step) : step;
-        if (!target || !(await chrome.run(call(press, target)).catch(() => false))) {
-          say(`  ${place}: nothing to press for ${typeof step === "string" ? step : step.name}`);
-          return false;
+        let done = false;
+        if (!target) return missing(step);
+        // A list still on its way from the gateway has nothing to press yet, and a slow computer takes seconds.
+        for (const until = Date.now() + (typeof step === "string" ? PATIENCE : 4000); !done;) {
+          done = await chrome.run(call(press, target)).catch(() => false);
+          if (done || Date.now() > until) break;
+          await wait(150);
         }
+        if (!done) return missing(step);
         await wait(420);
       }
       return true;
@@ -346,9 +357,10 @@ export async function auditPhone({
       await chrome.page("Input.insertText", { text: words });
     }
     await chrome.run(`document.querySelector("input[type=password]").form.requestSubmit()`);
-    await wait(2500);
-    if (await chrome.run(`!!document.querySelector("input[type=password]")`))
-      throw new Error(`${signIn.email} didn't get in`);
+    const outside = () => chrome.run(`!!document.querySelector("input[type=password]")`).catch(() => true);
+    for (const until = Date.now() + PATIENCE; (await outside()) && Date.now() < until;) await wait(200);
+    await wait(600);
+    if (await outside()) throw new Error(`${signIn.email} didn't get in`);
     await settle((route, body) =>
       chrome.run(
         `fetch(${JSON.stringify(route)}, { method: "PUT", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((answer) => answer.status)`,

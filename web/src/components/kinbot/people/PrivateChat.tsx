@@ -248,7 +248,8 @@ function Conversation({
           </h1>
           <span className="private-pill" title={t("private.only")}>
             <LockIcon size={12} aria-hidden="true" />
-            {t("private.pill")}
+            {/* On a phone the lock alone, for the names' sake: the banner below says it in words. */}
+            <span className={narrow ? "sr-only" : undefined}>{t("private.pill")}</span>
           </span>
           {narrow && (
             <IconButton

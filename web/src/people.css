@@ -1248,6 +1248,14 @@
   flex-direction: row;
   background: var(--bg-chat, var(--bg));
 }
+/* Of a long bot's name and a long title, the title gives way first, down to a few letters. */
+.private-chat .people-room-head h1 > span:first-child {
+  flex-shrink: 1;
+}
+.private-chat .people-room-head h1 > span:last-child {
+  min-width: 64px;
+  flex-shrink: 5;
+}
 .private-chat.private-solo {
   position: relative;
   align-items: center;

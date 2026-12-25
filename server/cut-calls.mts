@@ -88,7 +88,8 @@ export function shownCall(call: OpenCall): CutCall | null {
       ...helper,
     };
   const { kind, marks } = classifyTool({ name: at.action });
-  if (kind === "read") return null;
+  // The addresses a person may send as are a list like any other; the word makes the classifier doubt.
+  if (kind === "read" || /^(?:get|list)_?send_?as(?:_|$)/iu.test(at.action)) return null;
   const mail =
     marks.includes("sends") && /mail|outlook/iu.test(`${at.app ?? ""} ${at.action}`) && !/draft/iu.test(at.action);
   const to = mail ? people(at.args) : [];

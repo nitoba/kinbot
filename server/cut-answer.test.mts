@@ -151,8 +151,8 @@ test("an answer the person stopped goes on once, however often it is pressed", a
 
 test("a call nobody knows the end of is asked about, and what the person says goes with it", async (t) => {
   for (const [said_, says, never] of [
-    ["went", /went through\. Never make it again: .*ana@example\.com/u, /Nobody knows/u],
-    ["not", /did not go through\. Make it now, once.*send_email.*ana@example\.com/u, /Nobody knows/u],
+    ["went", /went through\. Never make it again\. .*ana@example\.com/u, /Nobody knows/u],
+    ["not", /did not go through\. Make that one now, once.*send_email.*ana@example\.com/u, /Nobody knows/u],
   ] as const) {
     const w = world(t);
     open(w);

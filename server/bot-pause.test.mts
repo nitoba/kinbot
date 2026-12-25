@@ -87,7 +87,7 @@ function fakeT3(clock: () => number) {
   }
   const shell = (): (PauseThread & { owner: string })[] =>
     [...threads].map(([id, { runs, owner, parent }]) => {
-      const active = runs.find((run) => run.status === "running" || run.status === "waiting");
+      const active = runs.find((run) => ["preparing", "starting", "running", "waiting"].includes(run.status));
       return {
         id,
         owner,
@@ -1069,4 +1069,94 @@ test("the page never heard that its message was kept: sent again it is the same 
   await again.load();
   assert.equal((await fromPage(again, message("m1"))).pass, false, "also after it went, under another command id");
   assert.equal((await fromPage(again, message("m2"))).pass, true);
+});
+
+test("stop now, and a message is read just as it leaves the queue: nobody answered it, so it is kept", async () => {
+  for (const status of ["preparing", "starting"]) {
+    t3 = fakeT3(() => now);
+    t3.add("main");
+    for (const end of ["", ".last"]) await rm(path.join(dir, `bot-pauses.json${end}`), { force: true });
+    // As T3 shows it for some 20 ms: under way, with no `startedAt`, and asked for before the pause.
+    const run = t3.start("main", { id: "second", text: "second" }, status);
+    now += 10;
+    const pause = boot({
+      dispatch: async (env, command: any) => {
+        if (command.type === "thread.stop") run.status = "interrupted";
+        return t3.dispatch(env, command);
+      },
+    });
+    const { kept } = (await pause.pause("atlas", { until: null, running: "stop" }))!;
+    assert.deepEqual(
+      kept.map(({ text }) => text),
+      ["second"],
+      status,
+    );
+  }
+});
+
+test("what a stop cut or left held is read later, when it can't be read at once or the stop's answer is lost", async () => {
+  for (const how of ["cut", "held"] as const) {
+    t3 = fakeT3(() => now);
+    t3.add("main");
+    for (const end of ["", ".last"]) await rm(path.join(dir, `bot-pauses.json${end}`), { force: true });
+    const first = t3.start("main", { id: "first" });
+    now += 10;
+    let blind = false;
+    const real = async (_env: string | null, id: string) => {
+      if (blind) throw new Error("socket not open");
+      const { runs, messages } = t3.world.threads.get(id)!;
+      return structuredClone({ thread: { id }, runs, messages });
+    };
+    const pause = boot({
+      projection: real,
+      dispatch: async (env, command: any) => {
+        if (command.type !== "thread.stop") return t3.dispatch(env, command);
+        // Between the last reading and the stop: the first ends and another begins, or another comes in line.
+        if (how === "cut") first.status = "completed";
+        const second = t3.start("main", { id: "second", text: "second" }, how === "cut" ? "running" : "queued");
+        await t3.dispatch(env, command);
+        if (how === "held") Object.assign(second, { queueHeld: true });
+        blind = true;
+        throw timeout();
+      },
+    });
+    const view = (await pause.pause("atlas", { until: null, running: "stop" }))!;
+    assert.equal(view.trouble!.work, 1, "it is said that something couldn't be read");
+    blind = false;
+    await pause.resume("atlas"); // also when the bot is back by then
+    await pause.pump("atlas");
+    assert.deepEqual(runsOf("main").at(-1), [how === "cut" ? "second:again" : "second", "running"], how);
+  }
+});
+
+test("a stop takes a moment to show: what it cut in the place of another is seen all the same", async () => {
+  const first = t3.start("main", { id: "first" });
+  now += 10;
+  let reads = 0;
+  let second: { status: string } | null = null;
+  const pause = boot({
+    projection: async (_env, id) => {
+      if (second && ++reads === 3) second.status = "interrupted";
+      const { runs, messages } = t3.world.threads.get(id)!;
+      return structuredClone({ thread: { id }, runs, messages });
+    },
+    dispatch: async (env, command: any) => {
+      if (command.type !== "thread.stop") return t3.dispatch(env, command);
+      first.status = "completed";
+      second = t3.start("main", { id: "second", text: "second" });
+      return { sequence: 1 };
+    },
+  });
+  const { kept, trouble } = (await pause.pause("atlas", { until: null, running: "stop" }))!;
+  assert.deepEqual([kept.map(({ text }) => text), trouble], [["second"], null]);
+});
+
+test("one bot's notices take no place of another's", async () => {
+  const pause = boot();
+  await pause.pause("atlas", forever);
+  await pause.pause("bia", forever);
+  const notices = Array.from({ length: 250 }, (_, n) => pause.keepCommand("atlas", null, null, message(`notice-${n}`)));
+  assert.ok((await Promise.allSettled(notices)).some(({ status }) => status === "rejected"));
+  await pause.keepCommand("bia", null, null, message("hers", "hers", "other"));
+  assert.equal((await pause.view("bia"))!.kept.length, 1);
 });

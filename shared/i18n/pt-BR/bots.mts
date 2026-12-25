@@ -364,7 +364,11 @@ export const PT_BOTS: Record<keyof typeof EN_BOTS, string> = {
   "adoptUi.pick": "Escolha um projeto do T3. Ele mantém a pasta e vira um bot com um rosto.",
   "adoptUi.loading": "Carregando projetos",
   "adoptUi.allBots": "Todos os projetos do T3 neste computador já são bots.",
-  "adoptUi.unreadable": "Projetos que o Kinbot não consegue ler",
+  "adoptUi.unreadable": "Projetos que não podem virar um bot",
+  "adoptUi.homeFolder":
+    "Este projeto é a sua pasta pessoal, ou uma pasta que a contém. Um bot pode mudar tudo o que está na pasta dele, até a configuração dos seus outros programas. Escolha uma pasta de projeto dentro da sua pasta pessoal.",
+  "adoptUi.homeFolderAway":
+    "Naquele computador, esta pasta parece ser a sua pasta pessoal, ou uma que a contém. Um bot pode mudar tudo o que está na pasta dele, até a configuração dos seus outros programas. Escolha uma pasta de projeto dentro da sua pasta pessoal de lá.",
   "adoptUi.main": "Conversa principal",
   "adoptUi.keepLatest": "Manter a conversa mais recente e o histórico dela",
   "adoptUi.keepOther": "Manter outra conversa",

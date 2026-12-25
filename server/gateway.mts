@@ -21,7 +21,7 @@ import { createServer as createNetServer, type AddressInfo, type Server as NetSe
 import { Readable, type Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util";
-import { promises as fs, existsSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, watch } from "node:fs";
+import { promises as fs, existsSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -374,6 +374,8 @@ import { createLocationTools, readLocationTurn } from "./location-mcp.mts"; // (
 import { createSelfChanges, type ChangeSubject } from "./self-changes.mts"; // (#297) a bot's changes to itself, with Undo
 import { createSelfChangeTools, settingSubject, skillSubject, type SubjectOf } from "./self-change-mcp.mts";
 import { createSelfChangeRoutes } from "./routes/self-changes.mts";
+import { botFolderWanted, watchFolders, watchWhole } from "./folder-watch.mts";
+import { closeOnError, keepServing } from "./keep-serving.mts";
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
 import type { SkillOffer } from "../shared/skill-offers.mts";
@@ -2644,6 +2646,7 @@ async function openTailnet(port: number, users: string[]) {
     listener.once("error", reject);
     listener.listen(port, "127.0.0.1", resolve);
   });
+  keepServing(listener, (line) => console.warn(`[tailnet] ${line}`));
   tailnetServer = listener;
   exposure.tailnetPort = port;
   console.log(`tailnet listener on 127.0.0.1:${port}`);
@@ -2716,6 +2719,10 @@ async function startSelfUpdate({
   child.on("exit", (code) => {
     updating = null;
     if (process.platform !== "linux") onExit?.(latest!.version, code);
+  });
+  child.on("error", () => {
+    updating = null; // it never started
+    onExit?.(latest!.version, null);
   });
   return { started: true, version: latest!.version };
 }
@@ -2837,9 +2844,10 @@ function resumeStuckUpdate() {
   const child = startResume({ home: dataRoot, version, start: startUpdater, log: ignoredRun });
   if (!child) return;
   resumingUpdate = true;
-  child.on("exit", () => {
-    resumingUpdate = false;
-  });
+  for (const over of ["exit", "error"])
+    child.on(over, () => {
+      resumingUpdate = false;
+    });
 }
 // Settings → Usage stats: off until the user says yes. One ping a day at most, from here, never the browser.
 const telemetry = createTelemetry({
@@ -4237,29 +4245,19 @@ function startMemoryWatcher() {
   };
   memorySnapshotsSoon = schedule;
 
-  // On Windows a recursive watch holds directory handles, so moving a Bot to trash can fail.
-  if (process.platform !== "win32") {
-    try {
-      const rootWatcher = watch(cfg.botsRoot, { recursive: true }, (_event, filename) => {
-        if (
-          filename &&
-          (filename === ".botapp/shared-memory.md" || (!filename.startsWith(".botapp/") && isAllowedSyncPath(filename)))
-        ) {
-          nodeSync.scheduleSync();
-        }
-        if (
-          !filename ||
-          /(?:memory|AGENTS\.override\.md|AGENTS\.md|INSTRUCTIONS\.md|shared-memory\.md)/i.test(String(filename))
-        ) {
-          schedule();
-        }
-      });
-      rootWatcher.on("error", () => rootWatcher.close());
-      rootWatcher.unref();
-    } catch {
-      // Recursive notifications are unavailable on some filesystems.
-    }
-  }
+  const changed = (filename: string | null) => {
+    if (
+      filename &&
+      (filename === ".botapp/shared-memory.md" || (!filename.startsWith(".botapp/") && isAllowedSyncPath(filename)))
+    )
+      nodeSync.scheduleSync();
+    if (!filename || /(?:memory|AGENTS\.override\.md|AGENTS\.md|INSTRUCTIONS\.md|shared-memory\.md)/i.test(filename))
+      schedule();
+  };
+  // On Windows a watch holds the folder's handle, so moving a Bot to trash can fail. What isn't watched is read by the look below.
+  if (process.platform === "darwin") watchWhole(cfg.botsRoot, changed, console.warn);
+  else if (process.platform !== "win32")
+    watchFolders({ root: cfg.botsRoot, wanted: botFolderWanted, onChange: changed, log: console.warn });
 
   // Reconcile adopted projects outside botsRoot or missed notifications. Startup already refreshes every Bot.
   const fallback = setInterval(() => void reconcile(), process.platform === "win32" ? 3_000 : 60_000);
@@ -9837,6 +9835,7 @@ async function liveDictationUpgrade(req: IncomingMessage, socket: Duplex, head: 
 }
 
 server.on("upgrade", async (req, socket, head) => {
+  closeOnError(socket);
   upgraded.add(socket as Socket);
   socket.once("close", () => upgraded.delete(socket as Socket));
   if (publicPortClosed(req) || (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port))) {
@@ -10316,6 +10315,8 @@ if (!secondaryProfile) {
   telemetry.start();
 }
 const onListening = () => {
+  keepServing(server, (line) => console.warn(`[http] ${line}`));
+  if (anyPort) keepServing(anyPort, (line) => console.warn(`[http] ${line}`));
   void holdTwin(server, {
     host: cfg.host,
     port: cfg.port,

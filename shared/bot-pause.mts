@@ -69,3 +69,8 @@ export type PauseNotice = { slug: string; until: string | null };
 export const BOT_PAUSED = "bot-paused";
 /** Why a room skipped a bot (`RoomTurn.skipped`). */
 export const SKIPPED_PAUSED = "paused";
+
+// The addresses of a pause (server/bot-pause-routes.mts), here so that the list of routes doesn't load the pause itself.
+export const PAUSES_ROUTE = "/api/bot-pauses";
+export const PAUSE_ROUTE =
+  /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/pause(?:\/(retry|all|leave)|\/(kept|missed)\/([^/]{1,900}))?$/u;

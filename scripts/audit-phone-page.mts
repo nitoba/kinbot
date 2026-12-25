@@ -385,6 +385,7 @@ export function measurePhone(foot: boolean): Finding[] {
       while (float && !(/fixed/.test(style(float).position) && !float.contains(el))) float = float.parentElement;
       if (float && float.getBoundingClientRect().height > tallOf * 0.5) continue;
       const pane = scroller(el, "y");
+      if (pane && hit?.closest(".kin-jump")) continue; // "Go to the latest" leaves when the pane is at its end
       const box2 = pane?.getBoundingClientRect();
       const inPane = !box2 || (midY > box2.top && midY < box2.bottom);
       // A pane that still scrolls can bring it out from under; at its end it stays there.

@@ -143,7 +143,7 @@
     min-height: 44px;
     height: 44px;
     padding-inline: 14px 16px;
-    margin-block: -8px;
+    margin-block: -8px -2px; /* the hour under it has its own touch */
   }
   /* Why it couldn't be read is a sentence. */
   .kin-listen[data-phase="failed"] {

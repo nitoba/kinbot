@@ -126,6 +126,9 @@ test("a damaged file: the copy of the last save, or none; a routine with no end 
   const again = boot();
   assert.equal((await view(again))!.done, 1);
   assert.equal(await again.holds("other"), false);
+  // The gateway stopped between putting the damaged one aside and writing the new one.
+  await rm(path.join(dir, "ends.json"));
+  assert.equal((await view(boot()))!.done, 1);
   await writeFile(path.join(dir, "ends.json"), "[]");
   await writeFile(path.join(dir, "ends.json.last"), "nor this");
   const none = boot();

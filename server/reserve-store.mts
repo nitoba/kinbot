@@ -7,7 +7,9 @@ import type { Money } from "../shared/plan-usage.mts";
 import type { Rate } from "../shared/spend.mts";
 import {
   readReserve,
+  type BackWhy,
   type ReserveAsk,
+  type ReserveWhy,
   type ReserveEvent,
   type ReserveRun,
   type ReserveSettings,
@@ -33,6 +35,8 @@ export type Move = {
   limit?: Money;
   /** What the model cost when it went (`ReserveChoice.price`). */
   price?: Rate;
+  /** T3 changes the model with a message that is still to be sent. */
+  next?: Pending;
 };
 /** A routine that opens a new conversation each run: its task holds the reserve meanwhile. */
 export type TaskMove = {
@@ -47,6 +51,10 @@ export type TaskMove = {
   price?: Rate;
 };
 /** A message nothing could answer. */
+/** What a move that waits for its message is for: the message takes the new model along, and then this is said. */
+export type Pending =
+  { kind: "go"; why: ReserveWhy; runId?: string } | { kind: "back"; why: BackWhy; silent?: boolean; held?: boolean };
+
 export type Kept = {
   bot: string;
   runId: string;
@@ -60,6 +68,8 @@ export type Kept = {
   fails?: number;
   /** It waits for a person to try again. */
   ask?: ReserveAsk;
+  /** What the answer had done couldn't be read, so it is looked at when a person tries again. */
+  unread?: true;
   /** Since when its own plan could answer again. */
   back?: number;
 };

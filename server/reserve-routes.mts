@@ -39,8 +39,7 @@ const WORDS: Record<ReserveProblem, string> = {
   "other-company": "The conversations would also go to another company. Accept it first.",
   "needs-limit": "That account is paid by use. Set a limit a month first.",
   "no-price": "What that model costs isn't known yet, so a limit couldn't hold it.",
-  "no-meter":
-    "That account is paid by use and doesn't say what an answer spends while it runs, so a limit couldn't hold it.",
+  "no-meter": "A reserve paid by use isn't available yet.",
   "no-cost": "What that account spent this month can't be read now.",
 };
 const refuse = (code: ReserveProblem, company?: string) =>

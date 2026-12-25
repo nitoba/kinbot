@@ -55,6 +55,9 @@ test("a stop is believed over a percent that doesn't show it, until its time or 
 });
 
 test("an API key is paid by use; a plan whose read failed is still a plan", () => {
+  assert.equal(paidByUse({ instanceId: "a", driver: "claudeAgent" }), false, "T3 didn't read it yet");
+  assert.equal(paidByUse({ instanceId: "a", driver: "claudeAgent", auth: { type: "apiKey" } }), true);
+  assert.equal(paidByUse({ instanceId: "a", driver: "pi" }), true, "one T3 never reads a plan of");
   assert.equal(paidByUse({ instanceId: "a", auth: { type: "apiKey" }, usageLimits: { windows: [{}] } }), true);
   assert.equal(
     paidByUse({ instanceId: "a", usageLimits: { windows: [], unavailable: { reason: "unsupported" } } }),

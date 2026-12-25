@@ -20,6 +20,7 @@
     "check": "node scripts/check.mts",
     "check:bun": "node scripts/check.mts bun",
     "lint": "bun tools/quality.mts lint",
+    "t3:real": "node scripts/t3-real.mts",
     "fmt": "bun tools/quality.mts fmt",
     "fmt:check": "bun tools/quality.mts fmt:check"
   },

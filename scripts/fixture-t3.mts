@@ -1,5 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
-import { MAX_MESSAGE, windowOf } from "./t3-rules.mts";
+import { MAX_MESSAGE, wholeOf, windowOf } from "./t3-rules.mts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
@@ -1582,7 +1582,7 @@ export async function startFakeT3(
           // T3 types this answer; the gateway reads it as "no such thread" when it checks a chat id is free
           if (!items.has(payload.threadId))
             return fail(ws, id, "Unknown fixture thread", "ProjectionStoreThreadNotFoundError");
-          return exit(ws, id, windowOf(projection(payload.threadId)));
+          return exit(ws, id, windowOf(projection(payload.threadId), !reserveFx));
         }
         if (tag === "orchestration.subscribeThread") {
           if (!items.has(payload.threadId)) return fail(ws, id, "Unknown fixture thread");
@@ -1600,9 +1600,13 @@ export async function startFakeT3(
           return chunk(ws, id, {
             kind: "snapshot",
             snapshotSequence: sequence,
-            projection: projection(payload.threadId),
+            projection: reserveFx ? wholeOf(projection(payload.threadId)) : projection(payload.threadId),
           });
         }
+        if (tag === "orchestration.getTurnItem" && reserveFx)
+          return exit(ws, id, {
+            item: items.get(payload.threadId)?.find((item) => item.id === payload.itemId) ?? null,
+          });
         if (tag === "peerLinks.subscribeThread" && links) {
           const link = links.find(
             (entry) => entry.environmentId === payload.environmentId && entry.status === "reachable",
@@ -1857,6 +1861,7 @@ export async function startFakeT3(
           }
           const now = new Date().toISOString();
           const threadRuns = runs.get(thread.id)!;
+          if (payload.modelSelection) thread.modelSelection = payload.modelSelection; // T3 moves the chat as it takes the message
           if (payload.type === "message.dispatch") {
             if (ui?.failsAnswer(payload.threadId, payload.messageId))
               return fail(ws, id, "Offline: the fixture drops this answer");

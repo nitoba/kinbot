@@ -28,10 +28,13 @@ export const markOf = (key: string) => createHash("sha256").update(key).digest("
 export const decidedAt = (now: number, ...known: (number | undefined)[]) =>
   Math.max(now, ...known.map((at) => (at ?? -1) + 1));
 
-/** The last hour a date can say, with room for one after it. */
-const LAST = 8e15;
+/**
+ * How far ahead of this computer's clock a mark may be: ten years. Nothing decided here could come after one at the end of what a date can
+ * say. A computer whose clock is further ahead than this isn't heard until it is put right.
+ */
+const AHEAD_MS = 10 * 365 * 86_400_000;
 /** What came over the network, or is in a file, as marks; anything else in it is left out. */
-export function readMarks(value: unknown): MemoryMarks | null {
+export function readMarks(value: unknown, now = Date.now()): MemoryMarks | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return Object.fromEntries(
     Object.entries(value).filter(
@@ -41,7 +44,7 @@ export function readMarks(value: unknown): MemoryMarks | null {
         [1, 0, -1].includes(mark[0]) &&
         Number.isSafeInteger(mark[1]) &&
         mark[1] >= 0 &&
-        mark[1] < LAST,
+        mark[1] <= now + AHEAD_MS,
     ),
   ) as MemoryMarks;
 }
@@ -78,10 +81,9 @@ export function createMemoryLines({
         const { revision, entries, blocks, marks = {} } = await ledger.snapshot(bot);
         const more = await takes(bot.slug);
         if (!revision) return { held: false, marks: null, takes: more };
+        // One saved for every bot was said yes to as well, wherever it is written.
         const lines = new Set(
-          entries.flatMap(({ scope, status, text: said }) =>
-            scope !== "shared" && status === "active" ? [lineKey(said)] : [],
-          ),
+          entries.flatMap(({ status, text: said }) => (status === "active" ? [lineKey(said)] : [])),
         );
         const judged = blocks && new Set(blocks);
         const looked = memorySegments(text).every(({ kind, key }) =>

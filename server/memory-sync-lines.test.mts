@@ -487,6 +487,70 @@ test("memory turned on again gets what it missed, and the same fact in other let
   assert.equal((await b.has("pending")).length, 1, "a yes given after the no is asked about");
 });
 
+test("a line saved for every bot and written in the bot's own file too doesn't keep its memory here", async () => {
+  const [a, b] = [computer("a"), computer("b")];
+  await a.made();
+  await b.made();
+  await a.save("Reports go out as PDF");
+  const ledger = JSON.parse(readFileSync(a.ledgerFile, "utf8"));
+  const [own] = ledger.entries;
+  ledger.entries.push({ ...own, id: "mem_all", text: "The office closes at 6", scope: "shared" });
+  writeFileSync(a.ledgerFile, JSON.stringify(ledger));
+  writeFileSync(a.file, `${a.text()}- The office closes at 6\n`);
+  await a.look();
+  assert.deepEqual((await a.sync.memories()).held, []);
+  await meet(a, b);
+  assert.deepEqual(await b.has("pending"), ["Reports go out as PDF"], "and it isn't said as the bot's own");
+});
+
+test("a fact that waits in two spellings is answered once, and forgotten for good after", async () => {
+  const [a, b] = [computer("a"), computer("b")];
+  await a.made();
+  await b.made();
+  for (const line of ["Likes tea", "likes téa"]) {
+    writeFileSync(a.file, `${a.text()}- ${line}\n`);
+    await a.look();
+  }
+  assert.equal((await a.has("pending")).length, 2);
+  assert.ok((await a.ledger.add(a.bot, { text: "likes téa" })).ok);
+  assert.deepEqual([await a.has("active"), await a.has("pending")], [["likes téa"], []]);
+  await meet(a, b);
+  await b.ledger.keep(b.bot, await b.id("likes téa"));
+  await meet(a, b);
+  await a.ledger.forget(a.bot, await a.id("likes téa"));
+  await meet(a, b);
+  assert.deepEqual([await a.has("active"), await b.has("active")], [[], []]);
+});
+
+test("a word from far ahead of any clock isn't heard, and stops nothing", async () => {
+  const [a] = [computer("a")];
+  await a.made();
+  await a.save("Reports go out as PDF");
+  const hash = markOf(lineKey("Reports go out as PDF"));
+  const [now, year] = [Date.now(), 365 * 86_400_000];
+  assert.deepEqual(readMarks({ [hash]: [0, 7_999_999_999_999_999] }, now), {});
+  assert.deepEqual(readMarks({ [hash]: [0, now + 11 * year] }, now), {});
+  assert.deepEqual(readMarks({ [hash]: [0, now + year] }, now), { [hash]: [0, now + year] });
+  // The furthest that is heard: what is decided next still holds, here and for the next one who hears of it.
+  await a.ledger.join(a.bot, "", readMarks({ [hash]: [-1, now + 9 * year] }, now)!, { takes: true });
+  await a.ledger.restore(a.bot, (await a.ledger.snapshot(a.bot)).entries[0]!.id);
+  await a.look();
+  assert.deepEqual(await a.has("active"), ["Reports go out as PDF"]);
+  assert.deepEqual(readMarks((await a.ledger.snapshot(a.bot)).marks, now)![hash], [1, now + 9 * year + 1]);
+});
+
+test("what was taken out long ago isn't said to be taken out now, however much was since", async () => {
+  const [a] = [computer("a")];
+  await a.made();
+  await a.save("Plays chess");
+  await a.ledger.forget(a.bot, await a.id("Plays chess"));
+  const [, at] = (await a.ledger.snapshot(a.bot)).marks[markOf(lineKey("Plays chess"))]!;
+  const many = Object.fromEntries(Array.from({ length: 3500 }, (_, n) => [markOf(`Line ${n}`), [0, at + 1 + n]]));
+  await a.ledger.join(a.bot, "", readMarks(many, time)!, { takes: true });
+  for (const line of ["One", "Two"]) await a.save(line);
+  assert.equal(((await a.ledger.snapshot(a.bot)).marks[markOf(lineKey("Plays chess"))] ?? [0, at])[1], at);
+});
+
 /** The same numbers for the same seed. */
 const numbers = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;

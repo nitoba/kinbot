@@ -374,7 +374,9 @@ function Row({
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
                 {locked && <LockIcon size={11} aria-label={t("memRecent.locked")} className="shrink-0" />}
-                <span className="min-w-0 truncate">{sourceLine(entry.source)}</span>
+                <span className="min-w-0 truncate">
+                  {entry.source.elsewhere ? t("memTwo.from.elsewhere") : sourceLine(entry.source)}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{time(entry.createdAt)}</span>
               </p>

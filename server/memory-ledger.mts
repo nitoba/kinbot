@@ -165,6 +165,17 @@ export function withThreadFlags(threads: Record<string, ThreadFlag>, evidence: E
 const corrected = (ledger: LedgerFile, key: string, into: string, at: string, heard?: number) => {
   if (key !== into) ledger.marks[markOf(key)] = [-1, decidedAt(Date.parse(at), ledger.marks[markOf(key)]?.[1], heard)];
 };
+/** The person has just said this fact themselves: whatever waits with the same one, in any letters, has its answer. */
+const answered = (ledger: LedgerFile, entry: MemoryEntry, at: string) => {
+  const key = lineKey(entry.text);
+  const same = (one: MemoryEntry) =>
+    one !== entry && one.status === "pending" && ownScope(one) && foldText(lineKey(one.text)) === foldText(key);
+  for (const one of ledger.entries.filter(same)) {
+    corrected(ledger, lineKey(one.text), key, at, one.heard);
+    if (lineKey(one.text) === key) entry.heard = Math.max(entry.heard ?? -1, one.heard ?? -1);
+  }
+  ledger.entries = ledger.entries.filter((one) => !same(one));
+};
 /** The marks as the entries are now: what is new in these was decided here, just now. What came from another computer has its own already. */
 const settleMarks = (ledger: LedgerFile, now: number) => {
   const { marks } = ledger;
@@ -180,7 +191,9 @@ const settleMarks = (ledger: LedgerFile, now: number) => {
     const heard = Math.max(-1, ...entries.map((entry) => entry.heard ?? -1));
     // A person's word on a line isn't undone by the bot having tidied it up before. A second no, to a line said again since, is a new one.
     const isNew = was !== is ? !(was === -1 && is === 0) : heard > marks[hash]![1];
-    if (is !== null && isNew) marks[hash] = [is, decidedAt(now, marks[hash]?.[1], heard)];
+    // One that is out and has no mark any more (`KEEP_TAKEN_OUT`) was taken out when it says, not now.
+    const when = was === undefined && is !== 1 ? (Object.values(marksOf(entries))[0]?.[1] ?? now) : now;
+    if (is !== null && isNew) marks[hash] = [is, decidedAt(when, marks[hash]?.[1], heard)];
     for (const entry of entries) if (entry.status !== "pending") delete entry.heard;
   }
   for (const [hash, [is]] of Object.entries(marks))
@@ -353,7 +366,7 @@ export function createMemoryLedger({
           ? (found.threads as Record<string, ThreadFlag>)
           : {},
       // A Kinbot from before them writes the ledger without.
-      marks: readMarks(found.marks) ?? marksOf(entries),
+      marks: readMarks(found.marks, now().getTime()) ?? marksOf(entries),
     };
   }
   async function writeLedger(slug: string, ledger: LedgerFile) {
@@ -874,6 +887,7 @@ export function createMemoryLedger({
         };
         makeOwner(entry, text, at);
         corrected(state.ledger, oldKey, key, at, heard);
+        answered(state.ledger, entry, at);
         if (common) entry.common = true;
         const label = cleanMemoryText(input.label).slice(0, MEMORY_LABEL_MAX);
         if (label) entry.label = label;
@@ -993,12 +1007,7 @@ export function createMemoryLedger({
         if (wasWaiting) entry.createdAt = at;
         if (!shared) {
           corrected(state.ledger, oldKey, lineKey(text), at, entry.heard);
-          // The same line, waiting: this is the answer, and it isn't asked about beside it.
-          const asked = byKey(state.ledger, lineKey(text), ["pending"]);
-          if (asked && asked !== entry && ownScope(asked)) {
-            entry.heard = asked.heard;
-            state.ledger.entries = state.ledger.entries.filter((one) => one !== asked);
-          }
+          answered(state.ledger, entry, at);
         }
         await persist(
           bot,

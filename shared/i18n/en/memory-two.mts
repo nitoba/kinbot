@@ -25,6 +25,7 @@ export const EN_MEMORY_TWO = {
   "memTwo.from.file": "File · {label}",
   "memTwo.from.other": "From outside · {label}",
   "memTwo.from.you": "You wrote this",
+  "memTwo.from.elsewhere": "From another of your computers",
   "memTwo.from.unknown": "No known origin",
 
   "memTwo.readers": "Who else talks to {name}",

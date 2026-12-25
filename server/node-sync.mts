@@ -621,10 +621,10 @@ export function createNodeSync({
     const joins = (rel: string, there: string, here: string) => {
       const slug = MEMORY_OF.exec(rel)?.[1];
       if (!slug || !itsLines || !ourLines[slug]) return null;
-      const marks = readMarks(itsLines[slug]);
+      const marks = readMarks(itsLines[slug], now());
       if (!marks) return null;
-      const now = JSON.stringify([there, here, marks, ourLines[slug], itsClosed.has(slug), closed.includes(slug)]);
-      return { marks, now, done: joinedAs.get(`${peer.url} ${slug}`) === now };
+      const as = JSON.stringify([there, here, marks, ourLines[slug], itsClosed.has(slug), closed.includes(slug)]);
+      return { marks, as, done: joinedAs.get(`${peer.url} ${slug}`) === as };
     };
     /** Both compare the instructions without what the bot remembers; an older Kinbot has them whole. */
     const bare = said?.bare === true;
@@ -694,7 +694,7 @@ export function createNodeSync({
       }
       const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch, {
         first,
-        marks: join?.marks ?? (slug && !here ? readMarks(itsLines?.[slug]) : null),
+        marks: join?.marks ?? (slug && !here ? readMarks(itsLines?.[slug], now()) : null),
       });
       if (wrote) {
         pulled++;
@@ -735,7 +735,7 @@ export function createNodeSync({
       if (!res.ok) missed(local.path);
       else if (!join) pushed++;
       else {
-        joinedAs.set(`${peer.url} ${slug}`, join.now);
+        joinedAs.set(`${peer.url} ${slug}`, join.as);
         if (((await res.json().catch(() => null)) as { applied?: boolean } | null)?.applied) pushed++;
       }
     }

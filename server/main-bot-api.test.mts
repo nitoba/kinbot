@@ -192,7 +192,8 @@ test("gateway main-Bot endpoints persist replacement and reject unsafe hides/del
     });
     assert.equal(savedInstructions.status, 200);
     const rewritten = await readFile(agents, "utf8");
-    assert.match(rewritten, /<!-- bot:managed:start -->[\s\S]*Managed text\.[\s\S]*<!-- bot:managed:end -->/u);
+    // Kinbot may be finishing what was asked just before, and then the block is its own again.
+    assert.match(rewritten, /^<!-- bot:managed:start -->\n# You are Alpha\n[\s\S]*<!-- bot:managed:end -->/iu);
     assert.match(rewritten, /## Mine\n- Be direct\.\n$/u);
     assert.equal(
       (

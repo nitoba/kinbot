@@ -83,6 +83,9 @@ type Options = {
   servers?: () => Promise<string[]>;
   markFile?: string;
   listMs?: number;
+  /** Before the approvals are written to the disk, and before a request is made: the moments an answer may come in. */
+  saving?: () => void;
+  naming?: () => Promise<unknown>;
 };
 
 async function setup(t: TestContext, options: Options = {}) {
@@ -121,12 +124,13 @@ async function setup(t: TestContext, options: Options = {}) {
     file: path.join(dir, "call-approvals.json"),
     ...(options.ttlMs ? { ttlMs: options.ttlMs } : {}),
     onAsked: (request) => asked.push(request.id),
+    beforeWrite: () => options.saving?.(),
   });
   const gate = createToolGate({
     access,
     approvals,
     allowedByRule: access.allowedByRule,
-    botName: async (slug) => slug,
+    botName: async (slug) => (await options.naming?.(), slug),
     holdMs: options.holdMs ?? 50,
   });
   const profile = executorConfiguration({
@@ -319,6 +323,86 @@ test("two calls at once can't both use one approval, and a request is answered o
   assert.equal(both.filter((one) => one.said === "ran").length, 1);
   assert.equal(executor.calls.length, 1);
 });
+
+/** Far from the time an answered call takes, and from the 20 s it is held for one that isn't. */
+const soon = async <T,>(work: Promise<T>): Promise<T> => {
+  const from = performance.now();
+  const done = await work;
+  assert.ok(performance.now() - from < 10_000, "answered, and it was held all the same");
+  return done;
+};
+
+test("a yes given before the call begins to wait is found by it, and used once", { timeout: 60_000 }, async (t) => {
+  // As the request is being written: the page already shows it.
+  const options: Options = { holdMs: 20_000 };
+  const { executor, call, tool, gate, approvals, waiting, asksFor } = await setup(t, options);
+  let answers = 1;
+  const answer = async () => {
+    const [request] = await waiting();
+    if (request && answers-- > 0) await approvals.decide(request.id, "approve", "Bruno");
+  };
+  options.saving = () => void answer();
+  assert.equal((await soon(call("contas", "tools.gmail.messages.send", input))).said, "ran");
+  assert.equal(executor.calls.length, 1);
+  options.saving = undefined;
+
+  // As the bot asks again for what was waiting: after it looked for an approval, and before it finds the request.
+  const gone = new AbortController();
+  const again = [{ app: "gmail", tool: "messages.send", input }];
+  const first = gate.decide("gama", again, gone.signal);
+  const [request] = await asksFor();
+  gone.abort(); // the bot stopped waiting for that one
+  assert.equal((await first).ok, false);
+  options.naming = async () => {
+    options.naming = undefined;
+    await approvals.decide(request!.id, "approve", "Bruno");
+  };
+  assert.deepEqual(await soon(gate.decide("gama", again)), { ok: true, approved: true });
+  assert.equal(await approvals.take("gama", [request!.hash]), null, "one yes, one call");
+
+  // The first of two in one list, as the second is still being asked.
+  answers = 1;
+  let answeredOne!: () => void;
+  const oneAnswered = new Promise<void>((resolve) => (answeredOne = resolve));
+  options.saving = () => void answer().then(() => answers <= 0 && answeredOne());
+  const calls = ["messages.send", "messages.delete"].map((name) => ({ path: `tools.gmail.${name}`, input }));
+  const listed = tool("notas", "call", { calls });
+  await oneAnswered;
+  const [other] = await asksFor();
+  await approvals.decide(other!.id, "approve", "Bruno");
+  assert.equal((await soon(listed)).said, "ran");
+  assert.equal(executor.calls.length, 2);
+});
+
+test(
+  "a yes at any instant around the wait wakes the call, from the phone and the page at once",
+  { timeout: 60_000 },
+  async (t) => {
+    const { executor, call, approvals, waiting } = await setup(t, { holdMs: 20_000 });
+    for (let turns = 0; turns < 20; turns += 1) {
+      const before = executor.calls.length;
+      const two = [1, 2].map((n) =>
+        call("contas", "tools.gmail.messages.send", { ...input, subject: `${turns}.${n}` }),
+      );
+      const answered = new Set<string>();
+      while (answered.size < two.length) {
+        for (const request of await waiting()) {
+          if (answered.has(request.id)) continue;
+          answered.add(request.id);
+          for (let turn = 0; turn < turns; turn += 1)
+            await (turn % 2 ? new Promise((resolve) => setImmediate(resolve)) : Promise.resolve());
+          const said = await Promise.allSettled(
+            ["the phone", "the page"].map((who) => approvals.decide(request.id, "approve", who)),
+          );
+          assert.deepEqual(said.map((one) => one.status).toSorted(), ["fulfilled", "rejected"]);
+        }
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      for (const one of await soon(Promise.all(two))) assert.equal(one.said, "ran");
+      assert.equal(executor.calls.length, before + 2, "each once");
+    }
+  },
+);
 
 test("nobody answers: it counts as refused, and a late yes is no yes", async (t) => {
   const { executor, call, approvals } = await setup(t, { holdMs: 20_000, ttlMs: 150 });

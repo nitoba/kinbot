@@ -9,7 +9,6 @@ import { SKILL_NAME } from "./self-changes.mts";
 import { sameWork, type Work } from "./skill-offer-same.mts";
 import type { OfferSkills } from "./skill-offers.mts";
 import { SKILL_FOLDERS } from "./skills-source.mts";
-import type { SkillRecords } from "./skills-records.mts";
 import { parseFrontmatter, readText } from "./skills-tree.mts";
 
 const MAX_LOOKED = 200;
@@ -42,8 +41,8 @@ export function createOfferSkills({
   bot: (slug: string) => Promise<ChangingBot | null>;
   changes: SelfChanges;
   subjectOf: SubjectOf;
-  /** What came from the store: it is updated from there, never improved here. */
-  records: Pick<SkillRecords, "get">;
+  /** What came from the store, or from the owner's own skills: it is updated from there, never improved here. */
+  records: { get(slug: string): Promise<Record<string, unknown>> };
   onChange?: (slug: string) => void;
 }): OfferSkills & {
   similar(slug: string, work: Work, named: string | null): Promise<{ name: string; title: string } | null>;

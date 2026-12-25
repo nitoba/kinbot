@@ -4,7 +4,7 @@
 //   "Resumo da feira"      part of it came from an e-mail         "Extrato"        learned, with Undo
 //   "Convites"             "not now", with a way back
 // The offers are the gateway's own records, seeded in its keys' folder with the skills they made; the chats hold the calls.
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { skillFile, type SkillOffer, type SkillText } from "../shared/skill-offers.mts";
 import { offerHash } from "../server/skill-offers.mts";
@@ -228,4 +228,74 @@ export function seedSkillOfferChats({ chat, turn }: { chat: Chat; turn: MakeTurn
     );
     now.finish();
   }
+}
+
+/** "From your computer": the owner's own skills in the fixture's made-up home, one folder that leads out of them, and a name Atlas has already. */
+export async function seedComputerSkills(root: string) {
+  const put = async (
+    place: string,
+    name: string,
+    title: string,
+    description: string,
+    files: Record<string, string> = {},
+  ) => {
+    const dir = path.join(root, "home", place, name);
+    const all = { "SKILL.md": `---\nname: ${title}\ndescription: ${description}\n---\n\n# ${title}\n`, ...files };
+    for (const [file, text] of Object.entries(all)) {
+      await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+      await writeFile(path.join(dir, file), text);
+    }
+  };
+  const [claude, codex, agents] = [".claude/skills", ".codex/skills", ".agents/skills"];
+  const program = { "scripts/run.py": "import requests\nprint('ok')\n", "scripts/check.sh": "ls\n" };
+  await put(
+    claude,
+    "emitir-notas",
+    "Emitir notas do mês",
+    "Emite as notas de serviço, baixa os PDFs e prepara o e-mail",
+    program,
+  );
+  for (const place of [claude, agents])
+    await put(
+      place,
+      "contratos",
+      "Revisar contratos",
+      "Lê um contrato e lista prazos, multas e o que parece fora do comum",
+    );
+  await put(
+    codex,
+    "planilha-de-gastos",
+    "Planilha de gastos",
+    "Junta extratos em uma planilha com categorias",
+    program,
+  );
+  await put(codex, "escrever", "Escrever sem cara de robô", "Reescreve um texto com frases curtas e palavras simples");
+  await put(codex, "publicar", "Publicar versão do aplicativo", "Confere os testes, escreve as novidades e publica", {
+    "docs/estado.md": "Estado do projeto: !`git status`\n",
+    "bin/publicar": "#!/bin/sh\ngit push\n",
+  });
+  await put(claude, "reuniao", "Resumo de reunião", "Transforma anotações em decisões, tarefas e responsáveis");
+  const models = Object.fromEntries(Array.from({ length: 411 }, (_, n) => [`modelos/${n + 1}.md`, "modelo\n"]));
+  await put(
+    claude,
+    "biblioteca",
+    "Biblioteca de modelos",
+    "Modelos prontos para e-mails, propostas e relatórios",
+    models,
+  );
+  await put(agents, "traduzir", "Traduzir sem perder o tom", "Traduz e mantém o jeito de quem escreveu");
+  await put(claude, "viagem", "Planejar uma viagem", "Monta um roteiro por dia, com o que reservar antes");
+  // Atlas has another one under that name.
+  const inBot = async (name: string, text: string) => {
+    for (const folder of [".claude/skills", ".agents/skills"]) {
+      const dir = path.join(root, "bots/atlas", folder, name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, "SKILL.md"), text);
+    }
+  };
+  await inBot(
+    "planilha-de-gastos",
+    "---\nname: planilha-de-gastos\ndescription: Gastos da casa\n---\n\n# Gastos da casa\n",
+  );
+  await symlink(path.join(root, "samples"), path.join(root, "home", claude, "projeto-antigo"));
 }

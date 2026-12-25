@@ -31,7 +31,7 @@ import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
 import { seedRoutineTriggers } from "./fixture-routine-triggers.mts";
 import { seedPeople } from "./fixture-people.mts"; // organizations stage 2: an owner, a member, a visitor and an admin
 import { seedChangeLedger } from "./fixture-change-connect.mts"; // (#297) a bot's changes to itself, with Undo
-import { seedSkillOffers } from "./fixture-skill-offers.mts"; // (section 51) what bots offer to learn
+import { seedComputerSkills, seedSkillOffers } from "./fixture-skill-offers.mts"; // (section 51) what bots offer to learn
 import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
 import { seedDashboard } from "./fixture-dashboard.mts"; // (#307) the dashboard of cards
 import { seedRoutineGate } from "./fixture-routine-gate.mts"; // (#296, #299) A routine's check, and this computer's nights
@@ -437,8 +437,10 @@ async function seed(root: string, scenario = "basic") {
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "generative-ui")
     await seedChangeLedger(appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (#297) the changes' records
-  if (scenario === "skill-offers")
+  if (scenario === "skill-offers") {
     await seedSkillOffers(root, appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (section 51)
+    await seedComputerSkills(root);
+  }
   if (scenario === "what-i-did") await seedDidFiles(root);
   if (scenario === "whats-new") await seedWhatsNew(root, packageVersion);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.

@@ -54,6 +54,7 @@
 @import "./voice-notes.css"; /* voice messages: the audio bubble, recording in the composer, the microphone in Settings › Voice (#298) */
 @import "./change-card.css"; /* a bot's change to itself with Undo (#297), and the app a request needs (#300) */
 @import "./skill-offer.css"; /* what a bot offers to learn: the card, "See first" and the switch (section 51) */
+@import "./skills-computer.css"; /* the owner's own skills of Claude Code and Codex: the tab, the check, what changed (section 51) */
 @import "./organizations.css"; /* organizations: the switcher, making one, its first steps and Settings › Organization (#306) */
 @import "./people.css"; /* people, roles and invites: the invite page, Settings › People, and the app of someone invited (organizations stage 2) */
 

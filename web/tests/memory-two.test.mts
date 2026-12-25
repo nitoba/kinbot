@@ -164,6 +164,7 @@ beforeEach(() => {
         })),
       });
     if (path.endsWith("/skills/updates")) return json({ updates: [] });
+    if (path.startsWith("/api/computer-skills/")) return json({ changes: [] });
     if (path.includes("/start?")) return json({ missed: true });
     if (path.endsWith("/start")) return json({ ok: true });
     if (path.includes("/own-memory-hints/"))

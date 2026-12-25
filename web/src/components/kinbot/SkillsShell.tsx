@@ -15,6 +15,7 @@ import {
   type InstalledSkill,
   type SkillUpdate,
 } from "../../lib/kinbot/skillsStore";
+import { useNarrow } from "../../lib/kinbot/useNarrow";
 import type { ProviderSkill } from "../../lib/skillsApi";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
@@ -23,6 +24,7 @@ import { Segmented } from "./Segmented";
 import { SkillAdd, type AddTarget } from "./SkillAdd";
 import { SkillDetail } from "./SkillDetail";
 import { SkillLink } from "./SkillLink";
+import { SkillsComputer } from "./SkillsComputer";
 import { SkillsInstalled } from "./SkillsInstalled";
 import { SkillsStore } from "./SkillsStore";
 import { SkillUpdate as UpdateSheet } from "./SkillUpdate";
@@ -59,7 +61,7 @@ export function SkillsShell({
   initialQuery: string;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<"installed" | "store">("installed");
+  const [tab, setTab] = useState<"installed" | "store" | "computer">("installed");
   const [screen, setScreen] = useState<Screen>({ kind: "grid" });
   const [sheet, setSheet] = useState<Sheet>(null);
   const [loadedSkills, setInstalled] = useState<InstalledSkill[] | null>(null);
@@ -125,6 +127,7 @@ export function SkillsShell({
   const count =
     (installed?.length ?? 0) +
     (provider?.filter((skill) => !(installed ?? []).some((own) => own.name === skill.name)).length ?? 0);
+  const narrow = useNarrow();
   const title = t("skills.shell.title", { name: bot.name });
 
   return (
@@ -141,6 +144,7 @@ export function SkillsShell({
           items={[
             { id: "installed", label: t("skills.shell.installed"), count },
             { id: "store", label: t("skills.shell.store") },
+            { id: "computer", label: t(narrow ? "comp.tabShort" : "comp.tab") },
           ]}
           value={tab}
           onChange={(next) => {
@@ -183,7 +187,10 @@ export function SkillsShell({
               onQuery={setQuery}
             />
           ))}
-        {tab === "store" && remote && (
+        {tab === "computer" && !remote && (
+          <SkillsComputer slug={bot.slug} onStore={() => setTab("store")} onChanged={changed} />
+        )}
+        {tab !== "installed" && remote && (
           <div className="kin-skill-remote" role="status">
             <h3 className="kin-skill-sheet-title">{t("skills.shell.remote.title", { name: bot.name })}</h3>
             <p>{t("skills.shell.remote.text")}</p>

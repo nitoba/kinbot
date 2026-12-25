@@ -516,6 +516,14 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/profile-connections", "owner"],
   ["/api/profiles", "owner"],
   ["/api/settings", "owner"],
+  // The owner's own skills of Claude Code and Codex, on this computer: nobody else's to see or copy.
+  ["/api/computer-skills", "owner"],
+  ["/api/computer-skills/review", "owner"],
+  ["/api/computer-skills/copy", "owner"],
+  ["/api/computer-skills/compare", "owner"],
+  ["/api/computer-skills/changes", "owner"],
+  ["/api/computer-skills/change", "owner"],
+  ["/api/computer-skills/keep", "owner"],
   ["/api/skill-offers", "owner"], // what a bot offers to learn is the server owner's alone, whoever manages the bot
   ["/api/skill-offers/settings", "owner"],
   [/^\/api\/skill-offers\/([0-9a-f-]{36})(?:\/(accept|decline|reopen|undo))?$/u, "owner"],

@@ -375,7 +375,7 @@ import { createSelfChanges, type ChangeSubject } from "./self-changes.mts"; // (
 import { createSelfChangeTools, settingSubject, skillSubject, type SubjectOf } from "./self-change-mcp.mts";
 import { createSelfChangeRoutes } from "./routes/self-changes.mts";
 import { botFolderWanted, watchFolders, watchWhole } from "./folder-watch.mts";
-import { closeOnError, keepServing } from "./keep-serving.mts";
+import { askedUrl, closeOnError, keepServing } from "./keep-serving.mts";
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
 import type { SkillOffer } from "../shared/skill-offers.mts";
@@ -8659,7 +8659,8 @@ setInterval(dropOldPrivateMemory, 60 * 60_000).unref();
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url!, "http://x");
+  const url = askedUrl(req);
+  if (!url) return send(res, 400, "bad request");
   const p = url.pathname;
   // (#245) A read ticket rides in this app's own addresses: no page here tells another origin where it came from.
   res.setHeader("referrer-policy", "same-origin");
@@ -9834,8 +9835,15 @@ async function liveDictationUpgrade(req: IncomingMessage, socket: Duplex, head: 
   });
 }
 
-server.on("upgrade", async (req, socket, head) => {
+server.on("upgrade", (req, socket, head) => {
   closeOnError(socket);
+  // An error here has no answer to go in: the connection is closed, and the gateway goes on.
+  upgrade(req, socket, head).catch((error: Error) => {
+    console.warn("[gateway] a WebSocket couldn't be opened:", masker.mask(String(error?.message ?? error)));
+    socket.destroy();
+  });
+});
+async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   upgraded.add(socket as Socket);
   socket.once("close", () => upgraded.delete(socket as Socket));
   if (publicPortClosed(req) || (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port))) {
@@ -9853,7 +9861,11 @@ server.on("upgrade", async (req, socket, head) => {
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
-  const url = new URL(req.url!, "http://x");
+  const url = askedUrl(req);
+  if (!url) {
+    socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
   // (#306) A socket is asked of the gate like any request: T3's and dictation's are the server owner's, every other path is refused.
   const verdict = await gate.check(req, url);
   if (!verdict.allow) {
@@ -9878,7 +9890,7 @@ server.on("upgrade", async (req, socket, head) => {
     mask: masker,
     watch: actionLogWire.t3Watch, // (stage 4) the owner's approvals and routines, for the action log
   });
-});
+}
 
 // ---------- machines ----------
 // Settings → Machines, remote threads in the app, and offline alerts. See machines.mts.

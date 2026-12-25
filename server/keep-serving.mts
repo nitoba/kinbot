@@ -1,5 +1,6 @@
 // An `error` event nobody listens to ends the process. These give one to what goes on after its start: a server that is listening, and
 // a connection taken over from HTTP (Node takes its own listener off it).
+import type { IncomingMessage } from "node:http";
 import type { Server } from "node:net";
 import type { Duplex } from "node:stream";
 
@@ -13,6 +14,15 @@ export function keepServing(server: Pick<Server, "on" | "removeAllListeners">, l
     told.add(code);
     log(`a connection couldn't be taken (${code}); the server goes on. Others like it aren't logged.`);
   });
+}
+
+/** What a request asks for; null when it isn't an address. Anybody who reaches the port can send one of those, before any sign-in. */
+export function askedUrl(req: Pick<IncomingMessage, "url">): URL | null {
+  try {
+    return new URL(req.url ?? "/", "http://x");
+  } catch {
+    return null;
+  }
 }
 
 /** A connection cut by the other side while Kinbot decides what to do with it is only closed. */

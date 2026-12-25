@@ -297,7 +297,11 @@ test("the list keeps what was said of each conversation, and says when nobody el
   const file = path.join(testDir("owner-list-"), "bin", "list");
   let alone = true;
   const list = createOwnerConversations(file, () => alone);
-  const lines = () => readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const lines = () => {
+    const [first, ...rest] = readFileSync(file, "utf8").split("\n").filter(Boolean);
+    assert.equal(first, "# 2");
+    return rest;
+  };
   await list.tell();
   assert.deepEqual(lines(), [EVERY]);
   alone = false;
@@ -307,6 +311,21 @@ test("the list keeps what was said of each conversation, and says when nobody el
   assert.deepEqual(lines(), ["b"]);
   await list.tell(all("unknown", "b", "d"));
   assert.deepEqual(lines(), ["b"], "T3 not answering changes nothing");
+  // One written by 0.14 or 0.15 may have a conversation of people in it.
+  for (const [only, before] of [
+    [false, "a\npeoples\n"],
+    [true, "*\n"],
+    [true, "*\na\n"],
+  ] as const) {
+    alone = only;
+    writeFileSync(file, before);
+    await createOwnerConversations(file, () => alone).tell();
+    assert.deepEqual(lines(), only ? [EVERY] : [], before);
+  }
+  alone = false;
+  await list.tell(all("owner", "a"));
+  await createOwnerConversations(file, () => alone).tell();
+  assert.deepEqual(lines(), ["a"], "only once");
 });
 
 // ---- the real Claude --------------------------------------------------------------------------------------------

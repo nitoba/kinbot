@@ -230,7 +230,8 @@ async function play(seed: number, steps: number) {
     assert.deepEqual(left, [], why());
   } finally {
     here.life.dead = true;
-    await rm(dir, { recursive: true, force: true });
+    // A gateway that stopped may still be ending a write: the folder goes once that is done.
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 20 });
   }
 }
 

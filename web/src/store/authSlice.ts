@@ -24,6 +24,7 @@ import { gatewayCannotReadAccount } from "../lib/kinbot/account/gatewayState"; /
 import { markEnded, refreshAccountState } from "../lib/kinbot/account/accountStore";
 import { forgetWorkerCaches } from "../lib/kinbot/account/workerCaches"; // the service worker's pictures and shares go with the person
 import { loadDismissed, receiveDismissed } from "../lib/kinbot/needsDismissedSync"; // Failures dismissed from Needs you
+import { loadSkillOffers, receiveSkillOffers } from "../lib/kinbot/skillOffers";
 import { loadCallApprovals, receiveCallApprovals } from "../lib/kinbot/callApprovals";
 import { receiveReceipts } from "../lib/kinbot/receipts";
 import { receiveToolAccess } from "../lib/kinbot/toolAccess";
@@ -525,6 +526,7 @@ function startRuntime() {
     onNeedsDismissed: receiveDismissed, // a failure dismissed on another device
     onApprovalRules: receiveApprovalRules, // a rule saved on another device
     onCallApprovals: receiveCallApprovals, // ("Acesso fino") a call waiting, or answered
+    onSkillOffers: receiveSkillOffers, // (section 51) a bot offers to learn something, or it was answered
     onToolAccess: receiveToolAccess,
     onReceipts: receiveReceipts, // (section 53) a bot did something in an app, or it was undone
     onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
@@ -551,6 +553,7 @@ function startRuntime() {
       void loadHelperRequests();
       void loadCallApprovals();
       receiveReceipts();
+      void loadSkillOffers();
       void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
       void loadToRead();
       void loadDashboard();
@@ -560,6 +563,7 @@ function startRuntime() {
   void loadApprovalNotice();
   void loadHelperRequests(); // the Needs you count shows them from the first screen
   void loadCallApprovals(); // ("Acesso fino") and the calls waiting
+  void loadSkillOffers(); // (section 51) and what the bots offer to learn
   void loadToRead(); // (#292) Home's "To read" is there when Home opens
   void loadDashboard(); // (#307) the sidebar shows the Dashboard once a card is pinned, Home its strip
   void loadChatTitles(); // (#293) the chats' names say whose they are

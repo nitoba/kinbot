@@ -5,7 +5,16 @@
 // the focus), so only a press on its own button answers, and the card under the pointer never changes (`useFeatured`,
 // `useClickGuard`).
 import { useRef } from "react";
-import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, XIcon, type IconComponent, ShieldCheckIcon } from "../../icons";
+import {
+  BotIcon,
+  GaugeIcon,
+  HeartPulseIcon,
+  PlugIcon,
+  SparklesIcon,
+  XIcon,
+  type IconComponent,
+  ShieldCheckIcon,
+} from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { HomeFinished, HomeModel, HomeNeedExtra, HomeWorking, NeedExtraKind } from "../../lib/kinbot/home";
@@ -36,6 +45,7 @@ const EXTRA: Record<NeedExtraKind, { icon: IconComponent; label: () => string }>
   approvals: { icon: PlugIcon, label: () => t("home.needs.kind.approvals") },
   homes: { icon: BotIcon, label: () => t("home.needs.kind.homes") },
   call: { icon: ShieldCheckIcon, label: () => t("call.kind") },
+  offer: { icon: SparklesIcon, label: () => t("offer.line") },
 };
 
 function NeedRow({ item }: { item: NeedsItem }) {

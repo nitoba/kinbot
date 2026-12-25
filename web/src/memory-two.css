@@ -82,6 +82,17 @@
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+.mem2-skills {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.mem2-skills > svg {
+  flex: none;
+  color: var(--bot);
+}
 .mem2-half {
   display: flex;
   align-items: center;

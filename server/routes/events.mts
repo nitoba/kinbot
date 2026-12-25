@@ -17,6 +17,7 @@ export type GatewayEventName =
   | "chat-titles" // a chat's name was given by its bot or by hand (chat-titles.mts, #293)
   | "organizations" // an organization was made, renamed, recoloured, deleted or chosen (organization-routes.mts, #306)
   | "call-approvals" // a call waits for a person, was answered, or was refused (call-approvals.mts, "Acesso fino")
+  | "skill-offers" // a bot offers to learn something, or the owner answered (skill-offers.mts)
   | "tool-access" // a bot's levels changed (tool-access.mts)
   | "receipts" // what a bot did in its apps without asking grew or was undone (receipts.mts); says nothing of what
   | "helper-requests"; // a bot asked for a helper bot, or the owner answered (helper-requests.mts);  memory reviews (memory-review.mts, #66); Always allow and Never rules (approval-rules.mts); the first-run guide (onboarding.mts); failures dismissed from Needs you (needs-dismissed.mts); a routine's runs changed (routine-history.mts)

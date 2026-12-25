@@ -13,7 +13,13 @@ import {
   WandSparklesIcon,
 } from "../../icons";
 import { t } from "../../lib/i18n";
-import { undoChange, useChange, type ChangeView, type UndoProblem } from "../../lib/kinbot/selfChanges";
+import {
+  undoChange,
+  useChange,
+  type ChangeDiffLine,
+  type ChangeView,
+  type UndoProblem,
+} from "../../lib/kinbot/selfChanges";
 import type { SelfChangeSubject } from "../../lib/transcript";
 import type { Bot } from "../../lib/types";
 import { richButton } from "./richButton";
@@ -39,23 +45,26 @@ export function undoProblem(problem: UndoProblem, subject: SelfChangeSubject, bo
   return t(problem === "gone" ? "chg.why.gone" : "chg.why.stale", { subject, bot });
 }
 
+export function DiffLines({ diff }: { diff: readonly ChangeDiffLine[] }) {
+  if (diff.length === 0) return <p className="chg-diff-none">{t("chg.noDiff")}</p>;
+  return (
+    <ol className="chg-diff-lines">
+      {diff.map((line, index) => (
+        <li key={index} data-op={line.op === "+" ? "add" : "remove"}>
+          <span className="chg-diff-op" aria-hidden="true">
+            {line.op === "+" ? "+" : "−"}
+          </span>
+          <span className="chg-diff-text">{line.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Diff({ change, id }: { change: ChangeView; id: string }) {
   return (
     <div id={id} className="chg-diff">
-      {change.diff.length === 0 ? (
-        <p className="chg-diff-none">{t("chg.noDiff")}</p>
-      ) : (
-        <ol className="chg-diff-lines">
-          {change.diff.map((line, index) => (
-            <li key={index} data-op={line.op === "+" ? "add" : "remove"}>
-              <span className="chg-diff-op" aria-hidden="true">
-                {line.op === "+" ? "+" : "−"}
-              </span>
-              <span className="chg-diff-text">{line.text}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <DiffLines diff={change.diff} />
       {change.more > 0 && <p className="chg-diff-more">{t("chg.more", { count: change.more })}</p>}
     </div>
   );

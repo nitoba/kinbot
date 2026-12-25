@@ -93,7 +93,7 @@ export function longData(how: { locale: string; text: "normal" | "largest" | "br
 export function measurePhone(foot: boolean): Finding[] {
   const found: Finding[] = [];
   const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
-  const wideOf = document.documentElement.clientWidth * zoom;
+  const wideOf = document.documentElement.clientWidth; // the window's, whatever the zoom; innerWidth grows with what overflows
   const tallOf = innerHeight;
   const style = (el: Element) => getComputedStyle(el);
   const words = (el: Element) => (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -218,7 +218,7 @@ export function measurePhone(foot: boolean): Finding[] {
 
   // 2. Text past the screen, cut, or crushed.
   for (const { el, lines, seen } of texts) {
-    if (el.closest(READ)) continue;
+    if (el.closest(READ) || (el.clientWidth === 1 && el.clientHeight === 1)) continue; // 1 px: for a screen reader
     const look = style(el);
     const right = Math.max(...lines.map((line) => line.right));
     const left = Math.min(...lines.map((line) => line.left));
@@ -378,6 +378,10 @@ export function measurePhone(foot: boolean): Finding[] {
       const cover = hit?.closest(
         "[role=dialog], [role=menu], [role=listbox], [data-bot-modal], .kin-modal-backdrop, .kf-toast",
       );
+      // What floats over the whole page (the details, a menu's ground) isn't in the way: it closes.
+      let float: Element | null = hit;
+      while (float && !(/fixed/.test(style(float).position) && !float.contains(el))) float = float.parentElement;
+      if (float && float.getBoundingClientRect().height > tallOf * 0.5) continue;
       const pane = scroller(el, "y");
       const box2 = pane?.getBoundingClientRect();
       const inPane = !box2 || (midY > box2.top && midY < box2.bottom);
@@ -417,6 +421,7 @@ export function measurePhone(foot: boolean): Finding[] {
     for (let j = i + 1; j < live.length; j++) {
       const [a, b] = [live[i]!, live[j]!];
       if (a.contains(b) || b.contains(a)) continue;
+      if (a.closest("[role=menu], [role=listbox]") !== b.closest("[role=menu], [role=listbox]")) continue; // a menu lies over
       const x = a.getBoundingClientRect();
       const y = b.getBoundingClientRect();
       const wide = Math.min(x.right, y.right) - Math.max(x.left, y.left);

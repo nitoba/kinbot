@@ -48,7 +48,12 @@ function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void })
   const row = useRef<HTMLDivElement>(null);
   const thumb = useThumb(row, value, TABS.length);
   return (
-    <div ref={row} role="tablist" aria-label={t("routerForm.kind")} className="kf-seg grid! grid-cols-3">
+    <div
+      ref={row}
+      role="tablist"
+      aria-label={t("routerForm.kind")}
+      className="kf-seg grid! grid-cols-[repeat(auto-fit,minmax(112px,1fr))]"
+    >
       {thumb && <span aria-hidden="true" className="kf-seg-thumb" style={thumb} />}
       {TABS.map((tab) => (
         <button
@@ -58,7 +63,7 @@ function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void })
           data-id={tab.id}
           aria-selected={value === tab.id}
           onClick={() => onChange(tab.id)}
-          className="kf-seg-item h-[52px]! flex-col gap-0! px-2"
+          className="kf-seg-item h-[52px]! max-sm:h-11! flex-col gap-0! px-2"
         >
           <span>{tab.label}</span>
           <span className="text-[11.5px] font-normal text-muted max-sm:hidden">{tab.hint}</span>

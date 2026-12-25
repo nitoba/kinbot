@@ -207,7 +207,7 @@ export function BotMapChart({
                 aria-label={t("map.earlier", { name })}
                 disabled={index === 0}
                 onClick={() => edit.move(name, -1)}
-                className="grid size-5 place-items-center rounded text-muted hover:bg-hover disabled:opacity-30"
+                className="kf-hit grid size-5 max-md:size-8 place-items-center rounded text-muted hover:bg-hover disabled:opacity-30"
               >
                 <ArrowLeftIcon size={12} aria-hidden="true" />
               </button>
@@ -215,7 +215,7 @@ export function BotMapChart({
                 type="button"
                 aria-label={t("map.later", { name })}
                 onClick={() => edit.move(name, 1)}
-                className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
+                className="kf-hit grid size-5 max-md:size-8 place-items-center rounded text-muted hover:bg-hover"
               >
                 <ArrowRightIcon size={12} aria-hidden="true" />
               </button>
@@ -223,7 +223,7 @@ export function BotMapChart({
                 type="button"
                 aria-label={t("map.delete", { name })}
                 onClick={() => edit.remove(name)}
-                className="grid size-5 place-items-center rounded text-danger-text hover:bg-hover"
+                className="kf-hit grid size-5 max-md:size-8 place-items-center rounded text-danger-text hover:bg-hover"
               >
                 <TrashIcon size={12} aria-hidden="true" />
               </button>

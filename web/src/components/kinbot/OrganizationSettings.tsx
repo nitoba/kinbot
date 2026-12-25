@@ -354,7 +354,7 @@ function ConfirmDelete({ id, name, onClose }: { id: string; name: string; onClos
       onClose={onClose}
       bare
       label={t("org.delete.confirmTitle", { name })}
-      className="w-[min(94vw,470px)]"
+      className="w-[min(calc(var(--screen-w)*0.94),470px)]"
       initialFocus={field}
     >
       <form

@@ -181,7 +181,8 @@ export async function auditPhone({
       paletteVersion: 1,
       ...seen,
     });
-    if (status !== 200) throw new Error(`The settings weren't taken: ${status}`);
+    // A member has no settings of the server's: their language is the browser's, which longData sets.
+    if (status !== 200 && !(signIn && status === 404)) throw new Error(`The settings weren't taken: ${status}`);
     await put("/api/telemetry", { enabled: false });
   };
   if (!scenario.startsWith("people"))
@@ -209,6 +210,7 @@ export async function auditPhone({
         field?.focus();
         field?.scrollIntoView({ block: "nearest" });
       }
+      window.dispatchEvent(new Event("resize")); // what is placed by a measure is placed again
     })()`);
     await wait(90);
   };

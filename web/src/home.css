@@ -668,6 +668,15 @@
 .home-today-empty .home-row-action {
   margin-right: 0;
 }
+@media (max-width: 760px) {
+  .home-today-empty {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .home-today-empty > .flex-1 {
+    flex: 999 1 190px;
+  }
+}
 
 /* On a phone the line runs down: the dot, the routine and its bot, and the time at the right. */
 .home-tl-narrow {
@@ -825,4 +834,9 @@
 }
 .needs-extra-tile {
   margin-top: 2px;
+}
+
+/* The glow of the box to ask in is wider than the page's column: it never makes the page slide. */
+.home-page > .scroll-thin {
+  overflow-x: hidden;
 }

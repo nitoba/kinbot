@@ -251,7 +251,7 @@
   /* Never taller than the screen below the status bar, and never over the home indicator. */
   max-height: calc(var(--screen-h) - max(44px, env(safe-area-inset-top)));
   /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
-  min-height: min(640px, 76dvh);
+  min-height: min(640px, calc(var(--screen-h) * 0.76));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
   border: 1px solid var(--edge);
   border-bottom: 0;
@@ -538,7 +538,7 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.kin-lift-layer .app-menu-item > span:first-child {
+.kin-lift-layer .app-menu-item > span:first-child:not(.truncate) {
   width: 20px;
 }
 /* The Undo toast (frame hyeWA) floats over the foot of the sheet. */
@@ -989,8 +989,9 @@
   }
   /* The buttons share the line, each at least as wide as its words; one that doesn't fit goes below, whole. */
   .kin-modal :is(.dialog-footer, .kin-modal-foot) > :is(button, a) {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     justify-content: center;
+    white-space: nowrap;
   }
   /* The quiet one too: words with no edge of their own line up with nothing. */
   .kin-modal :is(.dialog-footer, .kin-modal-foot) > [data-pill="ghost"] {
@@ -1318,7 +1319,7 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  max-height: min(340px, 48dvh);
+  max-height: min(340px, calc(var(--screen-h) * 0.48));
   /* The rows' edges are the search field's. */
   padding: 0 20px 10px;
   overflow-y: auto;
@@ -1482,7 +1483,7 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  max-height: min(420px, 52dvh);
+  max-height: min(420px, calc(var(--screen-h) * 0.52));
   padding: 0 10px 10px;
   overflow-y: auto;
 }
@@ -1795,14 +1796,14 @@
 }
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .connect-apps-sheet {
-    width: min(760px, 96vw);
-    height: min(720px, 90vh);
+    width: min(760px, calc(var(--screen-w) * 0.96));
+    height: min(720px, calc(var(--screen-h) * 0.9));
   }
   /* An app's page hugs what it says, up to the window. */
   .connect-apps-sheet.connect-app-detail {
-    width: min(620px, 96vw);
+    width: min(620px, calc(var(--screen-w) * 0.96));
     height: auto;
-    max-height: min(780px, 90vh);
+    max-height: min(780px, calc(var(--screen-h) * 0.9));
   }
   .kin-apps-to {
     display: inline;
@@ -2062,7 +2063,7 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  max-height: min(300px, 38dvh);
+  max-height: min(300px, calc(var(--screen-h) * 0.38));
   padding: 0 12px 12px;
   overflow-y: auto;
 }
@@ -2257,7 +2258,7 @@
     flex-direction: column;
   }
   .kin-adopt-list {
-    max-height: 34dvh;
+    max-height: calc(var(--screen-h) * 0.34);
   }
 }
 

@@ -37,7 +37,7 @@ export function DeleteChatsDialog({
     }
   };
   return (
-    <Modal label={heading} onClose={onClose} className="w-[min(440px,94vw)]">
+    <Modal label={heading} onClose={onClose} className="w-[min(440px,calc(var(--screen-w)*0.94))]">
       <div className="p-5">
         {/* The board's head: a red-tinted trash tile, then the question (no × row). */}
         <span

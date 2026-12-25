@@ -192,7 +192,7 @@ export function RecentChats({
                         </span>
                         {renamable(chat) && <TitleMark threadId={chat.threadId} />}
                       </span>
-                      <span className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+                      <span className="kf-meta flex min-w-0 items-center gap-1.5 text-[12.5px]">
                         {/* The name stays on one line; a long preview is what gets cut. */}
                         <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap">{botName(chat.bot)}</span>
                         <span key={chat.line} className={clsx("kin-swap min-w-0 truncate", TONE[chat.tone])}>
@@ -260,7 +260,9 @@ export function BotCards({
       <ul
         className={clsx(
           "grid gap-3",
-          narrow ? "grid-cols-3 max-sm:gap-2.5" : "grid-cols-[repeat(auto-fit,minmax(150px,1fr))]",
+          narrow
+            ? clsx("max-sm:gap-2.5", bots.length > 1 && "kin-three")
+            : "grid-cols-[repeat(auto-fit,minmax(150px,1fr))]",
           bots.length === 1 && "!grid-cols-2",
         )}
       >

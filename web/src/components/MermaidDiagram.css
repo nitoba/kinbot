@@ -119,8 +119,8 @@
   outline-offset: -3px;
 }
 .mermaid-preview {
-  width: min(1100px, calc(100vw - 32px));
-  height: 90dvh;
+  width: min(1100px, calc(var(--screen-w) - 32px));
+  height: calc(var(--screen-h) * 0.9);
 }
 .mermaid-preview-tools {
   display: flex;
@@ -159,12 +159,12 @@
 }
 @media (max-width: 760px) {
   .bot-modal-backdrop > [data-bot-modal].mermaid-preview {
-    max-width: 100vw;
+    max-width: var(--screen-w);
     position: fixed;
     inset: 0;
     width: 100%;
-    height: 100dvh;
-    max-height: 100dvh !important;
+    height: var(--screen-h);
+    max-height: var(--screen-h) !important;
     border: 0;
     border-radius: 0;
     padding-top: env(safe-area-inset-top);

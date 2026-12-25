@@ -464,8 +464,10 @@ function MemoryViewFor({
               {addError}
             </p>
           )}
-          <div className="mt-2 flex items-center gap-2">
-            <span className="mr-auto text-[12px] text-muted">{t("memRecent.savedYours", { name: bot.name })}</span>
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+            <span className="min-w-0 flex-[999_1_240px] text-[12px] text-muted">
+              {t("memRecent.savedYours", { name: bot.name })}
+            </span>
             <Pill variant="soft" type="button" className="h-8 px-3.5 text-[12.5px]" onClick={() => setAdding(false)}>
               {t("words.cancel")}
             </Pill>

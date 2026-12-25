@@ -108,7 +108,7 @@ function Row({
           <span
             data-routine-title=""
             className={clsx(
-              "font-display block truncate text-[15px] leading-5 font-semibold",
+              "kf-two font-display block truncate text-[15px] leading-5 font-semibold",
               !view.enabled && "text-muted",
             )}
           >

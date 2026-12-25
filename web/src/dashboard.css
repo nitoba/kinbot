@@ -394,7 +394,7 @@
     bottom: max(20px, env(safe-area-inset-bottom));
     left: 50%;
     z-index: 40;
-    width: min(440px, calc(100vw - 32px));
+    width: min(440px, calc(var(--screen-w) - 32px));
     pointer-events: none;
     transform: translateX(-50%);
   }
@@ -594,4 +594,10 @@
       transform: scale(0.8);
     }
   }
+}
+
+/* A tab out of sight is no taller than the screen, so a short one doesn't end in a long nothing. */
+.dash-phone-page[aria-hidden="true"] {
+  max-height: calc(var(--screen-h) * 0.7);
+  overflow: clip;
 }

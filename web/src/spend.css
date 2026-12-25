@@ -241,3 +241,16 @@
     opacity: 0;
   }
 }
+
+/* The three figures share a phone's line while their numbers fit in it. */
+@media (max-width: 760px) {
+  .kin-spend-windows,
+  .kin-spend-row .kin-spend-windows {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .kin-spend-figure {
+    min-width: max-content;
+    flex: 1 1 78px;
+  }
+}

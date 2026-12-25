@@ -432,7 +432,7 @@ button {
 /* Once a table scrolls anyway, its last column (usually the prose one) keeps room for a phrase
    instead of shrinking to its longest word and stacking every row several lines tall. */
 .md-table[data-scrollable="true"] td:last-child {
-  min-width: min(16em, 80vw);
+  min-width: min(16em, calc(var(--screen-w) * 0.8));
 }
 .md-table-scroll:focus-visible {
   outline: 2px solid var(--accent);
@@ -731,7 +731,7 @@ button {
     padding-inline: 12px;
     font-size: 17px;
   }
-  .app-menu-item > span:first-child {
+  .app-menu-item > span:first-child:not(.truncate) {
     width: 22px;
   }
   .app-menu-item svg {
@@ -1610,6 +1610,12 @@ button {
   color: var(--fg-faint);
   text-decoration: none;
 }
+/* A phone puts each on its own line: no dot starts one. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .usage-notes p > * + *::before {
+    content: none;
+  }
+}
 .usage-notes a {
   color: var(--fg);
   text-decoration: underline;
@@ -1763,7 +1769,7 @@ button {
     padding-inline: 20px;
   }
   .new-bot-sheet .new-bot-preview {
-    padding-top: clamp(16px, 7vh, 68px);
+    padding-top: clamp(16px, calc(var(--screen-h) * 0.07), 68px);
     padding-inline: 16px;
   }
   .new-bot-sheet .new-bot-name {
@@ -2359,7 +2365,7 @@ button {
     bottom: max(36px, env(safe-area-inset-bottom));
   }
   .new-bot-sheet .new-bot-preview {
-    padding-top: clamp(16px, 6.1vh, 68px);
+    padding-top: clamp(16px, calc(var(--screen-h) * 0.061), 68px);
   }
   .new-bot-sheet .avatar-picker {
     padding-top: 33.143px;

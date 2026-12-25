@@ -245,8 +245,7 @@ export function SignInScreen({
       return { title: t("account.signin.bubble.wrong.title"), sub: t("account.signin.bubble.wrong.sub") };
     if (phase === "code" || phase === "backup")
       return { title: t("account.code.bubble.title"), sub: t("account.code.bubble.sub") };
-    if (phase === "forgot" || phase === "lost")
-      return { title: t("account.signin.bubble.sleeping.title"), sub: t("account.signin.bubble.sleeping.sub") };
+    if (phase === "forgot" || phase === "lost") return null; // the card is taller here, and lies over where the bubble stands
     if (peeking && typed > 0) return { title: t("account.setup.peek.title"), sub: t("account.setup.peek.sub") };
     if (sleepyKinbot || typed > 0)
       return { title: t("account.signin.bubble.typing.title"), sub: t("account.signin.bubble.typing.sub") };

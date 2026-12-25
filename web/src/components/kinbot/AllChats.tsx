@@ -628,7 +628,7 @@ function SearchBox({
   narrow: boolean;
 }) {
   return (
-    <label className={clsx("kf-search", narrow ? "all-search-phone" : "w-[340px] max-w-[38vw]")}>
+    <label className={clsx("kf-search", narrow ? "all-search-phone" : "w-[340px] max-w-[calc(var(--screen-w)*0.38)]")}>
       <SearchIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
       <input
         ref={ref}

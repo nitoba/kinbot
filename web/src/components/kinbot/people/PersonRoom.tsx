@@ -232,8 +232,8 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
         )}
         <h1>
           <HashIcon size={15} aria-hidden="true" className="text-muted" />
-          <span className="truncate font-display font-semibold">{room.name}</span>
-          <span className="text-[13px] text-muted">{t("channelHead.channel")}</span>
+          <span className="kf-two truncate font-display leading-[17px] font-semibold">{room.name}</span>
+          <span className="text-[13px] text-muted max-md:hidden">{t("channelHead.channel")}</span>
         </h1>
         <span className="people-room-faces" title={room.members.map((member) => member.name).join(", ")}>
           <FaceStack

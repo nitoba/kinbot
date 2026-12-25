@@ -271,23 +271,26 @@ function RunHead({
         ) : (
           <Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={32} />
         )}
-        <span
-          className="font-display text-[14px] leading-6 font-semibold"
-          style={{ color: botTextColor(identity.color) }}
-        >
-          {identity.name || bot.name}
-        </span>
-        <span className="-ml-1.5 text-[12px] leading-6 text-muted">
-          <MessageTime at={at} className="inline text-[12px] leading-6" />
-          {worked && (
-            <>
-              {" · "}
-              <span key={working ? "live" : run?.status} className="kin-swap kin-worked tabular inline-block">
-                {worked}
-              </span>
-            </>
-          )}
-          {redo && <RedoOf link={redo} />}
+        {/* The time follows the name; beside a name that takes the line, it goes under. */}
+        <span className="flex min-w-0 flex-1 flex-wrap gap-x-2">
+          <span
+            className="font-display text-[14px] leading-6 font-semibold"
+            style={{ color: botTextColor(identity.color) }}
+          >
+            {identity.name || bot.name}
+          </span>
+          <span className="text-[12px] leading-6 text-muted">
+            <MessageTime at={at} className="inline text-[12px] leading-6" />
+            {worked && (
+              <>
+                {" · "}
+                <span key={working ? "live" : run?.status} className="kin-swap kin-worked tabular inline-block">
+                  {worked}
+                </span>
+              </>
+            )}
+            {redo && <RedoOf link={redo} />}
+          </span>
         </span>
       </div>
       {steps && (
@@ -355,14 +358,16 @@ export function LiveWork({
           size={32}
           workPose
         />
-        <span
-          className="font-display text-[14px] leading-6 font-semibold"
-          style={{ color: botTextColor(identity.color) }}
-        >
-          {identity.name || bot.name}
-        </span>
-        <span aria-hidden="true" className="kin-worked tabular -ml-1.5 text-[12px] leading-6 text-muted">
-          {ms !== null && elapsed(ms)}
+        <span className="flex min-w-0 flex-1 flex-wrap gap-x-2">
+          <span
+            className="font-display text-[14px] leading-6 font-semibold"
+            style={{ color: botTextColor(identity.color) }}
+          >
+            {identity.name || bot.name}
+          </span>
+          <span aria-hidden="true" className="kin-worked tabular text-[12px] leading-6 text-muted">
+            {ms !== null && elapsed(ms)}
+          </span>
         </span>
       </div>
       <div className={clsx("kin-turn kin-turn-first", !phone && "pl-[46px]")} style={botTokens(identity.color)}>

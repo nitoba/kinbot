@@ -209,7 +209,7 @@ export function AllChatRowItem(props: RowProps) {
           <span className="flex min-w-0 items-baseline gap-2">
             <span
               className={clsx(
-                "truncate text-[14px] leading-5",
+                "kf-two truncate text-[14px] leading-5",
                 row.unread ? "font-semibold" : "font-medium",
                 row.archived ? "text-muted" : "text-fg",
               )}
@@ -226,7 +226,7 @@ export function AllChatRowItem(props: RowProps) {
             {found && row.archived && <StatePill kind="archived" />}
           </span>
           {!inlineBot && (
-            <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-5">
+            <span className="kf-meta flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-5">
               <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">
                 {row.botName}
               </span>

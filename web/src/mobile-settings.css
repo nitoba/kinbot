@@ -13,7 +13,7 @@
 }
 .bot-modal-backdrop > [data-bot-modal] {
   max-width: min(100%, calc(var(--screen-w) - var(--dialog-left) - var(--dialog-right)));
-  max-height: min(90vh, calc(var(--screen-h) - var(--dialog-top) - var(--dialog-bottom)));
+  max-height: min(calc(var(--screen-h) * 0.9), calc(var(--screen-h) - var(--dialog-top) - var(--dialog-bottom)));
   min-height: 0;
   overscroll-behavior: contain;
 }

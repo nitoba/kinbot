@@ -107,8 +107,12 @@
       transform: translateY(-2px) rotate(-7deg);
     }
   }
-  /* How many wait after it goes under the question on a phone, where it left the title one letter a line. */
-  @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  /* What goes under the title is told by the card's own width, not the window's: beside the chat list it is as narrow as on a phone,
+     and the title was left one letter a line. */
+  .kin-qd {
+    container: question / inline-size;
+  }
+  @container question (max-width: 520px) {
     .kin-qd-head:has(> :is(.kin-qd-more, .kin-qd-progress)) {
       flex-wrap: wrap;
       row-gap: 0;
@@ -120,6 +124,26 @@
     .kin-qd-head > :is(.kin-qd-more, .kin-qd-progress) {
       order: 1;
       margin-top: 8px;
+    }
+  }
+  @container question (max-width: 400px) {
+    .kin-qd-head:has(> .kin-qd-stop) {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .kin-qd-head:has(> .kin-qd-stop)::after {
+      flex-basis: 100%;
+      content: "";
+    }
+    .kin-qd-head > .kin-qd-stop {
+      order: 1;
+      margin-top: 8px;
+      margin-left: auto;
+    }
+  }
+  @container question (max-width: 240px) {
+    .kin-qd-card:not([data-folded]) .kin-qd-face {
+      display: none;
     }
   }
   .kin-qd-headtext {

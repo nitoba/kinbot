@@ -1,0 +1,53 @@
+{
+  "important": true,
+  "date": "2026-12-26",
+  "items": [
+    {
+      "icon": "zap",
+      "title": {
+        "en": "Bots go on when your AI plan runs out",
+        "pt-BR": "Os bots continuam quando o seu plano de IA acaba"
+      },
+      "text": {
+        "en": "Choose a reserve model for each plan. When the plan is about to run out, your bots go on with the reserve in the same conversation, and come back by themselves when it renews. It is off until you turn it on in Settings › Usage and limits.",
+        "pt-BR": "Escolha um modelo reserva para cada plano. Quando o plano está acabando, os bots continuam no reserva, na mesma conversa, e voltam sozinhos quando o plano renova. Vem desligado: ligue em Configurações › Uso e limites."
+      }
+    },
+    {
+      "icon": "shield-check",
+      "title": {
+        "en": "Nothing is done twice",
+        "pt-BR": "Nada é feito duas vezes"
+      },
+      "text": {
+        "en": "If the plan stops in the middle of an action, such as sending an e-mail, the bot doesn't guess: it tells you which one, and waits for you to check.",
+        "pt-BR": "Se o plano parar no meio de uma ação, como enviar um e-mail, o bot não adivinha: ele diz qual foi e espera você conferir."
+      }
+    },
+    {
+      "icon": "smartphone",
+      "title": {
+        "en": "Kinbot fits your phone",
+        "pt-BR": "O Kinbot cabe no seu celular"
+      },
+      "text": {
+        "en": "Long names use two lines, buttons go below the text instead of pushing it, and menus and windows stay on the screen, also with larger letters.",
+        "pt-BR": "Nomes compridos usam duas linhas, os botões descem em vez de empurrar o texto, e menus e janelas ficam dentro da tela, também com a letra maior."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "A connection that is cut or a request that makes no sense no longer stops Kinbot.",
+      "pt-BR": "Uma conexão cortada ou um pedido sem sentido não derruba mais o Kinbot."
+    },
+    {
+      "en": "Small buttons are easier to press on a phone.",
+      "pt-BR": "Os botões pequenos ficaram mais fáceis de acertar no celular."
+    },
+    {
+      "en": "A question's title no longer shows one letter per line when more questions follow.",
+      "pt-BR": "O título de uma pergunta não aparece mais com uma letra por linha quando há outras depois."
+    }
+  ]
+}

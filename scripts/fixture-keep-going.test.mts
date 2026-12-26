@@ -64,3 +64,37 @@ test("connections cut as they ask for a WebSocket don't stop the gateway", { tim
     await fixture.close();
   }
 });
+
+test(
+  "a request for something that isn't an address is refused, with or without a WebSocket, and the gateway goes on",
+  { timeout: 60_000 },
+  async () => {
+    const fixture = await createFixture();
+    try {
+      const { port } = new URL(fixture.url);
+      const upgrade =
+        "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+      for (const asked of ["//", "http://[", "//[", "http://a b"])
+        for (const more of ["Connection: close\r\n", upgrade]) {
+          const answer = await new Promise<string>((resolve) => {
+            let said = "";
+            const socket = net.connect(Number(port), "127.0.0.1", () =>
+              socket.write(`GET ${asked} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${more}\r\n`),
+            );
+            socket.on("data", (part) => (said += part));
+            socket.on("error", () => {});
+            socket.on("close", () => resolve(said));
+          });
+          assert.match(
+            answer,
+            /^HTTP\/1\.1 400 /,
+            `${asked} ${more === upgrade ? "as a WebSocket" : ""}: ${answer.slice(0, 80)}`,
+          );
+        }
+      assert.equal((await fixture.request("/api/bots")).status, 200);
+      assert.doesNotMatch(fixture.logs, /Invalid URL/);
+    } finally {
+      await fixture.close();
+    }
+  },
+);

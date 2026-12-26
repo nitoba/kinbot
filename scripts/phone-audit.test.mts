@@ -183,6 +183,28 @@ test("the keyboard's focus changes the size of nothing, on a computer", { skip, 
   }
 });
 
+test("a question's title keeps its place beside the chat list in a small window of a computer", { skip }, async () => {
+  const { fixture } = await openScenario(here, "interactions");
+  try {
+    await chrome.page("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await chrome.page("Emulation.setDeviceMetricsOverride", {
+      width: 780,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await chrome.page("Page.navigate", { url: `${fixture.url}/?bot=gamma&thread=thread-gamma` });
+    const title = "document.querySelector('.kin-qd-headtext')?.getBoundingClientRect().width ?? 0";
+    const there = "Boolean(document.querySelector('.kin-qd-head .kin-qd-more'))";
+    for (const until = Date.now() + 30_000; !(await chrome.run(there).catch(() => false)) && Date.now() < until;)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(await chrome.run(there), "the card with one more after it");
+    assert.ok(Number(await chrome.run(title)) > 120, `the title has ${await chrome.run(title)} px`);
+  } finally {
+    await fixture.close();
+  }
+});
+
 async function fit(scenario: string, pages: string[], only?: string[]) {
   const told: string[] = [];
   const { fixture, ...door } = await openScenario(here, scenario);

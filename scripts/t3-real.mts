@@ -86,6 +86,17 @@ async function until<T>(what: string, look: () => Promise<T | false | null | und
   throw new Error(`never happened: ${what}`);
 }
 
+const answers = () =>
+  until(
+    "T3 answers",
+    () =>
+      fetch(`http://127.0.0.1:${PORT}/`).then(
+        () => true,
+        () => false,
+      ),
+    60_000,
+  );
+
 async function inside(root: string, app: string) {
   spawnSync("ip", ["link", "set", "lo", "up"]);
   const bin = path.join(root, "bin");
@@ -110,16 +121,6 @@ async function inside(root: string, app: string) {
       env,
       stdio: ["ignore", log, log],
     });
-  const answers = () =>
-    until(
-      "T3 answers",
-      () =>
-        fetch(`http://127.0.0.1:${PORT}/`).then(
-          () => true,
-          () => false,
-        ),
-      60_000,
-    );
   let server = serve();
   const stop = async () => {
     server.kill("SIGTERM");

@@ -38,7 +38,7 @@ async function setup(t: TestContext) {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => {
     server.close();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = (at: string, headers: Record<string, string> = {}, method = "GET") =>

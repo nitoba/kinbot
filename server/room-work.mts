@@ -95,6 +95,8 @@ export function lastLines(raw: string, whole: boolean, mask: (text: string) => s
 }
 
 async function tail(file: string): Promise<{ raw: string; whole: boolean } | null> {
+  // Windows opens what a link leads to whatever the flags say.
+  if ((await fs.lstat(file).catch(() => null))?.isFile() !== true) return null;
   const handle = await fs
     .open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     .catch(() => null);

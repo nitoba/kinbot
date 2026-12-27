@@ -119,7 +119,7 @@ function fakeT3() {
 
 async function setup(t: TestContext) {
   const root = testDir("room-folder-");
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 })); // Windows: something may still be saved in it
   const project = path.join(root, "My project");
   mkdirSync(project);
   const facts = {
@@ -384,7 +384,7 @@ test("what can't be a room's folder is refused with why", async (t) => {
     [path.parse(homedir()).root, "refused"],
   ] as const)
     await assert.rejects(s.folders.set(s.room, given), { code }, String(given));
-  if (process.getuid?.() !== 0) {
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
     const shut = path.join(s.root, "shut");
     mkdirSync(shut, { mode: 0 });
     await assert.rejects(s.folders.set(s.room, shut), { code: "unreadable" });

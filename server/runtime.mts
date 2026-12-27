@@ -270,6 +270,6 @@ export function stableRuntime(name: RuntimeName, options: StableRuntimeOptions =
   throw new Error(
     name === "bun"
       ? "Couldn't find bun on PATH or in ~/.bun/bin. Install it from https://bun.sh, or use --runtime node."
-      : "Couldn't find node on PATH. Install Node.js 22.18 or newer, or use --runtime bun.",
+      : "Couldn't find node on PATH. Install Node.js 24 or newer, or use --runtime bun.",
   );
 }

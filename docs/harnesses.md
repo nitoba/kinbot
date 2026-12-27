@@ -92,7 +92,7 @@ New Antigravity threads load it. The bridge:
   `executor__search`;
 - forwards the request with that Bot's own bearer and never prints the token.
 
-The bridge is a stdio MCP server, so it is launched by Antigravity itself. It needs Node 22.18 or
+The bridge is a stdio MCP server, so it is launched by Antigravity itself. It needs Node 24 or
 newer, the same requirement as the rest of Kinbot.
 
 ## Security

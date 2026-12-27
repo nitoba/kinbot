@@ -11,7 +11,7 @@ Every command below is in `server/cli.mts` (`kinbot help` prints the same list).
 | `kinbot up --t3-url <url>` | Same, and saves `T3_URL`. The default is `http://127.0.0.1:3773`. |
 | `kinbot up --no-service` | Writes the settings only. Start the gateway with `kinbot serve`. |
 | `kinbot up --tailscale` | Also turns on the Tailscale link. |
-| `kinbot up --runtime <bun\|node>` | Runs the service on Bun (default) or Node 22.18+. |
+| `kinbot up --runtime <bun\|node>` | Runs the service on Bun (default) or Node 24+. |
 | `kinbot serve` | Runs the gateway in this terminal. |
 | `kinbot address setup` | Gives Kinbot the name `https://kinbot.localhost` (asks the administrator password once; reuses a running portless proxy; undoes every step if one fails). Exit 0: works. Exit 3: not set up, Kinbot stays at `http://127.0.0.1:<port>`. Exit 4: set up but not verified (no curl). `--no-address` or `KINBOT_ADDRESS=off` skips it. |
 | `kinbot address status [--json]` | Whether the name is set up and works: proxy, certificate, route. |

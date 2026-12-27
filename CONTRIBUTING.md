@@ -36,7 +36,7 @@ To translate a screen: run `node web/tests/i18n-scan.mts <file>` to list the Eng
 
 ## Tooling
 
-Bun manages everything: installs, scripts, type checks, lint, format, CI, the installer and the updater. The server runs on Bun too (see "Runtime" below); Node 22.18+ still works.
+Bun manages everything: installs, scripts, type checks, lint, format, CI, the installer and the updater. The server runs on Bun too (see "Runtime" below); Node 24+ still works.
 
 ```sh
 bun run setup       # install web, server and tools dependencies, build the web app
@@ -102,7 +102,7 @@ The installer asks "[Y/n]" (Enter is yes; no terminal means no, unless `KINBOT_A
 
 ## Runtime
 
-The gateway runs on Bun 1.4.4+ by default, and on Node 22.18+ with `--runtime node` (the way back); the Node gate stays in `bun run check` and the CI until Bun is stable. The fixture tests run the gateway under Node's permission model (`--permission`) to prove it can't read or write outside its folder or start a process. Bun has no equivalent, so under Bun the same proof runs in an OS sandbox: bubblewrap on Linux (`scripts/sandbox.mts`, needs `bwrap`: `sudo dnf install bubblewrap`, `sudo apt install bubblewrap`), `sandbox-exec` on macOS. Windows keeps `--permission` under Node and has no sandbox under Bun. The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Bun by default), in `server/runtime.mts`; a choice made on purpose is kept in `KINBOT_HOME/runtime-choice`. An install that ran on Node moves to Bun once, by itself, and goes back to Node if Bun doesn't answer (`server/migrate.mts`; never when Node was chosen; `kinbot service migrate` does it by hand). The installers take the same choice (`install.sh --runtime node`, or `KINBOT_RUNTIME` in both) and write the `kinbot` wrapper for it; the updater relaunches on the runtime that runs the gateway (`server/updater.mts`). The Windows bundle carries `bun.exe` by default and `node.exe` with `build-bundle.ps1 -Runtime node`; the launcher runs whichever `runtime\` holds (`windows/launcher/bundleruntime`), and the release ships the Bun one.
+The gateway runs on Bun 1.4.4+ by default, and on Node 24+ with `--runtime node` (the way back); the Node gate stays in `bun run check` and the CI until Bun is stable. The fixture tests run the gateway under Node's permission model (`--permission`) to prove it can't read or write outside its folder or start a process. Bun has no equivalent, so under Bun the same proof runs in an OS sandbox: bubblewrap on Linux (`scripts/sandbox.mts`, needs `bwrap`: `sudo dnf install bubblewrap`, `sudo apt install bubblewrap`), `sandbox-exec` on macOS. Windows keeps `--permission` under Node and has no sandbox under Bun. The plan, in ordered slices, is in `docs/design/BUN.md`. The runtime the background service runs on is chosen with `kinbot service install --runtime node|bun` or `KINBOT_RUNTIME` (Bun by default), in `server/runtime.mts`; a choice made on purpose is kept in `KINBOT_HOME/runtime-choice`. An install that ran on Node moves to Bun once, by itself, and goes back to Node if Bun doesn't answer (`server/migrate.mts`; never when Node was chosen; `kinbot service migrate` does it by hand). The installers take the same choice (`install.sh --runtime node`, or `KINBOT_RUNTIME` in both) and write the `kinbot` wrapper for it; the updater relaunches on the runtime that runs the gateway (`server/updater.mts`). The Windows bundle carries `bun.exe` by default and `node.exe` with `build-bundle.ps1 -Runtime node`; the launcher runs whichever `runtime\` holds (`windows/launcher/bundleruntime`), and the release ships the Bun one.
 
 ## macOS (experimental)
 
@@ -119,7 +119,8 @@ macOS is **experimental until it has run on a real Mac**: everything below was w
 ## Versions and releases
 
 - Kinbot has its own semver, starting at 0.2.0.
-- A tag `vX.Y.Z` that matches the version in `package.json` publishes a release (`.github/workflows/release.yml` runs `bun run setup` and `bun run check`, packs the release with `scripts/pack-release.mts`, and creates it with generated notes). The Windows installer and the portable bundle are attached by the same workflow.
+- A tag `vX.Y.Z` that matches the version in `package.json` publishes a release (`.github/workflows/release.yml` packs the release with `scripts/pack-release.mts`, and creates it with generated notes). The Windows installer and the portable bundle are attached by the same workflow.
+- **Nothing is checked twice.** A pull request runs every check, in parts side by side (`.github/workflows/check.yml`). A merge that added nothing to what the pull request had, and the tag on it, have the same files, so `scripts/verified.sh` finds that run and nothing runs again. When it finds none (a merge of a branch that was behind, a tag on something else), every check runs first.
 - A tag with a `-` (for example `v0.2.0-rc.1`) is a prerelease and only reaches the preview channel.
 - Commits follow Conventional Commits and stay atomic.
 - Anything a release renames again needs the same treatment the last rename got: accept the old name, move what is stored under it once, say it is going away, and test the install that still has it.

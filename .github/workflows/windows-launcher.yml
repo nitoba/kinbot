@@ -1,11 +1,10 @@
 name: Windows launcher
 on:
   pull_request:
-  push:
-    branches: [main]
-# A newer push to a pull request takes the place of the run before it; each push to main runs to its end.
+# A newer push to a pull request takes the place of the run before it. Nothing on main: a merge was built on its pull request, and
+# the release builds it again.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   launcher:

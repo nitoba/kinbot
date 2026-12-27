@@ -2,8 +2,11 @@
 // will run, and what became of it in a few words; the chosen day's runs are at the side, or under the calendar on a phone, and one opens
 // what happened, as in the week. What happened is the gateway's own rows; what is to come is each routine's schedule, up to its end and
 // after its bot's pause. A day with nothing kept says so: it isn't a day with no runs.
+//
+// On a computer the calendar goes by its own width, not the window's (month.css): the sidebar and the day beside it take what they take.
+// Narrow days have the phone's dots, and with no room for both the day goes under the calendar.
 import { clsx } from "clsx";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArchiveIcon,
   ArrowLeftIcon,
@@ -101,6 +104,14 @@ export function MonthView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [picked, onBack]);
+  // Where the day goes under the calendar, the one just chosen comes into view.
+  const body = useRef<HTMLDivElement>(null);
+  const beside = `${chosen ?? ""} ${picked ?? ""}`;
+  useEffect(() => {
+    const el = body.current;
+    if (beside === " " || !el || getComputedStyle(el).flexDirection !== "column") return;
+    el.querySelector(":scope > .wk-panel")?.scrollIntoView({ block: "nearest" });
+  }, [beside]);
   const go = (to: number) => {
     setOffset(to);
     setPicked(null);
@@ -253,7 +264,7 @@ export function MonthView({
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="mo-page flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="kin-pagebar">
         <button type="button" aria-label={t("routines.weekView.back")} onClick={onBack} className="wk-back">
           <ArrowLeftIcon size={20} aria-hidden="true" />
@@ -265,8 +276,8 @@ export function MonthView({
         {!narrow && scale}
         {narrow ? failedToggle : steps}
       </header>
-      <div className="flex min-h-0 flex-1">
-        <div className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-5">
+      <div ref={body} className="mo-body flex min-h-0 flex-1">
+        <div className="mo-main scroll-thin flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-5">
           {narrow ? (
             <>
               {scale}
@@ -277,7 +288,7 @@ export function MonthView({
               <div
                 role="group"
                 aria-label={t("routines.weekView.bots")}
-                className="flex min-w-0 flex-1 flex-wrap gap-2"
+                className="mo-bots flex min-w-0 flex-wrap gap-2"
               >
                 <button type="button" aria-pressed={!bot} onClick={() => setBot(null)} className="wk-filter">
                   {t("routines.weekView.all")}
@@ -291,7 +302,7 @@ export function MonthView({
                     className="wk-filter"
                   >
                     <Face bot={one} size={20} />
-                    {one.name}
+                    <span className="truncate">{one.name}</span>
                   </button>
                 ))}
               </div>
@@ -392,14 +403,13 @@ function Grid({
             onClick={() => onDay(index)}
           >
             <span className="mo-number tabular">{head.day}</span>
-            {narrow ? (
-              <span aria-hidden="true" className="mo-dots">
-                {cards.slice(0, FACES).map((card) => (
-                  <span key={card.key} data-state={card.state} className="wk-dot" />
-                ))}
-                {(none || gap === "some") && <span className="mo-dash" />}
-              </span>
-            ) : (
+            <span aria-hidden="true" className="mo-dots">
+              {cards.slice(0, FACES).map((card) => (
+                <span key={card.key} data-state={card.state} className="wk-dot" />
+              ))}
+              {(none || gap === "some") && <span className="mo-dash" />}
+            </span>
+            {!narrow && (
               <>
                 <span aria-hidden="true" className="mo-faces">
                   {cards.slice(0, FACES).map((card) => (

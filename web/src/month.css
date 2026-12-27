@@ -135,6 +135,10 @@ button.mo-day:hover {
   align-items: center;
   gap: 3px;
 }
+/* The faces say it where there is room for them. */
+.mo-grid:not(.mo-grid-phone) .mo-dots {
+  display: none;
+}
 .mo-dash {
   width: 8px;
   height: 1.5px;
@@ -151,5 +155,59 @@ button.mo-day:hover {
   }
   .mo-sub {
     text-wrap: balance;
+  }
+}
+/* On a computer, by the calendar's own width: a day's words never pass its edge. */
+@media (min-width: 768px) {
+  .mo-page {
+    container: mo-page / inline-size;
+  }
+  .mo-main {
+    container: mo-main / inline-size;
+  }
+}
+.mo-bots {
+  flex: 1 1 260px;
+}
+.mo-bots > .wk-filter {
+  min-width: 0;
+  max-width: 100%;
+}
+@container mo-main (max-width: 800px) {
+  .mo-day {
+    padding-inline: 8px;
+  }
+  .mo-number {
+    margin-left: 0;
+  }
+}
+@container mo-main (max-width: 640px) {
+  .mo-grid:not(.mo-grid-phone) .mo-day {
+    min-height: 64px;
+    align-items: center;
+    padding: 8px 2px;
+  }
+  .mo-faces,
+  .mo-said {
+    display: none;
+  }
+  .mo-grid:not(.mo-grid-phone) .mo-dots {
+    display: flex;
+  }
+}
+/* The day beside the calendar would leave it no room for seven of them: it goes under it, and the two scroll as one page. */
+@container mo-page (max-width: 700px) {
+  .mo-body:has(> .wk-panel) {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .mo-body > .mo-main:has(+ .wk-panel) {
+    flex: none;
+    overflow: visible;
+  }
+  .mo-body > .wk-panel {
+    width: 100%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
   }
 }

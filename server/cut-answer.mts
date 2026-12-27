@@ -7,7 +7,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { originRun } from "../shared/reserve.mts";
+import { originRun, T3_GOES_ON_MS } from "../shared/reserve.mts";
 import { CUT_KEPT, STOPPED_BY_PERSON, type CutAnswer, type CutSaid, type CutWhy } from "../shared/cut-answer.mts";
 import { firstRead, readObject } from "./first-read.mts";
 import { leftOpen, shownCall } from "./cut-calls.mts";
@@ -55,8 +55,6 @@ export function whyCut(run: Run, items: readonly Item[]): CutWhy | null {
 }
 
 const MAX_LEFT = 500;
-/** How long T3 gets to go on by itself after it was started again. */
-const T3_GOES_ON_MS = 20_000;
 const fail = (message: string, status: number, code?: string) => Object.assign(new Error(message), { status, code });
 
 export function createCutAnswers({

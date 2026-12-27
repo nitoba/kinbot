@@ -312,6 +312,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.skipped.reason.adopted": "trabalha num projeto adotado",
   "people.skipped.reason.remote": "roda em outra máquina",
   "people.skipped.reason.not-checked": "não deu para verificar",
+  "people.skipped.reason.stricter-level": "o acesso dele mudou enquanto trabalhava",
   "people.skipped.reason.other": "ainda não pode ser compartilhado",
   "people.appearance.theme": "Tema",
   "people.appearance.themeHint": "Só neste aparelho.",

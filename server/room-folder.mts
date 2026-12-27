@@ -126,7 +126,7 @@ export type FolderTurn = {
   reads?: string[];
   /** The account and model its message goes on, when not the one its conversation is on. */
   selection?: ModelSelection;
-  /** What it goes on when T3 refuses the copy: the account it is of. */
+  /** Only when it goes on the copy: the account that one is of, for when T3 refuses it. */
   instead?: ModelSelection;
   /** What the conversation loaded is no longer the room's folder: it starts over, with what was said in the room told again. */
   startsOver: boolean;

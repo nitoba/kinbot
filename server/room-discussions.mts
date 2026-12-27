@@ -594,6 +594,12 @@ export function createRoomDiscussions({
       });
     },
 
+    /** A bot came back by itself: a topic that was resolved is open again, with what it says. */
+    async reopenFor(roomId: string): Promise<void> {
+      if (!(await rooms.get(roomId))?.parentId) return;
+      if (isResolved(await discussionOf(roomId))) await this.reopen(roomId);
+    },
+
     async setFollow(roomId: string, follow: unknown): Promise<Discussion> {
       const level = FOLLOW_LEVELS.find((candidate) => candidate === follow);
       if (!level) throw new RoomsError(`follow must be one of ${FOLLOW_LEVELS.join(", ")}`);

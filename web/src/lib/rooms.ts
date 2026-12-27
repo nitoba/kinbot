@@ -2,7 +2,7 @@ import { apiRequest } from "./api";
 import type { DiscussionSummary, JoinSummary } from "./kinbot/roomDiscussions";
 import type { ModelSelection } from "./types";
 import type { TurnAuthor } from "./kinbot/people/roomFeed.ts"; // what a room tells a person (organizations stage 2)
-import type { LongWork, TurnCut } from "../../../shared/long-work.mts";
+import type { LongWork, RunningWork, TurnCut } from "../../../shared/long-work.mts";
 import type { RoomFolderFile, RoomFolderReason, RoomFolderView } from "../../../shared/room-folder.mts";
 import type { SkippedBot, TurnReplyView } from "../../../shared/room-people.mts";
 
@@ -121,6 +121,8 @@ export type RoomSummary = {
   lastText: string;
   queued: number;
   running: boolean;
+  /** The commands its bots left running; absent in an older copy, and for people. */
+  work?: RunningWork[];
   /** The channel's discussions and the joins that can still be undone; the list hides discussion rooms themselves. */
   discussions?: DiscussionSummary[];
   joins?: JoinSummary[];

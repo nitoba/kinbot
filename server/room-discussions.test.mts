@@ -182,6 +182,10 @@ test("resolve, reopen and follow move the state and keep the rest", async (t) =>
   assert.ok(reopened.state.state === "active" && typeof reopened.state.reopenedAt === "string");
   assert.equal("summary" in reopened.state, false, "an active discussion never keeps a summary");
   await assert.rejects(discussions.reopen(room.id), /not resolved/);
+  // A bot that comes back by itself opens it again, and changes nothing where there is nothing to open.
+  await discussions.resolve(room.id, { kind: "user" }, "Done");
+  for (const id of [room.id, room.id, channel.id, "gone"]) await discussions.reopenFor(id);
+  assert.equal((await discussions.discussionOf(room.id)).state.state, "active");
   const muted = await discussions.setFollow(room.id, "muted");
   assert.equal(muted.follow, "muted");
   assert.equal(muted.title, "Server update");

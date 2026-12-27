@@ -8,6 +8,9 @@ const env = await moduleEnv("room-long-work", (path) =>
   [
     `export { RoomWorkCard, RoomCutCard } from ${path("components/kinbot/RoomLongWork.tsx")};`,
     `export * from ${path("lib/kinbot/roomWork.ts")};`,
+    `export { RoomFolderSection } from ${path("components/kinbot/RoomFolder.tsx")};`,
+    `export { RoomDialog } from ${path("components/RoomDialog.tsx")};`,
+    `export { useApp } from ${path("store.ts")};`,
     `export { setLocale } from ${path("lib/i18n.ts")};`,
   ].join("\n"),
 );
@@ -128,6 +131,52 @@ test("where the team stopped, who is left, and going on from there", async () =>
   await env.unmount();
   await show({ ...cut("member", 10), next: ["som"] });
   assert.match(text(), /SOM passou de 10 min/u);
+  await env.unmount();
+  await show({ ...cut("returns", 10), next: ["som"] }, () => {});
+  assert.match(text(), /voltaram sozinhos 10 vezes seguidas.*Falta responder: SOM.*Continuar daqui/u);
+  assert.doesNotMatch(text(), /Mudar o limite/u, "it isn't one of the room's settings");
+});
+
+test("why a bot didn't go on by itself, each in its own words", () => {
+  const says = (reason: string) => m.heldLine({ slug: "som", reasons: [reason] }, (slug: string) => slug.toUpperCase());
+  const all = ["room-folder", "stricter-level", "key-in-folder", "paused"].map(says);
+  assert.equal(new Set(all).size, 4);
+  for (const line of all) assert.match(line, /SOM/u);
+  assert.equal(says("codex"), null);
+});
+
+test("taking the folder off asks first when a command runs in the room or in a topic, and stops the answers only", async () => {
+  const running = [{ id: "b1", slug: "som", what: "Render", startedAt: START }];
+  const summary = { id: "r1", name: "Vídeos", members: [], running: false, work: running };
+  m.useApp.setState({
+    rooms: {
+      r1: {
+        ...summary,
+        discussions: [
+          { id: "d1", running: false, work: running },
+          { id: "d2", running: true },
+        ],
+      },
+    },
+  });
+  const folder = { path: "/home/ana/video", usable: true, members: [] };
+  const nothing = () => {};
+  await env.mount(
+    h(m.RoomFolderSection, { room: { id: "r1", folder }, onChoose: nothing, onTaken: nothing, onRoom: nothing }),
+  );
+  await press("Tirar da sala");
+  assert.match(text(), /3 conversas estão trabalhando nela, com 2 trabalhos longos rodando\. Elas param/u);
+  assert.deepEqual(asked, []);
+  output = { room: { id: "r1", name: "Vídeos", members: [], settings: {}, turns: [] } };
+  await press("Parar e tirar");
+  assert.deepEqual(asked.slice(0, 2), ["POST /api/rooms/d2/stop", "DELETE /api/rooms/r1/folder"]);
+});
+
+test("the settings say how far each limit really goes", async () => {
+  m.useApp.setState({ bots: {}, rooms: {} });
+  await env.mount(h(m.RoomDialog, { onClose: () => {} }));
+  const said = document.body.textContent!.replaceAll(" ", " ");
+  for (const words of ["Até 3 horas", "Até 12 horas", "Até 50"]) assert.ok(said.includes(words), words);
 });
 
 test("the time, short and in words", () => {

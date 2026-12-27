@@ -26,13 +26,16 @@ import { Modal, Pill } from "../ui";
 import { BoneRows, Card, Note, Tile, type CardTone } from "./finish";
 import { ModalFooter } from "./ModalFooter";
 
-/** The room and its topics that are answering now: what a change of the folder stops. */
-export function useWorkingIn(roomId: string | undefined): string[] {
+/** What a change of the folder stops: the room and its topics at work, those answering now, and the commands left running in them. */
+type Working = { count: number; answering: string[]; commands: number };
+function useWorkingIn(roomId: string | undefined): Working {
   const room = useApp((s) => (roomId ? s.rooms[roomId] : undefined));
-  return [
-    ...(room?.running ? [room.id] : []),
-    ...(room?.discussions ?? []).filter((topic) => topic.running).map((topic) => topic.id),
-  ];
+  const all = room ? [room, ...(room.discussions ?? [])] : [];
+  return {
+    count: all.filter((one) => one.running || one.work?.length).length,
+    answering: all.filter((one) => one.running).map((one) => one.id),
+    commands: all.reduce((sum, one) => sum + (one.work?.length ?? 0), 0),
+  };
 }
 
 /** One thing to say about the folder, and what to do about it. */
@@ -70,13 +73,13 @@ function StateCard({
 /** "Change the folder now?", with conversations at work in it. */
 function StopFirst({
   taking,
-  count,
+  working,
   busy,
   onGo,
   onCancel,
 }: {
   taking: boolean;
-  count: number;
+  working: Working;
   busy: boolean;
   onGo: () => void;
   onCancel: () => void;
@@ -99,7 +102,7 @@ function StopFirst({
         </>
       }
     >
-      {t("roomFolder.working", { count })}
+      {t("roomFolder.working", { count: working.count, commands: working.commands })}
     </StateCard>
   );
 }
@@ -175,7 +178,7 @@ export function RoomFolderSection({
   const take = () => {
     if (!room) return onTaken();
     void run(async () => {
-      onRoom(await changeRoomFolder(room.id, null, working));
+      onRoom(await changeRoomFolder(room.id, null, working.answering));
       setAsking(false);
       toast(t("roomFolder.taken"));
     });
@@ -193,7 +196,7 @@ export function RoomFolderSection({
     </Pill>
   );
   const takeOff = (
-    <Pill variant="soft" disabled={off} loading={busy} onClick={() => (working.length ? setAsking(true) : take())}>
+    <Pill variant="soft" disabled={off} loading={busy} onClick={() => (working.count ? setAsking(true) : take())}>
       {t("roomFolder.take")}
     </Pill>
   );
@@ -290,7 +293,7 @@ export function RoomFolderSection({
           </Note>
         )}
         {asking ? (
-          <StopFirst taking count={working.length} busy={busy} onGo={take} onCancel={() => setAsking(false)} />
+          <StopFirst taking working={working} busy={busy} onGo={take} onCancel={() => setAsking(false)} />
         ) : folder?.reason ? (
           why(folder.reason)
         ) : folder ? (
@@ -446,11 +449,11 @@ export function FolderPicker({
     if (!chosen || busy) return;
     if (!room) return onPath(chosen);
     if (chosen === current) return onBack();
-    if (working.length && !sure) return setAsking(true);
+    if (working.count && !sure) return setAsking(true);
     setBusy(true);
     setError("");
     try {
-      onRoom(await changeRoomFolder(room.id, chosen, working));
+      onRoom(await changeRoomFolder(room.id, chosen, working.answering));
       toast(t("roomFolder.changed", { name: folderName(chosen) }));
     } catch (cause) {
       setError(message(cause));
@@ -548,7 +551,7 @@ export function FolderPicker({
           {asking && (
             <StopFirst
               taking={false}
-              count={working.length}
+              working={working}
               busy={busy}
               onGo={() => void use(true)}
               onCancel={() => setAsking(false)}

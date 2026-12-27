@@ -37,6 +37,7 @@ import {
 import { forgetThreadCopy } from "./threadsSlice";
 import { noteSeen } from "../lib/kinbot/roomUnread";
 import { lastAttentionAt } from "../../../shared/room-attention.mts";
+import { runningWork } from "../../../shared/long-work.mts";
 import { t } from "../lib/i18n.ts";
 import { claimTabOrganization } from "../lib/kinbot/organizations"; // (#306)
 
@@ -140,6 +141,7 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
     lastText: room.turns.findLast((turn) => !turn.woke)?.text.slice(0, 80) ?? room.description,
     queued: room.turns.filter((turn) => turn.status === "queued").length,
     running: room.turns.some((turn) => turn.status === "running"),
+    work: runningWork(room.turns),
   };
 }
 

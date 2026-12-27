@@ -2062,6 +2062,8 @@ if (!remoteOnly) {
 }
 const roomEngine = createRoomEngine({
   spoke: (threadId) => void roomWork.look(threadId),
+  stopWork: (room) => roomWork.stopAll(room),
+  looser: (slug, threadId) => accessReconciler.looser(slug, threadId),
   folders: roomFolders,
   writersOf: roomWriters,
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
@@ -2124,7 +2126,13 @@ const roomEngine = createRoomEngine({
 const roomWork = createRoomWork({
   rooms,
   rpc: roomRpc,
-  engine: roomEngine,
+  engine: {
+    takeBack: () => roomEngine.takeBack(),
+    async wake(roomId, woken) {
+      await roomDiscussions.reopenFor(roomId).catch((error: Error) => console.warn("[rooms]", error.message));
+      await roomEngine.wake(roomId, woken);
+    },
+  },
   here: botIsHere,
   mask: (text) => masker.mask(text),
   log: (line) => console.log(line),

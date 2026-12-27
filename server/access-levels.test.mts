@@ -580,7 +580,9 @@ test("with a command left running T3 changes no level: a message goes at the one
   assert.equal(await w.reconciler.withThreadAccess("alpha", "room-alpha", async (mode) => mode), "auto");
   await w.reconciler.reconcileAll();
   assert.equal(w.pendingSlugs.has("alpha"), false);
+  assert.equal(await w.reconciler.looser("alpha", "room-alpha"), false);
   await assert.rejects(w.reconciler.setLevel("alpha", "ask-first"), /didn't switch/u);
+  assert.equal(await w.reconciler.looser("alpha", "room-alpha"), true, "it still has more");
   await assert.rejects(
     w.reconciler.withThreadAccess("alpha", "room-alpha", async () => assert.fail("not sent")),
     /still running background/u,

@@ -85,22 +85,24 @@ export function personRoom(
  */
 export function personSummary<T extends { members: { threadId?: unknown }[] }>(
   summary: T,
-): Omit<T, "members" | "threadIds"> & { members: Omit<T["members"][number], "threadId">[] } {
+): Omit<T, "members" | "threadIds" | "work"> & { members: Omit<T["members"][number], "threadId">[] } {
   const {
     members,
     threadIds: _threads,
+    work: _work,
     discussions,
     ...rest
   } = summary as T & {
     threadIds?: unknown;
-    discussions?: { members?: { slug: string }[] }[];
+    work?: unknown;
+    discussions?: { members?: { slug: string }[]; work?: unknown }[];
   };
   return {
     ...rest,
     members: members.map(({ threadId: _thread, ...member }) => member),
     ...(Array.isArray(discussions)
       ? {
-          discussions: discussions.map((discussion) => ({
+          discussions: discussions.map(({ work: _left, ...discussion }) => ({
             ...discussion,
             members: (discussion.members ?? []).map(({ slug }) => ({ slug })),
           })),

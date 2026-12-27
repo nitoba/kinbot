@@ -41,6 +41,7 @@ import type { WithThreadAccess } from "./access-levels.mts";
 import type { RemoveOps, RoomDiscussions } from "./room-discussions.mts";
 import { discussionMembers, type RoomDiscussionFlow } from "./room-routes.mts";
 import { lastAttentionAt } from "../shared/room-attention.mts";
+import { runningWork } from "../shared/long-work.mts";
 import { KeyWait } from "./access-keys.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { seedRouting } from "./room-router.mts";
@@ -143,7 +144,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
    * organization; what it gives is called once it is done.
    */
   told?: (req: Req, what: "created" | "changed" | "deleted", room: Room) => () => void;
-  /** Ends what the room's bots left running, before it starts over. */
+  /** Ends what the room's bots left running, when its folder changes. Stop does it too. */
   stopWork?: (room: Room) => Promise<void>;
   /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
   writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
@@ -253,6 +254,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       lastText: room.turns.findLast((turn) => !turn.woke)?.text.slice(0, 80) ?? room.description,
       queued: room.turns.filter((turn) => turn.status === "queued").length,
       running: room.turns.some((turn) => turn.status === "running") || engine.isBusy(room.id),
+      work: runningWork(room.turns),
     };
   }
 
@@ -638,12 +640,14 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             return (send(res, 403, { error: tr("roomFolder.owner"), code: "server-owner-only" }), true);
           const given = method === "PUT" ? ((await readBody(req)) as { path?: unknown } | null)?.path : null;
           const updated = await folders.set(room, given ?? (method === "PUT" ? "" : null));
+          const topics = (await rooms.list()).filter((one) => one.parentId === id);
           if (updated.folder !== room.folder) {
             told(req, "changed", updated)();
+            // They would go on writing in the folder that was, and T3 moves no conversation to another while they do.
+            if (stopWork) await Promise.all([updated, ...topics].map(stopWork));
             folders.changed();
           }
-          const topics = (await rooms.list()).filter((one) => one.parentId === id).map((one) => one.id);
-          const keys = updated.folder ? (folders.keys?.([id, ...topics]) ?? []) : [];
+          const keys = updated.folder ? (folders.keys?.([id, ...topics.map((one) => one.id)]) ?? []) : [];
           const cut = keys.length
             ? {
                 keys,
@@ -664,7 +668,6 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         if (action === "reset" && method === "POST") {
           // A turn in flight belongs to the conversation being thrown away.
           await engine.stop(id).catch(() => {});
-          await stopWork?.(room); // T3 starts no conversation over while a command of it goes on
           // T3 settles a stop asynchronously; the next dispatch must not find a dying run.
           await new Promise((resolve) => setTimeout(resolve, 300));
           const startOver = async (removeAll: ((ops: RemoveOps) => Promise<number>) | null): Promise<true> => {

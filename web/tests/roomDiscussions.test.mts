@@ -130,6 +130,25 @@ test("discussions are grouped Needs you, Working and Not working, newest first a
   );
 });
 
+test("a topic whose command goes on is at work, resolved or not, and says whose it is and since when", () => {
+  const work = [
+    { id: "b2", slug: "dev", what: "Two", startedAt: before(2 * MIN) },
+    { id: "b1", slug: "atlas", what: "One", startedAt: before(9 * MIN) },
+  ];
+  const [one] = groupDiscussions([discussion("a", { work: work.slice(1) })], {});
+  assert.deepEqual(
+    [one!.group, one!.rows[0]!.face, one!.rows[0]!.left[0]!.startedAt],
+    ["working", "atlas", before(9 * MIN)],
+  );
+  assert.match(discussionStatus(one!.rows[0]!, namesOf), /^A command of Atlas's has been running since \d/u);
+  const both = discussionRow(discussion("b", { work }), {});
+  assert.match(discussionStatus(both, namesOf), /^2 commands have been running since \d/u);
+  assert.equal(discussionGroup(discussion("c", { work, state: resolved(before(MIN)) }), {}), "working");
+  assert.equal(discussionGroup(discussion("d", { work: [] }), {}), "stopped");
+  const answering = { "b-dev": { pendingRuntimeRequest: null, status: "running" as const } };
+  assert.equal(discussionStatus(discussionRow(discussion("b", { work }), answering), namesOf), "Dev is working");
+});
+
 const namesOf = (slug: string) => ({ atlas: "Atlas", dev: "Dev" })[slug] ?? slug;
 
 const line = (...[one, shells]: Parameters<typeof discussionRow>) => {

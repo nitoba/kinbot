@@ -238,11 +238,11 @@ function DiscussionRowItem({
   now: number;
 }) {
   const bots = useApp((s) => s.bots);
-  const { discussion, group, waiting, working, face } = row;
+  const { discussion, group, waiting, working, left, face } = row;
   const botOf = (slug: string) => room.members.find((member) => member.slug === slug) ?? bots[slug];
   const bot = face ? botOf(face) : undefined;
   const resolved = discussion.state.state === "resolved";
-  const since = working[0]?.since;
+  const since = working[0]?.since ?? (waiting ? null : left[0]?.startedAt);
   return (
     <Card
       onClick={() => openDiscussionPanel(room.id, discussion.id)}
@@ -256,7 +256,7 @@ function DiscussionRowItem({
     >
       <StatusFace
         bot={bot ?? { shape: "sphere", color: "gray" }}
-        status={waiting ? "waiting" : working.length ? "working" : "idle"}
+        status={waiting ? "waiting" : working.length || left.length ? "working" : "idle"}
         size={36}
         threadId={discussion.members.find((member) => member.slug === face)?.threadId}
         badgeSilent

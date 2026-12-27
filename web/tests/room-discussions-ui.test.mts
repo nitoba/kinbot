@@ -465,6 +465,38 @@ test("a room with a project folder says it under its name, and a topic shows who
   }
 });
 
+test("while only a command runs, the room and the topic have their Stop, and a bot that didn't go on says why", async () => {
+  const left = (id, startedAt) => ({ id, item: "i", threadId: "x", what: "Render", startedAt });
+  const turn = (room, work, more = {}) => ({
+    ...room,
+    turns: [
+      { ...room.turns[0], runs: [{ slug: "atlas", runId: "run-1", status: "replied", at: at(20), work }], ...more },
+    ],
+  });
+  gateway.rooms["room-1"] = turn(channelRoom(), [left("w1", at(20))]);
+  gateway.rooms["d1"] = turn(childRoom("d1"), [left("w2", at(12))], {
+    skipped: [{ slug: "dev", reasons: ["room-folder"] }],
+  });
+  gateway.reply = () => json({ ok: true });
+  const work = [{ id: "w2", slug: "atlas", what: "Render", startedAt: at(12) }];
+  gateway.listing = [{ ...list()[0], discussions: [discussion("d1", "Bocejo", { work })] }];
+  await mount({ room: gateway.rooms["room-1"] });
+  const row = find('[data-discussion-row="d1"]');
+  assert.deepEqual(
+    [row.getAttribute("data-group"), /A command of Atlas's.*12 min/u.test(row.textContent)],
+    ["working", true],
+  );
+  await click(find(".kin-send[data-stop]"));
+  assert.ok(calls.some(({ method, path }) => method === "POST" && path === "/api/rooms/room-1/stop"));
+  await click(find('[data-discussion-row="d1"]'));
+  assert.match(
+    find('[data-discussion-panel="d1"]').textContent,
+    /Dev didn't go on: the room no longer uses the same folder/,
+  );
+  await click(button("Stop the discussion"));
+  assert.ok(calls.some(({ method, path }) => method === "POST" && path === "/api/rooms/d1/stop"));
+});
+
 test("a discussion's card sits under the reply it hangs from, and opens its panel with the quoted message and the replies", async () => {
   const reply = {
     id: "m1",

@@ -241,7 +241,9 @@ export function RoomCutCard({
         ? t("roomCut.time", { limit: limitWords(limit) })
         : cut.why === "member"
           ? t("roomCut.member", { name: next[0] ?? "", limit: limitWords(limit) })
-          : t(cut.why === "rounds" ? "roomCut.rounds" : "roomCut.replies", { count: limit });
+          : t(cut.why === "rounds" ? "roomCut.rounds" : cut.why === "replies" ? "roomCut.replies" : "roomCut.returns", {
+              count: limit,
+            });
   const go = () => {
     if (busy) return;
     setBusy(true);
@@ -269,7 +271,7 @@ export function RoomCutCard({
         <Pill loading={busy} onClick={go}>
           {t("roomCut.goOn")}
         </Pill>
-        {onLimit && cut.why !== "restart" && (
+        {onLimit && cut.why !== "restart" && cut.why !== "returns" && (
           <Pill variant="soft" onClick={onLimit}>
             {t("roomCut.limit")}
           </Pill>

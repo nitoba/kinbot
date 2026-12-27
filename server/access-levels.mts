@@ -534,6 +534,11 @@ export function createAccessReconciler({
       if ((await lookupThread(threadId, environmentId))?.runtimeMode !== runtimeMode) throw error;
     }
   }
+  /** Whether a conversation still has more access than its bot's level gives now, as it stays while a command runs in it. */
+  async function looser(slug: string, threadId: string): Promise<boolean> {
+    const has = (await lookupThread(threadId, await envOf(slug)))?.runtimeMode;
+    return MODE_RANK.indexOf(has ?? "") > MODE_RANK.indexOf(await modeFor(slug));
+  }
   /** Where the bot's threads live: another machine's environment id, or undefined for this one. */
   const envOf = async (slug: string): Promise<string | undefined> =>
     (await environmentOf?.(slug).catch(() => undefined)) || undefined;
@@ -948,6 +953,7 @@ export function createAccessReconciler({
     reconcileAll,
     /** Every event of T3's shell stream: a Kinbot thread whose mode was changed in T3 Code is put back. */
     noticeShell,
+    looser,
     /** The bots whose level has not reached all of their threads yet. */
     pending: () => pending as ReadonlySet<string>,
   };

@@ -427,6 +427,7 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
   const s = await setup(t);
   type Asked = { method: string; headers: object; body?: unknown; owner?: boolean };
   let changed = 0;
+  const stopped: string[] = [];
   let madeFor: string | null = null;
   const routes = createRoomRoutes<any, any>({
     rooms: s.rooms,
@@ -438,6 +439,7 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
     readBody: async (req) => req.body,
     requireJson: () => {},
     checkOrigin: () => true,
+    stopWork: async (room) => void stopped.push(room.id),
     folders: {
       ...s.folders,
       mine: (req: Asked) => req.owner !== false,
@@ -486,6 +488,7 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
     assert.deepEqual([sent.status, sent.body.code], [409, "room-folder"]);
   }
   assert.equal("keys" in given.body, false);
+  assert.deepEqual(stopped.splice(0), [s.room.id], "nothing was changed by what was refused");
   for (const id of [s.room.id, topic.id]) {
     madeFor = id;
     const again = await ask("PUT", at, { body });
@@ -497,7 +500,9 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
   s.facts.enabled = true;
   const list = (await ask("GET", "")).body.rooms;
   assert.equal(JSON.stringify(list).includes(s.project), false);
+  assert.deepEqual(stopped, [], "the same folder again stops nothing");
   assert.equal("folder" in (await ask("DELETE", at)).body.room, false);
+  assert.deepEqual(stopped.toSorted(), [s.room.id, topic.id].toSorted());
   assert.equal(changed, 2);
 });
 

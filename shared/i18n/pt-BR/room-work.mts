@@ -36,11 +36,18 @@ export const PT_ROOM_WORK: Record<keyof typeof EN_ROOM_WORK, string> = {
     "Este bot tem outra coisa em andamento, e daqui não dá para parar só este trabalho. Pare o bot ou espere a outra terminar.",
   "roomWork.failedRequest": "Não foi possível fazer isso.",
   "roomWork.kept": "O que tinha ficado rodando terminou",
+  "roomWork.otherFolder":
+    "{name} não continuou, porque a sala não usa mais a mesma pasta. Escreva de novo para seguir.",
+  "roomWork.lessAccess":
+    "{name} não continuou, porque agora tem menos acesso do que quando começou. Escreva de novo para seguir.",
+  "roomWork.fromKey":
+    "{name} não respondeu, porque a mensagem veio de uma chave de acesso. Elas não escrevem em salas com pasta de projeto.",
   "roomCut.restart": "O Kinbot reiniciou às {time}",
   "roomCut.time": "A equipe parou no limite de {limit}",
   "roomCut.rounds": "A equipe parou no limite de {count, plural, one {# rodada} other {# rodadas}}",
   "roomCut.replies": "A equipe parou no limite de {count, plural, one {# resposta} other {# respostas}}",
   "roomCut.member": "{name} passou de {limit}",
+  "roomCut.returns": "Os bots voltaram sozinhos {count, plural, one {# vez} other {# vezes seguidas}}",
   "roomCut.next": "Falta responder: {names}. O que já foi dito e feito continua aqui.",
   "roomCut.stays": "O que já foi dito e feito continua aqui.",
   "roomCut.memberText": "O que responder depois aparece aqui, mas não chama mais ninguém.",

@@ -25,10 +25,11 @@ import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not t
 import { RoomGoodAt } from "./kinbot/RoomGoodAt";
 import { startLines } from "../lib/kinbot/router";
 import { useRouterView } from "../lib/kinbot/routerStore";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 import { ROOM_LIMITS } from "../../../shared/room-limits.mts";
 import { OrgWhere, OtherOrgBots } from "./kinbot/Organizations";
 import { FolderPicker, RoomFolderSection } from "./kinbot/RoomFolder"; // (beta) the project folder
+import { limitWords } from "../lib/kinbot/roomWork";
 import { usePerson } from "../lib/kinbot/people/personStore";
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what a deleted room does to its routines
 
@@ -455,7 +456,7 @@ function RoomForm({
               <Row
                 key={key}
                 title={t(`roomDialog.${words}`)}
-                detail={t(`roomDialog.${words}Hint`)}
+                detail={t("roomDialog.upToLimit", { limit: key === "maxReplies" ? fmt.number(max) : limitWords(max) })}
                 end={
                   <span className="dlg-limit">
                     <NumberInput
@@ -568,7 +569,7 @@ function RoomForm({
             )}
 
             {settings.mode === "roundtable" && (
-              <Field label={t("roomDialog.rounds")} hint={t("roomDialog.roundsHint")}>
+              <Field label={t("roomDialog.rounds")} hint={t("roomDialog.roundsHint", { max: ROOM_LIMITS.maxWaves[1] })}>
                 <NumberInput
                   label={t("roomDialog.rounds")}
                   value={settings.maxWaves}

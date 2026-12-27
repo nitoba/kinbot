@@ -156,6 +156,8 @@ export type RoomTurn = {
   next?: string[];
   /** It ended with somebody still to speak; `resume` goes on from there. */
   cut?: TurnCut;
+  /** A person said to go on from it: the bots' coming back by themselves is counted from here again. */
+  resumed?: true;
   /**
    * (stage 2.4) Who wrote it, when a person did: worked out by the gateway from who is signed in, never from the request.
    * A message with no author is one from before accounts, or a program's.
@@ -770,8 +772,8 @@ export function createRooms({
         return clone(room);
       });
     },
-    /** Record the dispatch run as it starts, then persist its outcome as soon as it settles. */
-    async setTurnRun(id: string, turnId: string, part: RoomRun): Promise<void> {
+    /** Record the dispatch run as it starts, then persist its outcome as soon as it settles, in one write with who speaks `next`. */
+    async setTurnRun(id: string, turnId: string, part: RoomRun, next?: string[]): Promise<void> {
       return serialize(async (state) => {
         const room = state.rooms.find((candidate) => candidate.id === id);
         const turn = room?.turns.find((candidate) => candidate.id === turnId);
@@ -780,10 +782,13 @@ export function createRooms({
         const entry = turn.runs.find(
           (candidate) =>
             candidate.slug === part.slug &&
-            (candidate.runId === part.runId || (candidate.runId === null && candidate.status === undefined)),
-        ); // a run recorded at dispatch, before T3 named it, is the one T3 now names
+            (candidate.runId === part.runId ||
+              (candidate.runId === null && candidate.status === undefined) ||
+              (!!part.messageId && candidate.messageId === part.messageId)),
+        ); // a run recorded at dispatch, before T3 named it, is the one T3 now names, and so is one that went on in another
         if (entry) Object.assign(entry, part);
         else turn.runs.push({ ...part });
+        if (next) turn.next = next;
         await save(state);
       });
     },
@@ -834,16 +839,27 @@ export function createRooms({
     async interruptRunning(): Promise<string[]> {
       return serialize(async (state) => {
         const interrupted: string[] = [];
+        let ended = false;
         for (const room of state.rooms) {
           for (const turn of room.turns) {
-            if (turn.status === "running" || turn.status === "queued") {
+            // Everybody had spoken: only the last word on it was missing.
+            if (
+              turn.status === "running" &&
+              turn.next?.length === 0 &&
+              turn.runs.some((run) => run.status === "replied" || run.status === "passed") &&
+              turn.runs.every((run) => run.status)
+            ) {
+              turn.status = "done";
+              delete turn.next;
+              ended = true;
+            } else if (turn.status === "running" || turn.status === "queued") {
               turn.status = "interrupted";
               turn.cut = { why: "restart", at: now() };
               interrupted.push(`${room.id}/${turn.id}`);
             }
           }
         }
-        if (interrupted.length > 0) await save(state);
+        if (ended || interrupted.length > 0) await save(state);
         return interrupted;
       });
     },

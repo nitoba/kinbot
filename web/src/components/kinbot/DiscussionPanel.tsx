@@ -36,7 +36,7 @@ import {
 } from "../../lib/kinbot/roomDiscussions";
 import { mentionsInText } from "../../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn, RoomView } from "../../lib/rooms";
-import { cutTurns, workRows, type RoomLongWork } from "../../lib/kinbot/roomWork";
+import { cutTurns, heldLine, workRows, type RoomLongWork } from "../../lib/kinbot/roomWork";
 import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { RoomReplyFiles } from "./RoomReplyFiles";
@@ -97,7 +97,7 @@ export function DiscussionPanel({
       | { kind: "user"; id: string; at: string; text: string; fromKey?: string }
       | { kind: "reply"; id: string; at: string; line: (typeof lines)[number] }
       | { kind: "card"; id: string; at: string; card: (typeof cards)[number] }
-      | { kind: "note"; id: string; at: string; text: string }
+      | { kind: "note"; id: string; at: string; text: string; quiet?: true }
       | { kind: "work"; id: string; at: string; work: RoomLongWork }
       | { kind: "cut"; id: string; at: string; turn: RoomTurn }
       | { kind: "handoff"; id: string; at: string; pass: (typeof passed)[number] };
@@ -141,6 +141,14 @@ export function DiscussionPanel({
               name: room?.members.find((member) => member.slug === run.slug)?.name ?? run.slug,
             }),
           })),
+      ),
+      ...(room?.turns ?? []).flatMap((turn) =>
+        (turn.skipped ?? []).flatMap((one) => {
+          const text = heldLine(one, (slug) => room?.members.find((member) => member.slug === slug)?.name ?? slug);
+          return text
+            ? [{ kind: "note" as const, id: `held:${turn.id}:${one.slug}`, at: turn.at, text, quiet: true }]
+            : [];
+        }),
       ),
     ];
     return rows.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
@@ -281,7 +289,11 @@ export function DiscussionPanel({
                   <RoomCutCard roomId={discussionId} turn={row.turn} nameOf={nameOf} />
                 </div>
               ) : row.kind === "note" ? (
-                <p key={row.id} role="status" className="text-[12px] text-[var(--danger-text)]">
+                <p
+                  key={row.id}
+                  role="status"
+                  className={clsx("text-[12px]", row.quiet ? "text-muted" : "text-[var(--danger-text)]")}
+                >
                   {row.text}
                 </p>
               ) : row.kind === "handoff" ? (
@@ -372,7 +384,9 @@ export function DiscussionPanel({
           ) : (
             <Reply
               members={members}
-              running={(summary?.running ?? false) || room.turns.some((turn) => turn.status === "running")}
+              running={
+                (summary?.running ?? false) || going.length > 0 || room.turns.some((turn) => turn.status === "running")
+              }
               onSend={send}
               roomId={discussionId}
             />

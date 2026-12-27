@@ -1,4 +1,3 @@
-import { SKIPPED_PAUSED } from "../../../shared/bot-pause.mts";
 import { usePauses, watchPauses } from "../lib/kinbot/pauseStore";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
@@ -54,7 +53,7 @@ import { answering as whoAnswers, isAtWork } from "../lib/kinbot/roomAnswering";
 import { botTokens } from "../lib/kinbot/botTokens";
 import { noteSent } from "../lib/kinbot/justSent";
 import { RoomChannelHeader } from "./kinbot/RoomChannelHeader"; // The channel header
-import { cutTurns, workRows, type RoomLongWork } from "../lib/kinbot/roomWork";
+import { cutTurns, heldLine, workRows, type RoomLongWork } from "../lib/kinbot/roomWork";
 import { RoomCutCard, RoomWorkCard } from "./kinbot/RoomLongWork";
 import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // a channel, not a 1:1 chat
 import { useRoomVisit } from "./kinbot/useRoomVisit";
@@ -208,13 +207,12 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           at: turn.at,
           text: t("roomView.restarted"),
         });
-      for (const one of (turn.skipped ?? []).filter(({ reasons }) => reasons.includes(SKIPPED_PAUSED)))
-        rows.push({
-          kind: "event",
-          id: `event:${turn.id}:paused:${one.slug}`,
-          at: turn.at,
-          text: `${t("pause.others", { name: nameOf(one.slug) })}. ${t("pause.roomKept")}`,
-        });
+      const held = (turn.skipped ?? []).flatMap((one) => {
+        const text = heldLine(one, nameOf);
+        return text ? [{ slug: one.slug, text }] : [];
+      });
+      for (const { slug, text } of held)
+        rows.push({ kind: "event", id: `event:${turn.id}:held:${slug}`, at: turn.at, text });
       // (#423) One whose message is kept until its AI plan is back waits: the card above the composer says until when.
       const waitOf = (run: { slug: string; runId?: string | null }) => {
         const threadId = historyMembers.find((member) => member.slug === run.slug)?.threadId;
@@ -255,7 +253,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             : t("roomView.lateAnswer", { name: nameOf(run.slug) }),
         });
       }
-      if (turn.status === "failed" && !turn.runs.some((run) => run.status === "failed" || run.status === "timeout")) {
+      if (
+        turn.status === "failed" &&
+        !held.length &&
+        !turn.runs.some((run) => run.status === "failed" || run.status === "timeout")
+      ) {
         rows.push({
           kind: "event",
           id: `event:${turn.id}:failed`,
@@ -712,6 +714,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         lead={room.settings.lead}
         defaultResponder={room.settings.defaultResponder}
         running={running}
+        leftRunning={works.going.length > 0}
         stopping={stopping}
         onStop={() => void halt()}
       />
@@ -728,6 +731,7 @@ function RoomComposer({
   lead,
   defaultResponder,
   running,
+  leftRunning,
   stopping,
   onStop,
 }: {
@@ -738,9 +742,12 @@ function RoomComposer({
   lead: string;
   defaultResponder: "lead" | "everyone" | "mentions" | "router";
   running: boolean;
+  /** Nobody may be answering, but a command goes on: Stop ends it too. */
+  leftRunning: boolean;
   stopping: boolean;
   onStop: () => void;
 }) {
+  const stoppable = running || leftRunning;
   const offline = useApp((s) => s.offline);
   // A saved room's members may have changed: nothing is sent until the room itself is live.
   const savedCopy = useApp((s) => s.selectedRoom === roomId && s.roomStale);
@@ -1132,7 +1139,7 @@ function RoomComposer({
           <RoomActivity
             room={{ id: roomId, name: roomName, members }}
             toWhom={saysWhom ? toWhom : null}
-            onStop={running && hasDraft ? onStop : undefined}
+            onStop={stoppable && hasDraft ? onStop : undefined}
             stopping={stopping}
             onTone={life.setTab}
           />
@@ -1160,7 +1167,7 @@ function RoomComposer({
         <RoomActivity
           room={{ id: roomId, name: roomName, members }}
           inline
-          onStop={running ? onStop : undefined}
+          onStop={stoppable ? onStop : undefined}
           stopping={stopping}
         />
       )}
@@ -1323,7 +1330,7 @@ function RoomComposer({
           <ComposerQuestionBar dock={dock} />
           {(!dock.primary || (!dock.answering && !!text.trim())) && (
             <ComposerSend
-              stop={running && !hasDraft && dock.mode !== "open"}
+              stop={stoppable && !hasDraft && dock.mode !== "open"}
               onStop={onStop}
               stopDisabled={stopping}
               ready={hasDraft}

@@ -1,9 +1,17 @@
 // What a room shows of the commands its bots left running, and of a turn that was cut (shared/long-work.mts), and what is asked of the
 // gateway about them (server/room-work.mts).
-import { workOf, type LongWork, type WorkOutput } from "../../../../shared/long-work.mts";
+import {
+  SKIPPED_FOLDER,
+  SKIPPED_KEY,
+  SKIPPED_LEVEL,
+  workOf,
+  type LongWork,
+  type WorkOutput,
+} from "../../../../shared/long-work.mts";
+import { SKIPPED_PAUSED } from "../../../../shared/bot-pause.mts";
 import { apiRequest } from "../api.ts";
 import type { RoomTurn } from "../rooms.ts";
-import { fmt } from "../i18n.ts";
+import { fmt, t } from "../i18n.ts";
 
 export type RoomLongWork = LongWork & { slug: string };
 
@@ -18,6 +26,18 @@ export const cutTurns = (turns: readonly RoomTurn[]): RoomTurn[] =>
   turns
     .slice(turns.findLastIndex((turn) => !turn.woke && !(turn.cut && turn.status !== "running")) + 1)
     .filter((turn) => turn.cut && turn.status !== "running");
+
+/** Why a bot didn't answer, or didn't go on by itself, when the room has words for it. */
+export function heldLine(
+  { slug, reasons }: { slug: string; reasons: readonly string[] },
+  nameOf: (slug: string) => string,
+): string | null {
+  const name = nameOf(slug);
+  if (reasons.includes(SKIPPED_PAUSED)) return `${t("pause.others", { name })}. ${t("pause.roomKept")}`;
+  if (reasons.includes(SKIPPED_FOLDER)) return t("roomWork.otherFolder", { name });
+  if (reasons.includes(SKIPPED_LEVEL)) return t("roomWork.lessAccess", { name });
+  return reasons.includes(SKIPPED_KEY) ? t("roomWork.fromKey", { name }) : null;
+}
 
 const two = (value: number) => String(value).padStart(2, "0");
 /** "12:40", "1:02:40": the time counting. */

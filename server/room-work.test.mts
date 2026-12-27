@@ -5,12 +5,16 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { workOf } from "../shared/long-work.mts";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { closeSync, openSync } from "node:fs";
+import { MAX_RETURNS, workOf } from "../shared/long-work.mts";
+import { createMasker } from "./secret-mask.mts";
 import { unquiet } from "../shared/prompt-words.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
 import type { MessageAuthor } from "./room-author.mts";
 import { createRoomEngine, type EngineDeps } from "./room-turn.mts";
-import { createRoomWork, createRoomWorkRoutes, lastLines, outputFile } from "./room-work.mts";
+import { createRoomWork, createRoomWorkRoutes, endGroup, lastLines, outputFile } from "./room-work.mts";
 import { createRooms, type RoomTurn } from "./rooms.mts";
 import { testDir } from "./testdirs.mts";
 
@@ -40,9 +44,10 @@ function fakeT3() {
     return threads.get(id)!;
   };
   let made = 0;
-  const begin = (id: string, messageId: string) => {
+  const reads: string[] = [];
+  const begin = (id: string, messageId: string, more: object = {}) => {
     const { runs } = of(id);
-    const run = { id: `run-${++made}`, ordinal: runs.length + 1, status: "running", userMessageId: messageId };
+    const run = { id: `run-${++made}`, ordinal: runs.length + 1, status: "running", userMessageId: messageId, ...more };
     runs.push({ ...run, requestedAt: now(), startedAt: now() });
     return run.id;
   };
@@ -65,6 +70,15 @@ function fakeT3() {
     asked: (id: string) => sent.filter((one) => one.type === "message.dispatch" && one.threadId === id),
     stops: () => sent.filter((one) => one.type === "thread.stop").map((one) => one.threadId),
     say,
+    reads,
+    /** T3 is started again: it cuts what was going, and goes on by itself a moment after it is back. */
+    cuts(id: string) {
+      Object.assign(of(id).runs.at(-1), { status: "cancelled", completedAt: now() });
+    },
+    goesOn(id: string) {
+      const source = of(id).runs.at(-1).id;
+      begin(id, `message:restart-continuation:${source}`, { restartContinuationOfRunId: source });
+    },
     /** The bot leaves a command running in the answer it is giving. */
     leaves(id: string, taskId: string, description: string, output?: string) {
       const { runs, items, tasks } = of(id);
@@ -81,9 +95,9 @@ function fakeT3() {
       tasks.push({ taskId, kind: "command", description, itemId, runId });
     },
     /** It ends, and Claude calls the bot again. */
-    ends(id: string, taskId: string, outcome = "completed") {
+    ends(id: string, taskId: string, outcome = "completed", description?: string) {
       const thread = of(id);
-      const task = thread.tasks.find((one) => one.taskId === taskId);
+      const task = description ? { description } : thread.tasks.find((one) => one.taskId === taskId);
       thread.tasks = thread.tasks.filter((one) => one !== task);
       const runId = begin(id, `wake-${taskId}`);
       const words = { completed: "finished", failed: "failed", cancelled: "was stopped" }[outcome];
@@ -114,6 +128,7 @@ function fakeT3() {
         const { runs, items, tasks } = of(threadId);
         if (tag === "orchestration.getTurnItem") return { item: items.find((one) => one.id === itemId) };
         assert.equal(tag, "orchestration.getThreadProjection");
+        reads.push(threadId);
         return structuredClone({
           thread: {},
           runs,
@@ -162,6 +177,7 @@ async function setup(_t: TestContext, over: Partial<EngineDeps> = {}, settings: 
       pollMs: 2,
       guestBlockers: async () => [],
       spoke: (threadId) => void work.look(threadId),
+      stopWork: (room) => work.stopAll(room),
       ...over,
     });
     const work: ReturnType<typeof createRoomWork> = createRoomWork({
@@ -194,12 +210,17 @@ async function setup(_t: TestContext, over: Partial<EngineDeps> = {}, settings: 
     over: (count: number) =>
       until(`${count} turns are over`, async () => {
         const turns = await s.turns();
-        return turns.length === count && turns.every((turn) => !["queued", "running"].includes(turn.status));
+        const over = turns.length === count && turns.every((turn) => !["queued", "running"].includes(turn.status));
+        return over && !s.engine.isBusy(made.id);
       }),
     asked: (slug: string, count: number) =>
       until(`${slug} is asked ${count} times`, () => t3.asked(`t-${slug}`).length === count),
     /** Alpha is asked, and answers with a command left running. */
-    async leaves(taskId = "b1", what = "Render the whole video", more: { author?: MessageAuthor } = {}) {
+    async leaves(
+      taskId = "b1",
+      what = "Render the whole video",
+      more: { author?: MessageAuthor; fromKey?: string } = {},
+    ) {
       const before = t3.asked("t-alpha").length;
       await s.engine.send(made.id, { text: "@Alpha go", ...more });
       await s.asked("alpha", before + 1);
@@ -595,10 +616,313 @@ test("a restart with a message in line, and with one T3 had cut: the first is an
   assert.match(unquiet(s.t3.asked("t-alpha")[1].text), /@Alpha first[\s\S]*goes on from here/u);
   await assert.rejects(s.engine.resume(s.id, second!.id), { status: 423 });
   s.t3.say("t-alpha", "Now.");
-  await until("the first is over", async () => (await s.turns())[0]!.status === "done");
+  await until("the first is over", async () => (await s.turns())[0]!.status === "done" && !s.engine.isBusy(s.id));
   await s.engine.resume(s.id, second!.id);
   await s.asked("beta", 1);
   assert.doesNotMatch(s.t3.asked("t-beta")[0].text, /goes on from here/u);
   s.t3.say("t-beta", "Yes.");
   await s.over(2);
+});
+
+test("T3 was started again in the middle of an answer: what it goes on with by itself is waited for, and nobody is asked again", async (t) => {
+  const s = await setup(t);
+  await s.engine.send(s.id, { text: "@Alpha send the e-mail" });
+  await s.asked("alpha", 1);
+  await until("its run is known", async () => (await s.turns())[0]!.runs[0]?.runId);
+  s.t3.cuts("t-alpha");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal((await s.turns())[0]!.status, "running", "T3 may still go on with it");
+  s.t3.goesOn("t-alpha");
+  s.t3.say("t-alpha", "Sent. @Beta check");
+  await s.asked("beta", 1);
+  s.t3.say("t-beta", "Ok.");
+  await s.over(1);
+  assert.equal(s.t3.asked("t-alpha").length, 1);
+  const [run] = (await s.turns())[0]!.runs;
+  const [cut, wentOn] = s.t3.of("t-alpha").runs;
+  assert.deepEqual([run!.runId, run!.chainRunIds, run!.status], [wentOn.id, [cut.id], "replied"], "both are its spend");
+
+  // Kinbot was started again too, and somebody presses "Go on from here" before T3 went on, then after.
+  for (const [at, late] of [
+    [1, true],
+    [2, false],
+  ] as const) {
+    await s.engine.send(s.id, { text: "@Alpha and the payment" });
+    await s.asked("alpha", at + 1);
+    await until("its run is known", async () => (await s.turns())[at]!.runs[0]?.runId);
+    await s.restart();
+    s.t3.cuts("t-alpha");
+    if (!late) s.t3.goesOn("t-alpha");
+    await s.engine.resume(s.id, (await s.turns())[at]!.id);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (late) s.t3.goesOn("t-alpha");
+    s.t3.say("t-alpha", "Paid.");
+    await s.over(at + 1);
+    assert.equal(s.t3.asked("t-alpha").length, at + 1, "it isn't paid twice");
+    assert.deepEqual(
+      (await s.turns())[at]!.runs.map(({ status }) => status),
+      ["replied"],
+    );
+  }
+});
+
+/** A room with a project folder, whose bots' conversations have it loaded. */
+async function inFolder(t: TestContext, more: Partial<EngineDeps> = {}) {
+  const room = { folder: "/work/site" as string | null, copy: true };
+  const s = await setup(t, {
+    folders: {
+      usable: async () => room.folder,
+      turn: async () => ({
+        folder: room.folder,
+        startsOver: false,
+        ...(room.copy ? { instead: { instanceId: "claudeAgent", model: "claude-opus-5-6" } } : {}),
+      }),
+    },
+    ...more,
+  });
+  await s.rooms.setMember(s.id, "alpha", { folder: { threadId: "t-alpha", path: "/work/site" } });
+  return Object.assign(s, { room });
+}
+
+test("a bot whose conversation holds a folder that isn't the room's any more doesn't come back, and the topic says why", async (t) => {
+  const s = await inFolder(t);
+  await s.leaves("b1", "One");
+  await s.leaves("b2", "Two");
+  await s.over(2);
+  s.t3.ends("t-alpha", "b1");
+  await s.work.look("t-alpha");
+  s.t3.say("t-alpha", "Here it is the room's.");
+  await s.over(3);
+  assert.equal((await s.turns())[2]!.runs[0]!.status, "replied");
+
+  s.room.folder = null; // taken away, or the switch went off, or isolation on
+  s.t3.ends("t-alpha", "b2");
+  await s.work.look("t-alpha");
+  await s.over(4);
+  const back = (await s.turns())[3]!;
+  assert.deepEqual(
+    [back.skipped, back.runs.map(({ status }) => status)],
+    [[{ slug: "alpha", reasons: ["room-folder"] }], ["stopped"]],
+  );
+  assert.deepEqual(s.t3.stops(), ["t-alpha"]);
+});
+
+test("a bot whose level is stricter now doesn't come back in a conversation that still has more", async (t) => {
+  let looser = false;
+  const s = await setup(t, { looser: async () => looser });
+  await s.leaves();
+  await s.over(1);
+  looser = true;
+  s.t3.ends("t-alpha", "b1");
+  await s.work.look("t-alpha");
+  await s.over(2);
+  assert.deepEqual((await s.turns())[1]!.skipped, [{ slug: "alpha", reasons: ["stricter-level"] }]);
+  assert.deepEqual(s.t3.stops(), ["t-alpha"]);
+});
+
+test("bots come back by themselves only so many times since a person wrote; then somebody has to say to go on", async (t) => {
+  const s = await setup(t);
+  let turns = 0;
+  const comesBack = async (say: string) => {
+    s.t3.leaves("t-alpha", `b${turns}`, `Work ${turns}`);
+    s.t3.say("t-alpha", say);
+    await until("it is written down", async () => (await s.works()).length === turns + 1);
+    await s.over(turns + 1);
+    s.t3.ends("t-alpha", `b${turns}`);
+    turns += 1;
+    await s.work.look("t-alpha");
+    await until("it is back", async () => (await s.turns()).length === turns + 1);
+  };
+  await s.engine.send(s.id, { text: "@Alpha go" });
+  await s.asked("alpha", 1);
+  for (let count = 0; count < MAX_RETURNS; count += 1) {
+    await comesBack("Again.");
+    assert.equal((await s.turns()).at(-1)!.status, "running");
+  }
+  await comesBack("Once more.");
+  const cut = (await s.turns()).at(-1)!;
+  assert.deepEqual([cut.status, cut.cut!.why, cut.cut!.limit, cut.next], ["done", "returns", MAX_RETURNS, ["alpha"]]);
+  assert.deepEqual(s.t3.stops(), ["t-alpha"]);
+
+  await s.engine.resume(s.id, cut.id);
+  await s.asked("alpha", 2);
+  await comesBack("Going on.");
+  assert.equal((await s.turns()).at(-1)!.status, "running", "it is counted from there");
+  s.t3.say("t-alpha", "Done.");
+  await s.over(turns + 1);
+});
+
+test("Stop with only a command running ends it, and the bot isn't called back", async (t) => {
+  const s = await setup(t);
+  await s.leaves();
+  await s.over(1);
+  assert.equal(await s.engine.stop(s.id), true);
+  assert.deepEqual(s.t3.stops(), ["t-alpha"]);
+  await until("the card says so", async () => (await s.works())[0]!.end === "stopped");
+  assert.equal(await s.engine.stop(s.id), false);
+  assert.equal((await s.turns()).length, 1);
+});
+
+test("a message from an access key reaches a room that has a folder now by no way", async (t) => {
+  let paused = false;
+  const s = await inFolder(t, { paused: async () => paused });
+  s.room.folder = null;
+  const key = { fromKey: "Bridge" };
+  await s.rooms.setMember(s.id, "alpha", { folder: null });
+  await s.leaves("b1", "One", key);
+  await s.over(1);
+  paused = true;
+  await s.engine.send(s.id, { text: "@Beta later", ...key });
+  await s.over(2);
+  paused = false;
+  await s.engine.send(s.id, { text: "@Beta now", ...key });
+  await s.asked("beta", 1);
+  await until("its run is known", async () => (await s.turns())[2]!.runs[0]?.runId);
+  await s.restart();
+  s.room.folder = "/work/site";
+
+  const [, kept, cut] = await s.turns();
+  await assert.rejects(s.engine.resume(s.id, cut!.id), { status: 409 });
+  await assert.rejects(s.engine.answerLate(s.id, kept!.id, "beta"), { status: 409 });
+  s.t3.ends("t-alpha", "b1");
+  await s.work.look("t-alpha");
+  await until("it is back", async () => (await s.turns()).length === 4);
+  const back = (await s.turns())[3]!;
+  assert.deepEqual([back.status, back.skipped], ["failed", [{ slug: "alpha", reasons: ["key-in-folder"] }]]);
+  assert.deepEqual([s.t3.stops(), s.t3.asked("t-beta").length], [["t-alpha"], 1]);
+});
+
+test("the end of a command nobody had seen isn't taken for the end of the one that goes on", async (t) => {
+  const s = await setup(t);
+  await s.leaves("render", "Render the whole video");
+  await s.over(1);
+  s.t3.ends("t-alpha", "small", "completed", "List the files");
+  await s.work.look("t-alpha");
+  s.t3.say("t-alpha", "Listed.");
+  await s.over(2);
+  assert.equal((await s.works())[0]!.end, undefined);
+  s.t3.ends("t-alpha", "render");
+  await s.work.look("t-alpha");
+  assert.equal((await s.works())[0]!.end, "done");
+  s.t3.say("t-alpha", "Rendered.");
+  await s.over(3);
+});
+
+test("six hours are promised only on the account's copy with the folder", async (t) => {
+  const s = await inFolder(t);
+  const told = async (count: number) => {
+    await s.engine.send(s.id, { text: "@Alpha go" });
+    await s.asked("alpha", count);
+    s.t3.say("t-alpha", "Ok.");
+    await s.over(count);
+    return /timeout of up to (\d+)/u.exec(s.t3.asked("t-alpha").at(-1).text)![1];
+  };
+  assert.equal(await told(1), "21600000");
+  s.room.copy = false;
+  assert.equal(await told(2), "7200000");
+});
+
+test("a private key is hidden also when its first line isn't among those shown", () => {
+  const { mask } = createMasker();
+  const body = Array.from({ length: 60 }, (_, at) => `MIIEvQIBADANBgkqhkiG9w0BAQEFAASC${at}`);
+  const key = ["-----BEGIN PRIVATE KEY-----", ...body, "-----END PRIVATE KEY-----"];
+  for (const [lines, whole] of [
+    [["start", ...key, "after"], true],
+    [["half", ...body, key.at(-1)!, "after"], false],
+  ] as const) {
+    const { text } = lastLines(lines.join("\n"), whole, mask);
+    assert.doesNotMatch(text!, /MIIE/u);
+    assert.match(text!, /after$/u);
+  }
+});
+
+test("after a restart every bot that had come back is taken up, beside the room's turn", async (t) => {
+  const s = await setup(t);
+  await s.leaves();
+  await s.over(1);
+  await s.engine.send(s.id, { text: "@Beta go" });
+  await s.asked("beta", 1);
+  s.t3.leaves("t-beta", "b2", "Two");
+  s.t3.say("t-beta", "It is running.");
+  await until("it is written down", async () => (await s.works()).length === 2);
+  await s.over(2);
+  s.t3.ends("t-alpha", "b1");
+  s.t3.ends("t-beta", "b2");
+  await Promise.all([s.work.look("t-alpha"), s.work.look("t-beta")]);
+  await until("both are back", async () => (await s.turns()).length === 4);
+  await s.restart();
+  await until("both are taken up", async () => (await s.turns()).slice(2).every((turn) => turn.status === "running"));
+  s.t3.say("t-beta", "Two is ready.");
+  s.t3.say("t-alpha", "One is ready.");
+  await s.over(4);
+  assert.deepEqual(
+    (await s.turns()).slice(2).map((turn) => turn.runs[0]!.status),
+    ["replied", "replied"],
+  );
+});
+
+test("however much T3 says of a conversation, it is read once and once more", async (t) => {
+  const s = await setup(t);
+  await s.leaves();
+  await s.over(1);
+  await s.work.look("t-alpha");
+  const before = s.t3.reads.length;
+  for (let said = 0; said < 50; said += 1)
+    s.work.noticeShell({ thread: { id: "t-alpha", pendingBackgroundTasks: [{}] } });
+  await s.work.look("t-alpha");
+  assert.equal(s.t3.reads.length - before, 2);
+});
+
+test(
+  "a command that ended on its own just before it was killed breaks nothing",
+  { skip: process.platform !== "linux" },
+  async () => {
+    const file = path.join(testDir("room-work-kill-"), "b1.output");
+    const out = openSync(file, "w");
+    const child = spawn("sleep", ["30"], { detached: true, stdio: ["ignore", out, "ignore"] });
+    closeSync(out);
+    const lost: unknown[] = [];
+    const hear = (error: unknown) => void lost.push(error);
+    process.on("unhandledRejection", hear);
+    try {
+      const signals: string[] = [];
+      const kill = (_pid: number, signal: string) => {
+        signals.push(signal);
+        if (signal === "SIGKILL") throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+      };
+      assert.equal(await endGroup(file, kill, 5), true);
+      await until("it is killed", () => signals.length === 2);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(lost, []);
+    } finally {
+      process.off("unhandledRejection", hear);
+      child.kill("SIGKILL");
+      await once(child, "exit");
+    }
+  },
+);
+
+test("a gateway that stops right after an answer is saved asks nobody twice", async (t) => {
+  const s = await setup(t);
+  // What a stop leaves on disk is each write in its turn.
+  const saved: { answered: string[]; next?: string[] }[] = [];
+  const store = s.rooms.setTurnRun;
+  s.rooms.setTurnRun = async (...of) => {
+    await store(...of);
+    const [turn] = await s.turns();
+    saved.push({ answered: turn!.runs.filter((run) => run.status).map((run) => run.slug), next: turn!.next });
+  };
+  await s.engine.send(s.id, { text: "@Alpha @Beta go" });
+  await s.asked("alpha", 1);
+  s.t3.say("t-alpha", "One.");
+  await s.asked("beta", 1);
+  s.t3.say("t-beta", "Two.");
+  await s.over(1);
+  for (const { answered, next } of saved)
+    assert.ok(!answered.some((slug) => next?.includes(slug)), JSON.stringify(saved));
+
+  // Everybody had answered: nothing is left to go on with.
+  await s.rooms.patchTurn(s.id, (await s.turns())[0]!.id, { status: "running", next: [] });
+  await s.restart();
+  assert.deepEqual([(await s.turns())[0]!.status, (await s.turns())[0]!.cut], ["done", undefined]);
 });

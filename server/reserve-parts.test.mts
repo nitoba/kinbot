@@ -5,7 +5,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { continuedRun, continueId, paidByUse, readPlan, type PlanProvider } from "../shared/reserve.mts";
+import {
+  continuedRun,
+  continueId,
+  originRun,
+  runsOn,
+  paidByUse,
+  readPlan,
+  type PlanProvider,
+} from "../shared/reserve.mts";
 import { reserveWhen } from "../shared/reserve-words.mts";
 import { turnsFromProjection } from "./bot-usage.mts";
 import { createModelGuard, createPinStore } from "./model-guard.mts";
@@ -220,6 +228,24 @@ test("a room reads the answer that went on, through every stop", () => {
   assert.equal(continuedRun(runs, "r1"), "r3");
   const items = [{ id: "i", runId: "r3", type: "assistant_message", status: "completed", text: "Dois aceitam." }];
   assert.equal(recordedRoomReply(items, runs, { runId: "r1", status: "timeout" }, "done")?.text, "Dois aceitam.");
+});
+
+test("an answer T3 cut when it was started again goes on in the run T3 began for it; one that was whole stays its own", () => {
+  const runs = [
+    { id: "r1", status: "cancelled", userMessageId: "m1" },
+    { id: "r2", status: "failed", userMessageId: "message:restart-continuation:r1", restartContinuationOfRunId: "r1" },
+    { id: "r3", status: "completed", userMessageId: continueId("r2") },
+    {
+      id: "r4",
+      status: "completed",
+      userMessageId: "message:restart-continuation:r3",
+      restartContinuationOfRunId: "r3",
+    },
+  ];
+  assert.deepEqual(runsOn(runs, "r1"), ["r1", "r2", "r3"]);
+  assert.equal(originRun(runs, runs[2]!).id, "r1");
+  const items = [{ id: "i", runId: "r3", type: "assistant_message", status: "completed", text: "Enviado." }];
+  assert.equal(recordedRoomReply(items, runs, { runId: "r1", status: "timeout" }, "done")?.text, "Enviado.");
 });
 
 test("the model guard leaves a conversation on its reserve, and still puts back one that only drifted", async (t) => {

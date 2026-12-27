@@ -20,10 +20,20 @@ import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } fro
 import type { WithThreadAccess } from "./access-levels.mts";
 import type { RoomRouter, Routed } from "./room-router.mts";
 import type { Reserve } from "./reserve.mts";
-import { continuedRun } from "../shared/reserve.mts";
+import { continuedRun, runsOn, T3_GOES_ON_MS } from "../shared/reserve.mts";
 import { discussionHint } from "./room-discussions.mts";
 import type { RoomFolders } from "./room-folder.mts";
-import { LONGEST_ELSEWHERE_MS, LONGEST_MS, STILL_RUNS, type TurnCut } from "../shared/long-work.mts";
+import {
+  goingOn,
+  LONGEST_ELSEWHERE_MS,
+  LONGEST_MS,
+  MAX_RETURNS,
+  SKIPPED_FOLDER,
+  SKIPPED_KEY,
+  SKIPPED_LEVEL,
+  STILL_RUNS,
+  type TurnCut,
+} from "../shared/long-work.mts";
 import { tr } from "./owner-language.mts";
 import {
   attachedLine,
@@ -200,6 +210,10 @@ export type EngineDeps = {
   paused?: (room: Room, turn: RoomTurn, slug: string) => Promise<boolean>;
   /** A member's part ended: it may have left something running (room-work.mts). */
   spoke?: (threadId: string) => void;
+  /** Ends what a room's bots left running (room-work.mts), for Stop. */
+  stopWork?: (room: Room) => Promise<void>;
+  /** Whether a conversation still has more access than its bot does now: T3 doesn't change it while a command runs. */
+  looser?: (slug: string, threadId: string) => Promise<boolean>;
   /** (beta) The room's project folder, asked for each message. Without it no room has one. */
   folders?: Pick<RoomFolders, "turn" | "usable">;
   /**
@@ -214,7 +228,7 @@ export type EngineDeps = {
 };
 
 type Projection = {
-  runs?: (ChainRun & { status: string; userMessageId?: string })[] | null;
+  runs?: (ChainRun & { status: string; userMessageId?: string; startedAt?: string | null })[] | null;
   turnItems?: ReplyItem[] | null;
   subagents?: ChainTask[] | null;
 } | null;
@@ -247,6 +261,15 @@ function askOf(items: readonly ReplyItem[]): RoomAsk {
 const LIVE_CHECK_MS = 5_000;
 /** An answer that takes this long is looked at less often. */
 const SLOW_AFTER_MS = 5 * 60_000;
+/** A run T3 cut is looked at this many times at least before nothing goes on from it: T3 may have been away until now. */
+const LOOKS_FOR_MORE = 5;
+type Refused = { why: string; skipped?: string };
+const NOT_CHECKED: Refused = { why: "couldn't be checked", skipped: "not-checked" };
+/** How many times bots came back by themselves here since a person wrote, or said to go on. */
+const returnsOf = (turns: readonly RoomTurn[]) =>
+  turns
+    .slice(turns.findLastIndex((turn) => turn.resumed || (!turn.woke && !turn.fromKey && !turn.routine)) + 1)
+    .filter((turn) => turn.woke).length;
 
 /**
  * (stage 3) What a person's turn counts for, for the spend limits: a private chat's organization and person with no room (its
@@ -557,6 +580,8 @@ export function createRoomEngine({
   startsOver,
   folders,
   spoke,
+  stopWork,
+  looser,
   paused,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
@@ -589,6 +614,30 @@ export function createRoomEngine({
       queues.set(roomId, [{ turnId: state.turnId, message: { text: "" }, floor }, ...(queues.get(roomId) ?? [])]);
     });
   }
+  /**
+   * Why this message can't run now, or null: what was so when it was written may have changed. Asked by every way a turn begins but
+   * `send`, whose caller has just asked. Throws when it can't be told.
+   */
+  async function whyNot(room: Room, turn: RoomTurn): Promise<Refused | null> {
+    const out = mayRun?.(room);
+    if (out) return { why: out };
+    // The room may have been given a folder since (rooms-routes.mts refuses a program's message sent after).
+    if (turn.fromKey && (await folders?.usable(room))) return { why: tr("roomFolder.key"), skipped: SKIPPED_KEY };
+    return (await mayStart?.(room, turn)) ?? null;
+  }
+  /** Why a run T3 has already can't go on in the conversation it is in. A new message puts both right before it goes. */
+  async function outOfPlace(room: Room, member: RoomMember): Promise<string | null> {
+    const loaded = member.folder && member.folder.threadId === member.threadId ? member.folder.path : null;
+    if (loaded && (await folders?.usable(room)) !== loaded) return SKIPPED_FOLDER;
+    return member.threadId && (await looser?.(member.slug, member.threadId)) ? SKIPPED_LEVEL : null;
+  }
+  /** Whether T3 may still go on by itself with a run it cut, as it does after it is started again. */
+  const mayGoOn = (run: { status: string; startedAt?: string | null; completedAt?: string | null }, looks: number) =>
+    run.status === "cancelled" &&
+    run.startedAt !== null &&
+    pollMs > 0 &&
+    (looks < LOOKS_FOR_MORE || nowMs() - Date.parse(run.completedAt ?? "") < T3_GOES_ON_MS);
+
   /** Messages waiting behind the active turn, in arrival order. */
   const queues = new Map<string, QueuedMessage[]>();
   /** Display names resolved from the Bot list, refreshed on every turn. */
@@ -713,6 +762,7 @@ export function createRoomEngine({
     let waiting = false;
     let sentSeen = false;
     let delegated = 0;
+    let looksForMore = 0;
     const began = nowMs();
     const askedAbout = new Set<string>();
     for (;;) {
@@ -725,11 +775,17 @@ export function createRoomEngine({
       const runs = projection?.runs ?? [];
       const items = projection?.turnItems ?? [];
       const first = runs.find((candidate) => candidate.userMessageId === messageId) ?? null;
-      const last = first && continuedRun(runs, first.id);
-      const run = first && (runs.find((candidate) => candidate.id === last) ?? first);
+      const wentOn = first ? runsOn(runs, first.id) : [];
+      const run = first && (runs.find((candidate) => candidate.id === wentOn.at(-1)) ?? first);
       if (run && run.id !== runId) {
         runId = run.id;
+        looksForMore = 0;
         hooks.onRun?.(run.id);
+      }
+      if (run && now < deadline && mayGoOn(run, looksForMore)) {
+        looksForMore += 1;
+        await sleep(pollMs);
+        continue;
       }
       if (
         run &&
@@ -751,7 +807,7 @@ export function createRoomEngine({
       const activeRuns = chainNow?.chain.runIds ?? (run ? [run.id] : []);
       if (chainNow)
         hooks.onChain?.(
-          chainNow.chain.runIds,
+          [...new Set([...wentOn, ...chainNow.chain.runIds])],
           chainNow.chain.children.map((child) => child.childThreadId).filter(Boolean),
         );
       if (run && projection && hooks.overLimit && !(resolved?.chain.settled ?? false)) {
@@ -876,11 +932,26 @@ export function createRoomEngine({
     let claimedByRoom = false;
     let said = 0;
     let wave = 0;
+    /** Whether T3 goes on with a part it has. One it has just cut is waited for a little: asked again, it would be done twice. */
+    const goesOnInT3 = async ({ slug, threadId }: RoomMember, { messageId }: RoomRun): Promise<boolean> => {
+      for (let looks = 0; !state.abort && !state.left.has(slug) && nowMs() < turnDeadline; looks += 1) {
+        const seen = (await rpc
+          .call("orchestration.getThreadProjection", { threadId })
+          .catch(() => null)) as Projection;
+        const runs = seen?.runs ?? [];
+        const first = runs.find((run) => run.userMessageId === messageId);
+        const last = first && runs.find((run) => run.id === continuedRun(runs, first.id));
+        if (last && !mayGoOn(last, looks)) return last.status !== "cancelled";
+        if (pollMs <= 0) break;
+        await sleep(pollMs);
+      }
+      return true;
+    };
 
-    // a reply brought this member in: the person is not waiting for it.
-    const speakOne = async (candidate: RoomMember, viaBot = false): Promise<void> => {
+    // a reply brought this member in: the person is not waiting for it. `after`: who speaks next once it has.
+    const speakOne = async (candidate: RoomMember, viaBot: boolean, after: () => string[]): Promise<void> => {
       const at = () => new Date(nowMs()).toISOString();
-      const had = has.get(candidate.slug);
+      let had = has.get(candidate.slug);
       has.delete(candidate.slug);
       /** What T3 began by itself is stopped too. */
       const refuse = async (reasons: string[]) => {
@@ -906,6 +977,16 @@ export function createRoomEngine({
       } catch (error) {
         log(`[rooms] ${room.name}: whether ${candidate.slug} is paused can't be told: ${(error as Error).message}`);
         return refuse(["not-checked"]);
+      }
+      if (had) {
+        const why = await outOfPlace(room, candidate).catch(() => "not-checked");
+        if (why) return refuse([why]);
+        if (!(await goesOnInT3(candidate, had))) {
+          const over: RoomRun = { ...had, status: "stopped", at: at() };
+          refused.push(over);
+          await rooms.setTurnRun(roomId, turn.id, over);
+          had = undefined;
+        }
       }
       const { status: _over, late: _late, error: _error, ...known } = had ?? { runId: null };
       const part: RoomRun = { ...known, slug: candidate.slug, ...(viaBot ? { viaBot: true } : {}) };
@@ -939,7 +1020,7 @@ export function createRoomEngine({
         // It had them, when it was already asked in this turn.
         const files =
           claimed.get(member.slug) ??
-          (from && earlier.some((run) => run.slug === member.slug) ? [] : (message.attachments ?? []));
+          (from && [...earlier, ...refused].some((run) => run.slug === member.slug) ? [] : (message.attachments ?? []));
         const dispatchMessage = async () => {
           const note = await carry?.(member.threadId!);
           const work = await folders?.turn(room, member, note?.modelSelection);
@@ -949,12 +1030,9 @@ export function createRoomEngine({
               member.lastTurnAt = null; // it is told what was said here again
             }
             const modelSelection = work?.selection ?? note?.modelSelection;
-            const command = {
-              type: "message.dispatch",
-              threadId: member.threadId,
-              messageId,
-              ...(modelSelection ? { modelSelection } : {}), // (#423) it changes model with this message, or the account with the room's folder
-              text: [
+            /** A command goes on for hours only on the account's copy with the folder. */
+            const textOn = (copy: boolean) =>
+              [
                 member.fresh === true ? "" : note?.text,
                 promptFor({
                   room,
@@ -967,7 +1045,7 @@ export function createRoomEngine({
                   folder: work?.folder,
                   folderReads: work?.reads,
                   longest: leavesWork(work?.selection ?? note?.modelSelection ?? member.model)
-                    ? work?.folder
+                    ? copy
                       ? LONGEST_MS
                       : LONGEST_ELSEWHERE_MS
                     : null,
@@ -975,7 +1053,13 @@ export function createRoomEngine({
                 }),
               ]
                 .filter(Boolean)
-                .join("\n\n"),
+                .join("\n\n");
+            const command = {
+              type: "message.dispatch",
+              threadId: member.threadId,
+              messageId,
+              ...(modelSelection ? { modelSelection } : {}), // (#423) it changes model with this message, or the account with the room's folder
+              text: textOn(!!work?.instead),
               attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
               // Start over: the member's next message opens a new provider session. T3 refuses this
               // while the last session still runs background work; the failed part says so below.
@@ -987,7 +1071,7 @@ export function createRoomEngine({
             await rpc.dispatch(command).catch((error: Error) => {
               // T3 took nothing: the account with the folder is off or gone there, and the bot answers on its own.
               if (!work?.instead || !/Provider instance .*_room-/u.test(error.message)) throw error;
-              return rpc.dispatch({ ...command, modelSelection: work.instead });
+              return rpc.dispatch({ ...command, modelSelection: work.instead, text: textOn(false) });
             });
             await note?.done().catch(() => {}); // or it is told once more
             await work?.sent?.().catch(() => {}); // or it starts over once more
@@ -1053,7 +1137,9 @@ export function createRoomEngine({
           {
             onRun: (runId) => {
               part.runId = runId;
-              void rooms.setTurnRun(roomId, turn.id, { slug: member.slug, runId }).catch(() => {});
+              void rooms
+                .setTurnRun(roomId, turn.id, { slug: member.slug, runId, messageId: part.messageId })
+                .catch(() => {});
             },
             onChain: (runIds, childThreadIds) => {
               // Recorded as T3 names them, so the spend of a wake-up or a delegated thread is the person's from its first read.
@@ -1207,7 +1293,8 @@ export function createRoomEngine({
         const error = STILL_RUNS.test((err as Error).message) ? tr("roomWork.stillRuns") : (err as Error).message;
         Object.assign(part, { status: "failed", error: clip(error, 200), at: at() });
       } finally {
-        await rooms.setTurnRun(roomId, turn.id, part);
+        // In one write with its answer: a gateway that stops in between would ask it twice.
+        await rooms.setTurnRun(roomId, turn.id, part, after());
         const threadId = state.threads.get(candidate.slug);
         if (threadId) spoke?.(threadId);
       }
@@ -1275,19 +1362,22 @@ export function createRoomEngine({
             room.settings.allowCrossMentions ? crossMentions(spoken.slice(heard), room, nameOf) : [];
           // A roundtable hears itself: one at a time, in room order, so each reply can be answered.
           let left = speakers;
+          const rest = () => [...left, ...called().filter(({ slug }) => !left.some((one) => one.slug === slug))];
           for (const member of batch) {
             // The time limit counts before each Bot, not only between rounds: a dispatch past it is wasted.
             if (state.abort || said >= budget || nowMs() >= turnDeadline) break;
-            await speakOne(member, wave > 1); // After the first wave only a reply that @mentioned a teammate brings it in
             left = left.slice(1);
-            await due([...left, ...called().filter(({ slug }) => !left.some((one) => one.slug === slug))]);
+            // After the first wave only a reply that @mentioned a teammate brings it in
+            await speakOne(member, wave > 1, () => rest().map(({ slug }) => slug));
+            await due(rest());
           }
           if (left.length > 0 && said < budget && nowMs() < turnDeadline) await due(called()); // the budget had no room for them
         } else {
           await Promise.all(
             batch.map(async (member) => {
-              await speakOne(member, wave > 1);
-              await due(speakers.filter((one) => one.slug !== member.slug));
+              const rest = () => (speakers = speakers.filter((one) => one.slug !== member.slug));
+              await speakOne(member, wave > 1, () => rest().map(({ slug }) => slug));
+              await due(rest());
             }),
           );
           break;
@@ -1409,12 +1499,7 @@ export function createRoomEngine({
       void drain(roomId);
       return;
     }
-    // The room may have been given a folder while a program's message waited (rooms-routes.mts refuses one sent after).
-    const intoFolder = turn.fromKey ? Promise.resolve(folders?.usable(room!)) : Promise.resolve(null);
-    const refused: { why: string; skipped?: string } | null = await intoFolder
-      .then((folder) => (folder ? { why: "an access key sent it, and the room has a folder now" } : null))
-      .then(async (cut) => cut ?? (await mayStart?.(room!, turn)) ?? null)
-      .catch(() => ({ why: "couldn't be checked", skipped: "not-checked" }));
+    const refused = await whyNot(room!, turn).catch(() => NOT_CHECKED);
     if (refused) {
       log(`[rooms] a queued message didn't run: ${refused.why}`);
       const { skipped } = refused;
@@ -1471,7 +1556,7 @@ export function createRoomEngine({
         run.messageId ? one.userMessageId === run.messageId : !!run.runId && one.id === run.runId,
       );
       const now = begun && seen!.runs!.find((one) => one.id === continuedRun(seen!.runs!, begun.id));
-      if (now && !["failed", "cancelled", "interrupted", "rolled_back"].includes(now.status))
+      if (now && (!["failed", "cancelled", "interrupted", "rolled_back"].includes(now.status) || mayGoOn(now, 0)))
         has.push({ ...run, runId: begun.id, messageId: begun.userMessageId });
       else if (begun) runs.push({ ...run, runId: begun.id, status: "stopped", at: new Date(nowMs()).toISOString() });
       // Else T3 never got it: it is asked as if for the first time.
@@ -1580,8 +1665,8 @@ export function createRoomEngine({
       }
       if (!room.members.some((member) => member.slug === slug && member.status !== "unavailable"))
         throw new RoomsError("the bot isn't in that room any more", 409);
-      const refused = mayRun?.(room) ?? (await mayStart?.(room, turn))?.why;
-      if (refused) throw new RoomsError(refused, 409);
+      const refused = await whyNot(room, turn);
+      if (refused) throw new RoomsError(refused.why, 409);
       if (active.has(roomId)) throw new RoomsError("the room is answering another message", 423);
       active.set(roomId, { turnId, abort: false, threads: new Map(), left: new Set() });
       try {
@@ -1617,16 +1702,16 @@ export function createRoomEngine({
         ...(left.fromKey ? { fromKey: left.fromKey } : {}),
         ...(left.author ? { author: left.author } : {}),
       };
-      const refused =
-        mayRun?.(room) ??
-        (await mayStart?.(room, turn).catch(() => ({ why: "couldn't be checked", skipped: "not-checked" }))) ??
-        null;
-      if (refused) {
+      const refused = await whyNot(room, turn).catch(() => NOT_CHECKED);
+      const tooMany = returnsOf(room.turns) >= MAX_RETURNS;
+      if (refused || tooMany) {
         await rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {});
-        const why = typeof refused === "string" ? null : refused.skipped;
-        turn.status = "failed";
-        turn.runs[0]!.status = "stopped";
-        if (why) turn.skipped = [{ slug, reasons: [why] }];
+        const at = new Date(nowMs()).toISOString();
+        Object.assign(turn.runs[0]!, { status: "stopped", at });
+        if (refused) {
+          turn.status = "failed";
+          if (refused.skipped) turn.skipped = [{ slug, reasons: [refused.skipped] }];
+        } else Object.assign(turn, { status: "done", cut: { why: "returns", at, limit: MAX_RETURNS }, next: [slug] });
         await rooms.appendTurn(roomId, turn);
         return;
       }
@@ -1646,20 +1731,25 @@ export function createRoomEngine({
       }
     },
 
-    /** "Go on from here", on a turn a restart or one of the room's limits cut. What was said in it stays, and nobody is asked again for it. */
-    async resume(roomId: string, turnId: string): Promise<void> {
+    /**
+     * "Go on from here", on a turn a restart or one of the room's limits cut. What was said in it stays, and nobody is asked again for
+     * it. A bot that had come back by itself goes on beside the room's turn, as it does then (`wake`). `person`: somebody pressed it.
+     */
+    async resume(roomId: string, turnId: string, person = true): Promise<void> {
       const room = await rooms.get(roomId);
       const turn = room?.turns.find((one) => one.id === turnId);
       if (!room || !turn) throw new RoomsError(tr("roomCut.gone"), 404);
       if (!turn.cut || turn.status === "running") throw new RoomsError(tr("roomCut.moved"), 409);
-      const refused = mayRun?.(room) ?? (await mayStart?.(room, turn))?.why;
-      if (refused) throw new RoomsError(refused, 409);
-      if (active.has(roomId) || aside.has(turnId)) throw new RoomsError(tr("roomCut.busy"), 423);
-      active.set(roomId, { turnId, abort: false, threads: new Map(), left: new Set() });
+      const refused = await whyNot(room, turn);
+      if (refused) throw new RoomsError(refused.why, 409);
+      if ((!turn.woke && active.has(roomId)) || stateOf(roomId, turnId)) throw new RoomsError(tr("roomCut.busy"), 423);
+      const state: ActiveTurn = { turnId, abort: false, threads: new Map(), left: new Set() };
+      if (turn.woke) aside.set(turnId, { ...state, roomId });
+      else active.set(roomId, state);
       try {
         const { runs, has, next } = await whereItStopped(room, turn);
         const begun = turn.runs.length > 0;
-        await rooms.patchTurn(roomId, turnId, { runs, cut: undefined, next });
+        await rooms.patchTurn(roomId, turnId, { runs, cut: undefined, next, ...(person ? { resumed: true } : {}) });
         // One that waited in line, or that nobody had begun, is only answered now.
         const from =
           begun || next.length > 0
@@ -1667,7 +1757,7 @@ export function createRoomEngine({
             : null;
         await begin(roomId, { ...turn, runs }, messageOf(turn), false, from);
       } catch (error) {
-        if (active.get(roomId)?.turnId === turnId) active.delete(roomId);
+        release(roomId, turnId);
         void drain(roomId);
         throw error;
       }
@@ -1676,10 +1766,19 @@ export function createRoomEngine({
     /** The bots that had come back by themselves when the gateway stopped: T3 went on with them, and so does the room. */
     async takeBack(): Promise<void> {
       await this.recover(); // T3 may answer before the gateway came to it
-      for (const room of await rooms.list())
-        for (const turn of room.turns)
-          if (turn.woke && turn.cut?.why === "restart" && turn.runs.length === 1 && !turn.runs[0]!.status)
-            await this.resume(room.id, turn.id).catch((error: Error) => log(`[rooms] ${room.name}: ${error.message}`));
+      const cut = (turn: RoomTurn) =>
+        turn.woke && turn.cut?.why === "restart" && turn.runs.length === 1 && !turn.runs[0]!.status;
+      await Promise.all(
+        (await rooms.list()).flatMap((room) =>
+          room.turns
+            .filter(cut)
+            .map((turn) =>
+              this.resume(room.id, turn.id, false).catch((error: Error) =>
+                log(`[rooms] ${room.name}: ${error.message}`),
+              ),
+            ),
+        ),
+      );
     },
 
     /**
@@ -1707,7 +1806,7 @@ export function createRoomEngine({
       for (const state of statesOf(roomId)) state.left.add(slug);
     },
 
-    /** Stop interrupts the members that are answering and clears the queue. */
+    /** Stop interrupts the members that are answering, ends what is left running here, and clears the queue. */
     async stop(roomId: string): Promise<boolean> {
       const states = statesOf(roomId);
       const waiting = queues.get(roomId) ?? [];
@@ -1715,12 +1814,17 @@ export function createRoomEngine({
       await rooms.stopQueued(roomId).catch(() => null);
       for (const state of states) state.abort = true;
       for (const { floor } of waiting) floor?.();
-      if (!states.length) return false;
+      const before = stopWork && (await rooms.get(roomId));
+      const left = new Set(before ? goingOn(before.turns).map((work) => work.threadId) : []);
+      if (before && left.size) await stopWork(before);
+      if (!states.length) return left.size > 0;
       await Promise.all(
         states
           .flatMap((state) => [...state.threads.values()])
           .map((threadId) =>
-            threadId ? rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {}) : null,
+            threadId && !left.has(threadId)
+              ? rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {})
+              : null,
           ),
       );
       const room = await rooms.get(roomId);

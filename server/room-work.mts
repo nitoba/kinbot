@@ -50,9 +50,11 @@ const ENDS: Record<string, WorkEnd> = { completed: "done", failed: "failed", can
 const TOLD_IN_MS = 15_000;
 const LOOK_AGAIN_MS = 2_000;
 const MAX_WHAT = 120;
-/** The end of the output that is read. */
-const TAIL = 16 * 1024;
+/** The end of the output that is read, more than what is shown: a secret is hidden by how it begins. */
+const TAIL = 64 * 1024;
 const MAX_LINES = 40;
+/** The end of a private key whose beginning was written before what is read. */
+const KEY_END = /^(?:(?!-----BEGIN )[\s\S])*?-----END (?:[A-Z0-9]{1,20} ){0,5}PRIVATE KEY-----/u;
 
 const time = (at: string | null | undefined) => Date.parse(at ?? "") || 0;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -70,8 +72,8 @@ export function outputFile(said: unknown, id: string): string | null {
   return file?.[1] === id && path.basename(file[2]!) === `${id}.output` ? path.normalize(file[2]!) : null;
 }
 
-/** What a terminal would show of the last lines: no colours, and a line written over is its last writing. */
-export function lastLines(raw: string, whole: boolean): WorkOutput {
+/** What a terminal would show of the last lines: no colours, a line written over is its last writing, and what is secret hidden. */
+export function lastLines(raw: string, whole: boolean, mask: (text: string) => string = (text) => text): WorkOutput {
   const lines = raw
     // eslint-disable-next-line no-control-regex
     .replace(/\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/gu, "")
@@ -86,7 +88,8 @@ export function lastLines(raw: string, whole: boolean): WorkOutput {
     );
   if (!whole) lines.shift(); // half a line
   while (lines.at(-1) === "") lines.pop();
-  return { text: lines.slice(-MAX_LINES).join("\n"), cut: !whole || lines.length > MAX_LINES };
+  const shown = mask(lines.join("\n").replace(KEY_END, "•••")).split("\n");
+  return { text: shown.slice(-MAX_LINES).join("\n"), cut: !whole || shown.length > MAX_LINES };
 }
 
 async function tail(file: string): Promise<{ raw: string; whole: boolean } | null> {
@@ -116,13 +119,19 @@ async function groupOf(file: string): Promise<number | null> {
   }
   return null;
 }
-async function endGroup(file: string): Promise<boolean> {
+export async function endGroup(
+  file: string,
+  kill: (pid: number, signal: NodeJS.Signals) => unknown = process.kill,
+  graceMs = 5_000,
+): Promise<boolean> {
   const group = await groupOf(file);
   if (!group) return false;
-  process.kill(-group, "SIGTERM");
+  kill(-group, "SIGTERM");
   setTimeout(() => {
-    void groupOf(file).then((still) => still === group && process.kill(-group, "SIGKILL"));
-  }, 5_000).unref();
+    void groupOf(file)
+      .then((still) => still === group && kill(-group, "SIGKILL"))
+      .catch(() => {}); // it ended in between
+  }, graceMs).unref();
   return true;
 }
 
@@ -132,7 +141,7 @@ export function createRoomWork({
   engine,
   here,
   mask = (text) => text,
-  end = endGroup,
+  end = (file) => endGroup(file),
   now = Date.now,
   later = (work, ms) => void setTimeout(work, ms).unref(),
   log = () => {},
@@ -154,19 +163,40 @@ export function createRoomWork({
   const missing = new Map<string, number>();
   /** The conversations with a command the rooms still take for running. */
   const following = new Set<string>();
-  const looks = new Map<string, Promise<void>>();
+  /** The look at a conversation that is going, and the one after it. */
+  type Next = { tries: number; done: Promise<void> };
+  const looks = new Map<string, { going: Promise<void>; next?: Next }>();
   const again = new Set<string>();
 
   const project = (threadId: string) => rpc.call("orchestration.getThreadProjection", { threadId }) as Promise<Seen>;
 
-  /** One look at a conversation at a time. Never throws: the next word of T3's, or the next minute, looks again. */
+  /**
+   * One look at a conversation at a time, and one more waiting, which sees all that was said meanwhile: each reads all of it. Never
+   * throws: the next word of T3's, or the next minute, looks again.
+   */
   function look(threadId: string, tries = 0): Promise<void> {
-    const next = (looks.get(threadId) ?? Promise.resolve())
-      .then(() => lookOnce(threadId, tries))
-      .catch((error: Error) => log(`[rooms] long work: ${error.message}`));
-    looks.set(threadId, next);
-    void next.then(() => looks.get(threadId) === next && looks.delete(threadId));
-    return next;
+    const at = looks.get(threadId);
+    if (at?.next) {
+      at.next.tries = Math.min(at.next.tries, tries);
+      return at.next.done;
+    }
+    if (at) {
+      const next: Next = { tries, done: at.going.then(() => lookNow(threadId, next.tries)) };
+      at.next = next;
+      return next.done;
+    }
+    return lookNow(threadId, tries);
+  }
+  function lookNow(threadId: string, tries: number): Promise<void> {
+    const at: { going: Promise<void>; next?: Next } = {
+      going: lookOnce(threadId, tries)
+        .catch((error: Error) => log(`[rooms] long work: ${error.message}`))
+        .then(() => {
+          if (!at.next) looks.delete(threadId);
+        }),
+    };
+    looks.set(threadId, at);
+    return at.going;
   }
   function lookAgain(threadId: string, tries: number) {
     if (again.has(threadId)) return;
@@ -242,10 +272,18 @@ export function createRoomWork({
     for (const item of told) {
       const at = time(item.startedAt);
       const left = open().filter(({ work }) => time(work.startedAt) <= at);
-      const one =
-        left.find(({ work }) => !!work.what && item.summary?.includes(`"${work.what}"`)) ??
-        left.find(({ work }) => !listed.some((task) => task.taskId === work.id)) ??
-        left[0];
+      // One T3 names that isn't known here ended without ever being seen: it is none of those that are.
+      const name = /"([\s\S]+)"/u.exec(item.summary ?? "")?.[1];
+      const named = left.filter(({ work }) => !!name && work.what === oneLine(mask(name)));
+      const maybe = named.length ? named : left.filter(({ work }) => !name || !work.what);
+      const gone = maybe.filter(({ work }) => !listed.some((task) => task.taskId === work.id));
+      const one = named.length
+        ? (gone[0] ?? named[0])
+        : gone.length === 1
+          ? gone[0]
+          : left.length === 1
+            ? maybe[0]
+            : undefined;
       const run = runs.find((candidate) => candidate.id === item.runId);
       const before = runs
         .filter((candidate) => (candidate.ordinal ?? 0) < (run?.ordinal ?? 0))
@@ -343,8 +381,7 @@ export function createRoomWork({
       const file = await fileOf(await named(roomId, workId));
       const read = file && (await tail(file));
       if (!read) return { text: null, cut: false };
-      const { text, cut } = lastLines(read.raw, read.whole);
-      return { text: mask(text!), cut };
+      return lastLines(read.raw, read.whole, mask);
     },
 
     /** Ends one command. The bot isn't called back for it, unless something else of its goes on that has to stay. */
@@ -374,13 +411,27 @@ export function createRoomWork({
       void look(threadId);
     },
 
-    /** Before a conversation starts over, or goes: T3 refuses while a command of it goes on. */
+    /** Ends all that is left running in a room, and with it what its bots are answering there. */
     async stopAll(room: Room): Promise<void> {
-      const threads = new Set(goingOn(room.turns).map((work) => work.threadId));
+      const going = room.turns.flatMap((turn) =>
+        turn.runs.flatMap((run) => (run.work ?? []).filter((work) => !work.end).map((work) => ({ turn, run, work }))),
+      );
+      const save = (stopping: boolean, threadId: string) =>
+        Promise.all(
+          going
+            .filter(({ work }) => work.threadId === threadId)
+            .map(({ turn, run, work }) =>
+              rooms.setWork(room.id, turn.id, run.runId, stopping ? { ...work, stopping } : work),
+            ),
+        );
       await Promise.all(
-        [...threads].map((threadId) =>
-          rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {}),
-        ),
+        [...new Set(going.map(({ work }) => work.threadId))].map(async (threadId) => {
+          await save(true, threadId);
+          await rpc
+            .dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true })
+            .catch(() => save(false, threadId));
+          void look(threadId);
+        }),
       );
     },
   };

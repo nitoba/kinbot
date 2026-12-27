@@ -10,6 +10,7 @@
 // the gateway uses (`discussionGroup` in server/room-discussions.mts); it pulls a muted or resolved one up too.
 import type { RunningWork } from "../../../../shared/long-work.mts";
 import { requestKindOf } from "./needsYou.ts";
+import { clockTime } from "../messageTime.ts";
 import { mentionSuggestions, type MentionBot } from "../mentionMenu.ts";
 import type { ThreadShell } from "../types.ts";
 import { t, fmt, getLocale } from "../i18n.ts";
@@ -121,6 +122,8 @@ export type DiscussionRow = {
   waiting: { slug: string; kind: "approval" | "question" } | null;
   /** Who is at work in it, the longest first. */
   working: { slug: string; since: string | null }[];
+  /** The commands left running in it, the oldest first. */
+  left: readonly RunningWork[];
   /** Whose face it shows: who waits, who works, else who answered last. */
   face: string | null;
 };
@@ -140,6 +143,7 @@ export function discussionRow(discussion: DiscussionSummary, shells: WorkShells)
     .filter((row) => row.state === "working")
     .map(({ slug, since }) => ({ slug, since }))
     .toSorted((a, b) => (time(a.since) || Infinity) - (time(b.since) || Infinity));
+  const left = (discussion.work ?? []).toSorted((a, b) => time(a.startedAt) - time(b.startedAt));
   const answered = (member: DiscussionSummary["members"][number]) =>
     time(member.threadId ? shells[member.threadId]?.latestRunCompletedAt : null);
   const last = discussion.members.toSorted((a, b) => answered(b) - answered(a))[0];
@@ -147,28 +151,34 @@ export function discussionRow(discussion: DiscussionSummary, shells: WorkShells)
     discussion,
     group: pending
       ? "needs-you"
-      : !isResolved(discussion) && (discussion.running || working.length)
+      : left.length || (!isResolved(discussion) && (discussion.running || working.length))
         ? "working"
         : "stopped",
     waiting: pending ? { slug: pending.slug, kind: requestKindOf(pending.request.kind) } : null,
     working,
-    face: pending?.slug ?? working[0]?.slug ?? last?.slug ?? null,
+    left,
+    face: pending?.slug ?? working[0]?.slug ?? left[0]?.slug ?? last?.slug ?? null,
   };
 }
 
 /** The line that says how a discussion stands: who waits for the person or works, how it ended, or how much was said. */
 export function discussionStatus(
-  { discussion, group, waiting, working }: DiscussionRow,
+  { discussion, group, waiting, working, left }: DiscussionRow,
   nameOf: (slug: string) => string,
 ): string {
   if (waiting)
     return t(waiting.kind === "approval" ? "discuss.waitsApproval" : "discuss.waitsAnswer", {
       name: nameOf(waiting.slug),
     });
-  if (group === "working")
-    return working.length
-      ? t("discuss.atWork", { count: working.length, names: joinNames(working.map(({ slug }) => nameOf(slug))) })
-      : t("discuss.someAtWork");
+  if (working.length)
+    return t("discuss.atWork", { count: working.length, names: joinNames(working.map(({ slug }) => nameOf(slug))) });
+  if (left.length && !(discussion.running && !isResolved(discussion)))
+    return t("discuss.leftRunning", {
+      count: left.length,
+      name: nameOf(left[0]!.slug),
+      time: clockTime(new Date(left[0]!.startedAt)),
+    });
+  if (group === "working") return t("discuss.someAtWork");
   if (discussion.state.state === "resolved")
     return discussion.state.summary
       ? t("discuss.resolvedAs", { summary: discussion.state.summary })

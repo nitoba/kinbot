@@ -23,8 +23,19 @@ export type LongWork = {
 /** `GET /api/rooms/:id/work/:work`: the last lines the command wrote; null when they can't be read here. */
 export type WorkOutput = { text: string | null; cut: boolean };
 
-/** Why a turn ended with somebody still to speak. `limit`: how far the room let it go then, in rounds, replies or minutes. */
-export type TurnCut = { why: "restart" | "time" | "rounds" | "replies" | "member"; at: string; limit?: number };
+/** Why a turn ended with somebody still to speak. `limit`: how far the room let it go then, in rounds, replies, minutes or returns. */
+export type TurnCut = {
+  why: "restart" | "time" | "rounds" | "replies" | "member" | "returns";
+  at: string;
+  limit?: number;
+};
+/** How many times bots come back by themselves in a topic before a person has to say to go on. */
+export const MAX_RETURNS = 10;
+/** Why a bot didn't go on by itself (`RoomTurn.skipped`): its conversation holds another folder, or more access than the bot has now. */
+export const SKIPPED_FOLDER = "room-folder";
+export const SKIPPED_LEVEL = "stricter-level";
+/** Why nobody answered a program's message: the room has a project folder. */
+export const SKIPPED_KEY = "key-in-folder";
 
 type WithWork = { runs: readonly { slug: string; work?: readonly LongWork[] }[] };
 export const workOf = (turns: readonly WithWork[]) =>

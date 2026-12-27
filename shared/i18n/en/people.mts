@@ -319,6 +319,7 @@ export const EN_PEOPLE = {
   "people.skipped.reason.adopted": "it works in an adopted project",
   "people.skipped.reason.remote": "it runs on another machine",
   "people.skipped.reason.not-checked": "it couldn't be checked",
+  "people.skipped.reason.stricter-level": "its access changed while it worked",
   "people.skipped.reason.other": "it can't be shared yet",
   "people.appearance.theme": "Theme",
   "people.appearance.themeHint": "Only on this device.",

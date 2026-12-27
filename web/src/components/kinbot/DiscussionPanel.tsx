@@ -74,9 +74,9 @@ export function DiscussionPanel({
   const resolved = summary?.state.state === "resolved" ? summary.state : null;
   const threads = useApp((s) => s.threads);
   const stands = summary && discussionRow(summary, threads);
-  // Who waits or works, while somebody does; else who is in it.
-  const status =
-    stands && stands.group !== "stopped" ? discussionStatus(stands, nameOf) : joinNames(members.map((m) => m.name));
+  // Who waits or works, while somebody does; else who is in it. A command left running has its card below.
+  const busy = stands && stands.group !== "stopped" && (stands.waiting || stands.working.length > 0 || summary.running);
+  const status = busy ? discussionStatus(stands, nameOf) : joinNames(members.map((m) => m.name));
   const [changing, setChanging] = useState(false);
 
   const change = async (what: Parameters<typeof changeDiscussion>[2]) => {

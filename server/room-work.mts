@@ -434,6 +434,23 @@ export function createRoomWork({
         }),
       );
     },
+
+    /**
+     * The room's folder changed: besides what is left running, the answers T3 still gives here end, those the room no longer waits for
+     * too (the gateway was started again, or the bot took longer than its time). They would go on writing in the folder that was.
+     */
+    async leaveFolder(room: Room): Promise<void> {
+      const left = new Set(goingOn(room.turns).map((work) => work.threadId));
+      await this.stopAll(room);
+      await Promise.all(
+        room.members.map(async ({ threadId }) => {
+          if (!threadId || left.has(threadId)) return;
+          const seen = await project(threadId).catch(() => null);
+          if (seen?.runs?.some((run) => LIVE.has(run.status ?? "")))
+            await rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {});
+        }),
+      );
+    },
   };
 }
 export type RoomWork = ReturnType<typeof createRoomWork>;

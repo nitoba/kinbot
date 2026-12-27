@@ -752,6 +752,53 @@ test("bots come back by themselves only so many times since a person wrote; then
   await s.over(turns + 1);
 });
 
+test("many commands one answer left running all bring the bot back, and none is ended for the others", async (t) => {
+  const s = await setup(t);
+  await s.engine.send(s.id, { text: "@Alpha go" });
+  await s.asked("alpha", 1);
+  const many = MAX_RETURNS + 4;
+  for (let n = 0; n < many; n += 1) s.t3.leaves("t-alpha", `b${n}`, `Scene ${n}`);
+  s.t3.say("t-alpha", "All are running.");
+  await until("they are written down", async () => (await s.works()).length === many);
+  await s.over(1);
+  for (let n = 0; n < many; n += 1) {
+    s.t3.ends("t-alpha", `b${n}`);
+    await s.work.look("t-alpha");
+    await until("it is back", async () => (await s.turns()).length === n + 2);
+    s.t3.say("t-alpha", `Scene ${n} is done.`);
+    await s.over(n + 2);
+  }
+  assert.deepEqual(s.t3.stops(), []);
+  assert.ok((await s.turns()).every((turn) => !turn.cut));
+});
+
+test("a routine that leaves a command each time is never taken for a bot that comes back for ever", async (t) => {
+  const s = await setup(t);
+  const threadId = "t-alpha";
+  for (let day = 0; day < MAX_RETURNS + 2; day += 1) {
+    const turnId = `day-${day}`;
+    const routine = { routine: { taskId: "daily" }, fromKey: "Daily", mentions: ["alpha"], replyTo: null, runs: [] };
+    await s.rooms.appendTurn(s.id, { id: turnId, at: now(), text: "", status: "done", ...routine });
+    const messageId = `wake-${day}`;
+    await s.t3.rpc.dispatch({ type: "message.dispatch", threadId, messageId });
+    const runId = s.t3.of(threadId).runs.at(-1).id;
+    await s.engine.wake(s.id, { turnId, slug: "alpha", threadId, runId, messageId, work: "b", at: now() });
+    s.t3.say(threadId, "Done.");
+    await s.over((day + 1) * 2);
+  }
+  assert.ok((await s.turns()).every((turn) => !turn.cut));
+  assert.deepEqual(s.t3.stops(), []);
+});
+
+test("a folder that changes ends an answer the room no longer waits for", async (t) => {
+  const s = await setup(t);
+  await s.t3.rpc.dispatch({ type: "message.dispatch", threadId: "t-alpha", messageId: "from before" });
+  await s.work.leaveFolder((await s.rooms.get(s.id))!);
+  assert.deepEqual(s.t3.stops(), ["t-alpha"]);
+  await s.work.leaveFolder((await s.rooms.get(s.id))!);
+  assert.deepEqual(s.t3.stops(), ["t-alpha"], "a conversation at rest is left alone");
+});
+
 test("Stop with only a command running ends it, and the bot isn't called back", async (t) => {
   const s = await setup(t);
   await s.leaves();

@@ -29,8 +29,10 @@ export type TurnCut = {
   at: string;
   limit?: number;
 };
-/** How many times bots come back by themselves in a topic before a person has to say to go on. */
+/** How many times in a row a return may lead to another before a person has to say to go on. */
 export const MAX_RETURNS = 10;
+/** How many returns there may be in all since then, however many commands one answer left running. */
+export const MAX_RETURNS_IN_ALL = 100;
 /** Why a bot didn't go on by itself (`RoomTurn.skipped`): its conversation holds another folder, or more access than the bot has now. */
 export const SKIPPED_FOLDER = "room-folder";
 export const SKIPPED_LEVEL = "stricter-level";

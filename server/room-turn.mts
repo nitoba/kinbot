@@ -28,6 +28,7 @@ import {
   LONGEST_ELSEWHERE_MS,
   LONGEST_MS,
   MAX_RETURNS,
+  MAX_RETURNS_IN_ALL,
   SKIPPED_FOLDER,
   SKIPPED_KEY,
   SKIPPED_LEVEL,
@@ -265,11 +266,20 @@ const SLOW_AFTER_MS = 5 * 60_000;
 const LOOKS_FOR_MORE = 5;
 type Refused = { why: string; skipped?: string };
 const NOT_CHECKED: Refused = { why: "couldn't be checked", skipped: "not-checked" };
-/** How many times bots came back by themselves here since a person wrote, or said to go on. */
-const returnsOf = (turns: readonly RoomTurn[]) =>
-  turns
-    .slice(turns.findLastIndex((turn) => turn.resumed || (!turn.woke && !turn.fromKey && !turn.routine)) + 1)
-    .filter((turn) => turn.woke).length;
+/**
+ * The limit a bot's return reaches, or null. In a row: the turn that left the command was itself a return, and so on, back to one
+ * somebody or a routine began, or a person said to go on. Ten renders one answer left running are ten first returns.
+ */
+function returnsLimit(turns: readonly RoomTurn[], left: RoomTurn): number | null {
+  let inARow = 0;
+  for (let turn: RoomTurn | undefined = left; turn?.woke && !turn.resumed; inARow += 1) {
+    const from: string | undefined = turn.woke.turnId;
+    turn = turns.find((one) => one.id === from);
+  }
+  if (inARow >= MAX_RETURNS) return MAX_RETURNS;
+  const since = turns.findLastIndex((turn) => turn.resumed || (!turn.woke && (turn.routine || !turn.fromKey)));
+  return turns.slice(since + 1).filter((turn) => turn.woke).length >= MAX_RETURNS_IN_ALL ? MAX_RETURNS_IN_ALL : null;
+}
 
 /**
  * (stage 3) What a person's turn counts for, for the spend limits: a private chat's organization and person with no room (its
@@ -1703,7 +1713,7 @@ export function createRoomEngine({
         ...(left.author ? { author: left.author } : {}),
       };
       const refused = await whyNot(room, turn).catch(() => NOT_CHECKED);
-      const tooMany = returnsOf(room.turns) >= MAX_RETURNS;
+      const tooMany = returnsLimit(room.turns, left);
       if (refused || tooMany) {
         await rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {});
         const at = new Date(nowMs()).toISOString();
@@ -1711,7 +1721,7 @@ export function createRoomEngine({
         if (refused) {
           turn.status = "failed";
           if (refused.skipped) turn.skipped = [{ slug, reasons: [refused.skipped] }];
-        } else Object.assign(turn, { status: "done", cut: { why: "returns", at, limit: MAX_RETURNS }, next: [slug] });
+        } else Object.assign(turn, { status: "done", cut: { why: "returns", at, limit: tooMany }, next: [slug] });
         await rooms.appendTurn(roomId, turn);
         return;
       }

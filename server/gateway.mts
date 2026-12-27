@@ -7572,7 +7572,7 @@ const roomRoutines = createRoomRoutines({
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
-  stopWork: (room) => roomWork.stopAll(room),
+  stopWork: (room) => roomWork.leaveFolder(room),
   writes: async (req, id, words, save) =>
     personMarks.writing(
       words.map(({ what, ...text }) => ({ what: `room:${id}:${what}`, ...text })),

@@ -345,15 +345,11 @@ export function measurePhone(foot: boolean): Finding[] {
           const [p, q] = [stack.findIndex((one) => same(one, a.el)), stack.findIndex((one) => same(one, b.el))];
           if (p < 0 || q < 0) continue;
           const [low, high] = [Math.min(p, q), Math.max(p, q)];
-          if (
-            stack
-              .slice(low, high)
-              .some(
-                (one) =>
-                  !/, 0\)$|transparent/.test(style(one).backgroundColor) && !/ \/ /.test(style(one).backgroundColor),
-              )
-          )
-            continue;
+          const opaque = (one: Element) =>
+            !/, 0\)$|transparent/.test(style(one).backgroundColor) && !/ \/ /.test(style(one).backgroundColor);
+          // A bar that lets touches through isn't among those at the point: what is scrolled under it is hidden all the same.
+          const bar = stack[low]!.closest("header");
+          if (stack.slice(low, high).some(opaque) || (bar && !bar.contains(stack[high]!) && opaque(bar))) continue;
           const key = `${where(a.el)}|${where(b.el)}`;
           if (seenPair.has(key)) continue;
           seenPair.add(key);

@@ -716,8 +716,7 @@ export function createReserve(deps: ReserveDeps) {
     });
     return { threadId, bot, runId };
   }
-  const botPaused = async (slug: string, inDoubt: boolean) =>
-    (await deps.paused?.(slug).catch(() => inDoubt)) ?? false;
+  const botPaused = async (slug: string, inDoubt: boolean) => (await deps.paused?.(slug).catch(() => inDoubt)) ?? false;
   const sendOn = async (send: Send) => {
     // Its bot is paused. Back again, only what the owner said goes by itself (bot-pause.mts): for the rest a person says.
     const held = () => asks(send.threadId, send.runId, "paused");
@@ -1842,7 +1841,8 @@ export function createReserve(deps: ReserveDeps) {
     /** Bots may be back: what a person had said goes on, and waited for one, goes now. */
     async botsBack() {
       for (const [id, kept] of Object.entries((await store.state()).kept))
-        if (waitsForBot(kept) && !(await botPaused(kept.bot, true))) await thenSend(id, () => release(id)).catch(swallow(id));
+        if (waitsForBot(kept) && !(await botPaused(kept.bot, true)))
+          await thenSend(id, () => release(id)).catch(swallow(id));
     },
     /**
      * Before a message that a pause kept goes to a conversation: what the person had said goes on there goes first, being of an answer

@@ -881,13 +881,13 @@ test("what a routine missed is counted only up to its own end", async () => {
     { id: "over", title: "Over", ...daily, schedule: clock },
     { id: "open", title: "Open", ...daily, schedule: clock },
   );
-  const ends: Record<string, { until: number; left: number }> = {
+  const lasts: Record<string, { until: number; left: number }> = {
     day: { until: Date.parse("2026-12-26T02:59:59Z"), left: Infinity },
     times: { until: Infinity, left: 1 },
     hours: { until: Infinity, left: 5 },
     over: { until: START, left: Infinity },
   };
-  const pause = boot({ endOf: async (id) => ends[id] ?? null });
+  const pause = boot({ endOf: async (id) => lasts[id] ?? null });
   await pause.pause("atlas", forever);
   now = Date.parse("2026-12-30T11:00:00Z");
   await pause.resume("atlas");

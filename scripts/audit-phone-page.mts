@@ -486,14 +486,17 @@ export function measurePhone(foot: boolean): Finding[] {
       if (node.nodeType !== 3 || el.closest(READ) || /auto|scroll/.test(style(el).overflowX)) continue;
       let block: Element = el;
       while (block.parentElement && /inline|contents/.test(style(block).display)) block = block.parentElement;
-      for (const address of node.textContent!.matchAll(/[\w.+-]+@[\w.-]+/gu))
+      const pieceOf = [...el.children].some((one) => one.tagName === "WBR"); // an address drawn in pieces, one node each
+      for (const address of node.textContent!.matchAll(pieceOf ? /[\w@.+-]+/gu : /[\w.+-]+@[\w.-]+/gu))
         for (const piece of address[0].matchAll(/@?[^@.]+/gu)) {
           const range = document.createRange();
           range.setStart(node, address.index + piece.index);
           range.setEnd(node, address.index + piece.index + piece[0].length);
           const parts = [...range.getClientRects()].filter((one) => one.width > 1);
           const wide = parts.reduce((sum, one) => sum + one.width, 0);
-          if (new Set(parts.map((one) => Math.round(one.top))).size > 1 && wide < block.getBoundingClientRect().width)
+          // Its block may be a narrow column that a phone could give more room.
+          const room = Math.max(block.getBoundingClientRect().width, wideOf * 0.6);
+          if (new Set(parts.map((one) => Math.round(one.top))).size > 1 && wide < room)
             add("broken-address", el, `"${piece[0]}"`);
         }
     }

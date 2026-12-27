@@ -234,9 +234,9 @@ test("with no @, a paused bot isn't said to answer: it does when it is back", as
   };
   assert.match(await hint(), /No @mention: Alpha answers/);
   await runtime.act(async () => runtime.usePauses.setState({ notices: { alpha: { until: null } } }));
-  assert.match(await hint(), /Paused: Alpha answers when back/);
+  assert.match(await hint(), /Alpha is paused/);
   assert.doesNotMatch(host.textContent, /No @mention/);
-  assert.match(await hint({ defaultResponder: "everyone" }), /all but the paused/);
+  assert.match(await hint({ defaultResponder: "everyone" }), /Alpha is paused/);
   assert.match(await hint({ lead: "beta" }), /No @mention: Beta answers/);
   await runtime.act(async () => runtime.usePauses.setState({ notices: {} }));
 });

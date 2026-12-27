@@ -889,9 +889,15 @@ function RoomComposer({
   useEffect(watchPauses, []);
   const pausedBots = usePauses((state) => state.notices);
   const leadName = members.find((member) => member.slug === lead)?.name ?? t("words.theLead");
+  // What a paused bot changes comes first, and in few words: a phone has room for no more.
+  const asleep = members.filter(({ slug }) => slug in pausedBots);
   const responderHint =
     defaultResponder === "everyone"
-      ? t(members.some(({ slug }) => slug in pausedBots) ? "roomView.noMentionAwake" : "roomView.noMentionAll")
+      ? asleep.length === 1
+        ? t("roomView.noMentionPaused", { name: asleep[0]!.name })
+        : asleep.length
+          ? t("roomView.noMentionAwake", { count: asleep.length })
+          : t("roomView.noMentionAll")
       : defaultResponder === "mentions"
         ? t("roomView.noMentionNone")
         : defaultResponder === "router"
@@ -1064,7 +1070,7 @@ function RoomComposer({
         ))}
       </>
     ) : (
-      <span className="min-w-0 truncate">{responderHint}</span>
+      <span className="kin-cmp-hint min-w-0">{responderHint}</span>
     );
   const saysWhom = (addressed.length > 0 || focused) && !dock.answering;
 

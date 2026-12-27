@@ -359,6 +359,16 @@
   gap: 4px 6px;
   font-size: 12px;
 }
+/* Two lines before anything of it is cut: with three faces beside it a phone leaves it few words a line. */
+.kin-cmp-hint {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
 .kin-cmp-in > .kin-cmp-whom {
   padding: 10px 20px 0;
 }

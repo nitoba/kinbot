@@ -2797,3 +2797,37 @@ button.acc-row:active .acc-pillbtn {
     content: "";
   }
 }
+
+/* With the largest text on a narrow phone an e-mail address has the card's whole width, under the picture beside it: no name in it is
+ * cut in the middle. */
+.acc-hero {
+  container: acc-hero / inline-size;
+}
+.acc-row-target {
+  container: acc-row / inline-size;
+}
+@container acc-hero (max-width: 270px) {
+  .acc-hero-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .acc-hero-text {
+    width: 100%;
+  }
+  .acc-hero-crown {
+    top: 60px;
+    bottom: auto;
+  }
+}
+@container acc-row (max-width: 260px) {
+  .acc-row:has(.acc-row-text wbr) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 14px;
+  }
+  .acc-row:has(.acc-row-text wbr) > .acc-row-text {
+    order: 1;
+    flex: 1 1 100%;
+  }
+}

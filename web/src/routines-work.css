@@ -1804,7 +1804,7 @@ a.work-card:focus-visible {
   display: none;
 }
 /* With the largest text on a narrow phone "Today" is wider than its day: that one says its weekday, and its edge says it is today. */
-@container wk-days (max-width: 250px) {
+@container wk-days (max-width: 270px) {
   .wk-day-phone .wk-day-word {
     display: none;
   }

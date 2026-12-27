@@ -2120,3 +2120,16 @@
     max-width: 100%;
   }
 }
+
+/* The same for a person's address, under their name and picture. */
+.people-list {
+  container: people-list / inline-size;
+}
+@container people-list (max-width: 260px) {
+  .people-row > .people-row-copy {
+    display: contents;
+  }
+  .people-row > .people-row-copy > span {
+    grid-column: 1 / -1;
+  }
+}

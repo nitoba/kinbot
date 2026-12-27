@@ -823,9 +823,7 @@ export function Chat({
                   )}
                   {threadId && !embedded && !archived && <LimitNotice bot={bot} threadId={threadId} />}
                   {/* (#291) the plan's limit, and when it is back */}
-                  {threadId && !embedded && !working && !archived && (
-                    <CutAnswerCard threadId={threadId} name={bot.name} />
-                  )}
+                  {threadId && !embedded && !working && !archived && <CutAnswerCard threadId={threadId} bot={bot} />}
                   {threadId && frame.frame && !working && !archived && (
                     <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
                   )}

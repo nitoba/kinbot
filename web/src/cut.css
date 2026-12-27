@@ -45,6 +45,15 @@
   margin-top: 1px;
   color: var(--warn);
 }
+/* With the largest text on a narrow phone the icon's place is an address's: one that fits the line isn't cut in the middle. */
+.kin-cut-open {
+  container: kin-cut-open / inline-size;
+}
+@container kin-cut-open (max-width: 180px) {
+  .kin-cut-open > svg {
+    display: none;
+  }
+}
 .kin-cut-open li {
   margin: 6px 0;
   padding-left: 12px;

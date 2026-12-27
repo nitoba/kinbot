@@ -238,6 +238,19 @@ export function ReserveCard({
             title: t("reserve.card.sent", { bot: name }),
             text: t("reserve.card.sentText"),
           };
+        if (event.ask === "paused" && event.yes)
+          return {
+            look: "warn",
+            tone: "warn",
+            icon: <HourglassIcon size={19} />,
+            title: t("reserve.card.keptForBot"),
+            text: t("reserve.card.keptForBotText", { bot: name }),
+            actions: !readOnly && (
+              <Action threadId={threadId} action={() => reserveAction(threadId, "cancel")}>
+                {t("reserve.card.cancel")}
+              </Action>
+            ),
+          };
         if (event.unsure || event.ask) {
           const stopped = accountName(names, event.stopped ?? event.from);
           const tools = (event.unsure ?? []).filter((tool) => tool !== A_GAP);

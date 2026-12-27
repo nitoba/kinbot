@@ -1,4 +1,5 @@
 // The buttons of a message in line (queueActions.ts), on T3.
+import { BOT_PAUSED } from "../../../../shared/bot-pause.mts";
 import { decodeWorkProjection, runtimeWork } from "../runtimeApi";
 import { T3RpcError, threadClient, threadTarget, uuid } from "../t3";
 import { createQueueActions } from "./queueActions";
@@ -19,6 +20,7 @@ export const queueActions = createQueueActions({
       .catch(() => {}),
   id: uuid,
   refused: (error) => error instanceof T3RpcError && error.cause !== undefined,
+  paused: (error) => error instanceof T3RpcError && (JSON.stringify(error.cause) ?? "").includes(`"${BOT_PAUSED}"`),
 });
 
 const ASK_MS = 5_000;

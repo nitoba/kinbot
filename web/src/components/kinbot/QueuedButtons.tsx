@@ -14,6 +14,7 @@ const SAYS: Partial<Record<QueueResult, MessageKey>> = {
   gone: "queue.gone",
   left: "queue.left",
   refused: "queue.refused",
+  paused: "queue.paused",
   unknown: "queue.unknown",
 };
 

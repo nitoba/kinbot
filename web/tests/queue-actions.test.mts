@@ -13,6 +13,7 @@ function fakeT3(status: Record<string, string>) {
     lose: false,
     away: false,
     steers: true,
+    paused: false,
     ids: 0,
     delivered: 0,
   };
@@ -20,6 +21,7 @@ function fakeT3(status: Record<string, string>) {
     id: () => `id-${++world.ids}`,
     refresh: () => {},
     refused: (error) => error instanceof Refused,
+    paused: (error) => error instanceof Refused && error.message.includes("paused"),
     runs: async () => {
       if (world.away) throw new Error("connection lost");
       return Object.entries(world.status).map(([id, now]) => ({ id, status: now }));
@@ -37,6 +39,7 @@ function fakeT3(status: Record<string, string>) {
       if (before !== "taken") {
         if (world.status[run] !== "queued") no(`Run ${run} is not queued.`);
         if (command.type === "queued-message.promote-to-steer" && !world.steers) no("This provider can't be steered.");
+        if (world.paused && command.type !== "queued-run.edit") no("Atlas is paused.");
         if (command.type !== "queued-run.edit") delete world.status[run];
         if (command.type === "queued-message.promote-to-steer" || command.type === "queued-run.start")
           world.delivered += 1;
@@ -121,6 +124,17 @@ test("refused while still in line: it stays there, and the next press has a new 
   world.steers = true;
   assert.equal(await actions.sendNow("t", "b"), "done");
   assert.notEqual(world.sent[0]!.commandId, world.sent[1]!.commandId);
+});
+
+test("sent now while its bot is paused: it stays in line, and why is said", async () => {
+  const { world, actions } = fakeT3({ b: "queued" });
+  world.paused = true;
+  assert.equal(await actions.sendNow("t", "b"), "paused");
+  assert.equal(world.status.b, "queued");
+  assert.equal(await actions.edit("t", "b", "Other words"), "done", "changing it starts nothing");
+  world.paused = false;
+  assert.equal(await actions.sendNow("t", "b"), "done");
+  assert.equal(world.delivered, 1);
 });
 
 test("T3 away: nothing is claimed", async () => {

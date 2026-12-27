@@ -23,5 +23,6 @@ export const EN_UNREAD_QUEUE = {
   "queue.saved": "Changed",
   "queue.removed": "Removed",
   "queue.refused": "That couldn't be done now. It stays in line.",
+  "queue.paused": "The bot is paused. The message stays in line.",
   "queue.unknown": "No answer yet. Try again: it won't go twice.",
 } as const;

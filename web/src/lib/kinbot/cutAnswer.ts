@@ -2,8 +2,9 @@
 // only asks it, when the newest answer may have been.
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { CutAnswer, CutSaid } from "../../../../shared/cut-answer.mts";
+import { CUT_KEPT, type CutAnswer, type CutSaid } from "../../../../shared/cut-answer.mts";
 import { apiRequest } from "../api";
+import { useReserve } from "./reserve";
 import type { Run, TurnItem } from "../types.ts";
 
 export const useCuts = create<{ cuts: Record<string, CutAnswer | null> }>(() => ({ cuts: {} }));
@@ -22,6 +23,15 @@ export function maybeCut(runs: readonly Run[], items: readonly TurnItem[]): stri
   const last = items.findLast((item) => item.type === "assistant_message" && item.runId === newest.id);
   return newest.status === "completed" && last?.text?.startsWith("API Error: ") ? newest.id : null;
 }
+
+/** Asks again. A "no" leaves what is on screen: it is on its way, and the answer that goes on takes its place. */
+export const refreshCut = (threadId: string, runId: string) =>
+  apiRequest<{ cut?: CutAnswer | null }>(`/api/cut-answers/${encodeURIComponent(threadId)}`).then(
+    ({ cut }) => {
+      if (cut?.runId === runId) put(threadId, cut);
+    },
+    () => {},
+  );
 
 /** The gateway hears of an answer's end a moment after the page may: a "no" is asked again. */
 const AGAIN_MS = [0, 1_500, 6_000, 25_000];
@@ -46,16 +56,34 @@ export function useWatchCut(threadId: string | null, runId: string | null) {
       timers.forEach(clearTimeout);
     };
   }, [threadId, runId]);
+  // Answered, or taken back, on another device: the gateway says so in the reserve's view, which it is told of.
+  const took = useReserve((state) => !!threadId && !!runId && state.view?.threads[threadId]?.took === runId);
+  useEffect(() => {
+    const known = threadId ? useCuts.getState().cuts[threadId] : null;
+    if (threadId && runId && known?.runId === runId && !!known.kept !== took) void refreshCut(threadId, runId);
+  }, [threadId, runId, took]);
 }
 export const useCut = (threadId: string | null | undefined): CutAnswer | null =>
   useCuts((state) => (threadId ? (state.cuts[threadId] ?? null) : null));
 
-const post = (threadId: string, verb: "go-on" | "leave", body: object) =>
-  apiRequest(`/api/cut-answers/${encodeURIComponent(threadId)}/${verb}`, {
+const post = (threadId: string, verb: "go-on" | "leave" | "take-back", body: object) =>
+  apiRequest<{ code?: string }>(`/api/cut-answers/${encodeURIComponent(threadId)}/${verb}`, {
     method: "POST",
     body: JSON.stringify(body),
   });
-export const goOnCut = (threadId: string, runId: string, said: CutSaid) => post(threadId, "go-on", { runId, said });
+export async function goOnCut(threadId: string, runId: string, said: CutSaid) {
+  const { code } = await post(threadId, "go-on", { runId, said });
+  const cut = useCuts.getState().cuts[threadId];
+  // Its bot is paused: it goes by itself when the bot is back, and the card says so.
+  if (code === CUT_KEPT && cut?.runId === runId) put(threadId, { ...cut, kept: { said } });
+}
+export async function takeBackCut(threadId: string, runId: string) {
+  await post(threadId, "take-back", { runId });
+  const cut = useCuts.getState().cuts[threadId];
+  if (cut?.runId !== runId) return;
+  const { kept: _said, ...open } = cut;
+  put(threadId, open);
+}
 export async function leaveCut(threadId: string, runId: string) {
   await post(threadId, "leave", { runId });
   put(threadId, null);

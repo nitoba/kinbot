@@ -125,6 +125,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.again": "O {plan} parou esta resposta de novo",
   "reserve.card.againText":
     "{bot} já continuou duas vezes sem conseguir terminar. Para não gastar à toa, agora só continua se você quiser.",
+  "reserve.card.keptForBot": "Sua resposta está guardada",
+  "reserve.card.keptForBotText": "{bot} está em pausa. A resposta continua sozinha quando a pausa acabar.",
   "reserve.card.wasPaused": "A resposta ficou pela metade",
   "reserve.card.wasPausedText": "{bot} estava em pausa quando ia continuar. Só continua se você quiser.",
   "reserve.card.stuck": "A mensagem ainda não foi enviada",

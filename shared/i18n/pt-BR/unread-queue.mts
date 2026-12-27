@@ -24,5 +24,6 @@ export const PT_UNREAD_QUEUE: Record<keyof typeof EN_UNREAD_QUEUE, string> = {
   "queue.saved": "Mudada",
   "queue.removed": "Removida",
   "queue.refused": "Não deu para fazer isso agora. Ela segue na fila.",
+  "queue.paused": "O bot está em pausa. A mensagem segue na fila.",
   "queue.unknown": "Ainda sem resposta. Tente de novo: ela não vai duas vezes.",
 };

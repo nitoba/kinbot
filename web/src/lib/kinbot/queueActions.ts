@@ -4,7 +4,8 @@
 // refused for ever, so it is let go.
 
 /** `gone`: the bot has it. `left`: it is no longer in line, and not with the bot either (taken out elsewhere). */
-export type QueueResult = "done" | "gone" | "left" | "refused" | "unknown";
+/** `paused`: its bot starts nothing now, and it stays in line. */
+export type QueueResult = "done" | "gone" | "left" | "refused" | "paused" | "unknown";
 type Command = { type: string } & Record<string, unknown>;
 export type QueuePort = {
   dispatch: (threadId: string, command: Command) => Promise<unknown>;
@@ -14,6 +15,8 @@ export type QueuePort = {
   id: () => string;
   /** Whether T3 said no, rather than nothing. */
   refused: (error: unknown) => boolean;
+  /** Whether the no is because the bot is paused. */
+  paused?: (error: unknown) => boolean;
 };
 
 const GOING = new Set(["preparing", "starting", "running", "waiting"]);
@@ -53,7 +56,7 @@ export function createQueueActions(port: QueuePort) {
       if (handed) unanswered.delete(key);
       port.refresh(threadId);
       const now = await whereabouts(threadId, runId).catch(() => "unknown" as const);
-      return now === "queued" ? "refused" : now;
+      return now === "queued" ? (port.paused?.(error) ? "paused" : "refused") : now;
     }
   }
 

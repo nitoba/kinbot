@@ -8,12 +8,13 @@ export type RoomFolderReason =
   | "missing"
   | "not-folder"
   | "unreadable"
+  | "bot" // a bot was made from it: its own instructions are there, and every member would take them for theirs
   | "refused"; // the home folder, the bots' folder: `message` says which
 
 /** Why a member works in the room without the project's CLAUDE.md and skills. */
 export type RoomFolderMemberReason =
   | "provider" // it doesn't run on Claude
-  | "account" // its Claude account can't be copied (it has secret values, or its id is too long)
+  | "account" // its Claude account can't be copied (it has secret values, or its id is too long), or is off for the bot
   | "computer"; // it lives on another computer
 
 export type RoomFolderView = {

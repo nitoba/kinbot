@@ -26,6 +26,9 @@ export const roomFolder = (folder: string, lead: string) =>
   `This room works on the project in ${folder}. Its rules (its CLAUDE.md) hold for that work; read them there if you don't have them yet. ` +
   `Where they speak to whoever coordinates the work, that is ${lead}: each of the others keeps to their own job. ` +
   "The agents and skills it brings are not your teammates: to ask a teammate, @mention them by name here.";
+/** The folder's rules that don't load with it (room-folder.mts `leftToRead`), so a bot reads them itself. */
+export const roomFolderReads = (files: string) =>
+  `Some of that project's rules don't load by themselves. Before you work there, read these files in its folder, unless you already did in this conversation: ${files}`;
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";
 // A message one of the owner's programs sent with an access key may be somebody else's words (a chat bridge), so nothing
@@ -148,6 +151,7 @@ const PIECES = [
   DISCUSSION_HINT,
   channelHint(SLOT),
   roomFolder(SLOT, SLOT),
+  roomFolderReads(SLOT),
   roomNamedBy(SLOT),
   roomAboutBy(SLOT),
   RECENT_ROOM,

@@ -384,4 +384,17 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "roomFolder.why.missing": "Esta pasta não está neste computador.",
   "roomFolder.why.not-folder": "Isto é um arquivo, não uma pasta.",
   "roomFolder.why.unreadable": "O Kinbot não consegue abrir esta pasta. Confira as permissões dela.",
+  "roomFolder.why.bot":
+    "Esta pasta já é de {bot}, que foi feito a partir dela: as instruções dele estão ali, e todos os bots da sala as seguiriam. Escolha outra pasta.",
+  "roomFolder.refused.home": "Esta é a sua pasta pessoal, com tudo o que é seu. Escolha a pasta do próprio projeto.",
+  "roomFolder.refused.bots": "Esta pasta é onde um bot guarda as coisas dele. Escolha a pasta de um projeto.",
+  "roomFolder.refused.holds-bots":
+    "O Kinbot guarda os próprios arquivos dentro desta pasta, e os bots de uma sala não podem mudá-los. Escolha a pasta do próprio projeto.",
+  "roomFolder.refused.link": "Isto é um atalho para outra pasta. Escolha a pasta para onde ele leva.",
+  "roomFolder.key":
+    "Esta sala trabalha em uma pasta deste computador, então não aceita mensagens enviadas com uma chave de acesso, que podem ser palavras de outras pessoas.",
+  "roomFolder.keysCut":
+    "{count, plural, one {A chave de acesso {names} foi feita para esta sala. Enquanto a sala tiver uma pasta, o que ela envia é recusado.} other {As chaves de acesso {names} foram feitas para esta sala. Enquanto a sala tiver uma pasta, o que elas enviam é recusado.}}",
+  "roomFolder.notSent":
+    "A pasta da sala mudou, e não deu para tirar a conversa deste bot da pasta antiga. Envie a mensagem de novo.",
 };

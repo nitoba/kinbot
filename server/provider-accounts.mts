@@ -7,6 +7,7 @@
 // Codex's folder would be one the isolation doesn't hide (docs/design/ISOLATION.md).
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import { accountOf, isFolderCopy } from "../shared/model.mts";
 import { ACCOUNT_PREFIX, addedHere, canHaveAnother, ProviderError, t3Detail, type Providers } from "./providers.mts";
 
 type Rpc = { call(tag: string, payload: object, options?: { timeoutMs?: number }): Promise<any> };
@@ -236,7 +237,8 @@ export function createProviderAccounts({
         );
       await isolation.exclusive(async () => {
         if ((await need(id)).signedIn) throw new ProviderError(409, "signed-in", "Sign out of the account first.");
-        const folder = (await instances())[id]?.config?.homePath;
+        const all = await instances();
+        const folder = all[id]?.config?.homePath;
         // T3 may not see a sign-in that is there (one that expired, say), and it would be left on the disk with nothing to sign it out.
         if (typeof folder === "string" && loginIn(folder))
           throw new ProviderError(
@@ -244,8 +246,11 @@ export function createProviderAccounts({
             "login-left",
             "Its sign-in is still on this computer. Sign in again, then sign out.",
           );
-        await settle({ operation: "remove", instanceId: id }, (now) => !(id in now));
-        await isolation.forget(id);
+        // Its copies first (room-folder.mts): one left behind would go on signed out, with nobody to see it.
+        for (const one of [...Object.keys(all).filter((copy) => isFolderCopy(copy) && accountOf(copy) === id), id]) {
+          await settle({ operation: "remove", instanceId: one }, (now) => !(one in now));
+          await isolation.forget(one);
+        }
         providers.forget(id);
         if (typeof folder === "string" && path.dirname(folder) === home) dropFolder(folder);
       });

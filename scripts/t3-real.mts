@@ -19,6 +19,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createReserve } from "../server/reserve.mts";
 import { threadToTell } from "../server/reserve-read.mts";
+import { copyId, createRoomFolders } from "../server/room-folder.mts";
+import { createRoomEngine } from "../server/room-turn.mts";
+import { createRooms, type Room } from "../server/rooms.mts";
 import { createReserveStore } from "../server/reserve-store.mts";
 import { causeHas, T3Client } from "../server/t3rpc.mts";
 import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
@@ -613,6 +616,82 @@ const scenarios: Record<string, (w: World) => Promise<void>> = {
       causeHas(error, ["OrchestratorCommandPreviouslyRejectedError"]),
     );
     await w.t3.dispatch({ ...command, commandId: randomUUID(), text: "short" });
+  },
+
+  "a room's folder loads in the room's conversation, no other one is cut or changed, and it can be taken away": async (
+    w,
+  ) => {
+    const root = mkdtempSync(path.join(process.env.TMPDIR ?? "/var/tmp", "room-folder-"));
+    const folder = path.join(root, "it's a $project");
+    mkdirSync(folder);
+    const members = ["alpha", "beta"].map((slug) => ({ slug, name: slug }));
+    const store = createRooms({ file: path.join(root, "rooms.json") });
+    const folders = createRoomFolders({
+      rooms: store,
+      enabled: async () => true,
+      isolated: () => false,
+      alone: async () => true,
+      refuse: async () => null,
+      here: async () => true,
+      modelOf: async () => ONE,
+      rpc: async () => w.t3,
+      exclusive: (change) => change(),
+      forget: async () => {},
+      threads: async () => [...w.shells.values()],
+      tasks: async () => [],
+      startsFresh: async () => true,
+      log: said,
+    });
+    const engine = createRoomEngine({
+      rooms: store,
+      rpc: w.t3,
+      bots: async () =>
+        new Map(members.map((bot) => [bot.slug, { ...bot, projectId: w.projectId, mainThreadId: null }])),
+      defaults: async () => ({ model: ONE, runtimeMode: "full-access" }),
+      folders,
+      pollMs: 100,
+      log: said,
+    });
+    const texts = async (threadId: string) =>
+      ((await threadToTell(w.t3, threadId)) as Json).turnItems
+        .filter((item: Json) => item.type === "assistant_message")
+        .map((item: Json) => item.text as string);
+    const session = async (id: string) =>
+      (await w.t3.call("orchestration.getThreadProjection", { threadId: id })).providerSessions.map((one: Json) => [
+        one.id,
+        one.status,
+      ]);
+    const other = await w.chat();
+    await w.notice(other, "ASK HOW");
+    await answered(w, other, "ASK HOW");
+    const before = await session(other);
+
+    let room: Room = await store.create({ name: "site", members });
+    const say = async () => {
+      const { turn } = await engine.send(room.id, { text: "ASK HOW" });
+      await until("the room answers", async () => {
+        const now = (await store.get(room.id))!.turns.find((one) => one.id === turn.id)!;
+        return !["queued", "running"].includes(now.status);
+      });
+      const { threadId } = (await store.get(room.id))!.members[0]!;
+      const [given, loads, resumed] = JSON.parse((await texts(threadId!)).at(-1)!);
+      return { threadId: threadId!, folder: given.includes(folder), loads, resumed };
+    };
+    const first = await say();
+    assert.deepEqual([first.folder, first.loads], [false, null]);
+    room = await folders.set(room, folder);
+    const { threadId, ...loaded } = await say();
+    assert.deepEqual(loaded, { folder: true, loads: "1", resumed: true }, "the same conversation goes on");
+    const copy = copyId(ONE.instanceId, folder);
+    assert.equal(w.shells.get(threadId).modelSelection.instanceId, copy);
+    assert.deepEqual(await session(other), before, "the other conversation's session is the one it had");
+
+    room = await folders.set(room, null);
+    const gone = await say();
+    assert.deepEqual([gone.folder, gone.loads, gone.resumed], [false, null, false], "it starts over");
+    await folders.tidy();
+    assert.equal(copy in (await w.t3.call("server.getSettings", {})).providerInstances, false);
+    assert.equal((await say()).folder, false, "and goes on after the account went");
   },
 
   "an account T3 has said nothing of yet isn't taken for one paid by use": async (w) => {

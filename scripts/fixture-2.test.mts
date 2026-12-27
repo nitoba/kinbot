@@ -1,7 +1,7 @@
 // The fixture scenarios against the real gateway, part 2 of 3 (fixture.test.mts, fixture-3).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1507,6 +1507,39 @@ test(
     }
   },
 );
+
+test("with Beta → roomFolder on, a room is given a project folder, or told why not", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: "providers" });
+  try {
+    const folder = path.join(fixture.root, "home", "site");
+    mkdirSync(folder, { recursive: true });
+    const members = ((await fixture.request("/api/bots")).body.bots as Json[]).slice(0, 2).map((bot) => bot.slug);
+    const settings = { model: { instanceId: "claudeAgent", model: "claude-opus-5-6" } };
+    const { room } = (await fixture.request("/api/rooms", "POST", { name: "site", members, settings })).body;
+    const at = `/api/rooms/${room.id}/folder`;
+    const off = await fixture.request(at, "PUT", { path: folder });
+    assert.deepEqual([off.status, off.body.code], [409, "off"]);
+    const saved = await fixture.request("/api/settings", "PUT", { beta: { roomFolder: true } });
+    assert.equal(saved.body.beta.roomFolder, true);
+    for (const [given, code] of [
+      [path.join(fixture.root, "home"), "refused"],
+      [path.join(fixture.root, "nope"), "missing"],
+    ]) {
+      const refused = await fixture.request(at, "PUT", { path: given });
+      assert.deepEqual([refused.status, refused.body.code], [409, code], JSON.stringify(refused.body));
+    }
+    const given = await fixture.request(at, "PUT", { path: folder });
+    assert.equal(given.status, 200, JSON.stringify(given.body));
+    assert.deepEqual(given.body.room.folder, {
+      path: folder,
+      usable: true,
+      members: members.map((slug) => ({ slug, loads: true })),
+    });
+    assert.equal("folder" in (await fixture.request(at, "DELETE")).body.room, false);
+  } finally {
+    await fixture.close();
+  }
+});
 
 test("global provider configuration is left alone by default", async () => {
   const fixture = await createFixture();

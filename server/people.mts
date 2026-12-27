@@ -25,7 +25,14 @@ export function createPeople({
   organizations: () => OrganizationsStore | null;
   /** Every room there is (with its name and bots), read when a route needs to know which rooms an organization has. */
   rooms: () => Promise<
-    ReadonlyArray<{ id: string; name?: string; parentId?: string | null; members?: ReadonlyArray<{ slug: string }> }>
+    ReadonlyArray<{
+      id: string;
+      name?: string;
+      parentId?: string | null;
+      members?: ReadonlyArray<{ slug: string }>;
+      /** The folder of this computer it works in, while rooms can have one (room-folder.mts). */
+      folder?: string;
+    }>
   >;
   now?: () => number;
   /** Whether the install's owner owns every organization with no row. Always, today; a test turns it off to see the last owner. */
@@ -40,17 +47,20 @@ export function createPeople({
   let roomBots = new Map<string, string[]>();
   let roomNames = new Map<string, string>();
   let channels = new Map<string, string>();
+  let folderRooms = new Map<string, string[]>();
   async function refreshRooms() {
     const store = organizations();
     const next = new Map<string, string>();
     const bots = new Map<string, string[]>();
     const names = new Map<string, string>();
     const parents = new Map<string, string>();
+    const folders = new Map<string, string[]>();
     if (store)
       for (const room of await rooms()) {
         const org = store.roomOrganization(room.id);
         if (!org) continue;
         next.set(room.id, org);
+        if (room.folder) folders.set(org, [...(folders.get(org) ?? []), room.id]);
         // A discussion's name is a conversation's title: the action log, which these names are for, never holds one.
         if (room.name && !room.parentId) names.set(room.id, room.name);
         // A discussion opens with its channel, so its bots are within the channel's reach.
@@ -65,6 +75,7 @@ export function createPeople({
     roomBots = bots;
     roomNames = names;
     channels = parents;
+    folderRooms = folders;
   }
   const roomIds = (orgId: string) => [...roomOrgs].filter(([, org]) => org === orgId).map(([id]) => id);
 
@@ -79,6 +90,7 @@ export function createPeople({
       botsInRooms: (ids) => [...new Set(ids.flatMap((id) => roomBots.get(id) ?? []))].toSorted(),
       membersApproveIn: (ids) => ids.filter((id) => membersApprove?.(channels.get(id) ?? id) === true),
       orgRooms: roomIds,
+      folderRooms: (orgId) => folderRooms.get(orgId) ?? [],
     },
     { now },
   );

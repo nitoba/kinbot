@@ -84,6 +84,7 @@ const STATUS: Record<PeopleErrorCode, number> = {
   "built-in": 409,
   "role-changed": 409,
   "role-in-use": 409,
+  "room-folder": 409,
   "bad-replacement": 400,
   "too-many-roles": 409,
 };
@@ -123,6 +124,8 @@ export type OrgFacts = {
   membersApproveIn?(roomIds: readonly string[]): string[];
   /** Every room of an organization. */
   orgRooms?(orgId: string): string[];
+  /** Those that work in a folder of the server owner's computer (room-folder.mts): nobody else is let into one. */
+  folderRooms?(orgId: string): string[];
 };
 
 export type InviteRow = {
@@ -348,6 +351,18 @@ export function createPeopleStore(
 
   // ---------- people ----------
 
+  /** Refused when `after` opens a room that works in a folder of this computer, and what they had (`before`) didn't. */
+  function keepsOut(orgId: string, before: Held | null, after: Held): void {
+    const closedTo = (held: Held | null) => {
+      const { rooms, everyRoom } = held
+        ? roomsOf({ orgId, ...held, rooms: [...(held.rooms ?? [])] })
+        : { rooms: [], everyRoom: false };
+      return (room: string) => !everyRoom && !rooms.includes(room);
+    };
+    const [was, is] = [closedTo(before), closedTo(after)];
+    if (facts.folderRooms?.(orgId).some((room) => was(room) && !is(room))) throw new PeopleError("room-folder");
+  }
+
   /** The rooms a membership opens, as the people's list and an invite show them. */
   function roomsOf(held: Membership): { rooms: string[]; everyRoom: boolean } {
     if (!held.custom) return { rooms: seesEveryRoom(held.role) ? [] : held.rooms, everyRoom: seesEveryRoom(held.role) };
@@ -471,7 +486,9 @@ export function createPeopleStore(
         orgId,
       );
       cancelLinksOf(target, orgId);
-      return toMembership(memberRow(target, orgId)!);
+      const changed = toMembership(memberRow(target, orgId)!);
+      keepsOut(orgId, current, changed);
+      return changed;
     });
   }
 
@@ -589,6 +606,7 @@ export function createPeopleStore(
       else if (input.rooms !== undefined && !(Array.isArray(input.rooms) && input.rooms.length === 0))
         throw new PeopleError("bad-rooms");
       ceiling(mine, heldAs(given, rooms));
+      keepsOut(orgId, null, heldAs(given, rooms));
       const secret = newSecret();
       const id = randomUUID();
       run(
@@ -720,6 +738,7 @@ export function createPeopleStore(
         invite.createdBy,
         now(),
       );
+      keepsOut(invite.orgId, null, toMembership(memberRow(person, invite.orgId)!));
       run("INSERT INTO kinbot_invite_use (invite_id, person_id, used_at) VALUES (?, ?, ?)", invite.id, person, now());
       return {
         personId: person,
@@ -959,7 +978,9 @@ export function createPeopleStore(
       ceiling(mine, { role: "visitor", custom: next.permissions });
       roleRows.save(next, savedBy(actor), now());
       cancelLinksOf(null, orgId);
-      return { role: next, holders: holdersOf(orgId, id) };
+      const holders = holdersOf(orgId, id);
+      if (holders.length) keepsOut(orgId, heldAs({ builtIn: null, row }, []), heldAs({ builtIn: null, row: next }, []));
+      return { role: next, holders };
     });
   }
 
@@ -998,6 +1019,7 @@ export function createPeopleStore(
         const rooms = next.builtIn && !seesEveryRoom(next.builtIn) ? readBy(orgId, row.permissions) : [];
         const gives = heldAs(next, rooms);
         ceiling(mine, gives);
+        if (holders.length) keepsOut(orgId, heldAs({ builtIn: null, row }, []), gives);
         if (links.length && (next.builtIn === "owner" || !linkable(gives))) throw new PeopleError("bad-replacement");
         const values = [next.builtIn ?? "visitor", next.builtIn ? null : next.id, JSON.stringify(rooms)] as const;
         run(

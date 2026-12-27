@@ -22,6 +22,7 @@ import type { RoomRouter, Routed } from "./room-router.mts";
 import type { Reserve } from "./reserve.mts";
 import { continuedRun } from "../shared/reserve.mts";
 import { discussionHint } from "./room-discussions.mts";
+import type { RoomFolders } from "./room-folder.mts";
 import {
   attachedLine,
   FILES_ONLY,
@@ -33,6 +34,7 @@ import {
   RECENT_ROOM,
   REPLY_QUOTE,
   roomAboutBy,
+  roomFolder,
   roomHeader,
   roomNamedBy,
   roomIntro,
@@ -179,6 +181,8 @@ export type EngineDeps = {
    * The conversations of a member that hold what the room may not hear (a bot's memory from before it was split, own-memory.mts): the next
    * message opens a new context in the same thread, with the room's history told again. `can`: whether T3 does that.
    */
+  /** (beta) The room's project folder, asked for each message. Without it no room has one. */
+  folders?: Pick<RoomFolders, "turn">;
   startsOver?: {
     needs: (slug: string, threadId: string) => Promise<boolean>;
     can: () => Promise<boolean>;
@@ -339,6 +343,7 @@ export function promptFor({
   nameOf = nameOfSlug,
   ownerOnly = false,
   writers = {},
+  folder = null,
 }: {
   room: Room;
   member: RoomMember;
@@ -347,6 +352,8 @@ export function promptFor({
   nameOf?: (slug: string) => string;
   ownerOnly?: boolean;
   writers?: RoomWriters;
+  /** The project folder the room works in, when it has one this member can reach. */
+  folder?: string | null;
 }): string {
   const others = room.members
     .filter((candidate) => candidate.slug !== member.slug)
@@ -423,6 +430,7 @@ export function promptFor({
     guest ? PERSON_ADDRESS : USER_ADDRESS,
     about,
     mode,
+    folder ? roomFolder(folder, nameOf(room.settings.lead)) : "",
     discussionHint(room), // One line on discussions
     body,
     quote,
@@ -489,6 +497,7 @@ export function createRoomEngine({
   guestBlockers,
   spend,
   startsOver,
+  folders,
   paused,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
@@ -822,11 +831,17 @@ export function createRoomEngine({
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
         const dispatchMessage = async () => {
           const note = await carry?.(member.threadId!);
-          await rpc.dispatch({
+          const work = await folders?.turn(room, member, note?.modelSelection);
+          if (work?.startsOver) {
+            member.fresh = true;
+            member.lastTurnAt = null; // it is told what was said here again
+          }
+          const modelSelection = work?.selection ?? note?.modelSelection;
+          const command = {
             type: "message.dispatch",
             threadId: member.threadId,
             messageId,
-            ...(note?.modelSelection ? { modelSelection: note.modelSelection } : {}), // (#423) it changes model with this message
+            ...(modelSelection ? { modelSelection } : {}), // (#423) it changes model with this message, or the account with the room's folder
             text: [
               member.fresh === true ? "" : note?.text,
               promptFor({
@@ -837,6 +852,7 @@ export function createRoomEngine({
                 nameOf,
                 ownerOnly: alone,
                 writers: writersOf(room),
+                folder: work?.folder,
               }),
             ]
               .filter(Boolean)
@@ -848,8 +864,14 @@ export function createRoomEngine({
             createdBy: "agent",
             creationSource: "server",
             dispatchMode: { type: "queue_after_active" },
+          };
+          await rpc.dispatch(command).catch((error: Error) => {
+            // T3 took nothing: the account with the folder is off or gone there, and the bot answers on its own.
+            if (!work?.instead || !/Provider instance .*_room-/u.test(error.message)) throw error;
+            return rpc.dispatch({ ...command, modelSelection: work.instead });
           });
           await note?.done().catch(() => {}); // or it is told once more
+          await work?.sent?.().catch(() => {}); // or it starts over once more
         };
         await rooms.setTurnRun(roomId, turn.id, part); // The member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {

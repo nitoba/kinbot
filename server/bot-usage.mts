@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { firstRead } from "./first-read.mts";
+import { accountOf } from "../shared/model.mts";
 import { NOTE_PREFIX, originRun } from "../shared/reserve.mts";
 import { scheduledIn } from "../shared/scheduled-message.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
@@ -171,7 +172,7 @@ export function turnsFromProjection(
     const id = text(turn.id, 200) ?? `${attemptId ?? ""}:${completedAt}`;
     const taskId = source === "routine" ? scheduled : null;
     const runId = run ? text(run.id, 200) : null;
-    const instance = text(run?.modelSelection?.instanceId, 200);
+    const instance = accountOf(text(run?.modelSelection?.instanceId, 200) ?? "");
     const at = taskId ? Date.parse(String(run?.requestedAt ?? "")) : NaN;
     entries.push({
       key: `${threadId}:${id}`,

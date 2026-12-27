@@ -25,11 +25,21 @@ export type ModelVerdict =
       reason: "provider-unknown" | "provider-off" | "model-unknown" | "model-hidden" | "provider-other-org";
     };
 
+/**
+ * A Claude account with a room's folder loaded is another provider instance of T3's (server/room-folder.mts). To the person, their limits
+ * and the bots' rules it is the account it was copied from. T3 never makes an id with a hyphen, and Kinbot's other ones have no `_` after it.
+ */
+const FOLDER_COPY = /_room-[0-9a-f]{8}$/;
+export const isFolderCopy = (instanceId: unknown): boolean =>
+  typeof instanceId === "string" && FOLDER_COPY.test(instanceId);
+export const accountOf = (instanceId: string): string => instanceId.replace(FOLDER_COPY, "");
+
 /** `value` as a model selection, or null when it isn't one (an id and a model, options as T3 writes them). */
 export function parseModelSelection(value: unknown): ModelSelection | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const { instanceId, model, options } = value as Record<string, unknown>;
-  if (typeof instanceId !== "string" || !instanceId.trim() || typeof model !== "string" || !model.trim()) return null;
+  const { instanceId: runsOn, model, options } = value as Record<string, unknown>;
+  if (typeof runsOn !== "string" || !runsOn.trim() || typeof model !== "string" || !model.trim()) return null;
+  const instanceId = accountOf(runsOn);
   if (options === undefined) return { instanceId, model };
   if (!Array.isArray(options)) return null;
   const parsed: ModelOption[] = [];

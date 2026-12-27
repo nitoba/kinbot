@@ -7,6 +7,7 @@ import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
 import { firstRead } from "./first-read.mts";
+import { tr } from "./owner-language.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
 
@@ -78,6 +79,8 @@ export type RoomMember = {
   lastTurnAt: string | null;
   /** Start over: the next dispatch to this member opens a new provider session, then the flag clears. */
   fresh?: boolean;
+  /** The project folder this conversation has loaded (room-folder.mts); another conversation of the member's has none. */
+  folder?: { threadId: string; path: string } | null;
   addedAt: string;
 };
 
@@ -170,6 +173,8 @@ export type Room = {
   pinned: boolean;
   createdAt: string;
   settings: RoomSettings;
+  /** The project folder on this computer its bots work in together (beta, room-folder.mts). Never on a topic, which uses its channel's. */
+  folder?: string;
   members: RoomMember[];
   /** Members that were removed; their threads are read-only history, never addressed. */
   formerMembers: FormerMember[];
@@ -239,6 +244,21 @@ export function normalizeText(value: unknown, max: number, field: string): strin
   const body = typeof value === "string" ? value.trim() : "";
   if (body.length > max) throw new RoomsError(`${field} is longer than ${max} characters`);
   return body;
+}
+
+/** A room's project folder as it is kept: an absolute path in one line. Whether it can be used is asked each time (room-folder.mts). */
+export function validateFolder(value: unknown): string {
+  if (typeof value !== "string" || !path.isAbsolute(value) || value.length > 4_096 || /\p{Cc}/u.test(value))
+    throw Object.assign(new RoomsError(tr("roomFolder.why.path")), { code: "path" });
+  return path.resolve(value);
+}
+/** What the file says, or none: a bot can write it while bots aren't isolated. */
+function savedFolder(room: Room): Pick<Room, "folder"> {
+  try {
+    return room.folder && !room.parentId ? { folder: validateFolder(room.folder) } : {};
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -446,8 +466,9 @@ export function createRooms({
   function normalized(rooms: Room[]): RoomsFile {
     return {
       version: 1,
-      rooms: rooms.map((room) => ({
+      rooms: rooms.map(({ folder: _folder, ...room }) => ({
         ...room,
+        ...savedFolder({ ...room, folder: _folder }),
         members: Array.isArray(room.members) ? room.members : [],
         formerMembers: Array.isArray(room.formerMembers) ? room.formerMembers : [],
         turns: Array.isArray(room.turns) ? room.turns : [],
@@ -664,6 +685,17 @@ export function createRooms({
         );
         await save({ ...state, rooms: state.rooms.map((candidate) => (candidate.id === id ? room : candidate)) });
         return clone(room);
+      });
+    },
+    /** Only the folder's own route calls it: no patch of a room carries one. */
+    async setFolder(id: string, folder: string | null): Promise<Room> {
+      return serialize(async (state) => {
+        const current = state.rooms.find((candidate) => candidate.id === id);
+        if (!current) throw new RoomsError("no such room", 404);
+        const { folder: _was, ...room } = clone(current);
+        const next: Room = folder && !room.parentId ? { ...room, folder: validateFolder(folder) } : room;
+        await save({ ...state, rooms: state.rooms.map((candidate) => (candidate.id === id ? next : candidate)) });
+        return clone(next);
       });
     },
     async remove(id: string): Promise<void> {

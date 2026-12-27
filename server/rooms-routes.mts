@@ -7,6 +7,7 @@
 //   POST   /api/rooms/:id/messages  start or queue a turn
 //   POST   /api/rooms/:id/stop      interrupt the members that are answering
 //   POST   /api/rooms/:id/reset     forget the messages and start every Bot a fresh session
+//   PUT    /api/rooms/:id/folder    { path }: the project folder its Bots work in together (beta, room-folder.mts); DELETE takes it away
 import { plainName } from "./person-words.mts";
 import { tr } from "./owner-language.mts";
 import type { IncomingHttpHeaders } from "node:http";
@@ -32,6 +33,8 @@ import {
   type RoomBot,
   type RoomRpc,
 } from "./rooms-threads.mts";
+import type { RoomFolders } from "./room-folder.mts";
+import type { RoomFolderView } from "../shared/room-folder.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import type { WithThreadAccess } from "./access-levels.mts";
 import type { RemoveOps, RoomDiscussions } from "./room-discussions.mts";
@@ -80,7 +83,9 @@ export type MemberView = RoomBotView & {
   /** A member that left the room: its thread is kept for history, never addressed. */
   removed?: boolean;
 };
-export type RoomView = Omit<Room, "members" | "formerMembers" | "spokeBefore"> & {
+export type RoomView = Omit<Room, "members" | "formerMembers" | "spokeBefore" | "folder"> & {
+  /** Its project folder (a topic's is its channel's), whether it can be used now and who loads it. Absent: it has none. */
+  folder?: RoomFolderView;
   members: MemberView[];
   formerMembers: MemberView[];
 };
@@ -124,6 +129,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   leaving = () => () => {},
   told = () => () => {},
   writes = (_req, _id, _words, save) => save(),
+  folders,
 }: {
   rooms: RoomsStore;
   /** Moves the routines bound to these conversations out before they are deleted, since T3 deletes them too (room-routines.mts). */
@@ -137,6 +143,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   told?: (req: Req, what: "created" | "changed" | "deleted", room: Room) => () => void;
   /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
   writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
+  /** (beta) The rooms' project folders, and whether it is the server's owner who asks: nobody else gives, changes or takes one away. */
+  folders?: Pick<RoomFolders, "view" | "set"> & { mine: (req: Req) => boolean; changed: () => void };
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -198,7 +206,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
 
   async function view(room: Room, roster?: Map<string, RoomBotView>): Promise<RoomView> {
     const known = roster ?? (await bySlug());
-    const { spokeBefore: _kept, ...shown } = room;
+    const { spokeBefore: _kept, folder: _folder, ...shown } = room;
     return {
       ...shown,
       turns: room.turns.map((turn) => ({ ...turn, runs: mask(turn.runs) })),
@@ -357,6 +365,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     const children = discussing.map((one) => one.id);
     await rooms.remove(id);
     removed(id);
+    if (current.folder) folders?.changed();
     await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
     await discussions?.forget(id);
     for (const child of children) if (!(await rooms.get(child))) removed(child); // what named a discussion stops too
@@ -405,8 +414,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       const method = req.method ?? "GET";
       const write = method !== "GET" && method !== "HEAD";
       /** A room as the one who asks is shown it. */
-      const shown = async (room: Room, roster?: Map<string, RoomBotView>) =>
-        person ? person.room(room, roster ?? (await bySlug())) : view(room, roster);
+      const shown = async (room: Room, roster?: Map<string, RoomBotView>) => {
+        if (person) return person.room(room, roster ?? (await bySlug()));
+        const folder = await folders?.view(room);
+        return { ...(await view(room, roster)), ...(folder ? { folder } : {}) };
+      };
       /** The bots a request may name as a room's members: those in it already, and those the one who asks may add. */
       const choices = (roster: Map<string, RoomBotView>, room: Room | null) =>
         [...roster.values()].filter(
@@ -605,6 +617,19 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             }),
             true
           );
+        }
+
+        if (action === "folder" && folders) {
+          if (method !== "PUT" && method !== "DELETE") return (send(res, 405, { error: "method not allowed" }), true);
+          if (person || key || !folders.mine(req))
+            return (send(res, 403, { error: tr("roomFolder.owner"), code: "server-owner-only" }), true);
+          const given = method === "PUT" ? ((await readBody(req)) as { path?: unknown } | null)?.path : null;
+          const updated = await folders.set(room, given ?? (method === "PUT" ? "" : null));
+          if (updated.folder !== room.folder) {
+            told(req, "changed", updated)();
+            folders.changed();
+          }
+          return (send(res, 200, { room: await shown(updated, roster) }, { "cache-control": "no-store" }), true);
         }
 
         if (action === "stop" && method === "POST") {

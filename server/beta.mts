@@ -7,8 +7,9 @@ import fs from "node:fs/promises";
 /**
  * projects: the Projects board. settleBotThreads: keep Bot threads settled in T3 Code's sidebar.
  * profiles: other user profiles, each with its own gateway and T3 Code environment (see profiles.mts).
+ * roomFolder: a room's bots work together on one project folder (see room-folder.mts).
  */
-export type BetaSettings = { projects: boolean; settleBotThreads: boolean; profiles: boolean };
+export type BetaSettings = { projects: boolean; settleBotThreads: boolean; profiles: boolean; roomFolder: boolean };
 /** Saved switches as read from settings.json: anything, until `betaSettings` cleans it up. */
 export type SavedBeta = { readonly [key: string]: unknown } | null | undefined;
 /** settings.json as saved, with the `beta` switches somewhere inside. */
@@ -18,6 +19,7 @@ export const BETA_DEFAULTS: Readonly<BetaSettings> = Object.freeze({
   projects: false,
   settleBotThreads: false,
   profiles: false,
+  roomFolder: false,
 });
 
 /** The saved switches with defaults filled in. Unknown keys and non-booleans are dropped. */

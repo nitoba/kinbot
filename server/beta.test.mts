@@ -19,11 +19,11 @@ async function dir() {
 test("a new install starts with the Projects board off", async () => {
   const { file, done } = await dir();
   assert.deepEqual(await settleBetaDefaults(undefined, { projectsFile: file }), {
-    beta: { projects: false, settleBotThreads: false, profiles: false },
+    beta: { projects: false, settleBotThreads: false, profiles: false, roomFolder: false },
   });
   assert.deepEqual(await settleBetaDefaults({ userName: "Sam" }, { projectsFile: file }), {
     userName: "Sam",
-    beta: { projects: false, settleBotThreads: false, profiles: false },
+    beta: { projects: false, settleBotThreads: false, profiles: false, roomFolder: false },
   });
   await writeFile(file, JSON.stringify({ version: 3, items: {} }));
   assert.equal(
@@ -43,7 +43,7 @@ test("an existing install with a non-empty board keeps it on", async () => {
   assert.deepEqual(settled, {
     userName: "Sam",
     theme: "dark",
-    beta: { projects: true, settleBotThreads: false, profiles: false },
+    beta: { projects: true, settleBotThreads: false, profiles: false, roomFolder: false },
   });
   // A damaged board is not hidden.
   await writeFile(file, "{ not json");
@@ -62,15 +62,26 @@ test("once the switch has been set, the default never overrides it and the board
 
 test("the toggle round-trips and refuses anything but known booleans", () => {
   let saved = betaSettings(undefined);
-  assert.deepEqual(saved, { projects: false, settleBotThreads: false, profiles: false });
+  assert.deepEqual(saved, { projects: false, settleBotThreads: false, profiles: false, roomFolder: false });
   saved = patchBeta(saved, { projects: true });
-  assert.deepEqual(betaSettings(saved), { projects: true, settleBotThreads: false, profiles: false });
+  assert.deepEqual(betaSettings(saved), {
+    projects: true,
+    settleBotThreads: false,
+    profiles: false,
+    roomFolder: false,
+  });
   saved = patchBeta(saved, { projects: false });
-  assert.deepEqual(betaSettings(saved), { projects: false, settleBotThreads: false, profiles: false });
+  assert.deepEqual(betaSettings(saved), {
+    projects: false,
+    settleBotThreads: false,
+    profiles: false,
+    roomFolder: false,
+  });
   assert.deepEqual(betaSettings({ projects: "yes", other: true }), {
     projects: false,
     settleBotThreads: false,
     profiles: false,
+    roomFolder: false,
   });
   assert.throws(
     () => patchBeta(saved, { projects: "on" }),

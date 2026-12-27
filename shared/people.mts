@@ -58,6 +58,7 @@ export type PeopleErrorCode =
   | "built-in" // the four built-in roles are never changed or deleted
   | "role-changed" // someone else saved this role since it was loaded
   | "role-in-use" // people or invites have it: say which role they get instead
+  | "room-folder" // a room they would read works in a folder of the server owner's computer
   | "bad-replacement"
   | "too-many-roles"
   | "bad-limit"; // a usage limit that is not a number of dollars above 0, or that names a room or person the organization does not have

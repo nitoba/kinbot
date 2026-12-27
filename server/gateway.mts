@@ -313,7 +313,7 @@ import { OrganizationError, openOrganizationsStore, peekOrganizations } from "./
 import { linkOrganizations } from "./organizations-live.mts";
 import { CONNECTIONS_FILE, createConnectionsStore, executorFileOf, heldKey } from "./organization-connections.mts"; // (#306) each organization's AI account, Executor and MCP servers
 import { adoptedMayJoin, linkConnections, serverScope } from "./organization-connections-live.mts";
-import { parseModelSelection } from "../shared/model.mts";
+import { isFolderCopy, parseModelSelection } from "../shared/model.mts";
 import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import type { McpOrgScope } from "./routes/mcp.mts";
 import { requestClass, SUBJECT_PATHS, t3Socket } from "./route-classes.mts";
@@ -340,6 +340,7 @@ import {
 } from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
 import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
+import { createRoomFolders } from "./room-folder.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // what answers in a room that is deleted
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
@@ -2021,7 +2022,40 @@ const roomWriters = (room: Room) =>
       personMarks.writer(`room:${room.id}:${what}`, room[what] ?? ""),
     ]),
   );
+/** (beta) The project folder a room's bots work in together. */
+const roomFolders = createRoomFolders({
+  rooms,
+  enabled: async () => (await settingsOrDefaults()).beta.roomFolder,
+  isolated: () => isolationEnabled(dataRoot),
+  alone: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
+  refuse: adoptionRefusal,
+  here: async (slug) => {
+    const bot = await getBot(slug);
+    return !!bot && !isRemoteBot(bot, await localEnvironmentId().catch(() => null));
+  },
+  modelOf: async (slug) => (await getBot(slug))?.model ?? (await settingsOrDefaults()).defaultModel,
+  rpc: t3rpc,
+  exclusive: (change) => isolation.exclusive(change),
+  forget: (id) => isolation.forget(id),
+  threads: async () =>
+    (await Promise.all([t3Adapter.getShellSnapshot(), t3Adapter.getShellSnapshot(true)])).flatMap(
+      (shell) => (shell.threads ?? []) as { id: string; modelSelection?: { instanceId?: string } }[],
+    ),
+  tasks: async () => (await usageRoutines("local")) as unknown as BoundTask[],
+  startsFresh: async () => (await localDescriptor())?.capabilities?.freshContext === true,
+  log: (line) => console.warn(line),
+});
+/** The copies of the Claude accounts no room uses any more go. One that a conversation is still busy on goes the next time. */
+const tidyRoomFolders = () =>
+  void isolation
+    .exclusive(roomFolders.tidy)
+    .catch((error: Error) => console.warn("[rooms] Couldn't look at the rooms' folders:", error.message));
+if (!remoteOnly) {
+  setTimeout(tidyRoomFolders, 20_000).unref();
+  setInterval(tidyRoomFolders, 5 * 60_000).unref();
+}
 const roomEngine = createRoomEngine({
+  folders: roomFolders,
   writersOf: roomWriters,
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   router: roomRouter,
@@ -2907,12 +2941,17 @@ async function busyThreads() {
   return busyBotThreads(await shellThreads(), await listBots());
 }
 // T3's server config names its version; the guarded update asks for it before and after a switch.
-const t3Config = async () =>
-  withTimeout(
+const t3Config = async () => {
+  const config = await withTimeout(
     (await withTimeout(t3rpc(), 10_000, "T3 timed out")).call("server.getConfig", {}),
     10_000,
     "T3 timed out",
   );
+  // An account with a room's folder is the same account: it is listed once, under its own name.
+  return Array.isArray(config?.providers)
+    ? { ...config, providers: config.providers.filter((one: any) => !isFolderCopy(one?.instanceId)) }
+    : config;
+};
 const t3Version = async (): Promise<string | null> => {
   const served = (await t3Config())?.environment?.serverVersion;
   return typeof served === "string" ? served : null;
@@ -6982,7 +7021,14 @@ setTimeout(
 const isolation = createIsolation({
   paths: isolationPaths,
   rpc: t3rpc,
-  onChange: refreshAllAgentsMd,
+  onChange: async () => {
+    await refreshAllAgentsMd();
+    // Already in the isolation's queue. An isolated bot has no room's folder.
+    if (isolationEnabled(dataRoot))
+      await roomFolders
+        .tidy()
+        .catch((error: Error) => console.warn("[rooms] Couldn't look at the rooms' folders:", error.message));
+  },
   // a link a bot could swap on the way to the keys or KINBOT_HOME refuses the switch (app-keys.mts)
   check: async () => {
     const problem = isolationTrustError(homedir(), dataRoot);
@@ -7503,6 +7549,7 @@ const roomRoutes = createRoomRoutes({
   },
   moveRoutines: (threads) => roomRoutines.moveOut(threads),
   leaving: (id) => routineTriggers.leaving(id),
+  folders: { view: roomFolders.view, set: roomFolders.set, mine: askedByOwner, changed: tidyRoomFolders },
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -7698,7 +7745,10 @@ const peopleWire =
     account,
     organizations: organizationsLink.store,
     logoDir: path.join(keysDir, "organization-logos"),
-    rooms: async () => await rooms.list(),
+    rooms: async () => {
+      const list = await rooms.list();
+      return (await settingsOrDefaults()).beta.roomFolder ? list : list.map(({ folder: _off, ...room }) => room);
+    },
     membersApprove: (roomId) => privateRules.membersApprove(roomId), // (stage 4) part of what a Member of the room may do
     bots: async () => (await listBots()).filter((bot) => !bot.adopted).map(({ slug, name }) => ({ slug, name })),
     bot: async (slug) => {
@@ -9625,6 +9675,7 @@ const server = http.createServer(async (req, res) => {
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
+        if (next.beta.roomFolder !== current.beta.roomFolder) tidyRoomFolders();
         if (
           "rules" in patch ||
           "userName" in patch ||

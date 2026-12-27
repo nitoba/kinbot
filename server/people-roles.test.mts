@@ -67,6 +67,45 @@ test("the roles page lists the custom ones and the four built-in ones, with who 
   assert.deepEqual([bruno.role, bruno.roleId, bruno.rooms, bruno.everyRoom], ["visitor", junior.id, ["r-emp1"], false]);
 });
 
+test("nobody is let into a room that works in a folder of the server owner's computer, by any way in", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const invite = (body: object) =>
+    owner.post(`/api/organizations/${org}/invites`, { validityMs: DAY, uses: 1, ...body });
+  const early = await invite({ role: "member", rooms: ["r-emp1"] });
+  const scoped = await makeRole(owner, org, "Um", reads(["r-emp1"]));
+  const other = await makeRole(owner, org, "Dois", reads(["r-emp2"]));
+  const { id } = await byRole(kit, owner, org, BRUNO, other.id);
+  const change = (body: object) => owner.patch(`${people(org)}/${id}`, body);
+
+  kit.roomList.find((room) => room.id === "r-emp1")!.folder = "/home/x/site";
+  const accept = async () => {
+    const secret = String(early.body.link).split("#invite=")[1]!;
+    return kit.visit().post("/api/invites/accept", { secret, ...CARLA, password2: CARLA.password });
+  };
+  for (const [what, refused] of [
+    ["an invite", await invite({ role: "member", rooms: ["r-emp1"] })],
+    ["an admin's invite, who reads every room", await invite({ role: "admin" })],
+    ["a link made before", await accept()],
+    ["a role that opens it", await change({ roleId: scoped.id })],
+    ["another built-in role", await change({ role: "admin" })],
+    [
+      "the role they have",
+      await owner.patch(`${roles(org)}/${other.id}`, {
+        version: other.version,
+        permissions: reads(["r-emp1", "r-emp2"]),
+      }),
+    ],
+  ] as const)
+    assert.deepEqual([refused.status, refused.body.code], [409, "room-folder"], what);
+  assert.equal(kit.store.roster(org).length, 1, "Carla isn't in, and has no account left behind");
+  assert.equal((await change({ role: "member", rooms: ["r-emp2"] })).status, 200, "the other rooms are as they were");
+
+  delete kit.roomList.find((room) => room.id === "r-emp1")!.folder;
+  assert.equal((await accept()).status, 201);
+});
+
 test("a role's name, colour and permissions are checked, and a scope names only the organization's own", async (t) => {
   const kit = await peopleSetup(t);
   const owner = await kit.owner();

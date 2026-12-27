@@ -373,4 +373,15 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
     "{count, plural, one {A rotina {names} responde aqui. Ela continua, em outra conversa do bot.} other {As rotinas {names} respondem aqui. Elas continuam, em outra conversa do bot de cada uma.}}",
   "rooms.deleteWatchers":
     "{count, plural, one {A rotina {names} observa esta sala e para até você escolher outra.} other {As rotinas {names} observam esta sala e param até você escolher outra.}}",
+  "roomFolder.owner": "Só o dono do servidor escolhe a pasta em que uma sala trabalha.",
+  "roomFolder.topic": "Um tópico trabalha na pasta da sala dele. Mude na sala.",
+  "roomFolder.why.path": "Escreva o caminho completo da pasta neste computador, desde o começo.",
+  "roomFolder.why.off": "Trabalhar junto em uma pasta de projeto está desligado em Configurações › Beta.",
+  "roomFolder.why.people":
+    "Outras pessoas podem ler esta sala, e uma sala com pessoas ainda não pode trabalhar em uma pasta deste computador.",
+  "roomFolder.why.isolated":
+    "“Isolar os bots” está ligado, e um bot isolado não alcança a pasta da sala. Desligue em Configurações › Permissões para usar a pasta.",
+  "roomFolder.why.missing": "Esta pasta não está neste computador.",
+  "roomFolder.why.not-folder": "Isto é um arquivo, não uma pasta.",
+  "roomFolder.why.unreadable": "O Kinbot não consegue abrir esta pasta. Confira as permissões dela.",
 };

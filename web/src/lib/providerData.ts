@@ -1,12 +1,13 @@
 import type { t3 } from "./t3";
 import { workspaceClient } from "./workspaceTransport";
 import { t } from "./i18n.ts";
+import { isFolderCopy } from "../../../shared/model.mts";
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 export function providerRecords(value: unknown): Record<string, unknown>[] {
   if (!isRecord(value) || !Array.isArray(value.providers)) throw new Error(t("sm.providerInfo"));
-  return value.providers.filter(isRecord);
+  return value.providers.filter(isRecord).filter((provider) => !isFolderCopy(provider.instanceId));
 }
 
 /** Both initial reads and pushed provider snapshots are decoded by the consumer. */

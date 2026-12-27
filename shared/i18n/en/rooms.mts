@@ -366,4 +366,15 @@ export const EN_ROOMS = {
     "{count, plural, one {The routine {names} answers here. It goes on, in another conversation with its bot.} other {The routines {names} answer here. They go on, each in another conversation with its bot.}}",
   "rooms.deleteWatchers":
     "{count, plural, one {The routine {names} watches this room, so it stops until you choose another.} other {The routines {names} watch this room, so they stop until you choose another.}}",
+  "roomFolder.owner": "Only the server's owner chooses the folder a room works in.",
+  "roomFolder.topic": "A topic works in its room's folder. Change it in the room.",
+  "roomFolder.why.path": "Write the folder's whole path on this computer, from the start.",
+  "roomFolder.why.off": "Working together in a project folder is turned off in Settings › Beta.",
+  "roomFolder.why.people":
+    "Other people can read this room, and a room with people can't work in a folder of this computer yet.",
+  "roomFolder.why.isolated":
+    "\"Isolate bots\" is on, and an isolated bot can't reach the room's folder. Turn it off in Settings › Permissions to use the folder.",
+  "roomFolder.why.missing": "This folder isn't on this computer.",
+  "roomFolder.why.not-folder": "This is a file, not a folder.",
+  "roomFolder.why.unreadable": "Kinbot can't open this folder. Check its permissions.",
 } as const;

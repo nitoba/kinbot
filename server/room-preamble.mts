@@ -21,6 +21,11 @@ export const PANEL_MODE =
   "Teammates in this room answer independently; they do not see your reply, and mentioning a teammate here does not wake it.";
 export const DISCUSSION_HINT =
   "This room is a discussion: keep the work here. When it is done, call room_discussion_resolve (if you have it) with a one-line summary.";
+/** Where the room's bots work together (room-folder.mts). The project's own agents load with it, and may have a teammate's name. */
+export const roomFolder = (folder: string, lead: string) =>
+  `This room works on the project in ${folder}. Its rules (its CLAUDE.md) hold for that work; read them there if you don't have them yet. ` +
+  `Where they speak to a coordinator or a director, only ${lead} takes that role: each of the others keeps to their own job. ` +
+  "The agents and skills it brings are not your teammates: to ask a teammate, @mention them by name here.";
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";
 // A message one of the owner's programs sent with an access key may be somebody else's words (a chat bridge), so nothing
@@ -142,6 +147,7 @@ const PIECES = [
   PANEL_MODE,
   DISCUSSION_HINT,
   channelHint(SLOT),
+  roomFolder(SLOT, SLOT),
   roomNamedBy(SLOT),
   roomAboutBy(SLOT),
   RECENT_ROOM,

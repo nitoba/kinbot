@@ -4,6 +4,7 @@
 // there are two organizations or more: T3 uses it for a conversation whose model is gone and to write titles, so one
 // organization's conversation would go to the account of the first.
 import path from "node:path";
+import { accountOf } from "../shared/model.mts";
 import type { ExecutorConfiguration } from "./executor-config.mts";
 import { createSavedExecutorStore, executorConfigurationWith, type SavedExecutorStore } from "./executor-saved.mts";
 import {
@@ -129,8 +130,10 @@ export function linkConnections({
     layout,
     botOrg,
     /** The AI accounts a bot may run on, of `all`; null: no limit. */
-    instancesFor: (slug: string, all: readonly string[]) =>
-      allowedIds(connections.read(), layout(), botOrg(slug), "ai", all),
+    instancesFor: (slug: string, all: readonly string[]) => {
+      const allowed = allowedIds(connections.read(), layout(), botOrg(slug), "ai", [...new Set(all.map(accountOf))]);
+      return allowed && new Set([...allowed, ...all.filter((id) => allowed.has(accountOf(id)))]);
+    },
     /** The MCP servers a bot may have on, of `all`; null: no limit. */
     serversFor: (slug: string, all: readonly string[]) =>
       allowedIds(connections.read(), layout(), botOrg(slug), "mcp", all),

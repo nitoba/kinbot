@@ -857,6 +857,11 @@ function holdClosedForSecrets(problem: string): Promise<never> {
 /** Answers everything with `answer`, and goes no further. */
 function answerClosed(answer: http.RequestListener): Promise<never> {
   const closed = http.createServer(answer);
+  // Nobody else would answer it, nor hear its errors.
+  closed.on("upgrade", (_req, socket) => {
+    closeOnError(socket);
+    socket.destroy();
+  });
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
   void holdTwin(closed, { host: cfg.host, port: cfg.port });
@@ -9995,7 +10000,7 @@ const server = http.createServer(async (req, res) => {
 
     return await serveStatic(req, res, p);
   } catch (err) {
-    console.error(req.method, p, err);
+    console.error("%s %s", req.method, masker.mask(p).slice(0, 200), err); // anybody chooses the path, before any sign-in
     if (!res.headersSent)
       send(res, (err as HttpError).status ?? 500, {
         error: masker.mask(String((err as HttpError).message ?? err)), // (#180) an error can quote a file or a command

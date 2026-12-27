@@ -289,6 +289,19 @@ test("with the secrets file gone or unreadable, Kinbot stays closed and says how
       assert.equal(page.status, 503);
       assert.match(await page.text(), words);
     }
+    // A WebSocket asked for and cut, at either local address: closed too, and it goes on answering.
+    for (const host of ["127.0.0.1", "::1"])
+      for (let times = 0; times < 5; times += 1)
+        await new Promise<void>((resolve) => {
+          const socket = net.connect(port, host, () => {
+            const ask = `GET /t3/ws HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`;
+            socket.write(ask, () => setTimeout(() => socket.resetAndDestroy(), times));
+          });
+          socket.on("error", () => {});
+          socket.on("close", () => resolve());
+        });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal((await fetchUp(`${base}/api/account`)).status, 503, `${how}, after sockets were cut`);
     const doctor = pc.cli("doctor");
     assert.equal(doctor.status, 1, how);
     assert.match(doctor.stdout, /Kinbot stays closed: .*secrets\.env/, how);

@@ -29,6 +29,7 @@ import { receiptGoogle, seedReceipts } from "./fixture-app-receipt.mts"; // (sec
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
+import { seedRoomFolder } from "./fixture-room-folder.mts";
 import { seedRoutineTriggers } from "./fixture-routine-triggers.mts";
 import { seedPeople } from "./fixture-people.mts"; // organizations stage 2: an owner, a member, a visitor and an admin
 import { seedChangeLedger } from "./fixture-change-connect.mts"; // (#297) a bot's changes to itself, with Undo
@@ -1314,6 +1315,10 @@ async function main() {
     await seedRoomDiscussions(fixture, console.log).catch((error) => {
       console.error(error);
     });
+  if (scenario === "rooms")
+    await seedRoomFolder(fixture, console.log).catch((error) => {
+      console.error(error);
+    });
   if (scenario === "showcase")
     await seedShowcaseRoom(fixture, console.log).catch((error) => {
       console.error(error);
@@ -1338,6 +1343,7 @@ async function main() {
         else if (command === "reset") {
           await fixture.reset();
           if (scenario === "room-discussions") await seedRoomDiscussions(fixture, console.log);
+          if (scenario === "rooms") await seedRoomFolder(fixture, console.log);
           if (scenario === "showcase") await seedShowcaseRoom(fixture, console.log);
           if (scenario === "people") await seedPeople(fixture, console.log);
           if (scenario === "routine-triggers") await seedRoutineTriggers(fixture, console.log);

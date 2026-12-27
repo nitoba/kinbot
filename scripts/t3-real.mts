@@ -19,15 +19,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createReserve } from "../server/reserve.mts";
 import { threadToTell } from "../server/reserve-read.mts";
+import { holdProviderInstancesToOrg } from "../server/bot-mcp-t3.mts";
+import { copyId, createRoomFolders } from "../server/room-folder.mts";
+import { createRoomEngine } from "../server/room-turn.mts";
+import { createRooms, type Room } from "../server/rooms.mts";
 import { createReserveStore } from "../server/reserve-store.mts";
+import { firstShellSnapshot } from "../server/t3-shell.mts";
 import { causeHas, T3Client } from "../server/t3rpc.mts";
-import { parseModelSelection, type ModelSelection } from "../shared/model.mts";
+import { accountOf, parseModelSelection, type ModelSelection } from "../shared/model.mts";
 import { quiet } from "../shared/prompt-words.mts";
 import { continueId, planUnread } from "../shared/reserve.mts";
 import { scheduledIn } from "../shared/scheduled-message.mts";
 import { MAX_MESSAGE, WINDOW_ITEMS } from "./t3-rules.mts";
 
 type Json = any;
+const SHELL = "orchestration.subscribeShell";
 const PORT = 45_999; // of its own network
 /** A network and processes of its own: nothing of it is reached from outside, and nothing stays behind. */
 const ALONE = ["--map-root-user", "--net", "--pid", "--fork", "--mount-proc", "--kill-child"];
@@ -80,6 +86,17 @@ async function until<T>(what: string, look: () => Promise<T | false | null | und
   throw new Error(`never happened: ${what}`);
 }
 
+const answers = () =>
+  until(
+    "T3 answers",
+    () =>
+      fetch(`http://127.0.0.1:${PORT}/`).then(
+        () => true,
+        () => false,
+      ),
+    60_000,
+  );
+
 async function inside(root: string, app: string) {
   spawnSync("ip", ["link", "set", "lo", "up"]);
   const bin = path.join(root, "bin");
@@ -98,23 +115,22 @@ async function inside(root: string, app: string) {
   const t3 = [path.join(app, "resources/app.asar/apps/server/dist/bin.mjs")];
   const program = path.join(app, "t3code");
   const log = openSync(path.join(root, "serve.log"), "a");
-  const server = spawn(program, [...t3, "serve", "--port", String(PORT), "--host", "127.0.0.1"], {
-    cwd: home,
-    env,
-    stdio: ["ignore", log, log],
-  });
+  const serve = () =>
+    spawn(program, [...t3, "serve", "--port", String(PORT), "--host", "127.0.0.1"], {
+      cwd: home,
+      env,
+      stdio: ["ignore", log, log],
+    });
+  let server = serve();
+  const stop = async () => {
+    server.kill("SIGTERM");
+    await Promise.race([new Promise((resolve) => server.once("exit", resolve)), sleep(4_000)]);
+    server.kill("SIGKILL");
+  };
   let failed = 0;
   try {
     // A key is asked for only once it answers: before, the program that makes one takes the home for itself, and the server gives up.
-    await until(
-      "T3 answers",
-      () =>
-        fetch(`http://127.0.0.1:${PORT}/`).then(
-          () => true,
-          () => false,
-        ),
-      60_000,
-    );
+    await answers();
     // It answers 503 while it starts, and a key made then isn't one it knows.
     const t3Client = await until(
       "T3 is ready",
@@ -136,7 +152,20 @@ async function inside(root: string, app: string) {
       },
       60_000,
     );
-    const world = await meet(root, t3Client);
+    const world = await meet(root, t3Client, async () => {
+      await stop();
+      server = serve();
+      await answers();
+      await until(
+        "T3 is back",
+        () =>
+          t3Client.connect().then(
+            () => true,
+            () => false,
+          ),
+        60_000,
+      );
+    });
     for (const [name, scenario] of Object.entries(scenarios)) {
       try {
         await world.renew();
@@ -148,9 +177,7 @@ async function inside(root: string, app: string) {
       }
     }
   } finally {
-    server.kill("SIGTERM");
-    await Promise.race([new Promise((resolve) => server.once("exit", resolve)), sleep(4_000)]);
-    server.kill("SIGKILL");
+    await stop();
   }
   process.exit(failed ? 1 : 0);
 }
@@ -159,7 +186,7 @@ const ONE: ModelSelection = { instanceId: "claudeAgent", model: "claude-opus-5-6
 const TWO: ModelSelection = { instanceId: "claude_two", model: "claude-opus-5-6" };
 
 type World = Awaited<ReturnType<typeof meet>>;
-async function meet(root: string, t3: T3Client) {
+async function meet(root: string, t3: T3Client, startAgain: () => Promise<void>) {
   /** What T3 said of its accounts before it read any. */
   const early = (await t3.call("server.getConfig", {})).providers as Json[];
   const home = path.join(root, "home");
@@ -171,17 +198,21 @@ async function meet(root: string, t3: T3Client) {
       },
     },
   });
-  const projectId = randomUUID();
-  const workspaceRoot = path.join(home, "project");
-  mkdirSync(workspaceRoot);
-  await t3.call("projects.mutate", {
-    type: "project.create",
-    commandId: randomUUID(),
-    projectId,
-    title: "p",
-    workspaceRoot,
-    createdAt: new Date().toISOString(),
-  });
+  const project = async (name: string) => {
+    const projectId = randomUUID();
+    const workspaceRoot = path.join(home, name);
+    mkdirSync(workspaceRoot);
+    await t3.call("projects.mutate", {
+      type: "project.create",
+      commandId: randomUUID(),
+      projectId,
+      title: "p",
+      workspaceRoot,
+      createdAt: new Date().toISOString(),
+    });
+    return projectId;
+  };
+  const projectId = await project("project");
   await until("both accounts are ready", async () => {
     const { providers } = await t3.call("server.getConfig", {});
     return ["claudeAgent", "claude_two"].every((id) =>
@@ -245,10 +276,15 @@ async function meet(root: string, t3: T3Client) {
     await t3.dispatch({ type: "thread.runtime-mode.set", threadId, runtimeMode: "full-access" });
     await reserve.beforeWork(threadId);
   }
-  t3.stream("orchestration.subscribeShell", {}, (event) => {
-    for (const thread of event.snapshot?.threads ?? (event.thread ? [event.thread] : [])) shells.set(thread.id, thread);
-    reserve.noticeShell(event);
-  });
+  const listen = () =>
+    t3
+      .stream(SHELL, {}, (event) => {
+        for (const thread of event.snapshot?.threads ?? (event.thread ? [event.thread] : []))
+          shells.set(thread.id, thread);
+        reserve.noticeShell(event);
+      })
+      .done.catch(() => {}); // it ends with T3
+  void listen();
   await reserve.setSettings({ on: true, at: 100, plans: { claudeAgent: { model: TWO } }, bots: {} });
 
   const send = (threadId: string, text: string, more: object) => {
@@ -258,6 +294,7 @@ async function meet(root: string, t3: T3Client) {
   };
   return {
     t3,
+    tmp: path.join(root, "tmp"),
     early,
     projectId,
     rooms,
@@ -285,20 +322,35 @@ async function meet(root: string, t3: T3Client) {
     },
     shells,
     ready,
+    /** T3 is switched off and on again, as an update does. */
+    async startAgain() {
+      await startAgain();
+      void listen();
+    },
     async uses(instanceId: string, percent: number) {
       used[instanceId] = percent;
       await sleep(5_200); // the reserve asks T3 for its accounts this seldom
     },
     /** Every plan is back. */
     renew: () => store.change((state) => void (state.seen = {})),
-    async chat() {
+    project,
+    accounts: async () => (await t3.call("server.getSettings", {})).providerInstances as Record<string, Json>,
+    /** Its routines now. */
+    async tasks(): Promise<Json[]> {
+      let handle: ReturnType<typeof t3.stream> | undefined;
+      return new Promise<Json[]>((resolve, reject) => {
+        handle = t3.stream("scheduledTasks.subscribe", {}, (event) => event.tasks && resolve(event.tasks));
+        handle.done.catch(reject);
+      }).finally(() => handle?.cancel());
+    },
+    async chat(inProject = projectId, modelSelection = ONE) {
       const threadId = randomUUID();
       await t3.call("orchestration.launchThread", {
         commandId: randomUUID(),
         threadId,
-        projectId,
+        projectId: inProject,
         title: "t",
-        modelSelection: ONE,
+        modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
         workspaceStrategy: { type: "root" },
@@ -341,6 +393,55 @@ async function meet(root: string, t3: T3Client) {
     },
   };
 }
+/** A room of two bots, and the folder it may be given, as the gateway has them. */
+function roomWorld(w: World, more: Partial<Parameters<typeof createRoomFolders>[0]> = {}) {
+  const root = mkdtempSync(path.join(w.tmp, "room-folder-"));
+  const folder = path.join(root, "it's a $project");
+  mkdirSync(folder);
+  const members = ["alpha", "beta"].map((slug) => ({ slug, name: slug }));
+  const store = createRooms({ file: path.join(root, "rooms.json") });
+  const folders = createRoomFolders({
+    rooms: store,
+    enabled: async () => true,
+    isolated: () => false,
+    alone: async () => true,
+    refuse: async () => null,
+    here: async () => true,
+    modelOf: async () => ONE,
+    projectOf: async () => w.projectId,
+    rpc: async () => w.t3,
+    exclusive: (change) => change(),
+    forget: async () => {},
+    threads: async () => (await firstShellSnapshot<Json>((payload, on) => w.t3.stream(SHELL, payload, on))).threads,
+    tasks: w.tasks,
+    startsFresh: async () => true,
+    log: said,
+    ...more,
+  });
+  let alive = {};
+  const gateway = () => {
+    const mine = (alive = {});
+    const only = <T,>(asked: () => Promise<T>) => (mine === alive ? asked() : new Promise<never>(() => {}));
+    return createRoomEngine({
+      rooms: store,
+      rpc: {
+        call: (tag: string, payload: object) => only(() => w.t3.call(tag, payload)),
+        dispatch: (command: object) => only(() => w.t3.dispatch(command)),
+      },
+      bots: async () =>
+        new Map(members.map((bot) => [bot.slug, { ...bot, projectId: w.projectId, mainThreadId: null }])),
+      defaults: async () => ({ model: ONE, runtimeMode: "full-access" }),
+      folders,
+      pollMs: 100,
+      log: said,
+    });
+  };
+  /** `gateway`: another one on the same rooms; the one before it is gone. */
+  return { folder, members, store, folders, engine: gateway(), gateway };
+}
+/** A copy goes some looks after nothing uses it. */
+const copyGoes = (w: World, { tidy }: { tidy: () => Promise<void> }, copy: string) =>
+  until("the copy goes", async () => (await tidy(), !(copy in (await w.accounts()))));
 const order = (read: { text: string; by: string }[]) =>
   read.map(({ text, by }) => [text.startsWith("[Kinbot]") ? "kinbot" : text.split(" ").slice(0, 2).join(" "), by]);
 
@@ -614,6 +715,204 @@ const scenarios: Record<string, (w: World) => Promise<void>> = {
     );
     await w.t3.dispatch({ ...command, commandId: randomUUID(), text: "short" });
   },
+
+  "a room's folder loads in the room's conversation, no other one is cut or changed, and it can be taken away": async (
+    w,
+  ) => {
+    const { folder, members, store, folders, engine } = roomWorld(w);
+    const texts = async (threadId: string) =>
+      ((await threadToTell(w.t3, threadId)) as Json).turnItems
+        .filter((item: Json) => item.type === "assistant_message")
+        .map((item: Json) => item.text as string);
+    const session = async (id: string) =>
+      (await w.t3.call("orchestration.getThreadProjection", { threadId: id })).providerSessions.map((one: Json) => [
+        one.id,
+        one.status,
+      ]);
+    const other = await w.chat();
+    await w.notice(other, "ASK HOW");
+    await answered(w, other, "ASK HOW");
+    const before = await session(other);
+
+    let room: Room = await store.create({ name: "site", members });
+    const say = async () => {
+      const { turn } = await engine.send(room.id, { text: "ASK HOW" });
+      await until("the room answers", async () => {
+        const now = (await store.get(room.id))!.turns.find((one) => one.id === turn.id)!;
+        return !["queued", "running"].includes(now.status);
+      });
+      const { threadId } = (await store.get(room.id))!.members[0]!;
+      const [given, loads, resumed] = JSON.parse((await texts(threadId!)).at(-1)!);
+      return { threadId: threadId!, folder: given.includes(folder), loads, resumed };
+    };
+    const first = await say();
+    assert.deepEqual([first.folder, first.loads], [false, null]);
+    room = await folders.set(room, folder);
+    const { threadId, ...loaded } = await say();
+    assert.deepEqual(loaded, { folder: true, loads: "1", resumed: true }, "the same conversation goes on");
+    const copy = copyId(ONE.instanceId, folder);
+    assert.equal(w.shells.get(threadId).modelSelection.instanceId, copy);
+    assert.deepEqual(await session(other), before, "the other conversation's session is the one it had");
+
+    room = await folders.set(room, null);
+    const gone = await say();
+    assert.deepEqual([gone.folder, gone.loads, gone.resumed], [false, null, false], "it starts over");
+    await copyGoes(w, folders, copy);
+    assert.equal((await say()).folder, false, "and goes on after the account went");
+  },
+
+  "a room's copy stays for a message in the queue, and a routine or another conversation on it goes back": async (
+    w,
+  ) => {
+    const { folder, members, store, folders } = roomWorld(w);
+    const copy = copyId(ONE.instanceId, folder);
+    let room = await folders.set(await store.create({ name: "queue", members }), folder);
+    const threadId = await w.chat();
+    room = await store.setMember(room.id, "alpha", { threadId, status: "ready" });
+    await w.person(threadId, "ASK WAIT");
+    await w.working(threadId);
+    const { selection, sent, over } = (await folders.turn(room, room.members[0]!))!;
+    assert.equal(selection!.instanceId, copy);
+    await w.notice(threadId, "ASK HOW", { modelSelection: selection });
+    await sent?.();
+    over!();
+    room = await folders.set(room, null);
+    for (let look = 0; look < 3; look++) await folders.tidy();
+    assert.ok(copy in (await w.accounts()), "the queued message is on it, though T3 lists the account before");
+    await w.interrupt(threadId);
+    await answered(w, threadId, "ASK HOW");
+
+    const other = await w.chat();
+    await w.notice(other, "ASK HOW", { modelSelection: selection });
+    await answered(w, other, "ASK HOW");
+    const task = { projectId: w.projectId, prompt: "p", schedule: { type: "interval", everyMs: 36_000_000 } };
+    const { task: made } = await w.t3.call("scheduledTasks.upsert", {
+      ...task,
+      commandId: randomUUID(),
+      title: "r",
+      modelSelection: selection,
+      enabled: false,
+      threadId: null,
+      threadMode: "new_thread",
+      sendMode: "auto",
+      workspaceStrategy: { type: "root" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    await folders.tidy();
+    const { updatedAt: _was, ...before } = made;
+    const { updatedAt: _is, ...after } = (await w.tasks()).find((one: Json) => one.id === made.id)!;
+    assert.deepEqual(after, { ...before, modelSelection: ONE }, "nothing else of it changed");
+    for (const id of [threadId, other])
+      await until("it is back", async () => w.shells.get(id).modelSelection.instanceId === ONE.instanceId);
+    await copyGoes(w, folders, copy);
+  },
+
+  "a copy isn't used where its account is off, nor by another organization's bots, and goes with its account": async (
+    w,
+  ) => {
+    const held: Promise<unknown>[] = [];
+    const theirs = await w.project("theirs");
+    const pool = { call: (_at: unknown, tag: string, payload: object) => w.t3.call(tag, payload) };
+    const { folder, members, store, folders } = roomWorld(w, {
+      // As the gateway holds a bot of another organization, which may use the second account alone.
+      made: () =>
+        void held.push(
+          holdProviderInstancesToOrg({
+            pool: pool as never,
+            environmentId: "local",
+            projectId: theirs,
+            instances: [],
+            allowed: (ids) => new Set(ids.filter((id) => accountOf(id) === TWO.instanceId)),
+            held: null,
+          }),
+        ),
+    });
+    const THREE = { ...ONE, instanceId: "claude_three" };
+    const { claudeAgent } = await w.accounts();
+    const change = (providerInstanceMutation: object) =>
+      w.t3.call("server.updateSettings", { patch: {}, providerInstanceMutation });
+    await change({ operation: "upsert", instanceId: THREE.instanceId, instance: claudeAgent });
+    const threadId = await w.chat();
+    await w.t3.dispatch({ type: "thread.model-selection.set", threadId, modelSelection: THREE });
+    let room = await folders.set(await store.create({ name: "off", members }), folder);
+    room = await store.setMember(room.id, "alpha", { threadId, status: "ready" });
+    const override = (providerInstances: object) =>
+      w.t3.call("server.updateSettings", {
+        patch: { projectSettingsOverrides: { [w.projectId]: { providerInstances } } },
+      });
+    await override({ [THREE.instanceId]: { enabled: false } });
+    const refused = (await folders.turn(room, room.members[0]!))!;
+    assert.deepEqual([refused.folder, refused.selection], [folder, undefined]);
+    await override({});
+
+    const copy = copyId(THREE.instanceId, folder);
+    const { selection, over } = (await folders.turn(room, room.members[0]!))!;
+    assert.equal(selection!.instanceId, copy);
+    await Promise.all(held);
+    const foreign = await w.chat(theirs, TWO);
+    await assert.rejects(w.notice(foreign, "ASK HOW", { modelSelection: selection }), /disabled for project/);
+    await w.notice(threadId, "ASK HOW", { modelSelection: selection });
+    over!();
+    await answered(w, threadId, "ASK HOW");
+
+    await change({ operation: "remove", instanceId: THREE.instanceId });
+    await copyGoes(w, folders, copy); // though a conversation is on it, and the room has the folder
+  },
+
+  "T3 is started again in the middle of a room's answer: what it goes on with by itself is the answer, and nobody is asked twice":
+    async (w) => {
+      const { members, store, engine, gateway } = roomWorld(w);
+      const room = await store.create({ name: "again", members });
+      const turnOf = async (at: number) => (await store.get(room.id))!.turns[at]!;
+      const begins = async (at: number, by: typeof engine) => {
+        await by.send(room.id, { text: "ASK MAIL WAIT" });
+        const threadId = await until("it is asked", async () => (await store.get(room.id))!.members[0]!.threadId);
+        await until(
+          "it answers",
+          async () => (await turnOf(at)).runs[0]?.runId && w.shells.get(threadId)?.status === "running",
+        );
+        await sleep(700); // the e-mail went
+        return threadId;
+      };
+      const ends = async (at: number, threadId: string) => {
+        const turn = await until(
+          "the room has the answer",
+          async () => {
+            const now = await turnOf(at);
+            return now.status !== "running" && now;
+          },
+          40_000,
+        );
+        const { runs, messages } = await w.whole(threadId);
+        said(
+          runs.map((run: Json) => [
+            run.ordinal,
+            run.status,
+            run.completedAt,
+            run.requestedAt,
+            run.restartContinuationOfRunId,
+          ]),
+        );
+        assert.deepEqual([turn.status, turn.runs.map(({ status }) => status)], ["done", ["replied"]]);
+        const asked = messages.filter((one: Json) => String(one.text).includes("ASK MAIL"));
+        assert.equal(asked.length, at + 1, "the room asked once each time");
+        assert.equal(runs.at(-1).restartContinuationOfRunId, runs.at(-2).id);
+      };
+      const threadId = await begins(0, engine);
+      await w.startAgain();
+      await ends(0, threadId);
+
+      // Kinbot too, as with the computer: somebody says to go on from here as soon as both are back.
+      await begins(1, engine);
+      const second = gateway();
+      await store.interruptRunning();
+      await w.startAgain();
+      await second.resume(room.id, (await turnOf(1)).id);
+      await ends(1, threadId);
+    },
 
   "an account T3 has said nothing of yet isn't taken for one paid by use": async (w) => {
     const silent = w.early.filter((one) => one.enabled && !one.usageLimits);

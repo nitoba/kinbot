@@ -25,11 +25,39 @@ export type ModelVerdict =
       reason: "provider-unknown" | "provider-off" | "model-unknown" | "model-hidden" | "provider-other-org";
     };
 
+/**
+ * A Claude account with a room's folder loaded is another provider instance of T3's (server/room-folder.mts). To the person, their limits
+ * and the bots' rules it is the account it was copied from. T3 never makes an id with a hyphen, and Kinbot's other ones have no `_` after it.
+ */
+const FOLDER_COPY = /_room-[0-9a-f]{8}$/;
+export const isFolderCopy = (instanceId: unknown): boolean =>
+  typeof instanceId === "string" && FOLDER_COPY.test(instanceId);
+export const accountOf = (instanceId: string): string => instanceId.replace(FOLDER_COPY, "");
+
+/**
+ * What T3 says in a frame (JSON as it came) of conversations, their runs, helpers and routines, with each on its account. What it says
+ * of itself (`server.*`) keeps the copies: there they are accounts, which whoever lists them leaves out.
+ */
+export const onAccounts = (tag: string, frame: string) =>
+  !tag.startsWith("server.") && frame.includes("_room-") ? withAccounts : <T,>(value: T): T => value;
+function withAccounts<T>(value: T): T;
+function withAccounts(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((one) => withAccounts(one));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([name, inside]) => [
+      name,
+      typeof inside === "string" && /^(?:i|providerI)nstanceId$/.test(name) ? accountOf(inside) : withAccounts(inside),
+    ]),
+  );
+}
+
 /** `value` as a model selection, or null when it isn't one (an id and a model, options as T3 writes them). */
 export function parseModelSelection(value: unknown): ModelSelection | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const { instanceId, model, options } = value as Record<string, unknown>;
-  if (typeof instanceId !== "string" || !instanceId.trim() || typeof model !== "string" || !model.trim()) return null;
+  const { instanceId: runsOn, model, options } = value as Record<string, unknown>;
+  if (typeof runsOn !== "string" || !runsOn.trim() || typeof model !== "string" || !model.trim()) return null;
+  const instanceId = accountOf(runsOn);
   if (options === undefined) return { instanceId, model };
   if (!Array.isArray(options)) return null;
   const parsed: ModelOption[] = [];

@@ -197,6 +197,9 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.beta.projects": "Quadro de projetos",
   "settings.row.beta.projects.help":
     "Um quadro ao vivo dos seus projetos, tarefas, computadores e do que é executado onde, mantido por você e pelos seus bots.",
+  "settings.row.beta.roomFolder": "Pasta de projeto em uma sala",
+  "settings.row.beta.roomFolder.help":
+    "Os bots de uma sala trabalham juntos em uma pasta deste computador. Você escolhe nas configurações da sala, e eles podem mudar os arquivos dela.",
   "settings.row.beta.settleBotThreads": "Arrumar as conversas dos bots no T3 Code",
   "settings.row.beta.settleBotThreads.help":
     "Deixa a barra lateral do T3 Code só para as suas conversas. As conversas dos bots, os ajudantes e as rotinas são arrumados quando ficam quietos; uma mensagem nova acorda a conversa como sempre.",

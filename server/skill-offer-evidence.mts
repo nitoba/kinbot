@@ -33,6 +33,7 @@ export type OfferRoom = {
     author?: unknown;
     fromKey?: string;
     routine?: unknown;
+    woke?: unknown;
     status?: string;
     at?: string;
     runs?: ReadonlyArray<{ slug: string; viaBot?: boolean }>;
@@ -63,6 +64,7 @@ const askedInRoom = (room: OfferRoom, slug: string): string[] =>
       (turn) =>
         !turn.fromKey &&
         !turn.routine &&
+        !turn.woke &&
         (turn.author === undefined || turn.author === null || readAuthor(turn.author)?.serverOwner === true) &&
         turn.runs?.some((run) => run.slug === slug && !run.viaBot),
     )

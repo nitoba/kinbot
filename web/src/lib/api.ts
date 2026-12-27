@@ -352,6 +352,8 @@ export const api = {
     req<{ bots: Bot[] }>("/api/main-bot", { method: "PUT", body: JSON.stringify({ slug }) }),
   deleteBot: (slug: string) => req<{ ok: true; bots: Bot[] }>(`/api/bots/${slug}`, { method: "DELETE" }),
   adoptableProjects: () => req<{ projects: AdoptableProject[] }>("/api/adoptable-projects").then((r) => r.projects),
+  /** (beta) The projects of this computer a room could work in; `blocked` says why not. */
+  roomProjects: () => req<{ projects: AdoptableProject[] }>("/api/adoptable-projects?for=room").then((r) => r.projects),
   adoptProject: (input: Partial<Bot> & { projectId: string; threadId: string | null }) =>
     req<Bot>("/api/bots/adopt", { method: "POST", body: JSON.stringify(input) }),
   releaseBot: (slug: string) =>

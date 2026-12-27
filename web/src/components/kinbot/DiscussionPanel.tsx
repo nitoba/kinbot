@@ -2,7 +2,17 @@
 // replies, and a composer to reply in it. A resolved discussion says by whom and its composer becomes Reopen.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
-import { ArrowUpIcon, BellIcon, BellOffIcon, CheckIcon, ChevronDownIcon, SquareIcon, XIcon } from "../../icons";
+import {
+  ArrowRightIcon,
+  ArrowUpIcon,
+  BellIcon,
+  BellOffIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  SquareIcon,
+  XIcon,
+} from "../../icons";
 import { Avatar } from "../Avatar";
 import { ApprovalCard, MessageTime, QuestionCard, SecretCard } from "../Cards";
 import { BotLink } from "../BotMention";
@@ -18,13 +28,18 @@ import { useDiscussion } from "../../lib/kinbot/useDiscussion";
 import {
   FOLLOW_COPY,
   FOLLOW_LEVELS,
+  discussionRow,
+  discussionStatus,
   joinNames,
   resolvedHeadline,
   type FollowLevel,
 } from "../../lib/kinbot/roomDiscussions";
 import { mentionsInText } from "../../../../server/mention-rules.mts";
-import type { MemberView, RoomView } from "../../lib/rooms";
+import type { MemberView, RoomTurn, RoomView } from "../../lib/rooms";
+import { cutTurns, heldLine, workRows, type RoomLongWork } from "../../lib/kinbot/roomWork";
+import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { KeyMark, YouMark } from "./DiscussionParts";
+import { RoomReplyFiles } from "./RoomReplyFiles";
 import { t } from "../../lib/i18n";
 
 /** The discussion's room is named `<channel> › <title>`; when the channel list has not arrived, the title is what is after it. */
@@ -43,13 +58,25 @@ export function DiscussionPanel({
   const summary = useApp((s) => s.rooms[channel.id]?.discussions?.find((entry) => entry.id === discussionId));
   const offline = useApp((s) => s.offline);
   const version = summary
-    ? [summary.replies, summary.running, summary.lastActivityAt, summary.state.state, summary.follow].join("|")
+    ? [
+        summary.replies,
+        summary.running,
+        summary.lastActivityAt,
+        summary.state.state,
+        summary.follow,
+        ...(summary.work ?? []).map((work) => work.id),
+      ].join("|")
     : "";
-  const { load, room, lines, cards, send, retry } = useDiscussion(discussionId, version);
+  const { load, room, lines, passed, cards, send, retry } = useDiscussion(discussionId, version);
   const title = summary?.title ?? (room ? titleOf(room.name) : t("words.discussion"));
   const members: MemberView[] = room?.members ?? [];
   const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
   const resolved = summary?.state.state === "resolved" ? summary.state : null;
+  const threads = useApp((s) => s.threads);
+  const stands = summary && discussionRow(summary, threads);
+  // Who waits or works, while somebody does; else who is in it. A command left running has its card below.
+  const busy = stands && stands.group !== "stopped" && (stands.waiting || stands.working.length > 0 || summary.running);
+  const status = busy ? discussionStatus(stands, nameOf) : joinNames(members.map((m) => m.name));
   const [changing, setChanging] = useState(false);
 
   const change = async (what: Parameters<typeof changeDiscussion>[2]) => {
@@ -70,18 +97,38 @@ export function DiscussionPanel({
       | { kind: "user"; id: string; at: string; text: string; fromKey?: string }
       | { kind: "reply"; id: string; at: string; line: (typeof lines)[number] }
       | { kind: "card"; id: string; at: string; card: (typeof cards)[number] }
-      | { kind: "note"; id: string; at: string; text: string };
+      | { kind: "note"; id: string; at: string; text: string; quiet?: true }
+      | { kind: "work"; id: string; at: string; work: RoomLongWork }
+      | { kind: "cut"; id: string; at: string; turn: RoomTurn }
+      | { kind: "handoff"; id: string; at: string; pass: (typeof passed)[number] };
     const rows: Row[] = [
-      ...(room?.turns ?? []).slice(1).map((turn) => ({
-        kind: "user" as const,
-        id: `turn:${turn.id}`,
-        at: turn.at,
-        text: turn.text,
-        fromKey: turn.fromKey,
+      ...(room?.turns ?? [])
+        .slice(1)
+        .filter((turn) => !turn.woke)
+        .map((turn) => ({
+          kind: "user" as const,
+          id: `turn:${turn.id}`,
+          at: turn.at,
+          text: turn.text,
+          fromKey: turn.fromKey,
+        })),
+      ...workRows(room?.turns ?? []).over.map((work) => ({
+        kind: "work" as const,
+        id: `work:${work.id}`,
+        at: work.endedAt!,
+        work,
+      })),
+      ...cutTurns(room?.turns ?? []).map((turn) => ({
+        kind: "cut" as const,
+        id: `cut:${turn.id}`,
+        at: turn.cut!.at,
+        turn,
       })),
       ...lines
         .filter((line) => !line.pass)
         .map((line) => ({ kind: "reply" as const, id: `reply:${line.id}`, at: line.at, line })),
+      // After the replies: at the same moment, it goes under the one that said it.
+      ...passed.map((pass) => ({ kind: "handoff" as const, id: pass.id, at: pass.at, pass })),
       ...cards.map((card) => ({ kind: "card" as const, id: card.id, at: card.at, card })),
       ...(room?.turns ?? []).flatMap((turn) =>
         turn.runs
@@ -95,13 +142,23 @@ export function DiscussionPanel({
             }),
           })),
       ),
+      ...(room?.turns ?? []).flatMap((turn) =>
+        (turn.skipped ?? []).flatMap((one) => {
+          const text = heldLine(one, (slug) => room?.members.find((member) => member.slug === slug)?.name ?? slug);
+          return text
+            ? [{ kind: "note" as const, id: `held:${turn.id}:${one.slug}`, at: turn.at, text, quiet: true }]
+            : [];
+        }),
+      ),
     ];
     return rows.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-  }, [room, lines, cards]);
+  }, [room, lines, passed, cards]);
 
+  const going = useMemo(() => workRows(room?.turns ?? []).going, [room?.turns]);
+  const notices = room?.settings.notifications === true && summary?.follow !== "muted";
   const root = room?.turns[0];
   const scroller = useRef<HTMLDivElement>(null);
-  const rowCount = timeline.length;
+  const rowCount = timeline.length + going.length;
   useEffect(() => {
     const element = scroller.current;
     if (element && rowCount >= 0) element.scrollTop = element.scrollHeight; // a new row keeps the end in view
@@ -114,13 +171,13 @@ export function DiscussionPanel({
       aria-label={t("discussion.label", { title })}
       className="kin-disc-panel"
     >
-      <header className="flex h-[55.5px] shrink-0 items-center gap-2 pr-3.5 pl-4">
+      <header className="kin-disc-head">
+        <IconButton onClick={closeDiscussionPanel} aria-label={t("discussion.close")} className="kin-disc-back size-7">
+          <ChevronLeftIcon size={22} />
+        </IconButton>
         <div className="flex min-w-0 flex-1 flex-col gap-px">
-          <h2 className="truncate text-[14px] leading-5 font-semibold">{title}</h2>
-          <p className="truncate text-[11.5px] text-muted">
-            #{channel.name}
-            {members.length > 0 && ` · ${joinNames(members.map((member) => member.name))}`}
-          </p>
+          <h2 className="kin-disc-title">{title}</h2>
+          <p className="kin-disc-about">{[`#${channel.name}`, status].filter(Boolean).join(" · ")}</p>
         </div>
         {summary && (
           <FollowMenu follow={summary.follow} disabled={changing} onChange={(follow) => void change({ follow })} />
@@ -140,7 +197,7 @@ export function DiscussionPanel({
           onClick={closeDiscussionPanel}
           title={t("words.close")}
           aria-label={t("discussion.close")}
-          className="size-7"
+          className="kin-disc-x size-7"
         >
           <XIcon size={15} />
         </IconButton>
@@ -193,7 +250,10 @@ export function DiscussionPanel({
               {offline ? t("discussion.offlineShowing") : t("discussion.refreshFailed")}
             </p>
           )}
-          <div ref={scroller} className="scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5">
+          <div
+            ref={scroller}
+            className="kf-fade scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5"
+          >
             {root && (
               <div data-origin-quote="" className="kf-inset flex items-start gap-2 !py-2.5">
                 {root.fromKey ? <KeyMark size={18} /> : <YouMark size={18} />}
@@ -220,9 +280,33 @@ export function DiscussionPanel({
                     </p>
                   </div>
                 </div>
+              ) : row.kind === "work" ? (
+                <div key={row.id} className="kin-work-place">
+                  <RoomWorkCard roomId={discussionId} work={row.work} name={nameOf(row.work.slug)} notices={notices} />
+                </div>
+              ) : row.kind === "cut" ? (
+                <div key={row.id} className="kin-work-place">
+                  <RoomCutCard roomId={discussionId} turn={row.turn} nameOf={nameOf} />
+                </div>
               ) : row.kind === "note" ? (
-                <p key={row.id} role="status" className="text-[12px] text-[var(--danger-text)]">
+                <p
+                  key={row.id}
+                  role="status"
+                  className={clsx("text-[12px]", row.quiet ? "text-muted" : "text-[var(--danger-text)]")}
+                >
                   {row.text}
+                </p>
+              ) : row.kind === "handoff" ? (
+                <p key={row.id} className="kin-handoff" data-handoff={row.pass.to.slug}>
+                  {[row.pass.from, row.pass.to].map((bot, index) => (
+                    <span key={bot.slug} aria-hidden="true" className="contents">
+                      {index > 0 && <ArrowRightIcon size={13} />}
+                      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={20} />
+                    </span>
+                  ))}
+                  <span className="min-w-0">
+                    {t("discussion.handoff", { from: row.pass.from.name, to: row.pass.to.name })}
+                  </span>
                 </p>
               ) : row.kind === "card" ? (
                 <div key={row.id} id={`disc-card:${row.id}`} className="flex items-start gap-2.5">
@@ -274,10 +358,16 @@ export function DiscussionPanel({
                         {row.line.text}
                       </RichMarkdown>
                     </div>
+                    <RoomReplyFiles room={room} text={row.line.text} color={row.line.member.color} />
                   </div>
                 </div>
               ),
             )}
+            {going.map((work) => (
+              <div key={`work:${work.id}`} className="kin-work-place">
+                <RoomWorkCard roomId={discussionId} work={work} name={nameOf(work.slug)} notices={notices} />
+              </div>
+            ))}
           </div>
           {resolved ? (
             <div className="shrink-0 p-3">
@@ -293,9 +383,10 @@ export function DiscussionPanel({
             </div>
           ) : (
             <Reply
-              title={title}
               members={members}
-              running={(summary?.running ?? false) || room.turns.some((turn) => turn.status === "running")}
+              running={
+                (summary?.running ?? false) || going.length > 0 || room.turns.some((turn) => turn.status === "running")
+              }
               onSend={send}
               roomId={discussionId}
             />
@@ -351,12 +442,13 @@ function FollowMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`${t("discussion.follow")}: ${FOLLOW_COPY[follow].label}`}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
         className="kin-fact hover:!text-fg"
       >
         <Icon size={12} aria-hidden="true" />
-        {FOLLOW_COPY[follow].label}
+        <span className="kin-follow-word">{FOLLOW_COPY[follow].label}</span>
         <ChevronDownIcon size={12} aria-hidden="true" />
       </button>
       {open && (
@@ -395,13 +487,11 @@ function FollowMenu({
 }
 
 function Reply({
-  title,
   members,
   running,
   onSend,
   roomId,
 }: {
-  title: string;
   members: MemberView[];
   running: boolean;
   onSend: (text: string, mentions: string[]) => Promise<void>;
@@ -457,8 +547,8 @@ function Reply({
         <textarea
           value={text}
           rows={1}
-          placeholder={t("discussion.replyIn", { title })}
-          aria-label={t("discussion.replyIn", { title })}
+          placeholder={t("discussion.replyIn")}
+          aria-label={t("discussion.replyIn")}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -479,15 +569,18 @@ function Reply({
             {stopping ? <Spinner /> : <SquareIcon size={12} className="kin-icon-solid" />}
           </IconButton>
         )}
-        <IconButton
-          onClick={() => void submit()}
-          disabled={offline || sending || !text.trim()}
-          className="kin-send"
-          title={t("words.send")}
-          aria-label={t("discussion.sendReply")}
-        >
-          {sending ? <Spinner /> : <ArrowUpIcon size={16} />}
-        </IconButton>
+        {/* While they work and nothing is written, Stop has the place: the hint needs the line. */}
+        {(!running || !!text.trim()) && (
+          <IconButton
+            onClick={() => void submit()}
+            disabled={offline || sending || !text.trim()}
+            className="kin-send"
+            title={t("words.send")}
+            aria-label={t("discussion.sendReply")}
+          >
+            {sending ? <Spinner /> : <ArrowUpIcon size={16} />}
+          </IconButton>
+        )}
       </div>
     </div>
   );

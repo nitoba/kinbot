@@ -518,6 +518,8 @@ export function createBotPause(deps: BotPauseDeps) {
         }
         stoppedRuns.add(run.id);
         await save();
+      } else if (!message && seen.turnItems?.some((item) => item.type === "notification" && item.runId === run.id)) {
+        // It came back by itself, for a command that ended: there is no message to keep.
       } else if (!message) throw new Error("the message under way can't be read");
       else kept = await keepCut(slug, env, thread, message, run);
     }

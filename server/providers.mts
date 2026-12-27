@@ -15,6 +15,7 @@ import {
   type CliAction,
   type CliProcess,
 } from "./providers-cli.mts";
+import { isFolderCopy } from "../shared/model.mts";
 
 // ---------- the data shape ----------
 
@@ -296,7 +297,9 @@ export function createProviders({
   async function rawProviders(): Promise<any[]> {
     const c = await client();
     const config = await viaT3(() => c.call("server.getConfig", {}, { timeoutMs: CALL_MS }));
-    return Array.isArray(config?.providers) ? config.providers : [];
+    return (Array.isArray(config?.providers) ? config.providers : []).filter(
+      (raw: any) => !isFolderCopy(raw?.instanceId),
+    );
   }
   const visible = (op: Op | undefined) => (op && (!op.finished || now() - op.finishedAt < retainMs) ? op.task : null);
 

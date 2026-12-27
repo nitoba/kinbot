@@ -89,6 +89,9 @@ export const PEOPLE_MESSAGES: Record<PeopleErrorCode, string> = {
   "built-in": "The four ready-made roles can't be changed or deleted. Copy one into a role of your own.",
   "role-changed": "Someone else saved this role. Look at their changes before saving yours.",
   "role-in-use": "People or invites have this role. Pick the role they get instead.",
+  "room-folder":
+    "A room this would open works in a folder on this computer, so nobody else can be let into it yet. Take the folder off the room first.",
+  "invite-closed": "This invitation can't be used now. Talk to whoever invited you.",
   "bad-replacement": "Pick another role for them.",
   "too-many-roles": "That is as many roles as an organization keeps. Delete one first.",
 };

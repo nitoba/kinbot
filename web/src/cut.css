@@ -91,3 +91,80 @@
     flex-basis: 100%;
   }
 }
+/* A room's long work, and a turn that was cut (RoomLongWork.tsx). */
+.kin-work {
+  width: 100%;
+}
+.kin-work:has(> .kin-work-clock) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.kin-work[data-tone="success"] {
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+}
+.kin-work[data-tone="danger"] {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+}
+.kin-work .kin-cut-copy h3 {
+  overflow-wrap: anywhere;
+}
+.kin-work-clock {
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  color: var(--warn-text);
+}
+.kin-work > :is(.kin-work-notes, .kin-work-lines, .kin-work-none, .kin-work-ask) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.kin-work-notes {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-control);
+  font-size: 13.5px;
+  line-height: 19px;
+}
+.kin-work-notes li {
+  display: flex;
+  gap: 10px;
+}
+.kin-work-notes svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn-text);
+}
+.kin-work-lines {
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-control);
+  font: 12px/18px var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.kin-work-none {
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+.kin-work-ask {
+  display: grid;
+  gap: 12px;
+  font-size: 13.5px;
+  line-height: 19px;
+}
+/* With large text on a narrow phone the time goes under the words, not beside them. */
+@container kin-work (max-width: 330px) {
+  .kin-work:has(> .kin-work-clock) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .kin-work-clock {
+    grid-column: 2;
+    margin-top: -8px;
+  }
+}
+.kin-work-place {
+  container: kin-work / inline-size;
+}

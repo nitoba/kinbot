@@ -319,6 +319,7 @@ export const EN_PEOPLE = {
   "people.skipped.reason.adopted": "it works in an adopted project",
   "people.skipped.reason.remote": "it runs on another machine",
   "people.skipped.reason.not-checked": "it couldn't be checked",
+  "people.skipped.reason.stricter-level": "its access changed while it worked",
   "people.skipped.reason.other": "it can't be shared yet",
   "people.appearance.theme": "Theme",
   "people.appearance.themeHint": "Only on this device.",
@@ -508,6 +509,9 @@ export const EN_PEOPLE = {
   "people.error.built-in": "The ready-made roles can't be changed or deleted.",
   "people.error.role-changed": "Someone else saved this role. Look at their changes before saving yours.",
   "people.error.role-in-use": "People or invites have this role. Pick the role they get instead.",
+  "people.error.room-folder":
+    "A room this would open works in a folder on this computer, so nobody else can be let into it yet. Take the folder off the room first.",
+  "people.error.invite-closed": "This invitation can't be used now. Talk to whoever invited you.",
   "people.error.bad-replacement": "Pick another role for them.",
   "people.error.too-many-roles": "That is as many roles as an organization keeps. Delete one first.",
 } as const;

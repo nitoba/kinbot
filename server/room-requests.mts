@@ -591,7 +591,7 @@ export function news(room: Room, personId: string, seenAt: string | null): RoomN
     const author = readAuthor(turn.author);
     if (author?.personId === personId) {
       for (const run of turn.runs) if (run.at && forUser(run) && run.status === "replied") times.push(run.at);
-    } else if (!turn.fromKey) times.push(turn.at);
+    } else if (!turn.fromKey && !turn.woke) times.push(turn.at);
   }
   const fresh = seenAt ? times.filter((at) => at > seenAt) : times;
   return {

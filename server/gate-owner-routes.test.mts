@@ -29,6 +29,7 @@ const SAMPLES = [
   "/api/bots/alpha/home",
   "/api/bots/alpha/release",
   "/api/bots/alpha/snapshot",
+  "/api/rooms/r1/work/b1/stop",
   "/api/health/report",
   "/api/health/checks/disk",
   "/api/health/actions/restart",

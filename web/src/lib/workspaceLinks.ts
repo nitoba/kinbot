@@ -81,5 +81,12 @@ export function workspaceFileKind(
 }
 
 export type WorkspaceResource = { _tag: "workspace-file"; threadId: string; path: string };
+/** (beta) A file of a room's project folder; the gateway signs its address (server/room-folder-files.mts). */
+export type RoomFileResource = { _tag: "room-file"; roomId: string; path: string };
 export type LibraryResource =
-  WorkspaceResource | { _tag: "attachment"; attachmentId: string; disposition?: "inline" | "attachment" };
+  | WorkspaceResource
+  | RoomFileResource
+  | { _tag: "attachment"; attachmentId: string; disposition?: "inline" | "attachment" };
+
+/** An address of this gateway: one T3 signed, or one it signed itself. */
+export const isSignedAsset = (url: string) => /^\/(t3\/|api\/rooms\/[^/]+\/folder\/file\?)/.test(url);

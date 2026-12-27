@@ -389,6 +389,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/RoomMentionMenu.tsx",
   "web/src/components/kinbot/RoomPanel.tsx",
   "web/src/components/kinbot/RoomRouterMenu.tsx",
+  "web/src/components/kinbot/RoomLongWork.tsx",
   "web/src/components/kinbot/RoomUserMessage.tsx",
   "web/src/components/kinbot/RoomWelcome.tsx",
   "web/src/components/kinbot/RoomWorkspace.tsx",

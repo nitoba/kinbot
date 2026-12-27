@@ -363,12 +363,14 @@ export const continueId = (runId: string) => `${CONTINUE_PREFIX}${runId}`;
 /** The id of the note that tells a model what another did in apps, when a conversation changes provider after an answer that was cut. */
 export const NOTE_PREFIX = "kinbot-reserve-note:";
 
-type RunRef = { id?: unknown; userMessageId?: unknown };
-/** The run a message of Kinbot's goes on from, or null when it is no such message. */
+type RunRef = { id?: unknown; userMessageId?: unknown; status?: unknown; restartContinuationOfRunId?: unknown };
+/** The run another goes on from: with a message of Kinbot's, or T3's own after it was started again; null when it begins by itself. */
 export const goesOnFrom = (run: RunRef): string | null =>
   typeof run.userMessageId === "string" && run.userMessageId.startsWith(CONTINUE_PREFIX)
     ? run.userMessageId.slice(CONTINUE_PREFIX.length)
-    : null;
+    : typeof run.restartContinuationOfRunId === "string"
+      ? run.restartContinuationOfRunId
+      : null;
 
 /** The run a person, a bot or a routine started, of an answer that went on in others. */
 export function originRun<T extends RunRef>(runs: readonly T[], run: T): T {
@@ -382,13 +384,23 @@ export function originRun<T extends RunRef>(runs: readonly T[], run: T): T {
   return origin;
 }
 
-/** The run that goes on from `runId` after its plan stopped, through every stop there was; itself when none does. */
-export function continuedRun(runs: readonly RunRef[], runId: string): string {
-  let id = runId;
+/** How long T3 gets to go on by itself with an answer it cut, after it was started again. */
+export const T3_GOES_ON_MS = 20_000;
+
+/** The run that goes on from `runId` after its plan stopped or T3 was started again, through every stop there was; itself when none does. */
+export const continuedRun = (runs: readonly RunRef[], runId: string): string => runsOn(runs, runId).at(-1)!;
+/** `runId` and the runs that went on from it, in order. */
+export function runsOn(runs: readonly RunRef[], runId: string): string[] {
+  const ids = [runId];
   for (let step = 0; step < runs.length; step += 1) {
-    const next = runs.find((run) => run.userMessageId === continueId(id));
-    if (typeof next?.id !== "string") break;
-    id = next.id;
+    const id = ids.at(-1)!;
+    // T3 also begins one after an answer that was whole, to tell of the work it lost: that one's outcome stays its own.
+    const whole = runs.find((run) => run.id === id)?.status === "completed";
+    const next =
+      runs.find((run) => run.userMessageId === continueId(id)) ??
+      (whole ? undefined : runs.find((run) => run.restartContinuationOfRunId === id));
+    if (typeof next?.id !== "string" || ids.includes(next.id)) break;
+    ids.push(next.id);
   }
-  return id;
+  return ids;
 }

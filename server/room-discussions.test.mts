@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createRooms, type CreateRoomInput, type Room } from "./rooms.mts";
+import { createRooms, DEFAULT_SETTINGS, type CreateRoomInput, type Room } from "./rooms.mts";
 import {
   MAX_ACTIVE_DISCUSSIONS,
   followNotify,
@@ -82,6 +82,55 @@ test("opening makes a child room named from the channel and records the discussi
   assert.ok(changes() > 0, "the app is told");
 });
 
+test("a topic starts with its channel's settings; it is still a roundtable, led by whoever opened it", async (t) => {
+  const { discussions, rooms, channel } = await setup(t);
+  const custom = {
+    allowCrossMentions: false,
+    maxWaves: 5,
+    maxReplies: 20,
+    memberTimeoutMin: 45,
+    turnDeadlineMin: 120,
+    notifications: false,
+  };
+  await rooms.update(channel.id, {
+    settings: {
+      ...custom,
+      mode: "roundtable",
+      defaultResponder: "router",
+      lead: "beta",
+      model: { instanceId: "x", model: "y" },
+    },
+    routing: { alpha: "numbers", beta: "words" },
+  });
+  const byBot = (await open(discussions, channel.id, "Budget")).room;
+  assert.deepEqual(byBot.settings, {
+    ...custom,
+    mode: "roundtable",
+    defaultResponder: "router",
+    lead: "alpha",
+    model: "inherit",
+    mentionPolicy: "anywhere",
+  });
+  assert.deepEqual(byBot.routing, { alpha: "numbers", beta: "words" });
+  // A panel has no rounds nor mentions between bots on its screen: what is saved for them isn't the person's choice.
+  await rooms.update(channel.id, { settings: { mode: "panel" } });
+  const fromPanel = (await open(discussions, channel.id, "Panel")).room.settings;
+  assert.deepEqual(fromPanel, {
+    ...byBot.settings,
+    allowCrossMentions: DEFAULT_SETTINGS.allowCrossMentions,
+    maxWaves: DEFAULT_SETTINGS.maxWaves,
+  });
+  for (const defaultResponder of ["everyone", "mentions", "lead"] as const) {
+    await rooms.update(channel.id, { settings: { defaultResponder } });
+    const topic = (await open(discussions, channel.id, defaultResponder)).room;
+    assert.equal(topic.settings.defaultResponder, "lead", defaultResponder);
+  }
+  const byUser = { opener: { kind: "user" } };
+  assert.equal((await open(discussions, channel.id, "Mine", byUser)).room.settings.lead, "beta", "the channel's lead");
+  const without = { ...byUser, members: [ALPHA] };
+  assert.equal((await open(discussions, channel.id, "Without", without)).room.settings.lead, "alpha");
+});
+
 test("a discussion room name is trimmed to the store limit and gets a suffix on conflict", async (t) => {
   const { discussions, channel } = await setup(t);
   const first = await open(discussions, channel.id, "Server update");
@@ -133,6 +182,10 @@ test("resolve, reopen and follow move the state and keep the rest", async (t) =>
   assert.ok(reopened.state.state === "active" && typeof reopened.state.reopenedAt === "string");
   assert.equal("summary" in reopened.state, false, "an active discussion never keeps a summary");
   await assert.rejects(discussions.reopen(room.id), /not resolved/);
+  // A bot that comes back by itself opens it again, and changes nothing where there is nothing to open.
+  await discussions.resolve(room.id, { kind: "user" }, "Done");
+  for (const id of [room.id, room.id, channel.id, "gone"]) await discussions.reopenFor(id);
+  assert.equal((await discussions.discussionOf(room.id)).state.state, "active");
   const muted = await discussions.setFollow(room.id, "muted");
   assert.equal(muted.follow, "muted");
   assert.equal(muted.title, "Server update");

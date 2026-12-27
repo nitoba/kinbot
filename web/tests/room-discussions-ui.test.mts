@@ -364,7 +364,7 @@ test("a room with no discussions says what they are and offers to start one; its
   assert.equal(find("textarea").value, "@Atlas ", "a suggestion puts its words in the composer");
 });
 
-test("the panel lists discussions as Needs you, Active and Resolved, and a pending approval in a discussion puts it first", async () => {
+test("the panel lists discussions as Needs you, Working and Not working, and a pending approval in a discussion puts it first", async () => {
   const disc = [
     discussion("ask", "Free up backup disk", { lastActivityAt: at(60) }),
     discussion("live", "Server update", { replies: 12, running: true }),
@@ -384,16 +384,117 @@ test("the panel lists discussions as Needs you, Active and Resolved, and a pendi
   ]);
   assert.deepEqual(groups, [
     ["needs-you", ["ask"]],
-    ["active", ["live", "quiet"]],
-    ["resolved", ["done"]],
+    ["working", ["live"]],
+    ["stopped", ["quiet", "done"]],
   ]);
   const row = (id) => find(`[data-discussion-row="${id}"]`).textContent;
-  assert.match(row("ask"), /Waiting for you/);
-  assert.match(row("ask"), /Approval/);
-  assert.match(row("live"), /12 replies · working…/);
+  assert.match(row("ask"), /Dev is waiting for your OK/);
+  assert.match(row("live"), /Working…/);
   assert.ok(find('[data-discussion-row="quiet"] [aria-label="Muted"]'), "a muted discussion shows its icon");
   assert.match(row("done"), /Renewed 4 certificates/);
   assert.match(text(), /Needs you1/);
+});
+
+test("a room with a project folder says it under its name, and a topic shows who passed it to whom and opens the files a reply names", async () => {
+  const folder = { path: "/home/ana/Documentos/video", usable: true, members: [] };
+  const said = (id, thread, words, minutes) => ({
+    id,
+    threadId: thread,
+    runId: `run-${id}`,
+    type: "assistant_message",
+    status: "completed",
+    text: words,
+    ordinal: 2,
+    updatedAt: at(minutes),
+    startedAt: at(minutes),
+    completedAt: at(minutes),
+  });
+  gateway.rooms["room-1"] = channelRoom({ folder });
+  gateway.rooms["d1"] = childRoom("d1", {
+    folder,
+    turns: [
+      {
+        ...childRoom("d1").turns[0],
+        runs: [
+          { slug: "atlas", runId: "run-a", status: "replied", at: at(20) },
+          { slug: "dev", runId: "run-b", status: "replied", at: at(10), viaBot: true },
+        ],
+      },
+    ],
+  });
+  const asked = [];
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input), "http://room-discussions.test");
+    if (url.pathname !== "/api/rooms/d1/folder/files") return answer(input, init);
+    asked.push(url.searchParams.getAll("path"));
+    return Response.json({
+      files: [
+        { asked: "x", path: "cenas/roteiro.md", kind: "text", size: 2048, url: "/api/rooms/d1/folder/file?path=x" },
+      ],
+    });
+  };
+  try {
+    await mount({
+      room: gateway.rooms["room-1"],
+      summary: { ...list()[0], discussions: [discussion("d1", "Bocejo")] },
+    });
+    assert.match(find("[data-room-panel]").textContent, /videoEveryone uses this folder/);
+    await click(find('[data-discussion-row="d1"]'));
+    await act(async () =>
+      useApp.setState({
+        threadData: {
+          "d1-atlas": {
+            items: { a: said("a", "d1-atlas", "Está em `cenas/roteiro.md`. @Dev, é com você.", 20) },
+            runs: {},
+            requests: {},
+            subagents: {},
+          },
+          "d1-dev": { items: { b: said("b", "d1-dev", "Pronto.", 10) }, runs: {}, requests: {}, subagents: {} },
+        },
+      }),
+    );
+    await settle();
+    const panel = () => find('[data-discussion-panel="d1"]').textContent;
+    assert.match(panel(), /Está em[\s\S]*Atlas passed it to Dev[\s\S]*Pronto\./, "between the two replies");
+    assert.equal(all("[data-handoff]").length, 1);
+    assert.deepEqual(asked, [["cenas/roteiro.md"]], "a reply that names no file asks nothing");
+    assert.match(find(".kin-room-file").textContent, /roteiro\.mdcenas\s·\s2\skBOpen/);
+  } finally {
+    globalThis.fetch = answer;
+  }
+});
+
+const left = (id, startedAt) => ({ id, item: "i", threadId: "x", what: "Render", startedAt });
+test("while only a command runs, the room and the topic have their Stop, and a bot that didn't go on says why", async () => {
+  const turn = (room, work, more = {}) => ({
+    ...room,
+    turns: [
+      { ...room.turns[0], runs: [{ slug: "atlas", runId: "run-1", status: "replied", at: at(20), work }], ...more },
+    ],
+  });
+  gateway.rooms["room-1"] = turn(channelRoom(), [left("w1", at(20))]);
+  gateway.rooms["d1"] = turn(childRoom("d1"), [left("w2", at(12))], {
+    skipped: [{ slug: "dev", reasons: ["room-folder"] }],
+  });
+  gateway.reply = () => json({ ok: true });
+  const work = [{ id: "w2", slug: "atlas", what: "Render", startedAt: at(12) }];
+  gateway.listing = [{ ...list()[0], discussions: [discussion("d1", "Bocejo", { work })] }];
+  await mount({ room: gateway.rooms["room-1"] });
+  const row = find('[data-discussion-row="d1"]');
+  assert.deepEqual(
+    [row.getAttribute("data-group"), /A command of Atlas's.*12 min/u.test(row.textContent)],
+    ["working", true],
+  );
+  await click(find(".kin-send[data-stop]"));
+  assert.ok(calls.some(({ method, path }) => method === "POST" && path === "/api/rooms/room-1/stop"));
+  await click(find('[data-discussion-row="d1"]'));
+  assert.match(
+    find('[data-discussion-panel="d1"]').textContent,
+    /Dev didn't go on: the room no longer uses the same folder/,
+  );
+  await click(button("Stop the discussion"));
+  assert.ok(calls.some(({ method, path }) => method === "POST" && path === "/api/rooms/d1/stop"));
 });
 
 test("a discussion's card sits under the reply it hangs from, and opens its panel with the quoted message and the replies", async () => {
@@ -430,7 +531,7 @@ test("a discussion's card sits under the reply it hangs from, and opens its pane
   assert.match(panel.textContent, /Server update/);
   assert.match(panel.textContent, /#infra · Atlas and Dev/);
   assert.match(find("[data-origin-quote]").textContent, /@Atlas upgrade Debian on the server tonight…/);
-  assert.ok(panel.querySelector("textarea[aria-label='Reply in Server update']"), "the composer says where it replies");
+  assert.ok(panel.querySelector("textarea[aria-label='Reply here…']"), "the composer says where it replies");
   assert.ok(
     calls.some((call) => call.method === "GET" && call.path === "/api/rooms/d1"),
     "its room was loaded like any room",
@@ -546,7 +647,7 @@ test("the user resolves a discussion, and a resolved one says by whom and offers
   assert.ok(!find("[data-discussion-panel] textarea"), "the composer is gone");
   assert.equal(
     find('[data-discussion-row="d1"]').closest("[data-discussion-group]").getAttribute("data-discussion-group"),
-    "resolved",
+    "stopped",
   );
   await click(find("[data-resolved-bar] button"));
   assert.deepEqual(states, [{ state: "resolved" }, { state: "active" }]);
@@ -554,8 +655,9 @@ test("the user resolves a discussion, and a resolved one says by whom and offers
   assert.ok(find("[data-discussion-panel] textarea"), "reopened, it can be answered again");
   assert.equal(
     find('[data-discussion-row="d1"]').closest("[data-discussion-group]").getAttribute("data-discussion-group"),
-    "active",
+    "stopped",
   );
+  assert.doesNotMatch(find('[data-discussion-row="d1"]').textContent, /Resolved/);
 });
 
 test("a resolved discussion by a bot reads 'Resolved by Atlas' with its summary, and 'Reopen to reply' stands where the composer was", async () => {

@@ -1241,6 +1241,15 @@ export const BETA_FEATURES = [
     },
   },
   {
+    key: "roomFolder",
+    get title() {
+      return t("settings.row.beta.roomFolder");
+    },
+    get desc() {
+      return t("settings.row.beta.roomFolder.help");
+    },
+  },
+  {
     key: "settleBotThreads",
     get title() {
       return t("oldSettings.settle");

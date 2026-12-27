@@ -46,7 +46,7 @@ export const PREVIEW_HEADER = "x-kinbot-preview";
 /** What says a preview holds only the beginning of the file, so the page can say it too. */
 export const PREVIEW_CUT_HEADER = "x-kinbot-preview-cut";
 /** How much of a file a text preview shows, and where its last whole line must be found (else it ends mid-line). */
-const PREVIEW_MASK_MAX = 4 * 1024 * 1024;
+export const PREVIEW_MASK_MAX = 4 * 1024 * 1024;
 const PREVIEW_LINE_MAX = 64 * 1024;
 /** A page is one thing: cut, it breaks. It is shown whole up to here, and past it not at all (413), which the page says. */
 const PREVIEW_PAGE_MAX = 32 * 1024 * 1024;
@@ -59,6 +59,23 @@ function staysHere(location: string) {
   } catch {
     return false;
   }
+}
+
+/** The start of a file as the page shows it as text, masked. `cut`: there was more than `max`, and `received` goes past it. */
+export function maskedPreview(received: Buffer, { cut, max, mask }: { cut: boolean; max: number; mask: TextMask }) {
+  if (cut) {
+    const line = received.lastIndexOf(10, max - 1) + 1;
+    let end = line > max - PREVIEW_LINE_MAX ? line : max;
+    while (end < received.length && (received[end]! & 0xc0) === 0x80) end--; // not through a character
+    received = received.subarray(0, end);
+  }
+  const text = received.toString("utf8");
+  // Where it was cut, the start of a secret is left out: the rest of it isn't here for the mask to know it by. (A longer tail
+  // is a whole one, such as a key block with no end, which the mask hides.)
+  const pending = cut ? mask.pendingStart(text) : text.length;
+  const shown = text.length - pending > PREVIEW_LINE_MAX ? text : text.slice(0, pending);
+  const masked = mask.mask(shown);
+  return masked === text ? received : Buffer.from(masked, "utf8");
 }
 
 export async function proxyT3(
@@ -151,20 +168,7 @@ export async function proxyT3(
       res.writeHead(413, { "cache-control": "no-store", [PREVIEW_CUT_HEADER]: "1" });
       return res.end();
     }
-    let received = Buffer.concat(chunks);
-    if (cut) {
-      const line = received.lastIndexOf(10, max - 1) + 1;
-      let end = line > max - PREVIEW_LINE_MAX ? line : max;
-      while (end < received.length && (received[end]! & 0xc0) === 0x80) end--; // not through a character
-      received = received.subarray(0, end);
-    }
-    const text = received.toString("utf8");
-    // Where it was cut, the start of a secret is left out: the rest of it isn't here for the mask to know it by. (A longer tail
-    // is a whole one, such as a key block with no end, which the mask hides.)
-    const pending = cut ? mask.pendingStart(text) : text.length;
-    const shown = text.length - pending > PREVIEW_LINE_MAX ? text : text.slice(0, pending);
-    const masked = mask.mask(shown);
-    const body = masked === text ? received : Buffer.from(masked, "utf8");
+    const body = maskedPreview(Buffer.concat(chunks), { cut, max, mask });
     res.writeHead(200, {
       ...out,
       "cache-control": "no-store",

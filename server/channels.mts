@@ -8,7 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { factsOf, fingerprint, isSafeCommand } from "../shared/approval-rules.mts";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
 import { notifyVerdict, quietUntil, type NotifyRules } from "../shared/notify-rules.mts";
-import { continuedRun } from "../shared/reserve.mts";
+import { continuedRun, T3_GOES_ON_MS } from "../shared/reserve.mts";
 import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
 import type { ChannelId, ChannelStore, InboxRow } from "./channel-store.mts";
@@ -908,6 +908,8 @@ export function createChannelHub({
     const first = runs.find((candidate) => candidate.userMessageId === row.messageId) ?? null;
     const last = first && continuedRun(runs, first.id); // (#423) an answer its AI plan stopped goes on in another run
     const run = first && (runs.find((candidate) => candidate.id === last) ?? first);
+    // T3 was started again, and goes on by itself with what it cut a moment later.
+    if (run?.status === "cancelled" && now().getTime() - Date.parse(run.completedAt ?? "") < T3_GOES_ON_MS) return;
     const goesOn = run?.status === "failed" ? await ports.goesOn?.(row.threadId, run.id) : null;
     if (goesOn) {
       if (goesOn.waiting && !row.notes.includes("plan-wait")) {

@@ -509,6 +509,7 @@ const SKIP_REASONS: Record<string, MessageKey> = {
   adopted: "people.skipped.reason.adopted",
   remote: "people.skipped.reason.remote",
   "not-checked": "people.skipped.reason.not-checked",
+  "stricter-level": "people.skipped.reason.stricter-level",
   "person-limit": "teamUsage.skipped.person-limit",
   "room-limit": "teamUsage.skipped.room-limit",
   "org-limit": "teamUsage.skipped.org-limit",

@@ -1,4 +1,3 @@
-import { SKIPPED_PAUSED } from "../../../shared/bot-pause.mts";
 import { usePauses, watchPauses } from "../lib/kinbot/pauseStore";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
@@ -15,6 +14,7 @@ import { usePendingAttachments } from "../lib/pendingAttachments";
 import {
   ensureRoom,
   loadRoom,
+  openDialog,
   resetRoom,
   sendRoomMessage,
   stopRoom,
@@ -53,12 +53,15 @@ import { answering as whoAnswers, isAtWork } from "../lib/kinbot/roomAnswering";
 import { botTokens } from "../lib/kinbot/botTokens";
 import { noteSent } from "../lib/kinbot/justSent";
 import { RoomChannelHeader } from "./kinbot/RoomChannelHeader"; // The channel header
+import { cutTurns, heldLine, workRows, type RoomLongWork } from "../lib/kinbot/roomWork";
+import { RoomCutCard, RoomWorkCard } from "./kinbot/RoomLongWork";
 import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // a channel, not a 1:1 chat
 import { useRoomVisit } from "./kinbot/useRoomVisit";
 import { newSinceIndex } from "../lib/kinbot/roomUnread";
 import { RoomWelcome } from "./kinbot/RoomWelcome";
 import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "./kinbot/AppReceipt";
 import { RoomBlock } from "./kinbot/WhatIDid";
+import { RoomReplyFiles } from "./kinbot/RoomReplyFiles";
 import { fillRoomComposer, useComposerFill } from "../lib/kinbot/composerFill";
 import {
   needsYouCount,
@@ -88,6 +91,8 @@ type TimelineRow =
   | { kind: "pass"; id: string; at: string; reply: Reply }
   | { kind: "delegated"; id: string; at: string; row: DelegatedRow }
   | EventRow
+  | { kind: "work"; id: string; at: string; work: RoomLongWork }
+  | { kind: "cut"; id: string; at: string; turn: RoomTurn }
   | { kind: "discussion"; id: string; at: string; discussion: DiscussionSummary }
   | { kind: "join"; id: string; at: string; join: JoinSummary }
   | RoomUiCard
@@ -186,6 +191,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     return (slug: string) => names.get(slug) ?? slug;
   }, [historyMembers]);
 
+  const works = useMemo(() => workRows(room?.turns ?? []), [room?.turns]);
+  const cuts = useMemo(() => cutTurns(room?.turns ?? []), [room?.turns]);
   const reserve = useReserve((state) => state.view);
   /** Room-level outcomes that have no bubble of their own: stops, crashes and silent members. */
   const events = useMemo<EventRow[]>(() => {
@@ -193,20 +200,19 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     for (const turn of room?.turns ?? []) {
       if (turn.status === "stopped")
         rows.push({ kind: "event", id: `event:${turn.id}:stopped`, at: turn.at, text: t("roomView.youStopped") });
-      if (turn.status === "interrupted")
+      if (turn.status === "interrupted" && !cuts.includes(turn))
         rows.push({
           kind: "event",
           id: `event:${turn.id}:interrupted`,
           at: turn.at,
           text: t("roomView.restarted"),
         });
-      for (const one of (turn.skipped ?? []).filter(({ reasons }) => reasons.includes(SKIPPED_PAUSED)))
-        rows.push({
-          kind: "event",
-          id: `event:${turn.id}:paused:${one.slug}`,
-          at: turn.at,
-          text: `${t("pause.others", { name: nameOf(one.slug) })}. ${t("pause.roomKept")}`,
-        });
+      const held = (turn.skipped ?? []).flatMap((one) => {
+        const text = heldLine(one, nameOf);
+        return text ? [{ slug: one.slug, text }] : [];
+      });
+      for (const { slug, text } of held)
+        rows.push({ kind: "event", id: `event:${turn.id}:held:${slug}`, at: turn.at, text });
       // (#423) One whose message is kept until its AI plan is back waits: the card above the composer says until when.
       const waitOf = (run: { slug: string; runId?: string | null }) => {
         const threadId = historyMembers.find((member) => member.slug === run.slug)?.threadId;
@@ -234,7 +240,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           tone: "danger",
         });
       }
-      for (const run of (turn.runs ?? []).filter((candidate) => candidate.status === "timeout" && !kept(candidate))) {
+      const silent = cuts.includes(turn) && turn.cut?.why === "member" ? turn.runs.at(-1) : null; // its card says so
+      for (const run of (turn.runs ?? []).filter(
+        (candidate) => candidate.status === "timeout" && candidate !== silent && !kept(candidate),
+      )) {
         rows.push({
           kind: "event",
           id: `event:${turn.id}:late:${run.runId ?? run.slug}`,
@@ -244,7 +253,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             : t("roomView.lateAnswer", { name: nameOf(run.slug) }),
         });
       }
-      if (turn.status === "failed" && !turn.runs.some((run) => run.status === "failed" || run.status === "timeout")) {
+      if (
+        turn.status === "failed" &&
+        !held.length &&
+        !turn.runs.some((run) => run.status === "failed" || run.status === "timeout")
+      ) {
         rows.push({
           kind: "event",
           id: `event:${turn.id}:failed`,
@@ -257,7 +270,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       }
     }
     return rows;
-  }, [room?.turns, nameOf, historyMembers, reserve]);
+  }, [room?.turns, cuts, nameOf, historyMembers, reserve]);
 
   const timeline = useMemo<TimelineRow[]>(() => {
     const rows: TimelineRow[] = [
@@ -271,6 +284,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       ...delegated.map((row) => ({ kind: "delegated" as const, id: row.id, at: row.at, row })),
       ...cards,
       ...uiCards,
+      ...works.over.map((work) => ({ kind: "work" as const, id: `work:${work.id}`, at: work.endedAt!, work })),
+      ...cuts.map((turn) => ({ kind: "cut" as const, id: `cut:${turn.id}`, at: turn.cut!.at, turn })),
       ...placed.loose.map((discussion) => ({
         kind: "discussion" as const,
         id: `discussion:${discussion.id}`,
@@ -280,7 +295,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       ...joinRows.map((join) => ({ kind: "join" as const, id: `join:${join.id}`, at: join.at, join })),
     ];
     return rows.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-  }, [room?.turns, events, replies, delegated, cards, uiCards, placed.loose, joinRows]);
+  }, [room?.turns, events, replies, delegated, cards, uiCards, works, cuts, placed.loose, joinRows]);
 
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]);
   /** Whose answer came when: what a bot did in apps goes under its first answer after it. */
@@ -301,7 +316,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   /** A member with a pending card is not "answering": it stopped and needs the user. */
   const waiting = useMemo(() => new Set(allCards.map((card) => card.member.slug)), [allCards]);
 
-  const latestTurn = room?.turns.at(-1);
+  // A bot that came back by itself answers beside the message the room is on.
+  const latestTurn = room?.turns.findLast((turn) => turn.status === "running") ?? room?.turns.at(-1);
   const running = (room?.turns ?? []).some((turn) => turn.status === "running");
   const answering = useMemo(() => {
     if (!room || latestTurn?.status !== "running") return [];
@@ -334,7 +350,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     if (!stick.current) return;
     const element = scroller.current;
     if (element) element.scrollTop = element.scrollHeight;
-  }, [timeline.length, answering.length, running]);
+  }, [timeline.length, answering.length, running, works.going.length]);
 
   const halt = async () => {
     if (!room || stopping) return;
@@ -405,6 +421,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     );
   }
 
+  const notices = room.settings.notifications;
   const modeHint = room.settings.mode === "panel" ? t("roomView.panelNote") : t("roomView.roundtableNote");
   const notReady = room.members.filter((member) => member.status !== "ready");
   const pendingMembers = notReady.filter((member) => member.status === "pending").map((member) => member.name);
@@ -470,6 +487,19 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 >
                   {row.text}
                 </p>
+              ) : row.kind === "work" ? (
+                <div className="kin-work-place">
+                  <RoomWorkCard roomId={roomId} work={row.work} name={nameOf(row.work.slug)} notices={notices} />
+                </div>
+              ) : row.kind === "cut" ? (
+                <div className="kin-work-place">
+                  <RoomCutCard
+                    roomId={roomId}
+                    turn={row.turn}
+                    nameOf={nameOf}
+                    onLimit={() => openDialog({ kind: "room", id: roomId })}
+                  />
+                </div>
               ) : row.kind === "join" ? (
                 <JoinLine roomId={roomId} roomName={room.name} join={row.join} />
               ) : row.kind === "discussion" ? (
@@ -584,6 +614,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                           {row.reply.text}
                         </RichMarkdown>
                       </div>
+                      <RoomReplyFiles room={room} text={row.reply.text} color={row.reply.member.color} />
                     </div>
                   </div>
                   <RoomReceipt
@@ -618,6 +649,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             }
             ask={ask}
           />
+          {works.going.map((work) => (
+            <div key={`work:${work.id}`} className="kin-work-place">
+              <RoomWorkCard roomId={roomId} work={work} name={nameOf(work.slug)} notices={notices} />
+            </div>
+          ))}
           {answering.map((member) => (
             <div key={`answering:${member.slug}`} className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={20} />
@@ -678,6 +714,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         lead={room.settings.lead}
         defaultResponder={room.settings.defaultResponder}
         running={running}
+        leftRunning={works.going.length > 0}
         stopping={stopping}
         onStop={() => void halt()}
       />
@@ -694,6 +731,7 @@ function RoomComposer({
   lead,
   defaultResponder,
   running,
+  leftRunning,
   stopping,
   onStop,
 }: {
@@ -704,9 +742,12 @@ function RoomComposer({
   lead: string;
   defaultResponder: "lead" | "everyone" | "mentions" | "router";
   running: boolean;
+  /** Nobody may be answering, but a command goes on: Stop ends it too. */
+  leftRunning: boolean;
   stopping: boolean;
   onStop: () => void;
 }) {
+  const stoppable = running || leftRunning;
   const offline = useApp((s) => s.offline);
   // A saved room's members may have changed: nothing is sent until the room itself is live.
   const savedCopy = useApp((s) => s.selectedRoom === roomId && s.roomStale);
@@ -1098,7 +1139,7 @@ function RoomComposer({
           <RoomActivity
             room={{ id: roomId, name: roomName, members }}
             toWhom={saysWhom ? toWhom : null}
-            onStop={running && hasDraft ? onStop : undefined}
+            onStop={stoppable && hasDraft ? onStop : undefined}
             stopping={stopping}
             onTone={life.setTab}
           />
@@ -1126,7 +1167,7 @@ function RoomComposer({
         <RoomActivity
           room={{ id: roomId, name: roomName, members }}
           inline
-          onStop={running ? onStop : undefined}
+          onStop={stoppable ? onStop : undefined}
           stopping={stopping}
         />
       )}
@@ -1289,7 +1330,7 @@ function RoomComposer({
           <ComposerQuestionBar dock={dock} />
           {(!dock.primary || (!dock.answering && !!text.trim())) && (
             <ComposerSend
-              stop={running && !hasDraft && dock.mode !== "open"}
+              stop={stoppable && !hasDraft && dock.mode !== "open"}
               onStop={onStop}
               stopDisabled={stopping}
               ready={hasDraft}

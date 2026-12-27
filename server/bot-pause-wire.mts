@@ -1,6 +1,7 @@
 // A bot's pause (bot-pause.mts) made from the gateway's own pieces: whose each conversation and routine is, T3 on every machine, the
 // rooms' and private chats' engines, the chat apps and the page's socket.
 import { formatWhen } from "../shared/when-words.mts";
+import { tr } from "./owner-language.mts";
 import { readAuthor } from "./room-author.mts";
 import type { Room, RoomTurn } from "./rooms.mts";
 import type { RoomEngine } from "./room-turn.mts";
@@ -114,7 +115,7 @@ export function createBotPauseWire({
         slug,
         { id: room.id, name: room.name, turnId: turn.id, ...(room.privateChat ? { private: true } : {}) },
         {
-          text: turn.text,
+          text: turn.woke ? tr("roomWork.kept") : turn.text,
           files: turn.attachments?.length ?? 0,
           at: turn.at,
           ...whoWrote(turn),

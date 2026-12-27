@@ -1132,6 +1132,11 @@
       display: none; /* "@" is on the keyboard */
     }
   }
+  @container kin-cmp-tools (max-width: 139px) {
+    .kin-cmp-tools:not(:has(.kin-cmp-model)) > .kin-composer-tool ~ .kin-composer-tool {
+      display: none; /* a room's "/", beside a running Stop */
+    }
+  }
   @container kin-cmp-tools (max-width: 115px) {
     .kin-cmp-tools:has(.kin-cmp-model) > .composer-camera {
       display: none;

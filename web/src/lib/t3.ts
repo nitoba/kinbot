@@ -2,6 +2,7 @@
 // reached through the gateway at /t3/ws. See docs/t3-api.md.
 import { socketProtocols } from "./pageKey.ts";
 import { t } from "./i18n.ts";
+import { onAccounts } from "../../../shared/model.mts";
 import { cleanFrom } from "../../../shared/prompt-words.mts";
 
 type Pending = {
@@ -176,18 +177,19 @@ export class T3Client {
       const id = String(msg.requestId);
       const p = this.pending.get(id);
       if (!p) continue;
+      const read = (value: unknown) => onAccounts(p.tag, raw)(cleanFrom(p.tag, raw)(value));
       if (msg._tag === "Chunk") {
         this.raw({ _tag: "Ack", requestId: id });
         for (const v of msg.values) {
           try {
-            p.onChunk?.(cleanFrom(p.tag, raw)(v));
+            p.onChunk?.(read(v));
           } catch (e) {
             console.error("stream handler failed", e);
           }
         }
       } else if (msg._tag === "Exit") {
         this.pending.delete(id);
-        if (msg.exit._tag === "Success") p.resolve(cleanFrom(p.tag, raw)(msg.exit.value));
+        if (msg.exit._tag === "Success") p.resolve(read(msg.exit.value));
         else if (p.stream && isInterrupt(msg.exit.cause)) p.resolve(undefined);
         else p.reject(new T3RpcError(describeCause(msg.exit.cause), msg.exit.cause));
       }

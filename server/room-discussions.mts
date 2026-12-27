@@ -4,6 +4,7 @@
 // `<botsRoot>/.botapp/room-discussions.json`, written atomically through safe-write by this file only.
 //
 // "Needs you" is never stored: it is derived from the participants' pending requests (`discussionGroup`).
+import { runningWork, type RunningWork } from "../shared/long-work.mts";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { MAX_MEMBERS, MAX_NAME, RoomsError, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
@@ -186,6 +187,22 @@ export function normalizeTitle(value: unknown): string {
 
 const fits = (name: string, suffix: string) => `${name.slice(0, MAX_NAME - suffix.length).trimEnd()}${suffix}`;
 
+/** What a topic takes from its channel as it opens. The model stays each bot's own, and a mention counts anywhere. */
+function channelSettings({ settings }: Room) {
+  const { mode, defaultResponder, allowCrossMentions, maxWaves } = settings;
+  const { maxReplies, memberTimeoutMin, turnDeadlineMin, notifications } = settings;
+  return {
+    // "Everyone" and "only who is @mentioned" are for the channel's many subjects: a topic has one, and somebody leads it.
+    defaultResponder: defaultResponder === "router" ? defaultResponder : ("lead" as const),
+    // Only a roundtable has these, so a panel's screen doesn't show what is saved for them.
+    ...(mode === "roundtable" ? { allowCrossMentions, maxWaves } : {}),
+    maxReplies,
+    memberTimeoutMin,
+    turnDeadlineMin,
+    notifications,
+  };
+}
+
 /** `<channel> › <title>`, cut to the store's name limit, with a suffix when the name is taken. */
 export function childRoomName(parentName: string, title: string, taken: ReadonlySet<string>): string {
   const base = `${parentName} › ${title}`.replace(/\s+/g, " ").trim();
@@ -231,6 +248,8 @@ export type DiscussionSummary = {
   /** What was for the person: bots answering each other leaves it where it was. */
   lastAttentionAt: string | null;
   running: boolean;
+  /** The commands its bots left running. */
+  work: RunningWork[];
 };
 export type JoinSummary = Join & { canUndo: boolean };
 
@@ -253,6 +272,7 @@ export function summarizeDiscussion(room: Room, discussion: Discussion, running:
     lastActivityAt: activity,
     lastAttentionAt: lastAttentionAt(room.turns),
     running: running || room.turns.some((turn) => turn.status === "running"),
+    work: runningWork(room.turns),
   };
 }
 
@@ -506,7 +526,12 @@ export function createRoomDiscussions({
         const taken = (await rooms.namesBeside(parent)).add(parent.name.toLowerCase());
         const opener = input.opener.kind === "bot" ? input.opener.slug : null;
         const lead =
-          opener && members.some((member) => member.slug === opener) ? opener : (input.lead ?? members[0].slug);
+          opener && members.some((member) => member.slug === opener)
+            ? opener
+            : (input.lead ??
+              (!opener && members.some((member) => member.slug === parent.settings.lead)
+                ? parent.settings.lead
+                : members[0].slug));
         const plan = input.plan?.trim() ?? "";
         const guidance = opener
           ? `Opened by ${members.find((member) => member.slug === opener)?.name ?? opener} from #${parent.name}.${plan ? ` Plan: ${plan}` : ""}`
@@ -521,7 +546,8 @@ export function createRoomDiscussions({
               description: `A discussion from #${parent.name}`.slice(0, 200),
               guidance: guidance.slice(0, 2_000),
               members,
-              settings: { mode: "roundtable", defaultResponder: "lead", lead },
+              settings: { ...channelSettings(parent), mode: "roundtable", lead },
+              routing: parent.routing,
               parentId: parent.id,
             });
           } catch (err) {
@@ -566,6 +592,12 @@ export function createRoomDiscussions({
         if (!isResolved(current)) throw new RoomsError("this discussion is not resolved", 409);
         return { ...current, state: { state: "active", reopenedAt: now() } };
       });
+    },
+
+    /** A bot came back by itself: a topic that was resolved is open again, with what it says. */
+    async reopenFor(roomId: string): Promise<void> {
+      if (!(await rooms.get(roomId))?.parentId) return;
+      if (isResolved(await discussionOf(roomId))) await this.reopen(roomId);
     },
 
     async setFollow(roomId: string, follow: unknown): Promise<Discussion> {

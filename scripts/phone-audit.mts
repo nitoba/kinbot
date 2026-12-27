@@ -79,6 +79,10 @@ export const SCENARIOS: Record<string, string[]> = {
   "all-chats": ["chats"],
   rooms: ["rooms"],
   "room-discussions": ["rooms"],
+  // A room with a project folder: its topics, one of each kind, its settings and the choice of a folder.
+  "rooms:folder": ["", " > bocejo passa", " > Pasta do projeto", " > Pasta do projeto > ^Trocar$"].map(
+    (at) => `rooms${at}`,
+  ),
   routines: ["routines", "week", "home"],
   "routine-triggers": ["routines"],
   work: ["work"],
@@ -398,8 +402,11 @@ export async function auditPhone({
           );
     } else if (page === "rooms") {
       await open("?page=home");
+      // The list may still be on its way; a scenario with no rooms has none to wait for.
+      for (const until = Date.now() + 4000; !(await chrome.run("window.auditRooms.size")) && Date.now() < until;)
+        await wait(100);
       for (const id of (await chrome.run("[...window.auditRooms]")) as string[])
-        await visit(`room ${id}`, `?room=${id}`);
+        await visit(`room ${id}${steps.map((one) => ` > ${one}`).join("")}`, `?room=${id}`, steps);
     } else await visit(asked, page.startsWith("?") ? page : `?page=${page}`, steps);
     if (states > started) say(`  ${scenario} ${asked}: ${states - started} screens`);
   }
@@ -419,6 +426,7 @@ export async function openScenario(repo: string, name: string) {
   try {
     if (scenario === "room-discussions")
       await (await load("fixture-room-discussions.mts")).seedRoomDiscussions(fixture);
+    if (scenario === "rooms" && who === "folder") await (await load("fixture-room-folder.mts")).seedRoomFolder(fixture);
     if (scenario === "showcase") await (await load("fixture-showcase.mts")).seedShowcaseRoom(fixture);
     if (scenario === "routine-triggers")
       await (await load("fixture-routine-triggers.mts")).seedRoutineTriggers(fixture);

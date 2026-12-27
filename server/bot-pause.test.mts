@@ -139,7 +139,10 @@ function boot(over: Partial<Parameters<typeof createBotPause>[0]> = {}) {
         ? structuredClone({
             thread: { id, archivedAt: thread.archivedAt },
             runs: thread.runs,
-            messages: thread.messages,
+            messages: thread.messages.filter((one) => !one.wakes),
+            turnItems: thread.messages.flatMap((one, at) =>
+              one.wakes ? [{ type: "notification", runId: thread.runs[at]!.id }] : [],
+            ),
           })
         : null;
     },
@@ -398,6 +401,16 @@ test("a run that begins outside Kinbot is stopped, and its message kept", async 
     view.missed.map(({ taskId, count }) => [taskId, count]),
     [["daily", 1]],
   );
+});
+
+test("a bot that comes back by itself, for a command it had left running, is stopped too, with nothing to keep", async () => {
+  const pause = boot();
+  await pause.pause("atlas", { until: null, running: "finish" });
+  now += 5_000;
+  const run = t3.start("main", { id: "woke", wakes: true });
+  await pause.settle("atlas");
+  const view = (await pause.view("atlas"))!;
+  assert.deepEqual([run.status, view.kept, view.trouble], ["interrupted", [], null]);
 });
 
 test("a routine's run is known by its message's id when T3 doesn't give the message", async () => {

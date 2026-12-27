@@ -1,7 +1,7 @@
 // The fixture scenarios against the real gateway, part 2 of 3 (fixture.test.mts, fixture-3).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1177,6 +1177,40 @@ test(
   },
 );
 
+test(
+  "a room's long work: the bot answers, its command goes on past a restart of the gateway, and its end brings the bot back",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "rooms" });
+    try {
+      const { room } = (
+        await fixture.request("/api/rooms", "POST", { name: "videos", members: ["alpha", "beta"], settings: {} })
+      ).body;
+      const until = async (label: string, look: (turns: Json[]) => unknown): Promise<Json[]> => {
+        for (let i = 0; i < 200; i += 1) {
+          const { turns } = (await fixture.request(`/api/rooms/${room.id}`)).body.room;
+          if (look(turns)) return turns;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error(`Timed out waiting for ${label}\n${fixture.logs}`);
+      };
+      const text = "@Alpha render it [leaves 6 s, 5 min ago: Render the video]";
+      await fixture.request(`/api/rooms/${room.id}/messages`, "POST", { text });
+      const [left] = await until("the command", (turns) => turns[0]?.status === "done" && turns[0].runs[0].work);
+      const [work] = left!.runs[0].work;
+      assert.deepEqual([work.what, work.end], ["Render the video", undefined]);
+      const lines = await fixture.request(`/api/rooms/${room.id}/work/${work.id}`);
+      assert.equal(lines.body.text, "Bundling the project\nFrame 1290/4120, 41 frames/s");
+      await fixture.restart();
+      const turns = await until("the bot to come back", (all) => all[1]?.status === "done");
+      assert.equal(turns[0]!.runs[0].work[0].end, "done");
+      assert.deepEqual([turns[1]!.text, turns[1]!.woke.work, turns[1]!.runs[0].status], ["", work.id, "replied"]);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 // Rooms with discussions, end to end through the real gateway: a Bot hands a long job to a discussion
 // with its own MCP bearer, the user works in it, and a Bot @mentioned from outside joins (and is taken back).
 test(
@@ -1503,6 +1537,68 @@ test(
       assert.equal(await state("thread-app-1"), null, "a thread in the user's own project stays active");
     } finally {
       rpc?.close();
+      await fixture.close();
+    }
+  },
+);
+
+test("with Beta → roomFolder on, a room is given a project folder, or told why not", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: "providers" });
+  try {
+    const folder = path.join(fixture.root, "home", "site");
+    mkdirSync(folder, { recursive: true });
+    const members = ((await fixture.request("/api/bots")).body.bots as Json[]).slice(0, 2).map((bot) => bot.slug);
+    const settings = { model: { instanceId: "claudeAgent", model: "claude-opus-5-6" } };
+    const { room } = (await fixture.request("/api/rooms", "POST", { name: "site", members, settings })).body;
+    const at = `/api/rooms/${room.id}/folder`;
+    const off = await fixture.request(at, "PUT", { path: folder });
+    assert.deepEqual([off.status, off.body.code], [409, "off"]);
+    const saved = await fixture.request("/api/settings", "PUT", { beta: { roomFolder: true } });
+    assert.equal(saved.body.beta.roomFolder, true);
+    for (const [given, code] of [
+      [path.join(fixture.root, "home"), "refused"],
+      [path.join(fixture.root, "nope"), "missing"],
+    ]) {
+      const refused = await fixture.request(at, "PUT", { path: given });
+      assert.deepEqual([refused.status, refused.body.code], [409, code], JSON.stringify(refused.body));
+    }
+    const given = await fixture.request(at, "PUT", { path: folder });
+    assert.equal(given.status, 200, JSON.stringify(given.body));
+    assert.deepEqual(given.body.room.folder, {
+      path: folder,
+      usable: true,
+      members: members.map((slug) => ({ slug, loads: true })),
+    });
+    assert.equal("folder" in (await fixture.request(at, "DELETE")).body.room, false);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test(
+  "a room isn't given the folder of a bot made from a project, whoever's room it is and whenever the bot was made",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "adopt" });
+    try {
+      const folder = path.join(fixture.root, ADOPT_REPO);
+      const members = ((await fixture.request("/api/bots")).body.bots as Json[]).slice(0, 2).map((bot) => bot.slug);
+      await fixture.request("/api/settings", "PUT", { beta: { roomFolder: true } });
+      const { room } = (await fixture.request("/api/rooms", "POST", { name: "site", members })).body;
+      const at = `/api/rooms/${room.id}`;
+      const given = await fixture.request(`${at}/folder`, "PUT", { path: folder });
+      assert.equal(given.body.room?.folder?.usable, true, JSON.stringify(given.body));
+      const adopted = await fixture.request("/api/bots/adopt", "POST", {
+        projectId: "project-app",
+        name: "App Keeper",
+      });
+      assert.equal(adopted.status, 200, JSON.stringify(adopted.body));
+      const { reason, message, usable } = (await fixture.request(at)).body.room.folder;
+      assert.deepEqual([usable, reason], [false, "bot"]);
+      assert.match(message, /App Keeper/);
+      const refused = await fixture.request(`${at}/folder`, "PUT", { path: folder });
+      assert.deepEqual([refused.status, refused.body.code], [409, "bot"]);
+    } finally {
       await fixture.close();
     }
   },

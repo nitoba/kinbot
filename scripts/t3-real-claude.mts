@@ -3,6 +3,7 @@
 //   READ<n>    reads n times through an app, each with a long result
 //   CUT        begins a call to an app that never ends
 //   WAIT       goes on until somebody stops it
+//   HOW        says what it was started with (the folders given to it, and whether their CLAUDE.md loads)
 //   STOP       the account is at its limit; STOP-TWO only on the second account
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -13,6 +14,7 @@ const arg = (name: string) => {
   return at < 0 ? undefined : args[at]!.includes("=") ? args[at]!.slice(name.length + 1) : args[at + 1];
 };
 const out = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const LOADS_CLAUDE_MD = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
 const second = (process.env.CLAUDE_CONFIG_DIR ?? "").includes("acct2");
 
 if (args.includes("--version")) {
@@ -112,6 +114,16 @@ async function answer(text: string) {
       for (let waited = 0; waited < 30 && !turn.stopped; waited++) await pause(100);
       return result("You've hit your limit", true);
     }
+  }
+  if (asked.includes("HOW")) {
+    const folders = args.filter((one) => one.startsWith("--add-dir=")).map((one) => one.slice(10));
+    says([
+      {
+        type: "text",
+        text: JSON.stringify([folders, process.env[LOADS_CLAUDE_MD] ?? null, arg("--resume") !== undefined]),
+      },
+    ]);
+    return result("ok");
   }
   says([{ type: "text", text: `ok ${second ? "two" : "one"}` }]);
   result("ok");

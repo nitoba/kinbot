@@ -2,6 +2,8 @@ import { apiRequest } from "./api";
 import type { DiscussionSummary, JoinSummary } from "./kinbot/roomDiscussions";
 import type { ModelSelection } from "./types";
 import type { TurnAuthor } from "./kinbot/people/roomFeed.ts"; // what a room tells a person (organizations stage 2)
+import type { LongWork, RunningWork, TurnCut } from "../../../shared/long-work.mts";
+import type { RoomFolderFile, RoomFolderReason, RoomFolderView } from "../../../shared/room-folder.mts";
 import type { SkippedBot, TurnReplyView } from "../../../shared/room-people.mts";
 
 /** A room member as the API reports it: a Bot plus the thread created for this room. */
@@ -38,6 +40,8 @@ export type RoomRun = {
   viaBot?: boolean;
   /** a reply that still reaches the person: it @mentions them, or it closes a turn they asked for. */
   toUser?: boolean;
+  /** The commands it left running. */
+  work?: LongWork[];
 };
 /** A file the user sent with a room message: the room keeps this much, T3 keeps the bytes. */
 export type RoomAttachment = {
@@ -66,6 +70,11 @@ export type RoomTurn = {
   fromKey?: string;
   /** Nobody wrote it: a bot's routine answered here on its own; `fromKey` is the routine's name. */
   routine?: { taskId?: string };
+  /** Nobody wrote it: a bot came back because what it had left running ended. */
+  woke?: { turnId?: string; work?: string };
+  /** It ended with somebody still to speak (`next`), and can go on from there. */
+  cut?: TurnCut;
+  next?: string[];
   /** Who wrote it (a person's or the server owner's message since accounts; none: the owner's from before, or a program's). */
   author?: TurnAuthor | null;
   /** The bots that didn't answer a person's message, and why (they can't be shared with people yet). */
@@ -112,6 +121,8 @@ export type RoomSummary = {
   lastText: string;
   queued: number;
   running: boolean;
+  /** The commands its bots left running; absent in an older copy, and for people. */
+  work?: RunningWork[];
   /** The channel's discussions and the joins that can still be undone; the list hides discussion rooms themselves. */
   discussions?: DiscussionSummary[];
   joins?: JoinSummary[];
@@ -135,6 +146,10 @@ export type RoomView = {
   turns: RoomTurn[];
   /** (#125) What each member is good at, in the person's words; the room router reads these. */
   routing?: Record<string, string>;
+  /** (beta) The project folder its bots work in (a topic's is its room's); only the server's owner is told. */
+  folder?: RoomFolderView;
+  /** (beta) It has none, and why it can't be given one now. */
+  folderOff?: RoomFolderReason;
 };
 
 /** The same defaults as `server/rooms.mts`. `lead` is filled with the first member on create. */
@@ -226,6 +241,20 @@ export function sendRoomMessage(id: string, input: SendRoomMessageInput): Promis
     method: "POST",
     body: JSON.stringify(input),
   }).then((body) => body.turn);
+}
+
+/** Gives the room a project folder, or takes it away (null). */
+export function putRoomFolder(id: string, path: string | null): Promise<RoomView> {
+  return apiRequest<{ room: RoomView }>(`${roomPath(id)}/folder`, {
+    method: path === null ? "DELETE" : "PUT",
+    body: JSON.stringify(path === null ? {} : { path }),
+  }).then((body) => body.room);
+}
+
+/** Which of these files are in the room's folder, each with an address to open it at. */
+export function fetchFolderFiles(id: string, paths: readonly string[]): Promise<RoomFolderFile[]> {
+  const asked = new URLSearchParams(paths.map((path) => ["path", path]));
+  return apiRequest<{ files: RoomFolderFile[] }>(`${roomPath(id)}/folder/files?${asked}`).then((body) => body.files);
 }
 
 export function stopRoom(id: string): Promise<{ ok: true }> {

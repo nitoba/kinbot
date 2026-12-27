@@ -27,7 +27,14 @@ export type PeopleWireDeps = {
   /** The folder of the organizations' logos (organization-routes.mts). */
   logoDir: string;
   rooms: () => Promise<
-    ReadonlyArray<{ id: string; name: string; parentId?: string | null; members: ReadonlyArray<{ slug: string }> }>
+    ReadonlyArray<{
+      id: string;
+      name: string;
+      parentId?: string | null;
+      members: ReadonlyArray<{ slug: string }>;
+      /** The folder of this computer it works in (people.mts). */
+      folder?: string;
+    }>
   >;
   /** Every bot, by name, for what a role's scope may name (stage 4). Without it, the bots of the rooms. */
   bots?: () => Promise<ReadonlyArray<{ slug: string; name: string }>>;

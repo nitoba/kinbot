@@ -50,6 +50,7 @@ export type PauseProjection = {
   thread?: (Pick<PauseThread, "id" | "lineage" | "archivedAt"> & { deletedAt?: string | null }) | null;
   runs?: Run[] | null;
   messages?: Message[] | null;
+  turnItems?: { type?: string; runId?: string | null }[] | null;
 } | null;
 export type BotPauseDeps = {
   file: string;

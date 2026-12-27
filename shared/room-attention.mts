@@ -13,7 +13,8 @@ export type AttentionRun = {
   at?: string;
 };
 
-export type AttentionTurn = { at: string; runs: readonly AttentionRun[] };
+/** `woke`: nobody wrote it, so only its replies are news. */
+export type AttentionTurn = { at: string; runs: readonly AttentionRun[]; woke?: object };
 
 /** A reply is for the person when they were waiting for it, or when it speaks to them. */
 export const forUser = (run: AttentionRun): boolean => !run.viaBot || run.toUser === true;
@@ -37,7 +38,7 @@ export function lastAttentionAt(turns: readonly AttentionTurn[]): string | null 
     if (at && (latest === null || at > latest)) latest = at;
   };
   for (const turn of turns) {
-    note(turn.at);
+    if (!turn.woke) note(turn.at);
     for (const run of turn.runs) if (forUser(run)) note(run.at);
   }
   return latest;

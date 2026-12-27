@@ -9,6 +9,7 @@ import {
   deleteRoom as deleteRoomApi,
   fetchRoom,
   fetchRooms,
+  putRoomFolder,
   resetRoom as resetRoomApi,
   sendRoomMessage as sendRoomMessageApi,
   stopRoom as stopRoomApi,
@@ -36,6 +37,7 @@ import {
 import { forgetThreadCopy } from "./threadsSlice";
 import { noteSeen } from "../lib/kinbot/roomUnread";
 import { lastAttentionAt } from "../../../shared/room-attention.mts";
+import { runningWork } from "../../../shared/long-work.mts";
 import { t } from "../lib/i18n.ts";
 import { claimTabOrganization } from "../lib/kinbot/organizations"; // (#306)
 
@@ -98,12 +100,13 @@ function roomFingerprint(room: RoomView): string {
     room.section ?? "",
     String(room.pinned),
     JSON.stringify(room.settings),
+    JSON.stringify([room.folder ?? null, room.folderOff ?? null]),
     room.members.map((member) => `${member.slug}:${member.threadId}:${member.status}:${member.lastTurnAt}`).join(","),
     (room.formerMembers ?? []).map((member) => `${member.slug}:${member.threadId}`).join(","),
     room.turns
       .map(
         (turn) =>
-          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}:${replyFingerprint(turn)}`,
+          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}:${(run.work ?? []).map((work) => `${work.id}${work.stopping ?? ""}${work.end ?? ""}`).join()}`).join("+")}:${turn.cut?.at ?? ""}:${replyFingerprint(turn)}`,
       )
       .join(","),
   ].join("|");
@@ -135,9 +138,10 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
     lastTurnAt: lastTurn?.at ?? existing.lastTurnAt,
     lastActivityAt: roomActivity(room) ?? existing.lastActivityAt,
     lastAttentionAt: roomAttention(room),
-    lastText: lastTurn?.text.slice(0, 80) ?? room.description,
+    lastText: room.turns.findLast((turn) => !turn.woke)?.text.slice(0, 80) ?? room.description,
     queued: room.turns.filter((turn) => turn.status === "queued").length,
     running: room.turns.some((turn) => turn.status === "running"),
+    work: runningWork(room.turns),
   };
 }
 
@@ -382,8 +386,21 @@ export function showRoom(id: string) {
   void loadRoom(id);
 }
 
+/**
+ * (beta) Gives the room its project folder, or takes it away (null). `working`: the conversations of it that are answering, which stop
+ * first, so none goes on in the folder that was.
+ */
+export async function changeRoomFolder(id: string, path: string | null, working: readonly string[] = []) {
+  await Promise.all(working.map((one) => stopRoomApi(one)));
+  return keepSaved(await putRoomFolder(id, path));
+}
+
 export async function saveRoom(id: string, input: UpdateRoomInput) {
-  const room = await updateRoomApi(id, input);
+  return keepSaved(await updateRoomApi(id, input));
+}
+
+/** What the gateway answered to a change is the room from now on. */
+function keepSaved(room: RoomView) {
   const fallback: RoomSummary = {
     id: room.id,
     name: room.name,

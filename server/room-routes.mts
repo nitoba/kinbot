@@ -199,7 +199,7 @@ export function createRoomDiscussionFlow({
           plan: input.plan,
         },
         async (room) => {
-          const launched = await launchMembers(room, roster);
+          const launched = await launchMembers(await seedRouting(rooms, room, roster), roster);
           // The person's own message, carried into the discussion by the bot that opened it: they still wait for its answer.
           if (text)
             await engine.send(launched.id, {

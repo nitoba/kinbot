@@ -568,6 +568,27 @@ test("a thread is put at the saved mode in the bot's queue, behind a slow change
   );
 });
 
+test("with a command left running T3 changes no level: a message goes at the one it has, and not past a lowered one", async (t) => {
+  const w = await world(t);
+  // As T3 0.1.17 answers, for the mode the conversation already has too.
+  w.failOn((command) => {
+    if (command.type !== "thread.runtime-mode.set" || command.threadId !== "room-alpha") return false;
+    throw new Error(
+      "The current session is still running background agents or commands, and this change would end them.",
+    );
+  });
+  assert.equal(await w.reconciler.withThreadAccess("alpha", "room-alpha", async (mode) => mode), "auto");
+  await w.reconciler.reconcileAll();
+  assert.equal(w.pendingSlugs.has("alpha"), false);
+  assert.equal(await w.reconciler.looser("alpha", "room-alpha"), false);
+  await assert.rejects(w.reconciler.setLevel("alpha", "ask-first"), /didn't switch/u);
+  assert.equal(await w.reconciler.looser("alpha", "room-alpha"), true, "it still has more");
+  await assert.rejects(
+    w.reconciler.withThreadAccess("alpha", "room-alpha", async () => assert.fail("not sent")),
+    /still running background/u,
+  );
+});
+
 test("a dispatch T3 never answers times out, and the bot's queue moves on", async (t) => {
   const w = await world(t, { callTimeoutMs: 30 });
   w.setDelay(async (command) => {

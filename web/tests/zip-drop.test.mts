@@ -118,7 +118,7 @@ test("a chosen file shows as a chip with its name and size, and the remove butto
   const chip = document.querySelector(".kin-zip-chip")!;
   assert.ok(chip);
   assert.equal(chip.querySelector(".kin-zip-name")?.textContent, "alpha-bot.zip");
-  assert.equal(chip.querySelector(".kin-zip-size")?.textContent, "2.5MB");
+  assert.equal(chip.querySelector(".kin-zip-size")?.textContent, "2.5\u00a0MB");
   assert.equal(zone().hasAttribute("data-has-file"), true);
   assert.doesNotMatch(document.body.textContent ?? "", /Drop a \.zip here/, "the prompt gives way to the chip");
   assert.ok(buttonNamed("Choose a different ZIP"), "a different file can still be chosen");

@@ -1,6 +1,7 @@
 // a bot's access level (delivery 4). The level is operator state, kept in the keys' folder (`~/.config/kinbot/keys/<install>/access-levels.json`; before this it was `<appDir>/access-levels.json`, where a bot in the sandbox could write `full-access` for itself; `migrateAccessLevels` moves it),
 // never in the bot's own `.bot/bot.json`: Kinbot tells every bot to edit that file, so a level kept there could be
 // raised by the bot itself. The mapping from level to T3's runtime mode is shared/access-level.mts.
+import { STILL_RUNS } from "../shared/long-work.mts";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -524,6 +525,20 @@ export function createAccessReconciler({
       if (threadNotFound(error)) return null;
       throw timedOut(error, "the thread");
     });
+  /** T3 refuses any mode, the one it already has too, while a command the bot left running goes on. Then it is asked which it has. */
+  async function setMode(threadId: string, runtimeMode: string, environmentId?: string) {
+    try {
+      await send({ type: "thread.runtime-mode.set", threadId, runtimeMode }, environmentId);
+    } catch (error) {
+      if (!STILL_RUNS.test(String((error as Error)?.message))) throw error;
+      if ((await lookupThread(threadId, environmentId))?.runtimeMode !== runtimeMode) throw error;
+    }
+  }
+  /** Whether a conversation still has more access than its bot's level gives now, as it stays while a command runs in it. */
+  async function looser(slug: string, threadId: string): Promise<boolean> {
+    const has = (await lookupThread(threadId, await envOf(slug)))?.runtimeMode;
+    return MODE_RANK.indexOf(has ?? "") > MODE_RANK.indexOf(await modeFor(slug));
+  }
   /** Where the bot's threads live: another machine's environment id, or undefined for this one. */
   const envOf = async (slug: string): Promise<string | undefined> =>
     (await environmentOf?.(slug).catch(() => undefined)) || undefined;
@@ -604,9 +619,7 @@ export function createAccessReconciler({
       }
     }
     const results = await Promise.allSettled(
-      live.map((candidate) =>
-        send({ type: "thread.runtime-mode.set", threadId: candidate.id, runtimeMode }, environmentId),
-      ),
+      live.map((candidate) => setMode(candidate.id, runtimeMode, environmentId)),
     );
     const switched = new Set(
       live.filter((_, index) => results[index].status === "fulfilled").map((candidate) => candidate.id),
@@ -680,7 +693,7 @@ export function createAccessReconciler({
     const environmentId = await envOf(slug);
     for (let writes = 1; ; writes += 1) {
       try {
-        await send({ type: "thread.runtime-mode.set", threadId, runtimeMode }, environmentId);
+        await setMode(threadId, runtimeMode, environmentId);
       } catch (error) {
         markPending(slug);
         throw error;
@@ -940,6 +953,7 @@ export function createAccessReconciler({
     reconcileAll,
     /** Every event of T3's shell stream: a Kinbot thread whose mode was changed in T3 Code is put back. */
     noticeShell,
+    looser,
     /** The bots whose level has not reached all of their threads yet. */
     pending: () => pending as ReadonlySet<string>,
   };

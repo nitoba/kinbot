@@ -498,8 +498,16 @@ test("a person's room carries no thread, run, model, guidance or failure text; a
     members: [{ slug: "alpha", threadId: "thread-alpha" }],
     threadIds: ["thread-alpha"],
     name: "Casa",
+    work: [{ what: "WORK-SECRET" }],
+    discussions: [{ id: "d", members: [], work: [{ what: "WORK-SECRET" }] }],
+  } as never);
+  assert.ok(!JSON.stringify(line).includes("WORK-SECRET"));
+  assert.deepEqual(line, {
+    id: "casa",
+    name: "Casa",
+    members: [{ slug: "alpha" }],
+    discussions: [{ id: "d", members: [] }],
   });
-  assert.deepEqual(line, { id: "casa", name: "Casa", members: [{ slug: "alpha" }] });
 });
 
 test("a waiting question's words are read from its own row of the member thread, and from nowhere else", async () => {

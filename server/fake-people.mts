@@ -64,7 +64,7 @@ export async function peopleSetup(
   orgs.placeRoom("r-emp1", company.id);
   orgs.placeRoom("r-emp2", company.id);
   orgs.placeBot("emp", company.id);
-  const roomList = [
+  const roomList: { id: string; name: string; members: { slug: string }[]; folder?: string }[] = [
     { id: "r-fin", name: "Financeiro", members: [{ slug: "fin" }, { slug: "cdx" }] },
     { id: "r-ops", name: "Operações", members: [{ slug: "ops" }] },
     { id: "r-emp1", name: "Geral", members: [{ slug: "emp" }, { slug: "adopted" }] },
@@ -249,6 +249,7 @@ export async function peopleSetup(
     extraSources,
     spendDisplay,
     membersApprove,
+    roomList,
     spend,
     actionLog,
     /** A discussion opened from a channel of the first organization. */

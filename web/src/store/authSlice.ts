@@ -6,6 +6,7 @@ import { resetAssetCopies } from "../lib/assetCopies";
 import { clearHomeBox } from "../lib/kinbot/homeBox";
 import { forgetPersonalStorage } from "../lib/personalStorage";
 import { setRoomDraftScope } from "../lib/roomDrafts";
+import { isFolderCopy } from "../../../shared/model.mts";
 import { loadProviderStates, onProvidersChanged } from "../lib/kinbot/providers"; // Every provider and its sign-in state
 import { allT3Clients, setLocalEnvironment, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
@@ -412,7 +413,9 @@ async function loadProviders() {
   const cfg = await t3.call("server.getConfig", {}).catch(() => null);
   if (cfg) {
     set({
-      providers: cfg.providers.filter((p: Provider) => p.enabled && p.status === "ready"),
+      providers: cfg.providers.filter(
+        (p: Provider) => p.enabled && p.status === "ready" && !isFolderCopy(p.instanceId),
+      ),
       providerModelPreferences: cfg.settings?.providerModelPreferences ?? {},
       runtimeFeatures: {
         shellOlderSettled: cfg.shellOlderSettled === true,

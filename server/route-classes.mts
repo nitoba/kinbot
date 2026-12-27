@@ -398,6 +398,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/files(?:\/([0-9a-f]{32}))?$/, roomFiles],
+  // A room's project folder is the server owner's computer: the handler takes nobody else either.
+  [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/folder\/(files|file)$/, unscoped("room.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/requests(?:\/([\w.:-]{1,200})\/(approve|deny|answer))?$/, roomRequests],
   [/^\/api\/routine-models(?:\/([^/]+))?$/, unscoped("routines.manage")],
   [/^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/, unscoped("skills.manage")],
@@ -573,6 +575,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/plan-usage$/, "owner"],
   [/^\/api\/reserve(?:\/threads\/([^/]+)\/(ready|back|cancel|resume)|\/routines\/([^/]+)\/ready)?$/, "owner"],
   [/^\/api\/cut-answers\/([^/]{1,300})(?:\/(go-on|leave|take-back))?$/, "owner"],
+  [/^\/api\/rooms\/([^/]{1,80})\/(?:work\/([\w-]{1,80})(\/stop)?|turns\/([\w-]{1,80})\/resume)$/u, "owner"], // what a command writes may be anything of the computer's
   [/^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/, "owner"],
   [/^\/api\/providers(?:\/(events)|\/([^/]+)(?:\/(install|sign-in|sign-in\/code|sign-out|turn-on))?)?$/, "owner"],
   [/^\/t3\/(environments\/[^/]+\/)?api\/assets\/[^/.]+\.[^/.]+\/./, "owner"],

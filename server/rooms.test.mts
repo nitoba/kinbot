@@ -62,12 +62,14 @@ test("a new room stores the defaults and starts every member pending", async () 
 
 test("settings are validated at their boundaries", () => {
   assert.equal(normalizeSettings({ maxWaves: 1 }, ["a", "b"]).maxWaves, 1);
-  assert.equal(normalizeSettings({ maxWaves: 5 }, ["a", "b"]).maxWaves, 5);
+  const most = { maxWaves: 20, maxReplies: 50, memberTimeoutMin: 180, turnDeadlineMin: 720 };
+  assert.deepEqual(normalizeSettings(most, ["a"]), { ...DEFAULT_SETTINGS, ...most, lead: "a" });
   assert.throws(() => normalizeSettings({ maxWaves: 0 }, ["a"]), RoomsError);
-  assert.throws(() => normalizeSettings({ maxWaves: 6 }, ["a"]), RoomsError);
-  assert.throws(() => normalizeSettings({ maxReplies: 21 }, ["a"]), RoomsError);
+  assert.throws(() => normalizeSettings({ maxWaves: 21 }, ["a"]), RoomsError);
+  assert.throws(() => normalizeSettings({ maxReplies: 51 }, ["a"]), RoomsError);
   assert.throws(() => normalizeSettings({ memberTimeoutMin: 0 }, ["a"]), RoomsError);
-  assert.throws(() => normalizeSettings({ turnDeadlineMin: 121 }, ["a"]), RoomsError);
+  assert.throws(() => normalizeSettings({ memberTimeoutMin: 181 }, ["a"]), RoomsError);
+  assert.throws(() => normalizeSettings({ turnDeadlineMin: 721 }, ["a"]), RoomsError);
   assert.throws(() => normalizeSettings({ mode: "party" }, ["a"]), RoomsError);
   assert.throws(() => normalizeSettings({ defaultResponder: "nobody" }, ["a"]), RoomsError);
   assert.throws(() => normalizeSettings({ mentionPolicy: "sometimes" }, ["a"]), RoomsError);

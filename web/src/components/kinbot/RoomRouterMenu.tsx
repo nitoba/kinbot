@@ -136,7 +136,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
           const Icon = ICON[chosen];
           return <Icon key={chosen} size={13} aria-hidden="true" className="kin-swap shrink-0 text-text-subtle" />;
         })()}
-        <span key={chosen} className="kin-swap max-sm:hidden">
+        <span key={`${chosen}:name`} className="kin-swap max-sm:hidden">
           {PILL_WORDS[chosen]}
         </span>
         <ChevronDownIcon size={13} aria-hidden="true" className="text-text-subtle" />

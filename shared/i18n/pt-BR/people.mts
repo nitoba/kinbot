@@ -312,6 +312,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.skipped.reason.adopted": "trabalha num projeto adotado",
   "people.skipped.reason.remote": "roda em outra máquina",
   "people.skipped.reason.not-checked": "não deu para verificar",
+  "people.skipped.reason.stricter-level": "o acesso dele mudou enquanto trabalhava",
   "people.skipped.reason.other": "ainda não pode ser compartilhado",
   "people.appearance.theme": "Tema",
   "people.appearance.themeHint": "Só neste aparelho.",
@@ -499,6 +500,9 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.error.built-in": "Os cargos prontos não podem ser mudados nem apagados.",
   "people.error.role-changed": "Outra pessoa salvou este cargo. Veja as mudanças antes de salvar as suas.",
   "people.error.role-in-use": "Pessoas ou convites têm este cargo. Escolha o cargo que passam a ter.",
+  "people.error.room-folder":
+    "Uma sala que isto abriria trabalha em uma pasta deste computador, então ninguém mais pode entrar nela ainda. Tire a pasta da sala primeiro.",
+  "people.error.invite-closed": "Este convite não pode ser usado agora. Fale com quem convidou você.",
   "people.error.bad-replacement": "Escolha outro cargo para eles.",
   "people.error.too-many-roles": "Esse é o máximo de cargos de uma organização. Apague um antes.",
 };

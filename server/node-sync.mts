@@ -129,7 +129,8 @@ async function hashFile(
   return {
     sha256: createHash("sha256").update(bytes).digest("hex"),
     size: bytes.length,
-    mtimeMs: Math.floor(info.mtimeMs),
+    // Node 22 saves half of all dates a millionth of a second short: rounded down, the file would look older than the one it came from.
+    mtimeMs: Math.round(info.mtimeMs),
     bytes,
   };
 }

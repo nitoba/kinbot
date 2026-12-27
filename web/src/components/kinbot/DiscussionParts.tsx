@@ -10,17 +10,20 @@ export function Faces({
   slugs,
   size = 16,
   overlap = 5,
+  most = 4,
 }: {
   slugs: readonly string[];
   size?: number;
   overlap?: number;
+  /** How many are drawn. */
+  most?: number;
 }) {
   const bots = useApp((s) => s.bots);
   return (
     <FaceStack
       overlap={overlap}
       ring={1.5}
-      faces={slugs.slice(0, 4).map((slug) => {
+      faces={slugs.slice(0, most).map((slug) => {
         const bot = bots[slug];
         return {
           key: slug,

@@ -13,6 +13,7 @@ import { requestKindOf } from "./needsYou.ts";
 import { mentionSuggestions, type MentionBot } from "../mentionMenu.ts";
 import type { ThreadShell } from "../types.ts";
 import { t, fmt, getLocale } from "../i18n.ts";
+import { mentionsInText } from "../../../../server/mention-rules.mts";
 
 export type Actor = { kind: "user" } | { kind: "bot"; slug: string };
 
@@ -83,22 +84,24 @@ export type JoinSummary = {
 
 // ---- Groups ----
 
-export type DiscussionGroup = "needs-you" | "active" | "resolved";
+export type DiscussionGroup = "needs-you" | "working" | "stopped";
 export const GROUP_LABEL: Record<DiscussionGroup, string> = {
   get "needs-you"() {
     return t("words.needsYou");
   },
-  get active() {
+  get working() {
     return t("discuss.active");
   },
-  get resolved() {
-    return t("discuss.resolved");
+  get stopped() {
+    return t("discuss.stopped");
   },
 };
-export const GROUP_ORDER: readonly DiscussionGroup[] = ["needs-you", "active", "resolved"];
+export const GROUP_ORDER: readonly DiscussionGroup[] = ["needs-you", "working", "stopped"];
 
 type PendingShell = Pick<ThreadShell, "pendingRuntimeRequest">;
 type Shells = Readonly<Record<string, PendingShell | undefined>>;
+/** What T3's list says of a participant's conversation; a copy kept on the device may say less. */
+type WorkShells = Readonly<Record<string, (PendingShell & Partial<ActivityShell>) | undefined>>;
 
 export const isResolved = (discussion: Pick<DiscussionSummary, "state">) => discussion.state.state === "resolved";
 
@@ -111,16 +114,15 @@ export function pendingRequest(discussion: Pick<DiscussionSummary, "members">, s
   return null;
 }
 
-export function discussionGroup(discussion: DiscussionSummary, shells: Shells): DiscussionGroup {
-  if (pendingRequest(discussion, shells)) return "needs-you";
-  return isResolved(discussion) ? "resolved" : "active";
-}
-
 export type DiscussionRow = {
   discussion: DiscussionSummary;
   group: DiscussionGroup;
   /** What it waits for, when it needs you. */
   waiting: { slug: string; kind: "approval" | "question" } | null;
+  /** Who is at work in it, the longest first. */
+  working: { slug: string; since: string | null }[];
+  /** Whose face it shows: who waits, who works, else who answered last. */
+  face: string | null;
 };
 
 const time = (at: string | null | undefined) => {
@@ -131,24 +133,64 @@ const time = (at: string | null | undefined) => {
 export const rowTime = (discussion: DiscussionSummary) =>
   discussion.state.state === "resolved" ? discussion.state.at : (discussion.lastActivityAt ?? discussion.openedAt);
 
-/** Every discussion in its group, newest first. A group with nothing in it is absent. */
+/** How a discussion stands: the group it is in, and who is waiting or working in it. */
+export function discussionRow(discussion: DiscussionSummary, shells: WorkShells): DiscussionRow {
+  const pending = pendingRequest(discussion, shells);
+  const working = activityRows({ members: [], discussions: [discussion], shells })
+    .filter((row) => row.state === "working")
+    .map(({ slug, since }) => ({ slug, since }))
+    .toSorted((a, b) => (time(a.since) || Infinity) - (time(b.since) || Infinity));
+  const answered = (member: DiscussionSummary["members"][number]) =>
+    time(member.threadId ? shells[member.threadId]?.latestRunCompletedAt : null);
+  const last = discussion.members.toSorted((a, b) => answered(b) - answered(a))[0];
+  return {
+    discussion,
+    group: pending
+      ? "needs-you"
+      : !isResolved(discussion) && (discussion.running || working.length)
+        ? "working"
+        : "stopped",
+    waiting: pending ? { slug: pending.slug, kind: requestKindOf(pending.request.kind) } : null,
+    working,
+    face: pending?.slug ?? working[0]?.slug ?? last?.slug ?? null,
+  };
+}
+
+/** The line that says how a discussion stands: who waits for the person or works, how it ended, or how much was said. */
+export function discussionStatus(
+  { discussion, group, waiting, working }: DiscussionRow,
+  nameOf: (slug: string) => string,
+): string {
+  if (waiting)
+    return t(waiting.kind === "approval" ? "discuss.waitsApproval" : "discuss.waitsAnswer", {
+      name: nameOf(waiting.slug),
+    });
+  if (group === "working")
+    return working.length
+      ? t("discuss.atWork", { count: working.length, names: joinNames(working.map(({ slug }) => nameOf(slug))) })
+      : t("discuss.someAtWork");
+  if (discussion.state.state === "resolved")
+    return discussion.state.summary
+      ? t("discuss.resolvedAs", { summary: discussion.state.summary })
+      : repliesLabel(discussion.replies);
+  return repliesLabel(discussion.replies);
+}
+
+/** Every discussion in its group, newest first, the resolved after the others. A group with nothing in it is absent. */
 export function groupDiscussions(
   discussions: readonly DiscussionSummary[],
-  shells: Shells,
+  shells: WorkShells,
 ): { group: DiscussionGroup; rows: DiscussionRow[] }[] {
-  const rows = discussions.map<DiscussionRow>((discussion) => {
-    const waiting = pendingRequest(discussion, shells);
-    return {
-      discussion,
-      group: discussionGroup(discussion, shells),
-      waiting: waiting ? { slug: waiting.slug, kind: requestKindOf(waiting.request.kind) } : null,
-    };
-  });
+  const rows = discussions.map((discussion) => discussionRow(discussion, shells));
   return GROUP_ORDER.map((group) => ({
     group,
     rows: rows
       .filter((row) => row.group === group)
-      .toSorted((a, b) => time(rowTime(b.discussion)) - time(rowTime(a.discussion))),
+      .toSorted(
+        (a, b) =>
+          Number(isResolved(a.discussion)) - Number(isResolved(b.discussion)) ||
+          time(rowTime(b.discussion)) - time(rowTime(a.discussion)),
+      ),
   })).filter((entry) => entry.rows.length > 0);
 }
 
@@ -271,6 +313,36 @@ export function visibleJoins(
     });
 }
 
+// ---- From one bot to another ----
+
+type Named = { slug: string; name: string };
+/** Where one bot's @mention brought another in: `from` said it, at `at`, and `to` answered or is answering. */
+export type Handoff<Member extends Named> = { id: string; at: string; from: Member; to: Member };
+
+/** The passes from one bot to another, from the runs a reply's @mention started and the reply that names who runs. */
+export function handoffs<Member extends Named>(
+  members: readonly Member[],
+  turns: readonly { id: string; runs?: readonly { slug: string; runId: string | null; viaBot?: boolean }[] }[],
+  lines: readonly { runId: string; member: Member; text: string; at: string }[],
+): Handoff<Member>[] {
+  const byRun = new Map(lines.map((line) => [line.runId, line]));
+  const names = [...members.map((member) => member.name), "everyone"];
+  return turns.flatMap(({ id, runs = [] }) =>
+    runs.flatMap((run, index) => {
+      const to = run.viaBot && run.runId ? members.find((member) => member.slug === run.slug) : undefined;
+      if (!to) return [];
+      const said = runs
+        .slice(0, index)
+        .flatMap((earlier) => (earlier.runId && earlier.slug !== run.slug ? (byRun.get(earlier.runId) ?? []) : []))
+        .findLast((line) => {
+          const named = mentionsInText(line.text, names, "anywhere");
+          return [to.name, "all", "everyone"].some((name) => named.includes(name));
+        });
+      return said ? [{ id: `handoff:${id}:${run.runId}`, at: said.at, from: said.member, to }] : [];
+    }),
+  );
+}
+
 // ---- The composer's activity strip ----
 
 export type ActivityRow = {
@@ -287,7 +359,12 @@ const RUNNING = new Set(["preparing", "queued", "starting", "running"]);
 
 type ActivityShell = Pick<
   ThreadShell,
-  "pendingRuntimeRequest" | "activityRunStatus" | "status" | "activityRunStartedAt" | "latestRunStartedAt"
+  | "pendingRuntimeRequest"
+  | "activityRunStatus"
+  | "status"
+  | "activityRunStartedAt"
+  | "latestRunStartedAt"
+  | "latestRunCompletedAt"
 >;
 
 /**
@@ -302,7 +379,7 @@ export function activityRows({
 }: {
   members: readonly { slug: string; threadId: string | null }[];
   discussions: readonly Pick<DiscussionSummary, "id" | "title" | "members" | "state">[];
-  shells: Readonly<Record<string, ActivityShell | undefined>>;
+  shells: WorkShells;
   joinedSlugs?: readonly string[];
 }): ActivityRow[] {
   const rows: ActivityRow[] = [];
@@ -311,7 +388,7 @@ export function activityRows({
     if (!shell) return;
     const status = shell.activityRunStatus ?? shell.status;
     const waiting = !!shell.pendingRuntimeRequest || status === "waiting";
-    if (!waiting && !RUNNING.has(status)) return;
+    if (!waiting && !(status && RUNNING.has(status))) return;
     rows.push({
       key: `${slug}:${place.kind === "channel" ? "channel" : place.id}`,
       slug,

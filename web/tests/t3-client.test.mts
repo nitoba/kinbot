@@ -169,6 +169,35 @@ test("closed-state listeners can enqueue a new live request after old calls reje
   assert.equal(await fresh, "fresh-result");
 });
 
+test("a conversation, a run and a helper on an account's copy read as on the account; the accounts themselves come as they are", async () => {
+  const client = new T3Client();
+  client.connect();
+  sockets[0].open();
+  const copy = "claudeAgent_room-0a1b2c3d";
+  const on = (instanceId: string) => ({ instanceId, model: "m" });
+  const projection = (instanceId: string) => ({
+    thread: { id: "t", providerInstanceId: instanceId, modelSelection: on(instanceId) },
+    runs: [{ id: "r", modelSelection: on(instanceId), text: "claudeAgent_room-0a1b2c3d stays in words" }],
+    subagents: [{ id: "s", providerInstanceId: instanceId, modelSelection: null }],
+  });
+  const read = client.call("orchestration.getThreadProjection", {});
+  sockets[0].reply(sockets[0].sent[0], projection(copy));
+  assert.deepEqual(await read, projection("claudeAgent"));
+
+  const seen: unknown[] = [];
+  client.stream("orchestration.subscribeShell", {}, (item) => seen.push(item));
+  const event = (instanceId: string) => ({ kind: "thread.updated", thread: { modelSelection: on(instanceId) } });
+  sockets[0].onmessage({
+    data: JSON.stringify({ _tag: "Chunk", requestId: sockets[0].sent[1].id, values: [event(copy)] }),
+  });
+  assert.deepEqual(seen, [event("claudeAgent")]);
+
+  const config = client.call("server.getConfig", {});
+  const { sent } = sockets[0];
+  sockets[0].reply(sent.at(-1), { providers: [{ instanceId: copy }] });
+  assert.deepEqual(await config, { providers: [{ instanceId: copy }] }, "whoever lists them leaves the copies out");
+});
+
 test("remote transport preflights its permission and never falls back to local RPC", async () => {
   const requests = [];
   globalThis.fetch = async (url) => {

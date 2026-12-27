@@ -87,7 +87,6 @@ test("nobody is let into a room that works in a folder of the server owner's com
   for (const [what, refused] of [
     ["an invite", await invite({ role: "member", rooms: ["r-emp1"] })],
     ["an admin's invite, who reads every room", await invite({ role: "admin" })],
-    ["a link made before", await accept()],
     ["a role that opens it", await change({ roleId: scoped.id })],
     ["another built-in role", await change({ role: "admin" })],
     [
@@ -99,6 +98,10 @@ test("nobody is let into a room that works in a folder of the server owner's com
     ],
   ] as const)
     assert.deepEqual([refused.status, refused.body.code], [409, "room-folder"], what);
+  // Who opens a link made before is nobody here: they aren't told of a folder.
+  const closed = await accept();
+  assert.deepEqual([closed.status, closed.body.code], [409, "invite-closed"]);
+  assert.doesNotMatch(JSON.stringify(closed.body), /folder|site/);
   assert.equal(kit.store.roster(org).length, 1, "Carla isn't in, and has no account left behind");
   assert.equal((await change({ role: "member", rooms: ["r-emp2"] })).status, 200, "the other rooms are as they were");
 

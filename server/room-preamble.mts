@@ -38,6 +38,9 @@ export const WORK_ENDED =
 /** In a turn that goes on after it was cut. */
 export const GOES_ON =
   "This turn stopped half way and goes on from here. What was already said and done in it stays: look at what is there before you do anything, repeat none of it, and do what is left of your part.";
+/** The folder's rules that don't load with it (room-folder.mts `leftToRead`), so a bot reads them itself. */
+export const roomFolderReads = (files: string) =>
+  `Some of that project's rules don't load by themselves. Before you work there, read these files in its folder, unless you already did in this conversation: ${files}`;
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";
 // A message one of the owner's programs sent with an access key may be somebody else's words (a chat bridge), so nothing
@@ -164,6 +167,7 @@ const PIECES = [
   cameBack(SLOT),
   WORK_ENDED,
   GOES_ON,
+  roomFolderReads(SLOT),
   roomNamedBy(SLOT),
   roomAboutBy(SLOT),
   RECENT_ROOM,

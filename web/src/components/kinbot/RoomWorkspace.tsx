@@ -32,6 +32,13 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
     openDiscussionPanel(parentId, roomId);
     selectRoom(parentId);
   }, [parentId, roomId]);
+  // (beta) On a phone a room with a project folder is its topics first, and closing one comes back to them.
+  const topicsFirst = room?.folder && !parentId ? roomId : null;
+  useEffect(() => {
+    if (!topicsFirst || open || !window.matchMedia("(max-width: 760px)").matches) return;
+    setRoomPanelShown(true);
+    return () => setRoomPanelShown(false);
+  }, [topicsFirst, open]);
   if (parentId) {
     return (
       <div className="grid min-w-0 flex-1 place-items-center bg-chat">
@@ -44,8 +51,9 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
       className="kin-room-workspace"
       data-discussion-open={open ? "" : undefined}
       data-panel-open={shown ? "" : undefined}
+      data-folder={room?.folder ? "" : undefined}
     >
-      {room && <RoomPanel room={room} />}
+      {room && <RoomPanel room={room} onBack={topicsFirst ? onBack : undefined} />}
       {room && shown && (
         <button
           type="button"

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createRooms, type CreateRoomInput, type Room } from "./rooms.mts";
+import { createRooms, DEFAULT_SETTINGS, type CreateRoomInput, type Room } from "./rooms.mts";
 import {
   MAX_ACTIVE_DISCUSSIONS,
   followNotify,
@@ -95,7 +95,7 @@ test("a topic starts with its channel's settings; it is still a roundtable, led 
   await rooms.update(channel.id, {
     settings: {
       ...custom,
-      mode: "panel",
+      mode: "roundtable",
       defaultResponder: "router",
       lead: "beta",
       model: { instanceId: "x", model: "y" },
@@ -112,6 +112,19 @@ test("a topic starts with its channel's settings; it is still a roundtable, led 
     mentionPolicy: "anywhere",
   });
   assert.deepEqual(byBot.routing, { alpha: "numbers", beta: "words" });
+  // A panel has no rounds nor mentions between bots on its screen: what is saved for them isn't the person's choice.
+  await rooms.update(channel.id, { settings: { mode: "panel" } });
+  const fromPanel = (await open(discussions, channel.id, "Panel")).room.settings;
+  assert.deepEqual(fromPanel, {
+    ...byBot.settings,
+    allowCrossMentions: DEFAULT_SETTINGS.allowCrossMentions,
+    maxWaves: DEFAULT_SETTINGS.maxWaves,
+  });
+  for (const defaultResponder of ["everyone", "mentions", "lead"] as const) {
+    await rooms.update(channel.id, { settings: { defaultResponder } });
+    const topic = (await open(discussions, channel.id, defaultResponder)).room;
+    assert.equal(topic.settings.defaultResponder, "lead", defaultResponder);
+  }
   const byUser = { opener: { kind: "user" } };
   assert.equal((await open(discussions, channel.id, "Mine", byUser)).room.settings.lead, "beta", "the channel's lead");
   const without = { ...byUser, members: [ALPHA] };

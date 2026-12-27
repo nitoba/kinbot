@@ -1,11 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { CheckIcon, ChevronDownIcon, TrashIcon } from "../icons";
 import { botTokens } from "../lib/kinbot/botTokens";
 import { ModalFooter } from "./kinbot/ModalFooter";
+import { Row, Rows } from "./kinbot/finish";
 import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner, Switch } from "./ui";
-import { createRoom, openDialog, removeRoom, saveRoom, saveSettings, showRoom, toast, useApp } from "../store";
+import {
+  changeRoomFolder,
+  createRoom,
+  openDialog,
+  removeRoom,
+  saveRoom,
+  saveSettings,
+  showRoom,
+  toast,
+  useApp,
+} from "../store";
 import { DEFAULT_ROOM_SETTINGS, fetchRoom, type RoomSettings, type RoomView } from "../lib/rooms";
 import { ModelPicker } from "./ModelPicker";
 import { availableSections } from "../lib/sections";
@@ -17,12 +28,15 @@ import { useRouterView } from "../lib/kinbot/routerStore";
 import { t } from "../lib/i18n";
 import { ROOM_LIMITS } from "../../../shared/room-limits.mts";
 import { OrgWhere, OtherOrgBots } from "./kinbot/Organizations";
+import { FolderPicker, RoomFolderSection } from "./kinbot/RoomFolder"; // (beta) the project folder
+import { usePerson } from "../lib/kinbot/people/personStore";
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what a deleted room does to its routines
 
 /** Create or edit a room. Errors from the API stay in the dialog until the next attempt. */
 export function RoomDialog({ roomId }: { roomId?: string }) {
   const close = () => openDialog(null);
   const [room, setRoom] = useState<RoomView | null>(null);
+  const [folderError, setFolderError] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -56,10 +70,33 @@ export function RoomDialog({ roomId }: { roomId?: string }) {
     );
   }
 
-  return <RoomForm initial={room} onClose={close} />;
+  return (
+    <RoomForm
+      key={room?.id ?? "new"}
+      initial={room}
+      folderError={folderError}
+      // The room is there, and its folder isn't: it goes on here as the room's settings, which say why.
+      onMade={(made, why) => {
+        setRoom(made);
+        setFolderError(why);
+      }}
+      onClose={() => (room && !roomId ? showRoom(room.id) : close())}
+    />
+  );
 }
 
-function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () => void }) {
+function RoomForm({
+  initial,
+  folderError,
+  onMade,
+  onClose,
+}: {
+  initial: RoomView | null;
+  /** Why the folder chosen for this room, just made, was refused. */
+  folderError: string;
+  onMade: (room: RoomView, folderError: string) => void;
+  onClose: () => void;
+}) {
   const bots = useApp((s) => s.bots);
   const providers = useApp((s) => s.providers);
   const editing = !!initial;
@@ -96,6 +133,21 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
+
+  // (beta) The project folder: the server owner's alone. A room that exists takes it at once; a new one, once it is made.
+  const owner = usePerson((s) => s.person === null);
+  const [folderRoom, setFolderRoom] = useState(initial);
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const [refused, setRefused] = useState(folderError);
+  const [choosing, setChoosing] = useState(false);
+  const folderPart = useRef<HTMLDivElement>(null);
+  const backToFolder = useRef(!!folderError);
+  useEffect(() => {
+    if (choosing || !backToFolder.current) return;
+    backToFolder.current = false;
+    folderPart.current?.scrollIntoView({ block: "center" });
+    folderPart.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, [choosing]);
 
   const update = (patch: Partial<RoomSettings>) => setSettings((current) => ({ ...current, ...patch }));
   const candidates = useMemo(
@@ -162,6 +214,13 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
           await saveSettings({ sections: [...sectionOptions, section] }).catch(() =>
             toast(t("roomDialog.createdNoSection")),
           );
+        if (folderPath) {
+          const why = await changeRoomFolder(created.id, folderPath).then(
+            () => null,
+            (cause: unknown) => (cause instanceof Error && cause.message) || t("roomFolder.failed"),
+          );
+          if (why) return onMade(created, why);
+        }
         toast(t("roomDialog.created"));
         // One update: close the dialog and open the room. Two updates popped back into the dialog.
         showRoom(created.id);
@@ -217,6 +276,29 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
     const model = provider?.models[0];
     return provider && model ? { instanceId: provider.instanceId, model: model.slug } : "inherit";
   };
+
+  const leavePicker = () => {
+    backToFolder.current = true;
+    setChoosing(false);
+  };
+  if (choosing)
+    return (
+      <FolderPicker
+        room={folderRoom}
+        current={folderRoom ? (folderRoom.folder?.path ?? null) : folderPath}
+        onBack={leavePicker}
+        onClose={leavePicker}
+        onPath={(path) => {
+          setFolderPath(path);
+          leavePicker();
+        }}
+        onRoom={(room) => {
+          setFolderRoom(room);
+          setRefused("");
+          leavePicker();
+        }}
+      />
+    );
 
   return (
     <Modal
@@ -283,35 +365,22 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
           <p className="dlg-hint mt-1">{t("memory.shown.any")}</p>
         </Field>
 
-        <div>
-          <span className="dlg-label">{t("roomDialog.mode")}</span>
-          <div role="radiogroup" aria-label={t("roomDialog.roomMode")} className="dlg-gap grid gap-2.5 sm:grid-cols-2">
-            <ModeCard
-              selected={settings.mode === "panel"}
+        {owner && (appSettings?.beta?.roomFolder === true || folderRoom?.folder) && (
+          <div ref={folderPart}>
+            <RoomFolderSection
+              room={folderRoom}
+              path={folderPath}
+              error={refused}
               disabled={busy}
-              title={t("words.panel")}
-              tagline={t("roomDialog.independent")}
-              body={t("roomDialog.panelText")}
-              onSelect={() => update({ mode: "panel" })}
-            />
-            <ModeCard
-              selected={settings.mode === "roundtable"}
-              disabled={busy}
-              title={t("words.roundtable")}
-              tagline={t("roomDialog.hear")}
-              body={t("roomDialog.roundtableText")}
-              onSelect={() => update({ mode: "roundtable" })}
+              onChoose={() => setChoosing(true)}
+              onTaken={() => setFolderPath(null)}
+              onRoom={(room) => {
+                setFolderRoom(room);
+                setRefused("");
+              }}
             />
           </div>
-          <p className="dlg-hint mt-2">
-            {settings.mode === "panel"
-              ? t("roomDialog.allAtOnce")
-              : t("roomDialog.upTo", { rounds: settings.maxWaves, replies: settings.maxReplies })}
-          </p>
-          {settings.mode === "roundtable" && settings.defaultResponder === "lead" && (
-            <p className="dlg-hint mt-1">{t("roomDialog.tip", { lead: leadName })}</p>
-          )}
-        </div>
+        )}
 
         <div>
           <span className="dlg-label">{t("roomDialog.nobodyMentioned")}</span>
@@ -373,6 +442,67 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             />
           </Field>
         )}
+
+        <Field label={t("roomDialog.limits")} hint={t("roomDialog.limitsHint")}>
+          <Rows className="dlg-limits">
+            {(
+              [
+                ["memberTimeoutMin", "timePerBot", ROOM_LIMITS.memberTimeoutMin[1]],
+                ["turnDeadlineMin", "turnLimit", ROOM_LIMITS.turnDeadlineMin[1]],
+                ["maxReplies", "replyLimit", ROOM_LIMITS.maxReplies[1]],
+              ] as const
+            ).map(([key, words, max]) => (
+              <Row
+                key={key}
+                title={t(`roomDialog.${words}`)}
+                detail={t(`roomDialog.${words}Hint`)}
+                end={
+                  <span className="dlg-limit">
+                    <NumberInput
+                      label={t(`roomDialog.${words}`)}
+                      value={settings[key]}
+                      min={1}
+                      max={max}
+                      disabled={busy}
+                      onChange={(value) => update({ [key]: value })}
+                    />
+                    <span aria-hidden="true">{key === "maxReplies" ? "" : t("roomDialog.minutes")}</span>
+                  </span>
+                }
+              />
+            ))}
+          </Rows>
+        </Field>
+
+        <div>
+          <span className="dlg-label">{t("roomDialog.mode")}</span>
+          <div role="radiogroup" aria-label={t("roomDialog.roomMode")} className="dlg-gap grid gap-2.5 sm:grid-cols-2">
+            <ModeCard
+              selected={settings.mode === "panel"}
+              disabled={busy}
+              title={t("words.panel")}
+              tagline={t("roomDialog.independent")}
+              body={t("roomDialog.panelText")}
+              onSelect={() => update({ mode: "panel" })}
+            />
+            <ModeCard
+              selected={settings.mode === "roundtable"}
+              disabled={busy}
+              title={t("words.roundtable")}
+              tagline={t("roomDialog.hear")}
+              body={t("roomDialog.roundtableText")}
+              onSelect={() => update({ mode: "roundtable" })}
+            />
+          </div>
+          <p className="dlg-hint mt-2">
+            {settings.mode === "panel"
+              ? t("roomDialog.allAtOnce")
+              : t("roomDialog.upTo", { rounds: settings.maxWaves, replies: settings.maxReplies })}
+          </p>
+          {settings.mode === "roundtable" && settings.defaultResponder === "lead" && (
+            <p className="dlg-hint mt-1">{t("roomDialog.tip", { lead: leadName })}</p>
+          )}
+        </div>
 
         <Field label={t("roomDialog.houseRules")} hint={t("roomDialog.houseRulesHint")}>
           <textarea
@@ -437,63 +567,18 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
               />
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              {settings.mode === "roundtable" && (
-                <Field label={t("roomDialog.rounds")} hint={t("roomDialog.roundsHint")}>
-                  <NumberInput
-                    label={t("roomDialog.rounds")}
-                    value={settings.maxWaves}
-                    min={1}
-                    max={ROOM_LIMITS.maxWaves[1]}
-                    disabled={busy}
-                    onChange={(value) => update({ maxWaves: value })}
-                  />
-                </Field>
-              )}
-              <Field label={t("roomDialog.replyLimit")} hint={t("roomDialog.replyLimitHint")}>
+            {settings.mode === "roundtable" && (
+              <Field label={t("roomDialog.rounds")} hint={t("roomDialog.roundsHint")}>
                 <NumberInput
-                  label={t("roomDialog.replyLimit")}
-                  value={settings.maxReplies}
+                  label={t("roomDialog.rounds")}
+                  value={settings.maxWaves}
                   min={1}
-                  max={ROOM_LIMITS.maxReplies[1]}
+                  max={ROOM_LIMITS.maxWaves[1]}
                   disabled={busy}
-                  onChange={(value) => update({ maxReplies: value })}
+                  onChange={(value) => update({ maxWaves: value })}
                 />
               </Field>
-              <Field label={t("roomDialog.timePerBot")} hint={t("roomDialog.timePerBotHint")}>
-                <NumberInput
-                  label={t("roomDialog.timePerBot")}
-                  value={settings.memberTimeoutMin}
-                  min={1}
-                  max={ROOM_LIMITS.memberTimeoutMin[1]}
-                  disabled={busy}
-                  onChange={(value) => update({ memberTimeoutMin: value })}
-                />
-              </Field>
-              <Field label={t("roomDialog.turnLimit")} hint={t("roomDialog.turnLimitHint")}>
-                <NumberInput
-                  label={t("roomDialog.turnLimit")}
-                  value={settings.turnDeadlineMin}
-                  min={1}
-                  max={ROOM_LIMITS.turnDeadlineMin[1]}
-                  disabled={busy}
-                  onChange={(value) => update({ turnDeadlineMin: value })}
-                />
-              </Field>
-            </div>
-            <p className="text-[12px] text-muted">
-              {t("roomDialog.budgetStart")} <span className="text-fg">{settings.maxReplies}</span>{" "}
-              {t("roomDialog.budgetReplies")}
-              {settings.mode === "roundtable" ? (
-                <>
-                  {" "}
-                  {t("roomDialog.budgetAcross")} <span className="text-fg">{settings.maxWaves}</span>{" "}
-                  {t("roomDialog.budgetRounds")}
-                </>
-              ) : null}
-              {t("roomDialog.budgetEach")} <span className="text-fg">{settings.memberTimeoutMin}</span>{" "}
-              {t("roomDialog.budgetMin")}
-            </p>
+            )}
 
             <Toggle
               label={t("words.notifications")}

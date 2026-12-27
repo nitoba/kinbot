@@ -85,6 +85,7 @@ const KNOWN: ReadonlySet<string> = new Set<PeopleFailure>([
   "role-changed",
   "role-in-use",
   "room-folder",
+  "invite-closed",
   "bad-replacement",
   "too-many-roles",
   "server-owner-only",

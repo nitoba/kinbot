@@ -126,7 +126,7 @@ export function fileTypeLabel(name: string): string {
 
 export function formatSize(bytes: number | null): string | null {
   if (bytes === null) return null;
-  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024) return `${bytes}\u00a0B`;
   const units = ["kB", "MB", "GB", "TB", "PB"];
   let value = bytes;
   let unit = -1;
@@ -134,7 +134,7 @@ export function formatSize(bytes: number | null): string | null {
     value /= 1024;
     unit++;
   } while (value >= 1024 && unit < units.length - 1);
-  return `${value >= 10 ? Math.round(value) : Number(value.toFixed(1))}${units[unit]}`;
+  return `${value >= 10 ? Math.round(value) : Number(value.toFixed(1))}\u00a0${units[unit]}`;
 }
 
 /** Content-Length probes in flight or resolved, keyed by workspace file, so a card fetches its size once. */

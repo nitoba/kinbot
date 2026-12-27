@@ -79,6 +79,7 @@ export function createBotRoutes({
   removeBot,
   archivedBotIdentities,
   adoptableProjects,
+  roomProjects,
   remoteAdoptableProjects,
   adoptProject,
   releaseAdopted,
@@ -146,6 +147,8 @@ export function createBotRoutes({
     trashDir: string,
   ) => Promise<Array<{ slug: string; workspaceRoot: string; [key: string]: any }>>;
   adoptableProjects: () => Promise<unknown[]>;
+  /** (beta) Those a room could work in: a project that is a Bot already too. */
+  roomProjects: () => Promise<unknown[]>;
   /** Projects on other online, directly paired machines (see remote-bots.mts); absent lists only this machine's. */
   remoteAdoptableProjects?: () => Promise<unknown[]>;
   adoptProject: (input: any) => Promise<unknown>;
@@ -359,6 +362,8 @@ export function createBotRoutes({
   });
 
   router.get("/api/adoptable-projects", async ({ res, url }) => {
+    if (url.searchParams.get("for") === "room")
+      return send(res, 200, { projects: await roomProjects() }, { "cache-control": "no-store" });
     const only = environmentParam(url.searchParams.get("environmentId"));
     // One machine failing must not hide the others: this machine's error only surfaces when nothing else answered.
     const [local, remote] = await Promise.allSettled([

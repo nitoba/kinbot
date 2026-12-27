@@ -341,7 +341,8 @@ import {
 import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomWork, createRoomWorkRoutes } from "./room-work.mts";
-import { createRoomFolders } from "./room-folder.mts";
+import { createRoomFolders, type FolderRefusal } from "./room-folder.mts";
+import { createRoomFolderFiles } from "./room-folder-files.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // what answers in a room that is deleted
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
@@ -468,6 +469,7 @@ import {
   createKeyPace,
   keyMay,
   keysToConfirm,
+  listKeys,
   presentedAccessKey,
   type AdmittedKey,
 } from "./access-keys.mts"; // the owner's own programs
@@ -2033,15 +2035,17 @@ const roomFolders = createRoomFolders({
   enabled: async () => (await settingsOrDefaults()).beta.roomFolder,
   isolated: () => isolationEnabled(dataRoot),
   alone: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
-  refuse: adoptionRefusal,
+  refuse: folderRefusal,
   here: botIsHere,
   modelOf: async (slug) => (await getBot(slug))?.model ?? (await settingsOrDefaults()).defaultModel,
+  projectOf: async (slug) => (await getBot(slug))?.projectId ?? null,
   rpc: t3rpc,
   exclusive: (change) => isolation.exclusive(change),
+  made: holdToOrganizations,
   forget: (id) => isolation.forget(id),
   threads: async () =>
     (await Promise.all([t3Adapter.getShellSnapshot(), t3Adapter.getShellSnapshot(true)])).flatMap(
-      (shell) => (shell.threads ?? []) as { id: string; modelSelection?: { instanceId?: string } }[],
+      (shell) => (shell.threads ?? []) as Awaited<ReturnType<Parameters<typeof createRoomFolders>[0]["threads"]>>,
     ),
   tasks: async () => (await usageRoutines("local")) as unknown as BoundTask[],
   startsFresh: async () => (await localDescriptor())?.capabilities?.freshContext === true,
@@ -4621,23 +4625,54 @@ async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
 // the Bots folder (and .botapp: access levels, settings, the session secret) or the data folder (tokens, the Vault
 // key) never becomes one. Nor does a folder that is itself a link: writeInside refuses every write into it.
 // Real paths are compared, so a link above the folder can't hide what it holds.
-async function adoptionRefusal(dir: string) {
+async function adoptionProblem(
+  dir: string,
+): Promise<{ why: Exclude<FolderRefusal["why"], "bot">; text: string } | null> {
   // a folder whose real path can't be read can't be judged, so it is refused, alone: macOS answers EPERM for
   // Documents, Desktop or Downloads until Kinbot's runtime has Full Disk Access, and one such project must not fail the list.
   // Only that folder's own access errors: anything else, about the Bots or data folder included, still fails the request.
   const unreadable = await unreadableFolder(dir);
   if (unreadable)
-    return `${PRODUCT_NAME} can't read this project's folder (${unreadable}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`;
-  if (await holdsHome(dir)) return tr("adoptUi.homeFolder"); // (#280)
-  if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
+    return {
+      why: "unreadable",
+      text: `${PRODUCT_NAME} can't read this project's folder (${unreadable}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`,
+    };
+  if (await holdsHome(dir)) return { why: "home", text: tr("adoptUi.homeFolder") }; // (#280)
+  if (await holdsFolder(cfg.botsRoot, dir))
+    return { why: "bots", text: "Projects in the Bots folder are Bots already." };
   if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot)))
-    return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+    return {
+      why: "holds-bots",
+      text: "This project's folder holds the Bots folder, which a Bot must not be able to change.",
+    };
   if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink())
-    return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
+    return {
+      why: "link",
+      text: "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.",
+    };
   return null;
 }
-/** This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. */
-async function adoptableProjects() {
+const adoptionRefusal = async (dir: string) => (await adoptionProblem(dir))?.text ?? null;
+/** Why a room's bots can't work in a folder: the same, and the folder of a bot made from a project, whose own instructions are in it. */
+async function folderRefusal(dir: string): Promise<FolderRefusal | null> {
+  const problem = await adoptionProblem(dir);
+  if (problem) return { why: problem.why };
+  const local = await localEnvironmentId().catch(() => null);
+  for (const bot of await listBots())
+    if (
+      bot.adopted &&
+      !isRemoteBot(bot, local) &&
+      (await holdsFolder(bot.workspaceRoot, dir)) &&
+      (await holdsFolder(dir, bot.workspaceRoot))
+    )
+      return { why: "bot", bot: bot.name };
+  return null;
+}
+/**
+ * This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. `forRoom`: those a room could
+ * work in (room-folder.mts), with those that are a Bot already, which `roomProjects` says why not of.
+ */
+async function adoptableProjects(forRoom = false) {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!)));
   // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish, and so is the
@@ -4651,7 +4686,8 @@ async function adoptableProjects() {
     ),
   );
   const taken = (project: T3ProjectRow, index: number) =>
-    bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!)) ||
+    (!forRoom &&
+      bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))) ||
     (refused[index] !== null && !explained[index]);
   return Promise.all(
     projects
@@ -4673,6 +4709,19 @@ async function adoptableProjects() {
             ),
         ...(blocked ? { blocked } : {}),
       })),
+  );
+}
+/** (beta) The projects of this computer a room could work in, and why not for those it can't. */
+async function roomProjects() {
+  return Promise.all(
+    (await adoptableProjects(true)).map(async (project) => {
+      const refused = project.exists ? await folderRefusal(project.workspaceRoot) : null;
+      if (refused?.why === "bot") return { ...project, blocked: tr("roomFolder.why.bot", { bot: refused.bot }) };
+      const why = !project.exists ? "missing" : refused && (refused.why === "home" ? "home" : "unreadable");
+      if (!why) return project;
+      const title = why === "home" ? tr("roomFolder.homeName") : project.title;
+      return { ...project, title, blocked: tr(`roomFolder.why.${why}`) };
+    }),
   );
 }
 type AdoptRequest = NewBot & { projectId?: unknown; threadId?: unknown; environmentId?: unknown };
@@ -7571,7 +7620,17 @@ const roomRoutes = createRoomRoutes({
   },
   moveRoutines: (threads) => roomRoutines.moveOut(threads),
   leaving: (id) => routineTriggers.leaving(id),
-  folders: { view: roomFolders.view, set: roomFolders.set, mine: askedByOwner, changed: tidyRoomFolders },
+  folders: {
+    ...roomFolders,
+    mine: askedByOwner,
+    changed: tidyRoomFolders,
+    keys: (ids) =>
+      account
+        ? listKeys(account.store).flatMap(({ name, scope }) =>
+            scope && "room" in scope && ids.includes(scope.room) ? [name] : [],
+          )
+        : [],
+  },
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -8077,7 +8136,8 @@ const botRoutes = () =>
     selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels, accessPending),
     removeBot: syncAfter(removeBotWithLevel),
     archivedBotIdentities,
-    adoptableProjects,
+    adoptableProjects: () => adoptableProjects(),
+    roomProjects,
     remoteAdoptableProjects: async () => {
       const [{ machines: list }, bots, localId] = await Promise.all([
         machines.list({ maxAge: 5_000 }),
@@ -8597,6 +8657,14 @@ const roomFilesRoutes = createRoomFilesRoutes({
   send,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
+});
+/** (beta) The files of a room's project folder that its bots name. */
+const roomFolderFiles = createRoomFolderFiles({
+  rooms,
+  folderOf: roomFolders.usable,
+  mine: askedByOwner,
+  mask: masker,
+  send,
 });
 /** The person's membership in the organization a room is in, or null. */
 function membershipInRoom(principal: Extract<Principal, { kind: "person" }>, roomId: string) {
@@ -9867,6 +9935,7 @@ const server = http.createServer(async (req, res) => {
         : null;
     if (await dmRoutes.handle(req, res, url)) return; // (stage 3) a person's private chats, an admin's approvals of them, and the switches
     if (await roomFilesRoutes.handle(req, res, url)) return; // (stage 2.7) a person's files in a room, and the bots'
+    if (await roomFolderFiles.handle(req, res, url)) return;
     if (
       await roomRoutes.handle(req, res, url, {
         only: roomFilter(gateScopeOf(req)),

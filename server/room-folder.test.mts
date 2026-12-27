@@ -12,7 +12,8 @@ import { unquiet } from "../shared/prompt-words.mts";
 import { holdsHome } from "./home-folder.mts";
 import { bwrapStatus, isolationPlan } from "./isolation.mts";
 import { createIsolation } from "./isolation-control.mts";
-import { copyId, copyOf, createRoomFolders } from "./room-folder.mts";
+import { copyId, copyOf, createRoomFolders, leftToRead, type FolderRefusal } from "./room-folder.mts";
+import { setOwnerLanguage, tr } from "./owner-language.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRooms, type Room } from "./rooms.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
@@ -41,7 +42,12 @@ function fakeT3() {
     claudeAgent: structuredClone(ACCOUNT),
     codex: { driver: "codex", config: {} },
   };
-  const threads: Record<string, { id: string; modelSelection: any; busy?: boolean }> = {
+  const off: Record<string, Record<string, { enabled: boolean }>> = {};
+  type Thread = { id: string; modelSelection: any; busy?: boolean; lineage?: any; status?: string } & Record<
+    string,
+    any
+  >;
+  const threads: Record<string, Thread> = {
     "main-alpha": { id: "main-alpha", modelSelection: on("claudeAgent") },
   };
   const tasks: any[] = [];
@@ -50,9 +56,16 @@ function fakeT3() {
   const t3 = realT3({
     fails: null as string | null,
     off: null as string | null,
+    slow: null as Promise<void> | null,
     async call(tag: string, payload: any): Promise<any> {
       if (t3.fails === tag) throw new Error("T3 went away");
-      if (tag === "server.getSettings") return { providerInstances: structuredClone(accounts) };
+      if (tag === "server.getSettings")
+        return {
+          providerInstances: structuredClone(accounts),
+          projectSettingsOverrides: Object.fromEntries(
+            Object.entries(off).map(([projectId, providerInstances]) => [projectId, { providerInstances }]),
+          ),
+        };
       if (tag === "server.updateSettings") {
         const { operation, instanceId, instance } = payload.providerInstanceMutation;
         assert.ok(instanceId.length <= 64, "T3 takes no longer id");
@@ -62,10 +75,10 @@ function fakeT3() {
         return {};
       }
       if (tag === "scheduledTasks.upsert") {
-        Object.assign(
-          tasks.find((task) => task.id === payload.id),
-          payload,
-        );
+        const task = tasks.find((one) => one.id === payload.id);
+        if (!task && payload.requireExisting) throw new Error("Schedule task not found.");
+        if (task) Object.assign(task, payload);
+        else tasks.push(payload);
         return {};
       }
       if (tag === "orchestration.launchThread") {
@@ -92,6 +105,7 @@ function fakeT3() {
       const thread = threads[command.threadId]!;
       if (command.modelSelection && command.type === "thread.model-selection.set" && thread.busy)
         throw new Error("the thread is busy");
+      await t3.slow;
       const next = command.modelSelection ?? thread.modelSelection;
       if (!accounts[next.instanceId] || next.instanceId === t3.off)
         throw new Error(`Provider instance "${next.instanceId}" is disabled for project`);
@@ -100,7 +114,7 @@ function fakeT3() {
       return {};
     },
   });
-  return { t3, accounts, threads, tasks, messages, written };
+  return { t3, accounts, off, threads, tasks, messages, written };
 }
 
 async function setup(t: TestContext) {
@@ -108,26 +122,42 @@ async function setup(t: TestContext) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project = path.join(root, "My project");
   mkdirSync(project);
-  const facts = { enabled: true, isolated: false, alone: true, away: new Set<string>(), fresh: true };
+  const facts = {
+    enabled: true,
+    isolated: false,
+    alone: true,
+    away: new Set<string>(),
+    fresh: true,
+    made: 0,
+    breaks: false,
+    refused: null as FolderRefusal | null,
+  };
   const world = fakeT3();
   const rooms = createRooms({ file: path.join(root, "rooms.json") });
   const forgotten: string[] = [];
-  const folders = createRoomFolders({
+  const deps: Parameters<typeof createRoomFolders>[0] = {
     rooms,
     enabled: async () => facts.enabled,
     isolated: () => facts.isolated,
     alone: async () => facts.alone,
-    refuse: async (folder) => ((await holdsHome(folder)) ? "That is your home folder." : null),
+    refuse: async (folder) => {
+      if (facts.breaks) throw new Error("the disk went away");
+      return (await holdsHome(folder)) ? { why: "home" } : facts.refused;
+    },
     here: async (slug) => !facts.away.has(slug),
     modelOf: async () => on("claudeAgent"),
+    projectOf: async (slug) => `project-${slug}`,
+    made: () => void facts.made++,
     rpc: async () => world.t3,
     exclusive: (change) => change(),
     forget: async (id) => void forgotten.push(id),
     threads: async () => Object.values(world.threads),
-    tasks: async () => world.tasks,
+    tasks: async () => structuredClone(world.tasks),
     startsFresh: async () => facts.fresh,
     now: () => Infinity, // the view asks each time
-  });
+  };
+  const folders = createRoomFolders(deps);
+  const foldersWith = (more: Partial<typeof deps>) => createRoomFolders({ ...deps, ...more });
   const engine = createRoomEngine({
     rooms,
     rpc: world.t3,
@@ -153,7 +183,7 @@ async function setup(t: TestContext) {
   const make = (name: string, more: object = {}) =>
     rooms.create({ name, members: BOTS.slice(0, 2), settings: { mode: "roundtable" }, ...more });
   const room = await make("site");
-  return { root, project, facts, ...world, rooms, folders, engine, say, make, room, forgotten };
+  return { root, project, facts, ...world, rooms, folders, foldersWith, engine, say, make, room, forgotten };
 }
 const accountsOf = (messages: any[]) => messages.map((message) => message.modelSelection?.instanceId ?? null);
 
@@ -320,7 +350,8 @@ test("a copy goes when no room uses it, never from under a conversation, and nev
   await s.say(room, "one");
   const copy = copyId("claudeAgent", s.project);
   const thread = Object.values(s.threads).find((one) => one.modelSelection.instanceId === copy)!;
-  s.threads.helper = { id: "helper", modelSelection: on(copy), busy: true };
+  const lineage = { parentThreadId: thread.id, relationshipToParent: "subagent" };
+  s.threads.helper = { id: "helper", modelSelection: on(copy), busy: true, lineage };
   s.tasks.push({ id: "daily", title: "Daily", modelSelection: on(copy) });
   await s.folders.tidy();
   assert.ok(s.accounts[copy], "the room uses it");
@@ -330,7 +361,9 @@ test("a copy goes when no room uses it, never from under a conversation, and nev
   await s.folders.tidy();
   assert.equal(thread.modelSelection.instanceId, "claudeAgent");
   assert.ok(s.accounts[copy], "a helper is still at work on it");
-  s.threads.helper.busy = false;
+  s.threads.helper!.busy = false;
+  await s.folders.tidy();
+  assert.ok(s.accounts[copy], "nothing is on it now, and a message may be on its way");
   await s.folders.tidy();
   assert.deepEqual(Object.keys(s.accounts), ["claudeAgent", "codex"]);
   assert.deepEqual(s.forgotten, [copy]);
@@ -394,6 +427,7 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
   const s = await setup(t);
   type Asked = { method: string; headers: object; body?: unknown; owner?: boolean };
   let changed = 0;
+  let madeFor: string | null = null;
   const routes = createRoomRoutes<any, any>({
     rooms: s.rooms,
     engine: s.engine,
@@ -404,7 +438,12 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
     readBody: async (req) => req.body,
     requireJson: () => {},
     checkOrigin: () => true,
-    folders: { ...s.folders, mine: (req: Asked) => req.owner !== false, changed: () => void changed++ },
+    folders: {
+      ...s.folders,
+      mine: (req: Asked) => req.owner !== false,
+      changed: () => void changed++,
+      keys: (ids) => (madeFor && ids.includes(madeFor) ? ["bridge"] : []),
+    },
   });
   const ask = async (method: string, at: string, more: Partial<Asked> = {}, as: object = {}) => {
     const res: any = {};
@@ -438,10 +477,292 @@ test("only the server's owner gives, changes or takes away a folder, and the roo
   });
   const topic = await s.make("topic", { parentId: s.room.id });
   assert.equal((await ask("GET", topic.id)).body.room.folder.path, s.project, "a topic shows its room's");
+  // An access key's program isn't told of the folder, and what it sends, maybe other people's words, isn't taken.
+  for (const id of [s.room.id, topic.id]) {
+    const read = await ask("GET", id, {}, { key });
+    assert.equal(read.status, 200);
+    assert.equal(JSON.stringify(read.body).includes(s.project), false);
+    const sent = await ask("POST", `${id}/messages`, { body: { text: "hi" } }, { key });
+    assert.deepEqual([sent.status, sent.body.code], [409, "room-folder"]);
+  }
+  assert.equal("keys" in given.body, false);
+  for (const id of [s.room.id, topic.id]) {
+    madeFor = id;
+    const again = await ask("PUT", at, { body });
+    assert.deepEqual(again.body.keys, ["bridge"]);
+    assert.match(again.body.message, /bridge/);
+  }
+  s.facts.enabled = false;
+  assert.equal((await ask("POST", `${s.room.id}/messages`, { body: { text: "hi" } }, { key })).status, 202);
+  s.facts.enabled = true;
   const list = (await ask("GET", "")).body.rooms;
   assert.equal(JSON.stringify(list).includes(s.project), false);
   assert.equal("folder" in (await ask("DELETE", at)).body.room, false);
   assert.equal(changed, 2);
+});
+
+test("the folder of a bot made from a project is refused, also when the bot is made after the room had it", async (t) => {
+  const s = await setup(t);
+  const room = await s.folders.set(s.room, s.project);
+  await s.say(room, "one");
+  s.facts.refused = { why: "bot", bot: "Gamma" };
+  await assert.rejects(s.folders.set(s.room, s.project), { code: "bot", status: 409, message: /already is Gamma's/ });
+  const [message] = await s.say(room, "two");
+  assert.deepEqual([message.modelSelection.instanceId, message.freshContext], ["claudeAgent", true]);
+  assert.doesNotMatch(message.text, /works on the project/);
+  assert.equal((await s.folders.view(room))!.reason, "bot");
+});
+
+test("what can't be a room's folder is said in the room's words, in the owner's language", async (t) => {
+  const s = await setup(t);
+  t.after(() => setOwnerLanguage({ language: "en" }));
+  for (const language of ["en", "pt-BR"]) {
+    setOwnerLanguage({ language });
+    for (const why of ["home", "bots", "holds-bots", "link"] as const) {
+      s.facts.refused = { why };
+      await assert.rejects(s.folders.set(s.room, s.project), (error: any) => {
+        assert.equal(error.code, "refused");
+        assert.equal(error.message, tr(`roomFolder.refused.${why}`));
+        assert.doesNotMatch(error.message, /T3|Bots folder|roomFolder/);
+        return true;
+      });
+    }
+    s.facts.refused = { why: "unreadable" };
+    await assert.rejects(s.folders.set(s.room, s.project), { code: "unreadable" });
+  }
+});
+
+test("the rules that don't load with the folder are named to the bots, only those that are there", async (t) => {
+  const s = await setup(t);
+  const put = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(s.project, file)), { recursive: true });
+    writeFileSync(path.join(s.project, file), text);
+  };
+  const room = await s.folders.set(s.room, s.project);
+  const [none] = await s.say(room, "one");
+  assert.doesNotMatch(none.text, /don't load by themselves/);
+  put("docs/style.md", "@docs/deep.md");
+  put("docs/deep.md", "x");
+  put(".claude/more.md", "x");
+  put("secret.md", "x");
+  writeFileSync(path.join(s.root, "outside.md"), "x");
+  put(
+    "CLAUDE.md",
+    "See @docs/style.md, and @nope.md @../outside.md @docs me@secret.md `@secret.md`\n```\n@secret.md\n```\n",
+  );
+  put(".claude/CLAUDE.md", "@more.md");
+  assert.deepEqual(await leftToRead(s.project), ["docs/style.md", ".claude/more.md"]);
+  put("AGENTS.md", "x");
+  const [told] = await s.say(room, "two");
+  assert.match(
+    unquiet(told.text),
+    /read these files in its folder.*: AGENTS\.md, docs\/style\.md, \.claude\/more\.md\n/,
+  );
+});
+
+test("a folder that can't be checked now takes the message to the bot's own account, and nothing starts over", async (t) => {
+  const s = await setup(t);
+  const room = await s.folders.set(s.room, s.project);
+  await s.say(room, "one");
+  const kept = (await s.rooms.get(room.id))!.members[0]!.folder;
+  s.facts.breaks = true;
+  assert.equal((await s.folders.view(room))!.reason, "unreadable", "the room still opens");
+  const [message] = await s.say(room, "two");
+  assert.deepEqual([message.modelSelection.instanceId, message.freshContext], ["claudeAgent", undefined]);
+  assert.deepEqual((await s.rooms.get(room.id))!.members[0]!.folder, kept);
+  s.facts.breaks = false;
+  const [back] = await s.say(room, "three");
+  assert.deepEqual(
+    [back.modelSelection.instanceId, back.freshContext],
+    [copyId("claudeAgent", s.project), undefined],
+    "the same conversation, with the folder",
+  );
+});
+
+test("with the folder gone and T3 not saying where the conversation is, the message doesn't go on the copy", async (t) => {
+  const s = await setup(t);
+  const room = await s.folders.set(s.room, s.project);
+  await s.say(room, "one");
+  const [member] = (await s.rooms.get(room.id))!.members;
+  s.t3.fails = "orchestration.getThreadProjection";
+  assert.equal((await s.folders.turn(room, member!))!.folder, s.project, "with the folder there it goes on");
+  rmSync(s.project, { recursive: true });
+  await assert.rejects(s.folders.turn(room, member!), /couldn't be taken out of the old one/);
+  // One that changes model says the account itself.
+  assert.deepEqual((await s.folders.turn(room, member!, on("claudeAgent", "claude-sonnet-5-6")))!.selection, {
+    instanceId: "claudeAgent",
+    model: "claude-sonnet-5-6",
+  });
+});
+
+test("a routine goes back to its account as it is at that moment, and one deleted meanwhile stays deleted", async (t) => {
+  const s = await setup(t);
+  await s.folders.set(s.room, s.project);
+  await s.say(s.room, "one");
+  const copy = copyId("claudeAgent", s.project);
+  const task = (id: string) => ({ id, title: id, enabled: true, runCount: 3, modelSelection: on(copy) });
+  s.tasks.push(task("off"), task("gone"), task("cut"));
+  // Each is changed as soon as the list was read once, and the last between its own reading and the save.
+  let read = 0;
+  const saved: any[] = [];
+  const { call } = s.t3;
+  s.t3.call = async (tag: string, payload: any) => {
+    if (tag === "scheduledTasks.upsert") {
+      saved.push(payload);
+      if (payload.id === "cut")
+        s.tasks.splice(
+          s.tasks.findIndex((one) => one.id === "cut"),
+          1,
+        );
+    }
+    return call(tag, payload);
+  };
+  const folders = s.foldersWith({
+    tasks: async () => {
+      const list = structuredClone(s.tasks);
+      if (!read++) {
+        s.tasks[0].enabled = false;
+        s.tasks.splice(1, 1);
+      }
+      return list;
+    },
+  });
+  await folders.tidy();
+  assert.deepEqual(
+    s.tasks.map(({ id, enabled, modelSelection }) => [id, enabled, modelSelection.instanceId]),
+    [["off", false, "claudeAgent"]],
+  );
+  assert.deepEqual(
+    saved.map(({ id, requireExisting, runCount }) => [id, requireExisting, runCount]),
+    [
+      ["off", true, undefined],
+      ["cut", true, undefined],
+    ],
+  );
+});
+
+test("a copy a message is going to stays, from before T3 has it until its conversation is on it", async (t) => {
+  const s = await setup(t);
+  const room = await s.folders.set(s.room, s.project);
+  const copy = copyId("claudeAgent", s.project);
+  let go!: () => void;
+  s.t3.slow = new Promise((resolve) => (go = resolve));
+  const said = s.say(room, "one");
+  while (!s.accounts[copy]) await new Promise((resolve) => setTimeout(resolve, 5));
+  await s.folders.set(room, null);
+  for (let look = 0; look < 3; look++) await s.folders.tidy();
+  assert.ok(s.accounts[copy], "T3 hasn't taken it yet");
+  s.t3.slow = null;
+  go();
+  const [message] = await said;
+  assert.equal(message.modelSelection.instanceId, copy);
+
+  // In the queue behind another answer: T3 lists the account of the one that is going, and names the copy in the history.
+  const thread = Object.values(s.threads).find((one) => one.modelSelection.instanceId === copy)!;
+  Object.assign(thread, {
+    modelSelection: on("claudeAgent"),
+    status: "queued",
+    activityRunStatus: "running",
+    providerInstanceHistory: ["claudeAgent", copy],
+  });
+  for (let look = 0; look < 3; look++) await s.folders.tidy();
+  assert.ok(s.accounts[copy], "the queued message names it");
+  Object.assign(thread, { status: "completed", activityRunStatus: null });
+  await s.folders.tidy();
+  assert.ok(s.accounts[copy], "one look isn't enough");
+  await s.folders.tidy();
+  assert.equal(s.accounts[copy], undefined);
+});
+
+test("an account that is off in the bot's project gets no copy there, and a new copy is told of once", async (t) => {
+  const s = await setup(t);
+  const room = await s.folders.set(s.room, s.project);
+  s.off["project-alpha"] = { claudeAgent: { enabled: false } };
+  const messages = await s.say(room, "@Alpha @Beta hi");
+  assert.deepEqual(accountsOf(messages), [null, copyId("claudeAgent", s.project)]);
+  assert.deepEqual(
+    (await s.folders.view(room))!.members.map(({ loads, reason }) => [loads, reason]),
+    [
+      [false, "account"],
+      [true, undefined],
+    ],
+  );
+  assert.equal(s.facts.made, 1);
+  await s.say(room, "@Beta again");
+  assert.equal(s.facts.made, 1);
+});
+
+test("a conversation on a copy that isn't of a room with that folder goes back to its account", async (t) => {
+  const s = await setup(t);
+  const second = path.join(s.root, "second");
+  mkdirSync(second);
+  const room = await s.folders.set(s.room, s.project);
+  const topic = await s.make("site › menu", { parentId: room.id });
+  const other = await s.folders.set(await s.make("other"), second);
+  for (const one of [room, topic, other]) await s.say(one, "one");
+  const threadOf = async (of: Room) => (await s.rooms.get(of.id))!.members[0]!.threadId!;
+  const copy = copyId("claudeAgent", s.project);
+  const helper = (parentThreadId: string, relationshipToParent = "subagent") => ({
+    modelSelection: on(copy),
+    lineage: { parentThreadId, relationshipToParent },
+  });
+  const [mine, its, others] = [await threadOf(room), await threadOf(topic), await threadOf(other)];
+  Object.assign(s.threads, {
+    helper: { id: "helper", ...helper(its) },
+    deeper: { id: "deeper", ...helper("helper") },
+    fork: { id: "fork", ...helper(mine, "fork") },
+    routine: { id: "routine", modelSelection: on(copy) },
+    delegated: { id: "delegated", ...helper("main-alpha") },
+    stray: { id: "stray", ...helper(others) }, // of a room, with another folder
+  });
+  await s.folders.tidy();
+  const where = Object.fromEntries(Object.values(s.threads).map((one) => [one.id, one.modelSelection.instanceId]));
+  for (const id of [mine, its, "helper", "deeper"]) assert.equal(where[id], copy, id);
+  for (const id of ["fork", "routine", "delegated", "stray"]) assert.equal(where[id], "claudeAgent", id);
+  assert.equal(where[others], copyId("claudeAgent", second));
+  // The bot left the room.
+  await s.rooms.update(room.id, { members: BOTS.slice(1) });
+  await s.folders.tidy();
+  assert.equal(s.threads[mine]!.modelSelection.instanceId, "claudeAgent");
+});
+
+test("the copy of an account that is gone goes too, though a conversation is on it, but not while it answers", async (t) => {
+  const s = await setup(t);
+  s.accounts.work = structuredClone(ACCOUNT);
+  const copy = copyId("work", s.project);
+  const room = await s.folders.set(s.room, s.project);
+  s.accounts[copy] = structuredClone(ACCOUNT);
+  s.threads.old = { id: "old", modelSelection: on(copy), status: "running", busy: true };
+  delete s.accounts.work;
+  await s.folders.tidy();
+  assert.ok(s.accounts[copy]);
+  s.threads.old.status = "completed";
+  await s.folders.tidy();
+  assert.equal(s.accounts[copy], undefined);
+  assert.deepEqual(s.forgotten, [copy]);
+  assert.equal((await s.rooms.get(room.id))!.folder, s.project);
+});
+
+test("a program's message that waited while the room got its folder doesn't run; a person's does", async (t) => {
+  const s = await setup(t);
+  let go!: () => void;
+  s.t3.slow = new Promise((resolve) => (go = resolve));
+  const first = await s.engine.send(s.room.id, { text: "one" });
+  const key = await s.engine.send(s.room.id, { text: "from a program", fromKey: "bridge" });
+  const last = await s.engine.send(s.room.id, { text: "three" });
+  await s.folders.set(s.room, s.project);
+  s.t3.slow = null;
+  go();
+  const status = async (id: string) => (await s.rooms.get(s.room.id))!.turns.find((turn) => turn.id === id)!.status;
+  for (let waited = 0; waited < 400 && (await status(last.turn.id)) !== "done"; waited++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(await Promise.all([first, key, last].map(({ turn }) => status(turn.id))), [
+    "done",
+    "failed",
+    "done",
+  ]);
+  // Nor is it asked in that turn. It is still in the room's history, as a program's words.
+  assert.equal(s.messages.length, 2);
 });
 
 const bwrap = bwrapStatus();
@@ -504,7 +825,8 @@ test(
 
     thread.busy = false;
     assert.equal((await isolation.enable()).error, null);
-    assert.equal(s.accounts[copy], undefined, "with nobody on it, it goes as the switch goes on");
+    await s.folders.tidy();
+    assert.equal(s.accounts[copy], undefined, "with nobody on it, it goes once the switch is on");
     assert.equal(start("claudeAgent"), "own 1 -p hi there 7");
     s.facts.isolated = false;
     await isolation.disable();

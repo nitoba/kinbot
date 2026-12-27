@@ -488,6 +488,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "settings.sub.beta",
     rows: [
       row("beta.projects", "settings.row.beta.projects", "settings.row.beta.projects.help"),
+      row("beta.roomFolder", "settings.row.beta.roomFolder", "settings.row.beta.roomFolder.help"),
       row("beta.settleBotThreads", "settings.row.beta.settleBotThreads", "settings.row.beta.settleBotThreads.help"),
       row("beta.profiles", "settings.row.beta.profiles", "settings.row.beta.profiles.help", "main-profile"),
     ],

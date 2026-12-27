@@ -189,12 +189,13 @@ const fits = (name: string, suffix: string) => `${name.slice(0, MAX_NAME - suffi
 
 /** What a topic takes from its channel as it opens. The model stays each bot's own, and a mention counts anywhere. */
 function channelSettings({ settings }: Room) {
-  const { defaultResponder, allowCrossMentions, maxWaves, maxReplies, memberTimeoutMin, turnDeadlineMin } = settings;
-  const { notifications } = settings;
+  const { mode, defaultResponder, allowCrossMentions, maxWaves } = settings;
+  const { maxReplies, memberTimeoutMin, turnDeadlineMin, notifications } = settings;
   return {
-    defaultResponder,
-    allowCrossMentions,
-    maxWaves,
+    // "Everyone" and "only who is @mentioned" are for the channel's many subjects: a topic has one, and somebody leads it.
+    defaultResponder: defaultResponder === "router" ? defaultResponder : ("lead" as const),
+    // Only a roundtable has these, so a panel's screen doesn't show what is saved for them.
+    ...(mode === "roundtable" ? { allowCrossMentions, maxWaves } : {}),
     maxReplies,
     memberTimeoutMin,
     turnDeadlineMin,

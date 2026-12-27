@@ -45,6 +45,7 @@
 }
 /* The room's column starts in the light of its bots. */
 .kin-room-top {
+  container: kin-room-top / inline-size;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -138,4 +139,415 @@
     overflow-wrap: anywhere;
     white-space: normal;
   }
+}
+
+/* ---- (beta) A room's project folder: its card in the settings, the page that chooses it, the room's panel, a reply's files ---- */
+.kin-folder-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.kin-folder-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.kin-folder-text {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.kin-folder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.kin-folder-actions > .kf-btn {
+  flex: 1 1 130px;
+}
+.kin-folder-can {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 19px;
+  list-style: none;
+}
+.kin-folder-can > li {
+  display: flex;
+  gap: 10px;
+}
+.kin-folder-can svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--success-text);
+}
+/* A short name and a number stay on one line on a phone too. */
+.dlg-limits > .kf-row {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.dlg-limits > .kf-row > .kf-row-main {
+  flex: 1 1 0;
+}
+.dlg-limits > .kf-row > .kf-row-end {
+  flex: 0 0 auto;
+}
+.dlg-limit {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.dlg-limit > input {
+  width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dlg-limit > span {
+  width: 26px;
+}
+.kin-folder-search {
+  height: 44px;
+  flex-shrink: 0;
+}
+.kin-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-folder-row {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+}
+.kin-folder-row[data-blocked] {
+  align-items: flex-start;
+  box-shadow: none;
+}
+.kin-folder-row[data-blocked] .kin-folder-name {
+  color: var(--fg-muted);
+}
+.kin-folder-ask {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--hairline);
+}
+@media (max-width: 760px) {
+  .kin-folder-foot > .kf-btn {
+    flex: 1;
+  }
+}
+
+/* The room's panel: the folder, the team, the topics. */
+.kin-folder-bar {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--success) 13%, transparent);
+  color: var(--success-text);
+  font-size: 12.5px;
+  line-height: 17px;
+  text-align: left;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-folder-bar[data-off] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+@media (hover: hover) {
+  .kin-folder-bar:hover {
+    background: color-mix(in srgb, var(--success) 20%, transparent);
+  }
+  .kin-folder-bar[data-off]:hover {
+    background: color-mix(in srgb, var(--warn) 24%, transparent);
+  }
+}
+:is(.kin-folder-bar, .kin-room-team):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-folder-bar > svg {
+  flex-shrink: 0;
+}
+/* The note beside the name, or under it when both don't fit. */
+.kin-folder-bar-words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.kin-folder-bar-name {
+  max-width: 100%;
+  flex: 1 1 auto;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.kin-room-team {
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-room-team:hover {
+  color: var(--fg);
+}
+.kin-room-talk,
+.kin-panel-back,
+.kin-disc-back {
+  display: none;
+}
+.kin-topics {
+  container: kin-topics / inline-size;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  padding: 4px 12px 10px;
+}
+.kin-topic {
+  display: flex;
+  width: 100%;
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 17px;
+}
+.kin-topic-title {
+  text-wrap: balance;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.kin-topic-line {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.kin-topic-line[data-tone="warn"] {
+  color: var(--warn-text);
+}
+.kin-topic-line[data-tone="success"] {
+  color: var(--success-text);
+}
+.kin-topic-line > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.kin-topic-when {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+}
+
+/* The largest text on a narrow phone: the words keep the room. */
+@container kin-room-top (max-width: 300px) {
+  .kin-room-tile {
+    display: none;
+  }
+}
+@container kin-room-files (max-width: 220px) {
+  .kin-room-file-open {
+    display: none;
+  }
+}
+@container kin-topics (max-width: 300px) {
+  .kin-topic {
+    gap: 8px;
+    padding-inline: 9px 10px;
+  }
+}
+
+/* A topic's head: the title whole, however long. */
+.kin-disc-head {
+  display: flex;
+  min-height: 56px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px 9px 16px;
+}
+.kin-disc-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.kin-disc-about {
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.kin-handoff {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.kin-handoff svg {
+  flex-shrink: 0;
+}
+.kin-room-files {
+  container: kin-room-files / inline-size;
+  display: flex;
+  max-width: 460px;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.kin-room-file {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 14px 9px 10px;
+  border-radius: 15px;
+}
+.kin-room-file-open {
+  flex-shrink: 0;
+  color: var(--success-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+@media (max-width: 999px) {
+  .kin-room-talk,
+  .kin-panel-back {
+    display: inline-flex;
+  }
+  .kin-panel-back {
+    margin: 0 -6px 0 -8px;
+  }
+}
+@media (max-width: 760px) {
+  .kin-disc-back {
+    display: inline-flex;
+    margin-left: -8px;
+  }
+  .kin-disc-x,
+  .kin-follow-word,
+  .kin-follow-word + svg {
+    display: none;
+  }
+  .kin-disc-head {
+    border-bottom: 1px solid var(--hairline);
+  }
+  .kin-disc-head .kin-fact {
+    min-width: 44px;
+    justify-content: center;
+  }
+  /* What is over the whole channel leaves nothing of it to press or to be read out. */
+  .kin-room-workspace:is([data-panel-open], [data-discussion-open]) > .kin-room-channel {
+    visibility: hidden;
+  }
+  .kin-room-workspace[data-panel-open] > .kin-room-scrim {
+    display: none;
+  }
+  /* The bots to pick keep their names whole. */
+  .dlg-bot {
+    padding-inline: 4px;
+  }
+  .dlg-bot :is(.dlg-bot-name, .dlg-bot-note) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+/* A room with a folder is its topics: beside the panel, the open one has the room's place. */
+@media (min-width: 1000px) {
+  .kin-room-workspace[data-folder] > .kin-room-panel {
+    width: 344px;
+  }
+}
+@media (min-width: 761px) {
+  .kin-room-workspace[data-folder][data-discussion-open] > .kin-room-channel {
+    display: none;
+  }
+  .kin-room-workspace[data-folder][data-discussion-open] > .kin-disc-panel {
+    position: static;
+    width: auto;
+    min-width: 0;
+    flex: 1;
+    border-left: 0;
+    box-shadow: none;
+  }
+  /* The reading width of a chat, whatever the window's. */
+  .kin-room-workspace[data-folder][data-discussion-open] > .kin-disc-panel > * {
+    padding-inline: max(16px, calc((100% - 780px) / 2));
+  }
+}
+/* A phone's field is 16 px so the browser doesn't zoom into it: as the person sees it, so a larger text size doesn't cut the hint. */
+@media (pointer: coarse) {
+  :is(.kin-disc-reply > textarea, .kin-folder-search > input) {
+    font-size: max(13px, calc(16px / var(--kin-zoom, 1))) !important;
+  }
+  :is(.kin-folder-bar, .kin-room-team) {
+    min-height: 44px;
+  }
+  .kin-disc-reply > textarea {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+  .kin-disc-reply > .kin-send {
+    width: 44px;
+    height: 44px;
+  }
+}
+.kin-disc-head .kin-disc-title {
+  text-wrap: balance;
 }

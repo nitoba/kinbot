@@ -510,6 +510,7 @@ export const EN_PEOPLE = {
   "people.error.role-in-use": "People or invites have this role. Pick the role they get instead.",
   "people.error.room-folder":
     "A room this would open works in a folder on this computer, so nobody else can be let into it yet. Take the folder off the room first.",
+  "people.error.invite-closed": "This invitation can't be used now. Talk to whoever invited you.",
   "people.error.bad-replacement": "Pick another role for them.",
   "people.error.too-many-roles": "That is as many roles as an organization keeps. Delete one first.",
 } as const;

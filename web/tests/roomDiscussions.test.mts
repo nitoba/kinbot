@@ -9,7 +9,8 @@ import {
   activityRows,
   ago,
   cardMeta,
-  discussionGroup,
+  discussionRow,
+  discussionStatus,
   elapsed,
   groupDiscussions,
   joinNames,
@@ -55,20 +56,22 @@ const resolved = (at: string): DiscussionSummary["state"] => ({
   at,
   summary: "Done",
 });
+const discussionGroup = (one: DiscussionSummary, shells: Parameters<typeof discussionRow>[1]) =>
+  discussionRow(one, shells).group;
 const approval = { id: "r", kind: "command", blocking: true };
 
 test("a discussion needs you when a participant's thread has a pending request, and that pulls a muted or resolved one up", () => {
   const plain = discussion("plain");
-  assert.equal(discussionGroup(plain, {}), "active");
+  assert.equal(discussionGroup(plain, {}), "stopped");
   assert.equal(discussionGroup(plain, { "plain-dev": { pendingRuntimeRequest: approval } }), "needs-you");
   assert.equal(
     discussionGroup(plain, { "plain-dev": { pendingRuntimeRequest: null } }),
-    "active",
+    "stopped",
     "a thread with nothing pending",
   );
   assert.equal(
     discussionGroup(plain, { elsewhere: { pendingRuntimeRequest: approval } }),
-    "active",
+    "stopped",
     "only its participants count",
   );
   const muted = discussion("muted", { follow: "muted" });
@@ -78,7 +81,7 @@ test("a discussion needs you when a participant's thread has a pending request, 
     "approvals break through mute",
   );
   const done = discussion("done", { state: resolved(before(MIN)) });
-  assert.equal(discussionGroup(done, {}), "resolved");
+  assert.equal(discussionGroup(done, {}), "stopped");
   assert.equal(
     discussionGroup(done, { "done-atlas": { pendingRuntimeRequest: approval } }),
     "needs-you",
@@ -86,11 +89,12 @@ test("a discussion needs you when a participant's thread has a pending request, 
   );
 });
 
-test("discussions are grouped Needs you, Active, Resolved, newest first, and an empty group is not shown", () => {
+test("discussions are grouped Needs you, Working and Not working, newest first and the resolved last, and an empty group is not shown", () => {
   const list = [
     discussion("old", { lastActivityAt: before(300 * MIN) }),
     discussion("new", { lastActivityAt: before(2 * MIN) }),
     discussion("ask", { lastActivityAt: before(50 * MIN) }),
+    discussion("busy", { running: true, lastActivityAt: before(400 * MIN) }),
     discussion("early", { state: resolved(before(2000 * MIN)) }),
     discussion("late", { state: resolved(before(1000 * MIN)), lastActivityAt: before(5000 * MIN) }),
   ];
@@ -99,8 +103,8 @@ test("discussions are grouped Needs you, Active, Resolved, newest first, and an 
     groups.map(({ group, rows }) => [group, rows.map((row) => row.discussion.id)]),
     [
       ["needs-you", ["ask"]],
-      ["active", ["new", "old"]],
-      ["resolved", ["late", "early"]],
+      ["working", ["busy"]],
+      ["stopped", ["new", "old", "late", "early"]],
     ],
     "a resolved discussion is ordered by when it was resolved",
   );
@@ -109,7 +113,7 @@ test("discussions are grouped Needs you, Active, Resolved, newest first, and an 
   assert.deepEqual(groupDiscussions([], {}), []);
   assert.deepEqual(
     groupDiscussions([discussion("a")], {}).map((entry) => entry.group),
-    ["active"],
+    ["stopped"],
   );
   assert.equal(
     needsYouCount(list, {
@@ -124,6 +128,42 @@ test("discussions are grouped Needs you, Active, Resolved, newest first, and an 
     })[0].rows[0].waiting?.kind,
     "question",
   );
+});
+
+const namesOf = (slug: string) => ({ atlas: "Atlas", dev: "Dev" })[slug] ?? slug;
+
+const line = (...[one, shells]: Parameters<typeof discussionRow>) => {
+  const row = discussionRow(one, shells);
+  return [discussionStatus(row, namesOf), row.face, row.working[0]?.since ?? null];
+};
+
+test("a topic's line says who waits or works in it, how it ended, or how much was said, and shows that bot's face", () => {
+  const at = (minutes: number) => ({ status: "running", activityRunStartedAt: before(minutes * MIN) }) as const;
+  assert.deepEqual(line(discussion("a"), { "a-dev": { pendingRuntimeRequest: approval } }), [
+    "Dev is waiting for your OK",
+    "dev",
+    null,
+  ]);
+  assert.deepEqual(
+    line(discussion("a"), { "a-dev": { pendingRuntimeRequest: { id: "q", kind: "user_input", blocking: true } } })[0],
+    "Dev needs your answer",
+  );
+  const none = { pendingRuntimeRequest: null };
+  assert.deepEqual(line(discussion("a"), { "a-atlas": { ...none, ...at(2) }, "a-dev": { ...none, ...at(9) } }), [
+    "Dev and Atlas are working",
+    "dev",
+    before(9 * MIN),
+  ]);
+  assert.deepEqual(line(discussion("a", { running: true }), {})[0], "Working…", "nobody is named who isn't known");
+  assert.deepEqual(
+    line(discussion("a", { replies: 3 }), {
+      "a-dev": { ...none, latestRunCompletedAt: before(MIN) },
+      "a-atlas": { ...none, latestRunCompletedAt: before(5 * MIN) },
+    }),
+    ["3 replies", "dev", null],
+    "the last who answered",
+  );
+  assert.deepEqual(line(discussion("a", { state: resolved(before(MIN)) }), {})[0], "Resolved: Done");
 });
 
 test("the follow levels carry the menu's copy", () => {

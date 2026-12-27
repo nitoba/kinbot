@@ -40,4 +40,9 @@ export const ALLOWED: { kind: string; what: RegExp; text?: RegExp; why: string }
     what: /div\.kin-hc-text > span/,
     why: "What a helper writes, as it writes it: its last words are in sight and the first fade out.",
   },
+  {
+    kind: "narrow",
+    what: /label\.dlg-bot > span\.dlg-bot-(name|note)/,
+    why: "Bots to pick are tiles, two in a line: a name of forty letters takes as many lines as it needs, and is read whole.",
+  },
 ];

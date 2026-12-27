@@ -1,4 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
+import { folderReply } from "./fixture-room-folder.mts";
 import { MAX_MESSAGE, wholeOf, windowOf } from "./t3-rules.mts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -339,6 +340,10 @@ export async function startFakeT3(
     scenario === "showcase" ||
     scenario === "reserve" ||
     scenario === "routine-triggers";
+  const roomAccounts: Record<string, object> = {
+    fixture: { driver: "claudeAgent", displayName: "Claude" },
+    other: { driver: "codex", displayName: "Codex" },
+  };
   const providerFx =
     scenario === PROVIDERS_SCENARIO ||
     scenario === ACCOUNTS_SCENARIO ||
@@ -1282,6 +1287,19 @@ export async function startFakeT3(
         publish();
         return json(res, status, status === 202 ? { deliveryId: "delivery:fixture" } : { error: "refused" });
       }
+      // The person's own projects, for a room's folder (fixture-room-folder.mts).
+      if (url.pathname === "/fixture/projects" && scenario === "rooms" && req.method === "POST") {
+        for (const { title, workspaceRoot } of JSON.parse(await readText(req)))
+          projects.push({
+            id: `project-of-${projects.length}`,
+            title,
+            workspaceRoot,
+            defaultModelSelection: MODEL,
+            createdAt: STAMP,
+            updatedAt: STAMP,
+          });
+        return json(res, 200, { ok: true });
+      }
       // A routine put in a conversation as a bot in it would, and a T3 that takes no change of a routine for a while.
       if (url.pathname === "/fixture/bind" && routinesBase && req.method === "POST") {
         const sent: Buffer[] = [];
@@ -1584,6 +1602,13 @@ export async function startFakeT3(
               claudeAgent: { driver: "claudeAgent", config: { binaryPath: process.env.FIXTURE_CLAUDE_BINARY } },
             },
           });
+        // The accounts a room with a project folder copies (fixture-room-folder.mts): one Claude, and one that isn't.
+        if (scenario === "rooms" && /^server\.(get|update)Settings$/.test(tag)) {
+          const { operation, instanceId, instance } = payload.providerInstanceMutation ?? {};
+          if (operation === "remove") delete roomAccounts[instanceId];
+          else if (operation) roomAccounts[instanceId] = instance;
+          return exit(ws, id, { providerInstances: roomAccounts });
+        }
         const response = interactions?.respond(tag, payload, { publish });
         if (response) {
           if (response.error) return fail(ws, id, response.error);
@@ -1806,7 +1831,9 @@ export async function startFakeT3(
             projectId: payload.projectId,
             title: payload.title,
             ...(roomsLike && payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}),
-            ...(reserveFx && payload.modelSelection ? { modelSelection: payload.modelSelection } : {}),
+            ...((reserveFx || scenario === "rooms") && payload.modelSelection
+              ? { modelSelection: payload.modelSelection }
+              : {}),
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: payload.threadId },
           };
           threads.push(thread);
@@ -2073,11 +2100,19 @@ export async function startFakeT3(
                     return;
                   }
                   // "approval" in a discussion's message leaves the run waiting for the user's OK, so Needs you has something to show
-                  if (thread.title.includes(" › ") && /The user.s message:\n[^\n]*approval/i.test(payload.text)) {
+                  const scripted = scenario === "rooms" ? folderReply(thread.title, name) : null;
+                  if (scripted?.works) return;
+                  if (
+                    scripted?.asks ||
+                    (thread.title.includes(" › ") && /The user.s message:\n[^\n]*approval/i.test(payload.text))
+                  ) {
                     const requestId = `fixture-approval-${answered.id}`;
+                    const kind = scripted?.asks ? "user_input" : "file-change";
                     entries.push(
                       item(thread.id, entries.length + 1, "assistant_message", {
-                        text: `${name} here. I can free 140 GB by deleting snapshots older than 60 days. I need your OK first.`,
+                        text:
+                          scripted?.text ??
+                          `${name} here. I can free 140 GB by deleting snapshots older than 60 days. I need your OK first.`,
                         runId: answered.id,
                         startedAt: done,
                         completedAt: done,
@@ -2085,9 +2120,9 @@ export async function startFakeT3(
                       }),
                     );
                     entries.push(
-                      item(thread.id, entries.length + 1, "approval_request", {
+                      item(thread.id, entries.length + 1, scripted?.asks ? "user_input_request" : "approval_request", {
                         requestId,
-                        requestKind: "file-change",
+                        ...(scripted?.asks ? { questions: [scripted.asks] } : { requestKind: "file-change" }),
                         title: "Delete old snapshots?",
                         prompt: "rm 14 snapshots · frees 140 GB",
                         options: [
@@ -2104,7 +2139,7 @@ export async function startFakeT3(
                     discussionRequests.set(thread.id, [
                       {
                         id: requestId,
-                        kind: "file-change",
+                        kind,
                         status: "pending",
                         responseCapability: { type: "live" },
                         createdAt: done,
@@ -2116,7 +2151,7 @@ export async function startFakeT3(
                       status: "waiting",
                       activityRunStatus: "waiting",
                       activeRunId: answered.id,
-                      pendingRuntimeRequest: { id: requestId, kind: "file-change", blocking: true },
+                      pendingRuntimeRequest: { id: requestId, kind, blocking: true },
                       updatedAt: done,
                     });
                     publish();
@@ -2212,13 +2247,15 @@ export async function startFakeT3(
                   }
                   entries.push(
                     item(thread.id, entries.length + 1, "assistant_message", {
-                      text: showcase
-                        ? showcaseRoomReply(name, payload.text)
-                        : line
-                          ? line
-                          : payload.text.includes("[unsure]")
-                            ? "I don't know who that is."
-                            : `${name} here. A scripted reply from the local fixture; no model runs.`,
+                      text: scripted
+                        ? scripted.text
+                        : showcase
+                          ? showcaseRoomReply(name, payload.text)
+                          : line
+                            ? line
+                            : payload.text.includes("[unsure]")
+                              ? "I don't know who that is."
+                              : `${name} here. A scripted reply from the local fixture; no model runs.`,
                       runId: answered.id,
                       startedAt: done,
                       completedAt: done,

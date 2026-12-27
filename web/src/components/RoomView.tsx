@@ -62,6 +62,7 @@ import { newSinceIndex } from "../lib/kinbot/roomUnread";
 import { RoomWelcome } from "./kinbot/RoomWelcome";
 import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "./kinbot/AppReceipt";
 import { RoomBlock } from "./kinbot/WhatIDid";
+import { RoomReplyFiles } from "./kinbot/RoomReplyFiles";
 import { fillRoomComposer, useComposerFill } from "../lib/kinbot/composerFill";
 import {
   needsYouCount,
@@ -611,6 +612,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                           {row.reply.text}
                         </RichMarkdown>
                       </div>
+                      <RoomReplyFiles room={room} text={row.reply.text} color={row.reply.member.color} />
                     </div>
                   </div>
                   <RoomReceipt

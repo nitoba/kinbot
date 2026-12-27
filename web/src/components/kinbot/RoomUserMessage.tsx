@@ -44,7 +44,7 @@ function Written({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const owner = membership?.owner?.name ?? null;
   const unnamed = membership !== null && !author && !turn.fromKey;
   const other =
-    author && !author.you
+    author && !author.you && !(author.serverOwner && membership === null) // no membership: the one looking is the server's owner
       ? author
       : unnamed
         ? { name: owner ?? t("people.room.someone"), color: null, serverOwner: owner !== null }
@@ -53,7 +53,8 @@ function Written({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
     <Sent
       where={`room:${roomId}`}
       data-room-author={turn.fromKey ? "key" : other ? "person" : "you"}
-      className="mt-3 flex items-start gap-2.5"
+      data-yours={turn.fromKey || other ? undefined : ""}
+      className="kin-said mt-3 flex items-start gap-2.5"
     >
       {turn.fromKey ? (
         <KeyMark size={32} />
@@ -78,9 +79,9 @@ function Written({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
         {turn.text.trim() !== "" && (
           <div
             data-message-body="plain"
-            className="bubble kin-room-msg w-fit max-w-full text-[14px] leading-[22px] whitespace-pre-wrap"
+            className="kin-said-words bubble kin-room-msg w-fit max-w-full text-[14px] leading-[22px] whitespace-pre-wrap"
           >
-            <UserMessageText text={turn.text} muted plain />
+            <UserMessageText text={turn.text} marked />
           </div>
         )}
         {turn.status === "queued" && <p className="chat-model-switch">{t("roomMessage.queued")}</p>}

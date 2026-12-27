@@ -115,6 +115,25 @@
   padding: 7px 7px 7px 14px;
   border-radius: 17px;
 }
+.kin-disc-field {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.kin-disc-field > :is(textarea, .kin-marks) {
+  padding: 5px 0;
+  font-size: 13.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.kin-disc-field > textarea {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  background: transparent;
+  outline: none;
+  resize: none;
+}
 .kin-disc-chevron {
   transition: transform 180ms var(--ease-kin);
 }
@@ -533,13 +552,13 @@
 }
 /* A phone's field is 16 px so the browser doesn't zoom into it: as the person sees it, so a larger text size doesn't cut the hint. */
 @media (pointer: coarse) {
-  :is(.kin-disc-reply > textarea, .kin-folder-search > input) {
+  :is(.kin-disc-field > :is(textarea, .kin-marks), .kin-folder-search > input) {
     font-size: max(13px, calc(16px / var(--kin-zoom, 1))) !important;
   }
   :is(.kin-folder-bar, .kin-room-team) {
     min-height: 44px;
   }
-  .kin-disc-reply > textarea {
+  .kin-disc-field > :is(textarea, .kin-marks) {
     min-height: 44px;
     padding-block: 12px;
   }

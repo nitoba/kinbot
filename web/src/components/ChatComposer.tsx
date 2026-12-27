@@ -16,6 +16,7 @@ import {
 } from "./kinbot/composer/ComposerShell";
 import { ComposerModel } from "./kinbot/composer/ComposerModel";
 import { ComposerSend } from "./kinbot/composer/ComposerSend";
+import { MentionMarks } from "./kinbot/composer/MentionMarks";
 import { DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
 import { RecordHint, RecordStatus, useVoiceRecorder, VoiceButton } from "./kinbot/composer/VoiceRecorder";
 import { useComposerLife } from "../lib/kinbot/useComposerLife";
@@ -635,6 +636,7 @@ export function ChatComposer({
             className="kin-composer-input scroll-thin"
             onScroll={(e) => fadeField(e.currentTarget)}
           />
+          <MentionMarks text={text} who={mentionCandidates} />
           {ideas && <ComposerIdeas first={hint} ideas={ideasFor(bot.name)} />}
           {dictating && (
             <>

@@ -9,6 +9,7 @@ import { openDiscussionPanel } from "../../lib/kinbot/discussionPanel";
 import { openDiscussion } from "../../lib/kinbot/roomDiscussionsApi";
 import type { RoomView } from "../../lib/rooms";
 import { Checkbox } from "./Checkbox";
+import { MentionMarks } from "./composer/MentionMarks";
 import { t } from "../../lib/i18n";
 
 const MAX_TITLE = 60;
@@ -103,14 +104,17 @@ export function NewDiscussion({
           </fieldset>
           <label className="dlg-field" htmlFor={`${ids}-text`}>
             <span className="dlg-label mb-1.5">{t("newDiscussion.first")}</span>
-            <textarea
-              id={`${ids}-text`}
-              value={text}
-              rows={3}
-              onChange={(event) => setText(event.target.value)}
-              placeholder={t("newDiscussion.firstHint")}
-              className="kf-input !h-auto px-3 scroll-thin resize-none py-2"
-            />
+            <span className="kin-marks-field">
+              <textarea
+                id={`${ids}-text`}
+                value={text}
+                rows={3}
+                onChange={(event) => setText(event.target.value)}
+                placeholder={t("newDiscussion.firstHint")}
+                className="kf-input px-3 scroll-thin w-full resize-none py-2"
+              />
+              <MentionMarks text={text} who={room.members} />
+            </span>
           </label>
           {error && (
             <p role="alert" className="text-[12.5px] text-danger">

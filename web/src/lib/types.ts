@@ -129,6 +129,8 @@ export type Settings = {
   /** One of your own themes ("" = the preset in `palette`), and the look every device shares (#118). */
   themeId?: string;
   corners?: "sharp" | "soft" | "round";
+  /** Whose messages sit on which side: yours on the right and the bots' on the left (the default), or everyone's on one. */
+  messageSides?: "split" | "left" | "right";
   font?: "geist" | "inter" | "system";
   uiScale?: 90 | 100 | 110 | 125;
   timezone: string;

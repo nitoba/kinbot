@@ -84,7 +84,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
         autoCapitalize="off"
         placeholder={'{\n  "mcpServers": {\n    "github": { "url": "https://api.githubcopilot.com/mcp/" }\n  }\n}'}
         className={clsx(
-          "settings-input scroll-thin w-full resize-y py-2.5 font-mono text-[12.5px] leading-[19px]",
+          "settings-input scroll-thin w-full py-2.5 font-mono text-[12.5px] leading-[19px]",
           parsed && !parsed.ok && "border-danger-text!", // i18n-ok
         )}
       />

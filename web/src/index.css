@@ -147,6 +147,7 @@ body {
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   /* 16px inputs stop iOS and Android from zooming in on focus. */
   textarea,
+  .kin-marks,
   input,
   select {
     font-size: 16px !important;

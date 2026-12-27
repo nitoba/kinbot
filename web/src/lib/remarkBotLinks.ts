@@ -35,11 +35,16 @@ export function remarkBotLinks(options: { bots: { slug: string; name: string }[]
     return parts;
   };
   const visit = (node: Nodes) => {
+    if ("children" in node && node.type !== "link") for (const child of node.children) visit(child); // before the links made here
     switch (node.type) {
       case "code":
       case "inlineCode":
-      case "link":
       case "image":
+        return;
+      case "link":
+      case "definition":
+        // A person's mark is only ever made here, from an "@": one written as a link would put any name in it.
+        if (/^bot:(@|%40)/iu.test(node.url)) node.url = "";
         return;
       case "paragraph":
       case "heading":
@@ -50,7 +55,6 @@ export function remarkBotLinks(options: { bots: { slug: string; name: string }[]
         node.children = node.children.flatMap((child) => (child.type === "text" ? split(child) : [child]));
         break;
     }
-    if ("children" in node) for (const child of node.children) visit(child);
   };
   return (tree: Root) => {
     visit(tree);

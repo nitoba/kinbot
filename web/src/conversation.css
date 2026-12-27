@@ -763,10 +763,23 @@
 .chat-view [data-message-body="plain"].bubble.kin-room-msg {
   padding: 0;
 }
-/* A mention is the name in the text, "@Atlas": the body's colour and weight, underlined on hover. */
-.kin-mention {
-  color: inherit;
-  font-weight: inherit;
+/* A bot called in a room: its face and its name on its colour, as they are marked while one writes (composer.css `.kin-marks`). */
+.kin-called {
+  padding: 0 6px 0 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.kin-called:hover {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+/* The person's own name, where a bot calls them: what has to be found in a long talk between bots. */
+.kin-called-you {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--action) 22%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+  white-space: nowrap;
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
@@ -813,4 +826,50 @@
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+/* ---- Whose messages sit on which side (Settings › Appearance › Message sides; `data-sides` on <html>, none when it is the default). ----
+ * A row in a room or a topic (`.kin-said`) is a face and what was said; yours (`data-yours`) is turned round, in a bubble as in a chat.
+ * Only the words and the line with the name move over: what needs its width (a card, code, a table) keeps all of it. */
+html:not([data-sides="left"]) .kin-said[data-yours],
+html[data-sides="right"] :is(.kin-said, .kin-msg-who) {
+  flex-direction: row-reverse;
+}
+html:not([data-sides="left"]) .kin-said[data-yours] .items-baseline,
+html[data-sides="right"] :is(.kin-said .items-baseline, .kin-msg-who > :last-child) {
+  justify-content: flex-end;
+}
+html:not([data-sides="left"]) .kin-said[data-yours] .kin-said-words,
+html[data-sides="right"] :is(.kin-said, .kin-turn) :is(.md, .kin-said-words) {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+}
+html[data-sides="right"] .kin-said > :last-child > :not(.md, .kin-said-words) {
+  width: 100%;
+  margin-left: auto;
+  text-align: start;
+}
+html[data-sides="right"] .kin-said > :last-child > span:not(.md) {
+  text-align: end;
+}
+html:not([data-sides="left"]) .kin-said[data-yours] .kin-said-words.kin-said-words {
+  max-width: min(100%, 560px);
+  padding: 7px 14px;
+  border-radius: 18px;
+  background: var(--bubble-user);
+  color: var(--bubble-user-fg);
+}
+html:not([data-sides="left"]) .kin-said[data-yours] .justify-start {
+  justify-content: flex-end;
+}
+/* A chat with one bot. */
+html[data-sides="left"] :is(.kin-said-mine, .kin-said-mine > *) {
+  align-items: flex-start;
+}
+@media (min-width: 761px) {
+  html[data-sides="right"] .kin-conv .kin-turn {
+    padding-right: 46px;
+    padding-left: 0;
+  }
 }

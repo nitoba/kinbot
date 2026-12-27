@@ -146,6 +146,24 @@ function AccentSetting({ settings }: { settings: Settings }) {
   );
 }
 
+const sides = (): readonly (readonly [NonNullable<Settings["messageSides"]>, string])[] => [
+  ["split", t("settings.appearance.sides.split")],
+  ["left", t("settings.appearance.sides.left")],
+  ["right", t("settings.appearance.sides.right")],
+];
+/** Whose messages sit on which side, in chats, rooms and topics. */
+function MessageSidesSetting({ settings }: { settings: Settings }) {
+  return (
+    <SegmentedSetting
+      id="appearance.sides"
+      label={entryOf("appearance.sides").label}
+      value={settings.messageSides ?? "split"}
+      options={sides()}
+      save={(messageSides) => saveSettings({ messageSides })}
+    />
+  );
+}
+
 /** (#302) For every device, like the rest of Details: off, the gateway fetches no page for a reply's links. */
 function LinkPreviewsSetting({ settings }: { settings: Settings }) {
   return (
@@ -268,6 +286,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
           </section>
           <SettingsCard title={t("settings.appearance.buttons")}>
             <AccentSetting settings={settings} />
+            <MessageSidesSetting settings={settings} />
             <LinkPreviewsSetting settings={settings} />
           </SettingsCard>
         </>
@@ -275,6 +294,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         <SettingsCard title={t("settings.appearance.details")} hint={t("settings.appearance.details.hint")}>
           <ShapeRows settings={settings} />
           <AccentSetting settings={settings} />
+          <MessageSidesSetting settings={settings} />
           <LinkPreviewsSetting settings={settings} />
         </SettingsCard>
       )}

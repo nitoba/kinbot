@@ -457,7 +457,7 @@ function MemoryViewFor({
                 void addMemory();
               }
             }}
-            className="kf-input !h-auto px-3 block w-full resize-none py-2 text-[15px]"
+            className="kf-input px-3 block w-full resize-none py-2 text-[15px]"
           />
           {addError && (
             <p role="alert" className="mt-1 text-[12.5px] text-danger">

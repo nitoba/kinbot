@@ -451,7 +451,7 @@ export function TextSetting({
           <textarea
             {...props}
             rows={3}
-            className={clsx(props.className, "h-auto resize-y py-2")}
+            className={clsx(props.className, "py-2")}
             onKeyDown={(event) => {
               if (event.key === "Escape") setDraft(value);
             }}

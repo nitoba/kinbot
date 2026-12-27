@@ -612,6 +612,84 @@ test("a mention inside a roundtable reply brings that member back in", async () 
   await done();
 });
 
+test("a call at the end of a long reply brings the member back in, and it reads all of what it was told", async () => {
+  const { room, file, done } = await roomWith({ mode: "roundtable", allowCrossMentions: true, maxWaves: 4 });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const engine = createRoomEngine({
+    rooms,
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+  });
+  const said = (at: number) => unquiet(runtime.dispatched[at].text);
+  await engine.send(room.id, { text: "@Alpha review it" });
+  await waitFor(() => runtime.dispatched.length === 1, "the first speaker");
+  runtime.complete("thread-alpha", `${"a finding. ".repeat(300)}The three that block come first.\n\n@Beta, fix them.`);
+  await waitFor(() => runtime.dispatched.length === 2, "the one called on the last line");
+  assert.equal(runtime.dispatched[1].threadId, "thread-beta");
+  assert.match(said(1), /The three that block come first\.\n\n@Beta, fix them\./);
+  // And back to the one that called, as the reviewer of a team hands the work back.
+  runtime.complete("thread-beta", `${"a change. ".repeat(300)}All done, @Alpha: look again.`);
+  await waitFor(() => runtime.dispatched.length === 3, "the way back");
+  assert.equal(runtime.dispatched[2].threadId, "thread-alpha");
+  assert.match(said(2), /All done, @Alpha: look again\./);
+  runtime.complete("thread-alpha", "Approved");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
+  await done();
+});
+
+test("bots that call each other are told each long message once, not again at every round", async () => {
+  const { room, file, done } = await roomWith({
+    mode: "roundtable",
+    allowCrossMentions: true,
+    maxWaves: 10,
+    maxReplies: 9,
+  });
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const engine = createRoomEngine({
+    rooms,
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+  });
+  await engine.send(room.id, { text: "@Alpha start" });
+  for (let at = 0; at < 8; at += 1) {
+    await waitFor(() => runtime.dispatched.length === at + 1, `message ${at + 1}`);
+    const [thread, other] = at % 2 ? ["thread-beta", "Alpha"] : ["thread-alpha", "Beta"];
+    assert.equal(runtime.dispatched[at].threadId, thread);
+    runtime.complete(thread, `${`word${at} `.repeat(1_100)}@${other} END-${at}`);
+  }
+  await waitFor(() => runtime.dispatched.length === 9, "the last one");
+  const last = unquiet(runtime.dispatched[8].text);
+  assert.match(last, /END-7/, "the news, whole");
+  assert.doesNotMatch(last, /END-[135]/, "what it already read is short");
+  assert.ok(last.length < 18_000, `${last.length} characters`);
+  runtime.complete("thread-alpha", "Done");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
+  await done();
+});
+
+test("a long line is cut for whoever only follows, and whole for the one it calls or when it is the newest", async () => {
+  const { room, done } = await roomWith();
+  const long = (end: string) => `${"x ".repeat(1_500)}${end}`;
+  const line = (minute: number, text: string) => ({
+    at: `2026-12-27T10:0${minute}:00Z`,
+    author: { kind: "bot" as const, slug: "gamma", name: "Gamma" },
+    text,
+  });
+  const beta = { ...room.members.find(({ slug }) => slug === "beta")!, lastTurnAt: null };
+  const seen = linesFor(room, beta, [line(1, long("END-1")), line(2, long("@Beta END-2")), line(3, long("END-3"))]);
+  assert.deepEqual(
+    seen.map((one, at) => one.includes(`END-${at + 1}`)),
+    [false, true, true],
+  );
+  await done();
+});
+
 test("a panel ignores mentions inside a reply", async () => {
   const { room, file, done } = await roomWith({ mode: "panel" });
   const runtime = fakeRuntime();

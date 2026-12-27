@@ -1020,7 +1020,7 @@ const leaveRoom = async () => {
 };
 const atlasThread = { "ch-atlas": { items: { m1: botReply }, runs: {}, requests: {}, subagents: {} } };
 
-test("in a room a message is plain text under its author line, yours and the bots' alike", async () => {
+test("in a room a bot's message is plain text under its author line, and yours is on the right in a bubble", async () => {
   const css = document.createElement("style");
   css.textContent = [
     await readFile(new URL("../src/kinbot.css", import.meta.url), "utf8"),
@@ -1032,25 +1032,22 @@ test("in a room a message is plain text under its author line, yours and the bot
     await withReply();
     await settle();
     const mine = find('[data-room-author="you"] [data-message-body=plain]');
-    const theirs = find("[data-message-body=markdown]");
-    for (const [who, element] of [
-      ["yours", mine],
-      ["a bot's", theirs],
-    ] as const) {
-      const style = window.getComputedStyle(element);
-      assert.equal(style.boxShadow, "none", `${who} has no ring`);
-      assert.equal(style.borderBottomLeftRadius, "0px", `${who} has no tail`);
-      assert.equal(style.paddingLeft, "0px", `${who} sits flush with the author line`);
-      assert.equal(style.fontSize, "14px", `${who} reads at the boards' 14 px`);
-      assert.ok(["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor), `${who} has no fill`);
-      assert.ok(element.className.includes("kin-room-msg"));
-    }
+    const style = window.getComputedStyle(find("[data-message-body=markdown]"));
+    assert.equal(style.boxShadow, "none", "no ring");
+    assert.equal(style.borderBottomLeftRadius, "0px", "no tail");
+    assert.equal(style.paddingLeft, "0px", "flush with the author line");
+    assert.equal(style.fontSize, "14px", "the boards' 14 px");
+    assert.ok(["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor), "no fill");
+    const row = find('[data-room-author="you"]');
+    assert.ok(row.hasAttribute("data-yours"));
+    assert.equal(window.getComputedStyle(row).flexDirection, "row-reverse", "yours is on the right");
+    assert.equal(window.getComputedStyle(mine).paddingLeft, "14px", "in a bubble");
   } finally {
     css.remove();
   }
 });
 
-test('a mention in a room is the name in the text, "@Atlas", not a chip with a face', async () => {
+test("a mention in a room is the bot's face and name on its colour, and reads @Name when copied", async () => {
   await mount();
   await withReply();
   await settle();
@@ -1058,7 +1055,8 @@ test('a mention in a room is the name in the text, "@Atlas", not a chip with a f
   assert.ok(mentions.length > 0, "the person's message mentions a bot");
   for (const mention of mentions) {
     assert.match(mention.textContent, /^@\w+$/, "the text reads @Name");
-    assert.equal(mention.querySelector("svg, .kin-face"), null, "no face in it");
+    assert.ok(mention.classList.contains("kin-called"), "marked");
+    assert.ok(mention.querySelector("svg"), "with its face");
   }
 });
 

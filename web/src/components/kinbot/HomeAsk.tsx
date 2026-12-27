@@ -14,9 +14,12 @@ import { useComposerLife } from "../../lib/kinbot/useComposerLife";
 import type { Bot } from "../../lib/types";
 import { toast } from "../../store";
 import { PendingAttachments } from "../ChatAttachments";
+import { MentionMarks } from "./composer/MentionMarks";
 import { ComposerIdeas, ComposerShell, FIELD_MAX, fadeField, fitField, ideasFor } from "./composer/ComposerShell";
 import { ComposerSend } from "./composer/ComposerSend";
 import { Face } from "./HomeParts";
+
+const NOBODY: readonly Bot[] = [];
 
 export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolean }) {
   // The words and files live outside the box, so leaving Home while a chat is being made loses neither.
@@ -33,6 +36,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
   const chosen = asking.find((bot) => bot.slug === picked) ?? defaultAsker(bots);
   // An @Name at the start wins over the picker: the picker follows what the words say.
   const bot = parsed.bot ?? chosen;
+  const called = parsed.bot ? [parsed.bot] : NOBODY;
   const matches = mentionMatches(text, bots);
   const written = parsed.message.length > 0 || chips.length > 0;
   const canSend = !!bot && !busy && written;
@@ -210,6 +214,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
               placeholder={t("home.ask.placeholder")}
               className="scroll-thin"
             />
+            <MentionMarks text={text} who={called} />
             {ideas && <ComposerIdeas first={t("home.ask.placeholder")} ideas={ideasFor(bot.name)} />}
           </div>
           <div className="kin-cmp-tray">

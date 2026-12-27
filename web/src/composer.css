@@ -395,21 +395,70 @@
 .kin-cmp-field {
   position: relative;
 }
+/* The names a message calls, marked over the words (MentionMarks.tsx): laid out as the box under it, so its letters' sizes, its
+ * padding and where a line breaks are written once for both. */
+.kin-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  color: transparent;
+  pointer-events: none;
+  scrollbar-color: transparent transparent;
+  user-select: none;
+  white-space: pre-wrap;
+}
+.kin-marks > mark {
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 20%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 20%, transparent);
+  color: var(--bot-text, var(--accent));
+  -webkit-text-fill-color: transparent;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  animation: kin-mark-in 220ms var(--ease-kin);
+}
+@keyframes kin-mark-in {
+  from {
+    background: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-marks > mark {
+    animation: none;
+  }
+}
+/* Over a field with a border. */
+.kin-marks-field {
+  position: relative;
+  display: block;
+}
+.kin-marks-field > textarea {
+  display: block;
+}
+.kin-marks-field > .kin-marks {
+  border: 1px solid transparent;
+  overflow-wrap: break-word;
+  padding: 8px 12px;
+  font-size: 13.5px;
+}
+.kin-cmp-field > :is(textarea, .kin-marks) {
+  padding: 20px 24px 6px;
+  font-size: 15.5px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
 .kin-cmp-field > textarea {
   display: block;
   width: 100%;
   min-width: 0;
   min-height: 78px;
   max-height: 200px;
-  padding: 20px 24px 6px;
   border: 0;
   background: transparent;
   outline: none;
   caret-color: var(--bot-text);
   color: var(--fg);
-  font-size: 15.5px;
-  line-height: 24px;
-  overflow-wrap: anywhere;
   resize: none;
 }
 .kin-cmp-field > textarea::placeholder {
@@ -421,7 +470,7 @@
   white-space: nowrap;
   mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent calc(100% - 18px));
 }
-.kin-cmp-field > textarea[data-faded] {
+.kin-cmp-field > :is(textarea, .kin-marks)[data-faded] {
   mask-image: linear-gradient(transparent 4px, #000 34px);
 }
 /* In a conversation with nothing in it, the hint fades through a few things to ask. */
@@ -785,7 +834,7 @@
 }
 
 /* ---- Dictating. ---- */
-.chat-composer[data-rec] .kin-cmp-field > textarea {
+.chat-composer[data-rec] .kin-cmp-field > :is(textarea, .kin-marks) {
   padding-bottom: 46px;
 }
 .kin-cmp-field:has(> .kin-cmp-heard) > textarea,
@@ -1073,6 +1122,8 @@
   .kin-cmp-field > textarea {
     min-height: 60px;
     max-height: 168px;
+  }
+  .kin-cmp-field > :is(textarea, .kin-marks) {
     padding: 16px 20px 4px;
     font-size: 16px;
   }
@@ -1087,7 +1138,7 @@
     right: 20px;
     left: 20px;
   }
-  .chat-composer[data-rec] .kin-cmp-field > textarea {
+  .chat-composer[data-rec] .kin-cmp-field > :is(textarea, .kin-marks) {
     padding-bottom: 42px;
   }
   .kin-cmp-sep {

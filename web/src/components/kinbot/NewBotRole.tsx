@@ -154,7 +154,7 @@ export function RoleStep({
           placeholder={instructionsExample(draft)}
           onChange={(event) => setDraft({ instructions: event.target.value })}
           aria-invalid={tooLong ? true : undefined}
-          className="kf-input !h-auto px-3 w-full resize-none py-2"
+          className="kf-input px-3 w-full resize-none py-2"
         />
         {draft.instructions.length > BOT_INSTRUCTIONS_MAX * 0.9 && (
           <p

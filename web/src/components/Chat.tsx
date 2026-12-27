@@ -1194,7 +1194,7 @@ function EntryViewRow({
       const voice = entry.voice && voiceParts(entry.voice, entry.attachments); // (#298) a voice message: the audio, its words under it
       return (
         <MessageImages>
-          <Sent where={threadId} className={clsx("flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
+          <Sent where={threadId} className={clsx("kin-said-mine flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
             <ChatMessageActions
               text={voice ? [voice.voice.transcript, entry.text].filter(Boolean).join("\n\n") : entry.text}
               at={entry.at}

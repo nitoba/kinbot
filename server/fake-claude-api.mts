@@ -44,7 +44,7 @@ export async function fakeClaudeApi() {
   /** In the calls' ids: a conversation that goes on has the ones of its sessions before. */
   let session = 0;
   const results = new Map<string, { text: string; error: boolean }>();
-  const asked: { system: string; messages: string; tools: string[] }[] = [];
+  const asked: { system: string; messages: string; tools: string[]; model: string }[] = [];
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -64,7 +64,8 @@ export async function fakeClaudeApi() {
               results.set(block.tool_use_id!, { text: wordsOf(block.content), error: block.is_error === true });
       // Claude asks for small things besides (a title), with no tools.
       const main = tools.length > 0;
-      if (main) asked.push({ system: wordsOf(body.system), messages: JSON.stringify(body.messages), tools });
+      if (main)
+        asked.push({ system: wordsOf(body.system), messages: JSON.stringify(body.messages), tools, model: body.model });
       const call = main ? calls[next] : undefined;
       const block = call
         ? { type: "tool_use", id: `toolu_${session}_${next++}`, name: call.name, input: call.input }

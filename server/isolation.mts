@@ -2128,6 +2128,13 @@ function aboveRules(plan: IsolationPlan, botDir: string): string[] {
   return [...new Set(globs)].map((glob) => `Edit(${ruleAbsolute(glob)})`);
 }
 
+/**
+ * The helpers a bot's Claude starts run on the bot's own model. Without this, the owner's instructions for their own coding sessions (a
+ * CLAUDE.md, a plugin's skill) send them to another, and so does Claude's reader of web pages. Not in a project: the owner's own sessions
+ * there read the same file.
+ */
+const OWN_MODEL = { "env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1" };
+
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
   if (options.privacyOnly) {
     const memory = memoryDenied();
@@ -2135,7 +2142,10 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
       ...memory["permissions.deny"],
       ...(options.privacy === false ? [] : gitDenied(options.plan, options.botDir)),
     ];
-    return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
+    return {
+      values: { disableAllHooks: true, ...(options.privacy === false ? {} : OWN_MODEL) },
+      lists: { ...memory, "permissions.deny": deny },
+    };
   }
   const {
     plan,
@@ -2207,7 +2217,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
       // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
       enableAllProjectMcpServers: false,
       // Claude's own notes from every conversation, read into the next one: what a bot remembers is Kinbot's memory, which the owner sees.
-      ...(privacy ? { autoMemoryEnabled: false } : {}),
+      ...(privacy ? { autoMemoryEnabled: false, ...OWN_MODEL } : {}),
       ...(containers ? { "sandbox.network.allowAllUnixSockets": true } : {}),
     },
     lists: {

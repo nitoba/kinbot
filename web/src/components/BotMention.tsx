@@ -4,6 +4,7 @@ import { ChevronRightIcon } from "../icons";
 import { botTextColor } from "../lib/character";
 import { botReferenceKey, openExchange, select, useApp } from "../store";
 import type { Bot } from "../lib/types";
+import { mentionSlug, personIn } from "../lib/kinbot/youMention";
 import { t } from "../lib/i18n";
 
 /** Every mention and relationship chip shares one focus ring, visible on both light and dark themes. */
@@ -13,28 +14,17 @@ export function BotMention({
   bot,
   exchange = false,
   muted = false,
-  plain = false,
+  marked = false,
 }: {
   bot: Bot;
   exchange?: boolean;
   muted?: boolean;
-  plain?: boolean; /* "@Name" as text, a room's */
+  marked?: boolean; /* on its colour, a room's: who is called has to be found among many */
 }) {
-  if (plain)
-    return (
-      <button
-        type="button"
-        className={`bot-mention kin-mention rounded-sm hover:underline ${MENTION_FOCUS}`}
-        onClick={() => select(botReferenceKey(bot))}
-        aria-label={t("mentionUi.openChat", { name: bot.name })}
-      >
-        @{bot.name}
-      </button>
-    );
   return (
     <button
       type="button"
-      className={`bot-mention inline-flex max-w-full items-baseline gap-1 whitespace-nowrap rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`}
+      className={`bot-mention inline-flex max-w-full items-baseline gap-1 whitespace-nowrap rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}${marked ? " kin-called" : ""}`}
       style={muted ? undefined : { color: botTextColor(bot.color) }}
       onClick={() => (exchange ? openExchange(botReferenceKey(bot)) : select(botReferenceKey(bot)))}
       aria-label={
@@ -42,6 +32,8 @@ export function BotMention({
       }
     >
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} className="self-center" />
+      {/* Copied, it reads as it was written. */}
+      {marked && <span className="sr-only">@</span>}
       <span className="truncate">{bot.name}</span>
     </button>
   );
@@ -56,13 +48,15 @@ export function BotLink({
   href,
   children,
   node,
-  plain = false,
+  marked = false,
   ...rest
-}: ComponentPropsWithoutRef<"a"> & { node?: unknown; plain?: boolean }) {
+}: ComponentPropsWithoutRef<"a"> & { node?: unknown; marked?: boolean }) {
   const bots = useApp((state) => state.bots);
-  const slug = href?.startsWith("bot:") ? href.slice(4) : null;
+  const slug = mentionSlug(href);
+  const person = slug && personIn(slug);
+  if (person) return <span className="kin-called-you">@{person}</span>;
   const bot = slug ? Object.values(bots).find((candidate) => candidate.slug === slug) : null;
-  if (bot) return <BotMention bot={bot} plain={plain} />;
+  if (bot) return <BotMention bot={bot} marked={marked} />;
   return (
     <a {...rest} href={href}>
       {children}

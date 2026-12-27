@@ -91,7 +91,7 @@ export function RuleRows({
         rows={3}
         onChange={(event) => setDraft(event.target.value)}
         placeholder={example}
-        className="settings-input h-auto w-full resize-y py-2"
+        className="settings-input w-full py-2"
       />
       <p id={hintId} className="text-[12.5px] text-muted">
         {t("rules.hint")}

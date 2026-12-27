@@ -513,7 +513,7 @@ function RoomForm({
             rows={3}
             onChange={(e) => setGuidance(e.target.value)}
             aria-label={t("roomDialog.guidance")}
-            className="kf-input !h-auto px-3 scroll-thin w-full resize-y py-2"
+            className="kf-input px-3 scroll-thin w-full py-2"
           />
           <span className="dlg-count">{guidance.length}/2000</span>
         </Field>

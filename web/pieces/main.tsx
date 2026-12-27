@@ -68,7 +68,7 @@ const first = {
   lead: params.get("lead") ?? "#00c972",
 };
 const look = ({ palette, dark, lead }: typeof first) => {
-  applyLook({ dark, palette, theme: null, corners: "soft", font: "geist", scale: 100 });
+  applyLook({ dark, palette, theme: null, corners: "soft", sides: "split", font: "geist", scale: 100 });
   const { style } = document.documentElement;
   if (lead) style.setProperty("--lead", lead);
   else style.removeProperty("--lead");

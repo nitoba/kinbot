@@ -20,6 +20,7 @@ export type Look = {
   palette: PresetId;
   theme: KinbotTheme | null;
   corners: NonNullable<Settings["corners"]>;
+  sides: NonNullable<Settings["messageSides"]>;
   font: NonNullable<Settings["font"]>;
   scale: NonNullable<Settings["uiScale"]>;
 };
@@ -59,6 +60,7 @@ export function lookOf(
     palette,
     theme,
     corners: settings?.corners ?? "soft",
+    sides: settings?.messageSides ?? "split",
     font: settings?.font ?? "geist",
     scale: settings?.uiScale ?? 100,
   };
@@ -119,6 +121,8 @@ export function applyLook(look: Look, root: HTMLElement = document.documentEleme
 
   if (look.corners === "soft") delete root.dataset.corners;
   else root.dataset.corners = look.corners;
+  if (look.sides === "split") delete root.dataset.sides;
+  else root.dataset.sides = look.sides;
   if (look.font === "geist") delete root.dataset.font;
   else root.dataset.font = look.font;
   root.style.setProperty("--kin-zoom", String(look.scale / 100));

@@ -302,6 +302,7 @@ test(
       const settings = JSON.parse(await readFile(local, "utf8"));
       assert.deepEqual(settings, {
         disableAllHooks: true,
+        env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" }, // its helpers run on its own model
         deniedMcpServers: [{ serverName: "ai-memory" }],
         permissions: { deny: ["mcp__ai-memory", ...gitDenied(fixture.root, "alpha")] },
       });
@@ -348,6 +349,7 @@ test(
       // (#111) The sandbox is gone; what keeps the owner's ai-memory out stays.
       assert.deepEqual(await read(), {
         disableAllHooks: true,
+        env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" }, // its helpers run on its own model
         deniedMcpServers: [{ serverName: "ai-memory" }],
         permissions: { deny: ["mcp__ai-memory", ...gitDenied(fixture.root, "alpha")] },
       });

@@ -1,6 +1,6 @@
 // a discussion's right panel: title, who is in it, how the user follows it, the message it started from, the
 // replies, and a composer to reply in it. A resolved discussion says by whom and its composer becomes Reopen.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import {
   ArrowRightIcon,
@@ -15,7 +15,7 @@ import {
 } from "../../icons";
 import { Avatar } from "../Avatar";
 import { ApprovalCard, MessageTime, QuestionCard, SecretCard } from "../Cards";
-import { BotLink } from "../BotMention";
+import { RoomBotLink } from "./RoomBotLink";
 import { RichMarkdown } from "../RichMarkdown";
 import { UserMessageText } from "../UserMessageText";
 import { IconButton, Pill, Spinner } from "../ui";
@@ -38,6 +38,9 @@ import { mentionsInText } from "../../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn, RoomView } from "../../lib/rooms";
 import { cutTurns, heldLine, workRows, type RoomLongWork } from "../../lib/kinbot/roomWork";
 import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
+import { fitField } from "./composer/ComposerShell";
+import { MentionMarks } from "./composer/MentionMarks";
+import { personNames } from "../../lib/kinbot/youMention";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { RoomReplyFiles } from "./RoomReplyFiles";
 import { t } from "../../lib/i18n";
@@ -71,6 +74,7 @@ export function DiscussionPanel({
   const title = summary?.title ?? (room ? titleOf(room.name) : t("words.discussion"));
   const members: MemberView[] = room?.members ?? [];
   const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
+  const userName = useApp((s) => s.settings?.userName ?? "");
   const resolved = summary?.state.state === "resolved" ? summary.state : null;
   const threads = useApp((s) => s.threads);
   const stands = summary && discussionRow(summary, threads);
@@ -264,7 +268,11 @@ export function DiscussionPanel({
             )}
             {timeline.map((row) =>
               row.kind === "user" ? (
-                <div key={row.id} className="flex items-start gap-2.5">
+                <div
+                  key={row.id}
+                  className="kin-said flex items-start gap-2.5"
+                  data-yours={row.fromKey ? undefined : ""}
+                >
                   {row.fromKey ? <KeyMark /> : <YouMark />}
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-baseline gap-1.5">
@@ -275,8 +283,8 @@ export function DiscussionPanel({
                         <MessageTime at={row.at} />
                       </span>
                     </div>
-                    <p className="text-[13px] leading-[19px] break-words whitespace-pre-wrap">
-                      <UserMessageText text={row.text} muted />
+                    <p className="kin-said-words text-[13px] leading-[19px] break-words whitespace-pre-wrap">
+                      <UserMessageText text={row.text} marked />
                     </p>
                   </div>
                 </div>
@@ -309,7 +317,7 @@ export function DiscussionPanel({
                   </span>
                 </p>
               ) : row.kind === "card" ? (
-                <div key={row.id} id={`disc-card:${row.id}`} className="flex items-start gap-2.5">
+                <div key={row.id} id={`disc-card:${row.id}`} className="kin-said flex items-start gap-2.5">
                   <Avatar
                     shape={row.card.member.shape}
                     color={row.card.member.color}
@@ -334,7 +342,7 @@ export function DiscussionPanel({
                   </div>
                 </div>
               ) : (
-                <div key={row.id} className="flex items-start gap-2.5">
+                <div key={row.id} className="kin-said flex items-start gap-2.5">
                   <Avatar
                     shape={row.line.member.shape}
                     color={row.line.member.color}
@@ -354,7 +362,10 @@ export function DiscussionPanel({
                       </span>
                     </div>
                     <div data-message-body="markdown" className="md text-[13px] leading-[19px] break-words">
-                      <RichMarkdown bots={[]} components={{ a: BotLink }}>
+                      <RichMarkdown
+                        bots={[...members, ...personNames(room?.turns ?? [], row.line.runId, userName)]}
+                        components={{ a: RoomBotLink }}
+                      >
                         {row.line.text}
                       </RichMarkdown>
                     </div>
@@ -486,6 +497,8 @@ function FollowMenu({
   );
 }
 
+/** How tall a reply grows before it scrolls. */
+const REPLY_MAX = 160;
 function Reply({
   members,
   running,
@@ -499,6 +512,11 @@ function Reply({
 }) {
   const offline = useApp((s) => s.offline);
   const [text, setText] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    fitField(field.current, REPLY_MAX);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the field grows with what is written
+  }, [text]);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
@@ -544,20 +562,24 @@ function Reply({
       )}
       {offline && <p className="px-1 pb-1 text-[11.5px] text-muted">{t("discussion.offlineReply")}</p>}
       <div className="composer-shell kin-disc-reply">
-        <textarea
-          value={text}
-          rows={1}
-          placeholder={t("discussion.replyIn")}
-          aria-label={t("discussion.replyIn")}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          className="scroll-thin max-h-[120px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[13.5px] leading-5 outline-none placeholder:text-faint"
-        />
+        <div className="kin-disc-field">
+          <textarea
+            ref={field}
+            value={text}
+            rows={1}
+            placeholder={t("discussion.replyIn")}
+            aria-label={t("discussion.replyIn")}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+            className="scroll-thin placeholder:text-faint"
+          />
+          <MentionMarks text={text} who={members} />
+        </div>
         {running && (
           <IconButton
             onClick={() => void halt()}

@@ -43,7 +43,7 @@ const REPLIES: Record<string, Record<string, FolderReply>> = {
   [TOPICS.lighthouse]: { Pesquisador: { text: "", works: true } },
   [TOPICS.rain]: {
     Empacotador: {
-      text: "Título e thumbnail prontos. O vídeo está em `videos/chuva/final.mp4` e a narração em `videos/chuva/narracao.wav`.",
+      text: "@user, título e thumbnail prontos. O vídeo está em `videos/chuva/final.mp4` e a narração em `videos/chuva/narracao.wav`.",
     },
   },
   [TOPICS.cats]: { Revisor: { text: "Revisei tudo e não achei erro." } },

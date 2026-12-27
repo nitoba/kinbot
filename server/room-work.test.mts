@@ -140,7 +140,7 @@ function fakeT3() {
   };
 }
 
-async function setup(_t: TestContext, over: Partial<EngineDeps> = {}, settings: object = {}) {
+async function setup(t: TestContext, over: Partial<EngineDeps> = {}, settings: object = {}) {
   const dir = testDir("room-work-");
   const t3 = fakeT3();
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
@@ -160,6 +160,7 @@ async function setup(_t: TestContext, over: Partial<EngineDeps> = {}, settings: 
   let clock = 0;
   /** A gateway on the same files and the same T3; the one before it is gone. */
   let alive = {};
+  t.after(() => void (alive = {})); // or an answer a test left waiting is asked for until its limit, and the file never ends
   const gateway = () => {
     const mine = (alive = {});
     const rpc = {

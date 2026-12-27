@@ -177,12 +177,12 @@ export type EngineDeps = {
    * told, and then it doesn't run. A bot that is paused while its message is on its way is kept the same (`BotPausedError`).
    */
   paused?: (room: Room, turn: RoomTurn, slug: string) => Promise<boolean>;
+  /** (beta) The room's project folder, asked for each message. Without it no room has one. */
+  folders?: Pick<RoomFolders, "turn">;
   /**
    * The conversations of a member that hold what the room may not hear (a bot's memory from before it was split, own-memory.mts): the next
    * message opens a new context in the same thread, with the room's history told again. `can`: whether T3 does that.
    */
-  /** (beta) The room's project folder, asked for each message. Without it no room has one. */
-  folders?: Pick<RoomFolders, "turn">;
   startsOver?: {
     needs: (slug: string, threadId: string) => Promise<boolean>;
     can: () => Promise<boolean>;

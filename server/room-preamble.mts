@@ -24,7 +24,7 @@ export const DISCUSSION_HINT =
 /** Where the room's bots work together (room-folder.mts). The project's own agents load with it, and may have a teammate's name. */
 export const roomFolder = (folder: string, lead: string) =>
   `This room works on the project in ${folder}. Its rules (its CLAUDE.md) hold for that work; read them there if you don't have them yet. ` +
-  `Where they speak to a coordinator or a director, only ${lead} takes that role: each of the others keeps to their own job. ` +
+  `Where they speak to whoever coordinates the work, that is ${lead}: each of the others keeps to their own job. ` +
   "The agents and skills it brings are not your teammates: to ask a teammate, @mention them by name here.";
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";

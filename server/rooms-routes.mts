@@ -144,7 +144,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
   writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
   /** (beta) The rooms' project folders, and whether it is the server's owner who asks: nobody else gives, changes or takes one away. */
-  folders?: Pick<RoomFolders, "view" | "set"> & { mine: (req: Req) => boolean; changed: () => void };
+  folders?: Pick<RoomFolders, "view" | "set" | "notNow"> & { mine: (req: Req) => boolean; changed: () => void };
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -417,7 +417,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       const shown = async (room: Room, roster?: Map<string, RoomBotView>) => {
         if (person) return person.room(room, roster ?? (await bySlug()));
         const folder = await folders?.view(room);
-        return { ...(await view(room, roster)), ...(folder ? { folder } : {}) };
+        const folderOff = folder ? null : await folders?.notNow(room);
+        return { ...(await view(room, roster)), ...(folder ? { folder } : {}), ...(folderOff ? { folderOff } : {}) };
       };
       /** The bots a request may name as a room's members: those in it already, and those the one who asks may add. */
       const choices = (roster: Map<string, RoomBotView>, room: Room | null) =>

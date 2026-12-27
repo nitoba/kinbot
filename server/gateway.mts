@@ -341,6 +341,7 @@ import {
 import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomFolders } from "./room-folder.mts";
+import { createRoomFolderFiles } from "./room-folder-files.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // what answers in a room that is deleted
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
@@ -4615,8 +4616,11 @@ async function adoptionRefusal(dir: string) {
     return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
   return null;
 }
-/** This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. */
-async function adoptableProjects() {
+/**
+ * This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. `forRoom`: those a room could
+ * work in (room-folder.mts), where a project that is a Bot already serves too.
+ */
+async function adoptableProjects(forRoom = false) {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!)));
   // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish, and so is the
@@ -4630,7 +4634,8 @@ async function adoptableProjects() {
     ),
   );
   const taken = (project: T3ProjectRow, index: number) =>
-    bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!)) ||
+    (!forRoom &&
+      bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))) ||
     (refused[index] !== null && !explained[index]);
   return Promise.all(
     projects
@@ -4652,6 +4657,19 @@ async function adoptableProjects() {
             ),
         ...(blocked ? { blocked } : {}),
       })),
+  );
+}
+/** (beta) The projects of this computer a room could work in, and why not for those it can't. */
+async function roomProjects() {
+  return Promise.all(
+    (await adoptableProjects(true)).map(async (project) => {
+      const why = !project.exists
+        ? "missing"
+        : project.blocked && ((await holdsHome(project.workspaceRoot)) ? "home" : "unreadable");
+      if (!why) return project;
+      const title = why === "home" ? tr("roomFolder.homeName") : project.title;
+      return { ...project, title, blocked: tr(`roomFolder.why.${why}`) };
+    }),
   );
 }
 type AdoptRequest = NewBot & { projectId?: unknown; threadId?: unknown; environmentId?: unknown };
@@ -7549,7 +7567,13 @@ const roomRoutes = createRoomRoutes({
   },
   moveRoutines: (threads) => roomRoutines.moveOut(threads),
   leaving: (id) => routineTriggers.leaving(id),
-  folders: { view: roomFolders.view, set: roomFolders.set, mine: askedByOwner, changed: tidyRoomFolders },
+  folders: {
+    view: roomFolders.view,
+    set: roomFolders.set,
+    notNow: roomFolders.notNow,
+    mine: askedByOwner,
+    changed: tidyRoomFolders,
+  },
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -8055,7 +8079,8 @@ const botRoutes = () =>
     selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels, accessPending),
     removeBot: syncAfter(removeBotWithLevel),
     archivedBotIdentities,
-    adoptableProjects,
+    adoptableProjects: () => adoptableProjects(),
+    roomProjects,
     remoteAdoptableProjects: async () => {
       const [{ machines: list }, bots, localId] = await Promise.all([
         machines.list({ maxAge: 5_000 }),
@@ -8575,6 +8600,14 @@ const roomFilesRoutes = createRoomFilesRoutes({
   send,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
+});
+/** (beta) The files of a room's project folder that its bots name. */
+const roomFolderFiles = createRoomFolderFiles({
+  rooms,
+  folderOf: roomFolders.usable,
+  mine: askedByOwner,
+  mask: masker,
+  send,
 });
 /** The person's membership in the organization a room is in, or null. */
 function membershipInRoom(principal: Extract<Principal, { kind: "person" }>, roomId: string) {
@@ -9844,6 +9877,7 @@ const server = http.createServer(async (req, res) => {
         : null;
     if (await dmRoutes.handle(req, res, url)) return; // (stage 3) a person's private chats, an admin's approvals of them, and the switches
     if (await roomFilesRoutes.handle(req, res, url)) return; // (stage 2.7) a person's files in a room, and the bots'
+    if (await roomFolderFiles.handle(req, res, url)) return;
     if (
       await roomRoutes.handle(req, res, url, {
         only: roomFilter(gateScopeOf(req)),

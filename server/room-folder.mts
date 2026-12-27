@@ -269,6 +269,12 @@ export function createRoomFolders({
   return {
     turn,
     tidy,
+    usable,
+    /** Why a room with no folder can't be given any now: who reads it, or isolation. Null: it can, or the switch is off. */
+    async notNow(room: Room): Promise<RoomFolderReason | null> {
+      if (room.parentId || room.folder || !(await enabled())) return null;
+      return !(await alone(room)) ? "people" : isolated() ? "isolated" : null;
+    },
     async view(room: Room): Promise<RoomFolderView | null> {
       const channel = await channelOf(room);
       if (!channel?.folder) return null;

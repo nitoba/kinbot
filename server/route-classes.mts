@@ -398,6 +398,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/files(?:\/([0-9a-f]{32}))?$/, roomFiles],
+  // A room's project folder is the server owner's computer: the handler takes nobody else either.
+  [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/folder\/(files|file)$/, unscoped("room.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/requests(?:\/([\w.:-]{1,200})\/(approve|deny|answer))?$/, roomRequests],
   [/^\/api\/routine-models(?:\/([^/]+))?$/, unscoped("routines.manage")],
   [/^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/, unscoped("skills.manage")],

@@ -195,7 +195,10 @@ test("the room's messages go on the copy, its topics' too; the bots' other conve
   const [first] = await s.say(s.room, "one");
   assert.deepEqual(first.modelSelection, on(copy));
   assert.equal(first.freshContext, undefined, "a conversation that was going keeps what it had");
-  assert.match(unquiet(first.text), new RegExp(`works on the project in ${s.project}\\. .*whoever coordinates the work, that is Alpha`));
+  assert.match(
+    unquiet(first.text),
+    new RegExp(`works on the project in ${s.project}\\. .*whoever coordinates the work, that is Alpha`),
+  );
   const [second] = await s.say(s.room, "two");
   assert.deepEqual([second.modelSelection, second.freshContext], [undefined, undefined], "it is there already");
 

@@ -13,6 +13,7 @@ const ROUTES = [
   "/api/push/badge\\.png",
   "/api/site-icon",
   "/api/thread-link", // where a conversation is: it answers a redirect
+  "/api/rooms/[^/]+/folder/file", // a file of a room's project folder, at an address signed for it alone, for an hour
   `${T3}preview-stream/download`, // a file the shared browser downloaded
   `${T3}device-hub/vendor/serve-(?:sim|emu)/helper/[^/]+/stream\\.mjpeg`, // a phone's screen
 ];

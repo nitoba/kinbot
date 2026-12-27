@@ -1177,6 +1177,40 @@ test(
   },
 );
 
+test(
+  "a room's long work: the bot answers, its command goes on past a restart of the gateway, and its end brings the bot back",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "rooms" });
+    try {
+      const { room } = (
+        await fixture.request("/api/rooms", "POST", { name: "videos", members: ["alpha", "beta"], settings: {} })
+      ).body;
+      const until = async (label: string, look: (turns: Json[]) => unknown): Promise<Json[]> => {
+        for (let i = 0; i < 200; i += 1) {
+          const { turns } = (await fixture.request(`/api/rooms/${room.id}`)).body.room;
+          if (look(turns)) return turns;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error(`Timed out waiting for ${label}\n${fixture.logs}`);
+      };
+      const text = "@Alpha render it [leaves 6 s, 5 min ago: Render the video]";
+      await fixture.request(`/api/rooms/${room.id}/messages`, "POST", { text });
+      const [left] = await until("the command", (turns) => turns[0]?.status === "done" && turns[0].runs[0].work);
+      const [work] = left!.runs[0].work;
+      assert.deepEqual([work.what, work.end], ["Render the video", undefined]);
+      const lines = await fixture.request(`/api/rooms/${room.id}/work/${work.id}`);
+      assert.equal(lines.body.text, "Bundling the project\nFrame 1290/4120, 41 frames/s");
+      await fixture.restart();
+      const turns = await until("the bot to come back", (all) => all[1]?.status === "done");
+      assert.equal(turns[0]!.runs[0].work[0].end, "done");
+      assert.deepEqual([turns[1]!.text, turns[1]!.woke.work, turns[1]!.runs[0].status], ["", work.id, "replied"]);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 // Rooms with discussions, end to end through the real gateway: a Bot hands a long job to a discussion
 // with its own MCP bearer, the user works in it, and a Bot @mentioned from outside joins (and is taken back).
 test(

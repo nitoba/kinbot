@@ -1,6 +1,6 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
 import { MAX_MESSAGE, wholeOf, windowOf } from "./t3-rules.mts";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -1020,6 +1020,8 @@ export async function startFakeT3(
     ),
   });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // What the fake T3 was told, in order
+  /** The commands a room's bots left running, as T3 lists them (`[leaves …]` below). */
+  const leftRunning = new Map<string, { taskId: string; kind: "command"; [key: string]: unknown }[]>();
   const projection = (threadId: string) => ({
     ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}),
     thread: threads.find((thread) => thread.id === threadId),
@@ -1044,6 +1046,7 @@ export async function startFakeT3(
         []) /* a queued message has no turn item */,
     ],
     runs: runs.get(threadId) ?? [],
+    providerThreads: [{ pendingBackgroundTasks: leftRunning.get(threadId) ?? [] }],
     providerSessions: [{ id: `fixture-session-${threadId}`, status: "ready" }], // (#160)
     runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [],
     ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}),
@@ -1629,7 +1632,7 @@ export async function startFakeT3(
             projection: reserveFx ? wholeOf(projection(payload.threadId)) : projection(payload.threadId),
           });
         }
-        if (tag === "orchestration.getTurnItem" && reserveFx)
+        if (tag === "orchestration.getTurnItem" && (reserveFx || roomsLike))
           return exit(ws, id, {
             item: items.get(payload.threadId)?.find((item) => item.id === payload.itemId) ?? null,
           });
@@ -2119,6 +2122,77 @@ export async function startFakeT3(
                     publish();
                     return;
                   }
+                  // "[leaves 90 s, 12 min ago: <what>]" leaves a command running that ends in 90 s and began 12 minutes ago (both but the
+                  // words optional; with "fails" before the ":" it fails), and brings the member back; "[says] <a line>" is its answer.
+                  const written = payload.text.slice(payload.text.search(/The user.s message:\n/u)); // not what the room said before
+                  const leaves = [
+                    ...written.matchAll(/\[leaves(?: (\d+) s)?(?:, (\d+) min ago)?( fails)?: ([^\]]+)\]/gu),
+                  ].at(-1);
+                  if (leaves) {
+                    const [, seconds = "3600", minutes = "0", fails, description] = leaves;
+                    const taskId = `fixture-command-${answered.id.replace(/[^\w-]/gu, "-")}`;
+                    const itemId = `${taskId}-call`;
+                    const startedAt = new Date(Date.parse(done) - Number(minutes) * 60_000).toISOString();
+                    const file = path.join(root, "tasks", `${taskId}.output`);
+                    mkdirSync(path.dirname(file), { recursive: true });
+                    writeFileSync(file, "Bundling the project\nFrame 812/4120\rFrame 1290/4120, 41 frames/s\n");
+                    entries.push(
+                      item(thread.id, entries.length + 1, "command_execution", {
+                        id: itemId,
+                        runId: answered.id,
+                        input: "npx render",
+                        output: `Command running in background with ID: ${taskId}. Output is being written to: ${file}. You will be notified when it completes.`,
+                        startedAt,
+                        completedAt: done,
+                        updatedAt: done,
+                      }),
+                    );
+                    const task = { taskId, kind: "command" as const, description, itemId, runId: answered.id };
+                    leftRunning.set(thread.id, [...(leftRunning.get(thread.id) ?? []), task]);
+                    setTimeout(
+                      () => {
+                        const left = leftRunning.get(thread.id) ?? [];
+                        if (!left.includes(task)) return;
+                        leftRunning.set(
+                          thread.id,
+                          left.filter((one) => one !== task),
+                        );
+                        const at = new Date().toISOString();
+                        const woke = {
+                          id: `fixture-back-${taskId}`,
+                          userMessageId: `fixture-back-message-${taskId}`,
+                          ordinal: threadRuns.length + 1,
+                          status: "completed",
+                          requestedAt: at,
+                          startedAt: at,
+                          completedAt: at,
+                          modelSelection: MODEL,
+                        };
+                        threadRuns.push(woke);
+                        entries.push(
+                          item(thread.id, entries.length + 1, "notification", {
+                            runId: woke.id,
+                            source: { kind: "background_command" },
+                            outcome: fails ? "failed" : "completed",
+                            summary: `Command "${description}" ${fails ? "failed" : "finished"}`,
+                            startedAt: at,
+                            completedAt: at,
+                            updatedAt: at,
+                          }),
+                          item(thread.id, entries.length + 2, "assistant_message", {
+                            text: `${name} is back: it ${fails ? "failed" : "is done"}. A scripted reply.`,
+                            runId: woke.id,
+                            startedAt: at,
+                            completedAt: at,
+                            updatedAt: at,
+                          }),
+                        );
+                        publish();
+                      },
+                      Number(seconds) * 1000,
+                    ).unref();
+                  }
+                  const line = [...written.matchAll(/\[says\] (.+)/gu)].at(-1)?.[1];
                   // "[saves] <a line>" makes the member save it with memory_remember, as T3 has such a call on record
                   const saves = [...payload.text.matchAll(/\[saves\] (.+)/gu)].at(-1)?.[1];
                   if (saves) entries.push(savedCall(thread.id, entries.length + 1, saves, answered.id));
@@ -2140,9 +2214,11 @@ export async function startFakeT3(
                     item(thread.id, entries.length + 1, "assistant_message", {
                       text: showcase
                         ? showcaseRoomReply(name, payload.text)
-                        : payload.text.includes("[unsure]")
-                          ? "I don't know who that is."
-                          : `${name} here. A scripted reply from the local fixture; no model runs.`,
+                        : line
+                          ? line
+                          : payload.text.includes("[unsure]")
+                            ? "I don't know who that is."
+                            : `${name} here. A scripted reply from the local fixture; no model runs.`,
                       runId: answered.id,
                       startedAt: done,
                       completedAt: done,
@@ -2167,6 +2243,7 @@ export async function startFakeT3(
               ); // "long job" keeps a channel run open long enough for a Bot to hand it to a discussion; "busy" keeps every mentioned Bot at work for 45 s (the composer's one-row-each activity strip)
             }
           } else {
+            leftRunning.delete(thread.id);
             for (const run of threadRuns) {
               if (run.status === "queued") run.queueHeld = true; // it waits for a person from here on
               if (run.status !== "running") continue;

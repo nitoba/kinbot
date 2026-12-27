@@ -10,6 +10,8 @@ import { firstRead } from "./first-read.mts";
 import { tr } from "./owner-language.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
+import type { LongWork, TurnCut } from "../shared/long-work.mts";
+import { ROOM_LIMITS } from "../shared/room-limits.mts";
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -117,6 +119,8 @@ export type RoomRun = {
   viaBot?: boolean;
   /** a reply brought in by a bot is still for the person when it @mentions them, or when it closes a turn they asked for. */
   toUser?: boolean;
+  /** The commands it left running (room-work.mts writes them, never the turn engine). */
+  work?: LongWork[];
 };
 /** A card a member drew with `ui_show`: the member's thread and the tool call's item id. */
 export type RoomCardRef = { threadId: string; itemId: string };
@@ -146,6 +150,12 @@ export type RoomTurn = {
   fromKey?: string;
   /** Nobody wrote it: a bot's routine answered here on its own (routine-triggers.mts). `fromKey` has the routine's name. */
   routine?: { taskId: string };
+  /** Nobody wrote it: a bot came back by itself because a command it had left running ended. The turn it left it in, and which. */
+  woke?: { turnId: string; work: string };
+  /** Who is still to speak in it, in order, kept while it runs so it can go on after a stop of the gateway. */
+  next?: string[];
+  /** It ended with somebody still to speak; `resume` goes on from there. */
+  cut?: TurnCut;
   /**
    * (stage 2.4) Who wrote it, when a person did: worked out by the gateway from who is signed in, never from the request.
    * A message with no author is one from before accounts, or a program's.
@@ -283,10 +293,16 @@ export function normalizeSettings(patch: unknown, members: string[], current?: R
     mentionPolicy: pick("mentionPolicy", MENTION_POLICIES, base.mentionPolicy),
     allowCrossMentions:
       input.allowCrossMentions === undefined ? base.allowCrossMentions : input.allowCrossMentions === true,
-    maxWaves: input.maxWaves === undefined ? base.maxWaves : int(input.maxWaves, 1, 5),
-    maxReplies: input.maxReplies === undefined ? base.maxReplies : int(input.maxReplies, 1, 20),
-    memberTimeoutMin: input.memberTimeoutMin === undefined ? base.memberTimeoutMin : int(input.memberTimeoutMin, 1, 60),
-    turnDeadlineMin: input.turnDeadlineMin === undefined ? base.turnDeadlineMin : int(input.turnDeadlineMin, 1, 120),
+    maxWaves: input.maxWaves === undefined ? base.maxWaves : int(input.maxWaves, ...ROOM_LIMITS.maxWaves),
+    maxReplies: input.maxReplies === undefined ? base.maxReplies : int(input.maxReplies, ...ROOM_LIMITS.maxReplies),
+    memberTimeoutMin:
+      input.memberTimeoutMin === undefined
+        ? base.memberTimeoutMin
+        : int(input.memberTimeoutMin, ...ROOM_LIMITS.memberTimeoutMin),
+    turnDeadlineMin:
+      input.turnDeadlineMin === undefined
+        ? base.turnDeadlineMin
+        : int(input.turnDeadlineMin, ...ROOM_LIMITS.turnDeadlineMin),
     notifications: input.notifications === undefined ? base.notifications : input.notifications === true,
   };
   // Removing the lead is a normal edit: the first remaining member takes over instead of
@@ -777,9 +793,26 @@ export function createRooms({
         if (!room) return null;
         const turn = room.turns.find((candidate) => candidate.id === turnId);
         if (!turn) return null;
+        const had = turn.runs;
         Object.assign(turn, patch);
+        // The engine writes the runs whole, and what they left running isn't its to know.
+        if (patch.runs)
+          turn.runs = patch.runs.map((run) => {
+            const work = had.find((one) => one.slug === run.slug && one.runId === run.runId)?.work;
+            return work ? { ...run, work } : run;
+          });
         await save(state);
         return clone(room);
+      });
+    },
+    /** What a member's run left running, or what became of it. */
+    async setWork(id: string, turnId: string, runId: string | null, work: LongWork): Promise<void> {
+      return serialize(async (state) => {
+        const turn = state.rooms.find((room) => room.id === id)?.turns.find((one) => one.id === turnId);
+        const run = turn?.runs.find((one) => one.runId === runId);
+        if (!run) return;
+        run.work = [...(run.work ?? []).filter((one) => one.id !== work.id), work];
+        await save(state);
       });
     },
     /** Queued messages that never started when the room was stopped. */
@@ -797,7 +830,7 @@ export function createRooms({
         return changed ? clone(room) : null;
       });
     },
-    /** A turn that was running or queued when the gateway stopped is finished for good: it does not resume. */
+    /** A turn that was running or queued when the gateway stopped stays where it was, until somebody says to go on. */
     async interruptRunning(): Promise<string[]> {
       return serialize(async (state) => {
         const interrupted: string[] = [];
@@ -805,6 +838,7 @@ export function createRooms({
           for (const turn of room.turns) {
             if (turn.status === "running" || turn.status === "queued") {
               turn.status = "interrupted";
+              turn.cut = { why: "restart", at: now() };
               interrupted.push(`${room.id}/${turn.id}`);
             }
           }

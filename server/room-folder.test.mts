@@ -169,6 +169,7 @@ test("a copy of an account is that account with the folder loaded, and nothing e
     environment: [
       { name: "FOO", value: "bar", sensitive: false },
       { name: "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", value: "1", sensitive: false },
+      { name: "BASH_MAX_TIMEOUT_MS", value: "21600000", sensitive: false },
     ],
   });
   assert.equal(copyOf(undefined, "/p")!.config!.launchArgs, '--add-dir="/p"', "T3 hasn't written the first one out");
@@ -195,7 +196,10 @@ test("the room's messages go on the copy, its topics' too; the bots' other conve
   const [first] = await s.say(s.room, "one");
   assert.deepEqual(first.modelSelection, on(copy));
   assert.equal(first.freshContext, undefined, "a conversation that was going keeps what it had");
-  assert.match(unquiet(first.text), new RegExp(`works on the project in ${s.project}\\. .*whoever coordinates the work, that is Alpha`));
+  assert.match(
+    unquiet(first.text),
+    new RegExp(`works on the project in ${s.project}\\. .*whoever coordinates the work, that is Alpha`),
+  );
   const [second] = await s.say(s.room, "two");
   assert.deepEqual([second.modelSelection, second.freshContext], [undefined, undefined], "it is there already");
 

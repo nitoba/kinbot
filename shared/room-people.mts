@@ -198,6 +198,8 @@ export type PersonTurnView = {
   fromKey?: string;
   /** A bot's routine answered here on its own. */
   routine?: Record<string, never>;
+  /** Nobody wrote it: a bot came back by itself, because what it had left running ended. */
+  woke?: Record<string, never>;
   attachments: RoomFileView[];
   skipped?: SkippedBot[];
   /** Which bots were asked and how each stands (`status` absent: still answering). No run, message or reply ids. */

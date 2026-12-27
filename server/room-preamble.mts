@@ -26,6 +26,18 @@ export const roomFolder = (folder: string, lead: string) =>
   `This room works on the project in ${folder}. Its rules (its CLAUDE.md) hold for that work; read them there if you don't have them yet. ` +
   `Where they speak to whoever coordinates the work, that is ${lead}: each of the others keeps to their own job. ` +
   "The agents and skills it brings are not your teammates: to ask a teammate, @mention them by name here.";
+/** How a bot on Claude leaves long work running (room-work.mts). */
+export const longWork = (longestMs: number | string) =>
+  `Long work (a render, a long build): start it with run_in_background, a plain description and a timeout of up to ${longestMs}, say so here and end your answer; you are called back here when it ends. If it was stopped, don't start it again unless you are asked.`;
+/** Over a turn that begins with a bot coming back by itself: nobody wrote anything. */
+export const cameBack = (name: string) =>
+  `Nobody wrote a new message: ${name} came back because the command it had left running here ended.`;
+/** To a bot whose command ended while it couldn't answer. */
+export const WORK_ENDED =
+  "The command you had left running here ended meanwhile. See how it went, and go on from there.";
+/** In a turn that goes on after it was cut. */
+export const GOES_ON =
+  "This turn stopped half way and goes on from here. What was already said and done in it stays: look at what is there before you do anything, repeat none of it, and do what is left of your part.";
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";
 // A message one of the owner's programs sent with an access key may be somebody else's words (a chat bridge), so nothing
@@ -148,6 +160,10 @@ const PIECES = [
   DISCUSSION_HINT,
   channelHint(SLOT),
   roomFolder(SLOT, SLOT),
+  longWork(SLOT),
+  cameBack(SLOT),
+  WORK_ENDED,
+  GOES_ON,
   roomNamedBy(SLOT),
   roomAboutBy(SLOT),
   RECENT_ROOM,

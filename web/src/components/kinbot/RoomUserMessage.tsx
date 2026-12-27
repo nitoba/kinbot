@@ -15,6 +15,7 @@ import { Sent } from "./composer/Sent";
 import { t } from "../../lib/i18n";
 
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
+  if (turn.woke) return null; // a bot came back by itself: its answer is all there is
   if (turn.routine) return <RoutineSpoke name={turn.fromKey ?? ""} at={turn.at} />;
   return <Written turn={turn} roomId={roomId} />;
 }

@@ -15,6 +15,7 @@ import { RoomGoodAt } from "./kinbot/RoomGoodAt";
 import { startLines } from "../lib/kinbot/router";
 import { useRouterView } from "../lib/kinbot/routerStore";
 import { t } from "../lib/i18n";
+import { ROOM_LIMITS } from "../../../shared/room-limits.mts";
 import { OrgWhere, OtherOrgBots } from "./kinbot/Organizations";
 import { RoomRoutinesNote } from "./kinbot/RoomRoutinesNote"; // what a deleted room does to its routines
 
@@ -135,10 +136,10 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
     const clean: RoomSettings = {
       ...settings,
       lead: members.includes(settings.lead) ? settings.lead : members[0]!,
-      maxWaves: clamp(settings.maxWaves, 1, 5),
-      maxReplies: clamp(settings.maxReplies, 1, 20),
-      memberTimeoutMin: clamp(settings.memberTimeoutMin, 1, 60),
-      turnDeadlineMin: clamp(settings.turnDeadlineMin, 1, 120),
+      maxWaves: clamp(settings.maxWaves, ...ROOM_LIMITS.maxWaves),
+      maxReplies: clamp(settings.maxReplies, ...ROOM_LIMITS.maxReplies),
+      memberTimeoutMin: clamp(settings.memberTimeoutMin, ...ROOM_LIMITS.memberTimeoutMin),
+      turnDeadlineMin: clamp(settings.turnDeadlineMin, ...ROOM_LIMITS.turnDeadlineMin),
     };
     const section = (sectionChoice === "__new" ? newSection.trim() : sectionChoice).trim();
     setBusy(true);
@@ -443,7 +444,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                     label={t("roomDialog.rounds")}
                     value={settings.maxWaves}
                     min={1}
-                    max={5}
+                    max={ROOM_LIMITS.maxWaves[1]}
                     disabled={busy}
                     onChange={(value) => update({ maxWaves: value })}
                   />
@@ -454,7 +455,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                   label={t("roomDialog.replyLimit")}
                   value={settings.maxReplies}
                   min={1}
-                  max={20}
+                  max={ROOM_LIMITS.maxReplies[1]}
                   disabled={busy}
                   onChange={(value) => update({ maxReplies: value })}
                 />
@@ -464,7 +465,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                   label={t("roomDialog.timePerBot")}
                   value={settings.memberTimeoutMin}
                   min={1}
-                  max={60}
+                  max={ROOM_LIMITS.memberTimeoutMin[1]}
                   disabled={busy}
                   onChange={(value) => update({ memberTimeoutMin: value })}
                 />
@@ -474,7 +475,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                   label={t("roomDialog.turnLimit")}
                   value={settings.turnDeadlineMin}
                   min={1}
-                  max={120}
+                  max={ROOM_LIMITS.turnDeadlineMin[1]}
                   disabled={busy}
                   onChange={(value) => update({ turnDeadlineMin: value })}
                 />

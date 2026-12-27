@@ -4,6 +4,7 @@
 // `<botsRoot>/.botapp/room-discussions.json`, written atomically through safe-write by this file only.
 //
 // "Needs you" is never stored: it is derived from the participants' pending requests (`discussionGroup`).
+import { runningWork, type RunningWork } from "../shared/long-work.mts";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { MAX_MEMBERS, MAX_NAME, RoomsError, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
@@ -246,6 +247,8 @@ export type DiscussionSummary = {
   /** What was for the person: bots answering each other leaves it where it was. */
   lastAttentionAt: string | null;
   running: boolean;
+  /** The commands its bots left running. */
+  work: RunningWork[];
 };
 export type JoinSummary = Join & { canUndo: boolean };
 
@@ -268,6 +271,7 @@ export function summarizeDiscussion(room: Room, discussion: Discussion, running:
     lastActivityAt: activity,
     lastAttentionAt: lastAttentionAt(room.turns),
     running: running || room.turns.some((turn) => turn.status === "running"),
+    work: runningWork(room.turns),
   };
 }
 

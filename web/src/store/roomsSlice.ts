@@ -103,7 +103,7 @@ function roomFingerprint(room: RoomView): string {
     room.turns
       .map(
         (turn) =>
-          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}:${replyFingerprint(turn)}`,
+          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}:${(run.work ?? []).map((work) => `${work.id}${work.stopping ?? ""}${work.end ?? ""}`).join()}`).join("+")}:${turn.cut?.at ?? ""}:${replyFingerprint(turn)}`,
       )
       .join(","),
   ].join("|");
@@ -135,7 +135,7 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
     lastTurnAt: lastTurn?.at ?? existing.lastTurnAt,
     lastActivityAt: roomActivity(room) ?? existing.lastActivityAt,
     lastAttentionAt: roomAttention(room),
-    lastText: lastTurn?.text.slice(0, 80) ?? room.description,
+    lastText: room.turns.findLast((turn) => !turn.woke)?.text.slice(0, 80) ?? room.description,
     queued: room.turns.filter((turn) => turn.status === "queued").length,
     running: room.turns.some((turn) => turn.status === "running"),
   };

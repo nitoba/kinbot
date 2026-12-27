@@ -23,7 +23,9 @@ import {
   type FollowLevel,
 } from "../../lib/kinbot/roomDiscussions";
 import { mentionsInText } from "../../../../server/mention-rules.mts";
-import type { MemberView, RoomView } from "../../lib/rooms";
+import type { MemberView, RoomTurn, RoomView } from "../../lib/rooms";
+import { cutTurns, workRows, type RoomLongWork } from "../../lib/kinbot/roomWork";
+import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { t } from "../../lib/i18n";
 
@@ -43,7 +45,14 @@ export function DiscussionPanel({
   const summary = useApp((s) => s.rooms[channel.id]?.discussions?.find((entry) => entry.id === discussionId));
   const offline = useApp((s) => s.offline);
   const version = summary
-    ? [summary.replies, summary.running, summary.lastActivityAt, summary.state.state, summary.follow].join("|")
+    ? [
+        summary.replies,
+        summary.running,
+        summary.lastActivityAt,
+        summary.state.state,
+        summary.follow,
+        ...(summary.work ?? []).map((work) => work.id),
+      ].join("|")
     : "";
   const { load, room, lines, cards, send, retry } = useDiscussion(discussionId, version);
   const title = summary?.title ?? (room ? titleOf(room.name) : t("words.discussion"));
@@ -70,14 +79,31 @@ export function DiscussionPanel({
       | { kind: "user"; id: string; at: string; text: string; fromKey?: string }
       | { kind: "reply"; id: string; at: string; line: (typeof lines)[number] }
       | { kind: "card"; id: string; at: string; card: (typeof cards)[number] }
-      | { kind: "note"; id: string; at: string; text: string };
+      | { kind: "note"; id: string; at: string; text: string }
+      | { kind: "work"; id: string; at: string; work: RoomLongWork }
+      | { kind: "cut"; id: string; at: string; turn: RoomTurn };
     const rows: Row[] = [
-      ...(room?.turns ?? []).slice(1).map((turn) => ({
-        kind: "user" as const,
-        id: `turn:${turn.id}`,
-        at: turn.at,
-        text: turn.text,
-        fromKey: turn.fromKey,
+      ...(room?.turns ?? [])
+        .slice(1)
+        .filter((turn) => !turn.woke)
+        .map((turn) => ({
+          kind: "user" as const,
+          id: `turn:${turn.id}`,
+          at: turn.at,
+          text: turn.text,
+          fromKey: turn.fromKey,
+        })),
+      ...workRows(room?.turns ?? []).over.map((work) => ({
+        kind: "work" as const,
+        id: `work:${work.id}`,
+        at: work.endedAt!,
+        work,
+      })),
+      ...cutTurns(room?.turns ?? []).map((turn) => ({
+        kind: "cut" as const,
+        id: `cut:${turn.id}`,
+        at: turn.cut!.at,
+        turn,
       })),
       ...lines
         .filter((line) => !line.pass)
@@ -99,9 +125,11 @@ export function DiscussionPanel({
     return rows.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   }, [room, lines, cards]);
 
+  const going = useMemo(() => workRows(room?.turns ?? []).going, [room?.turns]);
+  const notices = room?.settings.notifications === true && summary?.follow !== "muted";
   const root = room?.turns[0];
   const scroller = useRef<HTMLDivElement>(null);
-  const rowCount = timeline.length;
+  const rowCount = timeline.length + going.length;
   useEffect(() => {
     const element = scroller.current;
     if (element && rowCount >= 0) element.scrollTop = element.scrollHeight; // a new row keeps the end in view
@@ -220,6 +248,14 @@ export function DiscussionPanel({
                     </p>
                   </div>
                 </div>
+              ) : row.kind === "work" ? (
+                <div key={row.id} className="kin-work-place">
+                  <RoomWorkCard roomId={discussionId} work={row.work} name={nameOf(row.work.slug)} notices={notices} />
+                </div>
+              ) : row.kind === "cut" ? (
+                <div key={row.id} className="kin-work-place">
+                  <RoomCutCard roomId={discussionId} turn={row.turn} nameOf={nameOf} />
+                </div>
               ) : row.kind === "note" ? (
                 <p key={row.id} role="status" className="text-[12px] text-[var(--danger-text)]">
                   {row.text}
@@ -278,6 +314,11 @@ export function DiscussionPanel({
                 </div>
               ),
             )}
+            {going.map((work) => (
+              <div key={`work:${work.id}`} className="kin-work-place">
+                <RoomWorkCard roomId={discussionId} work={work} name={nameOf(work.slug)} notices={notices} />
+              </div>
+            ))}
           </div>
           {resolved ? (
             <div className="shrink-0 p-3">

@@ -189,8 +189,10 @@ export function lastTyped(seen: TypedThread): LastWord | null {
   return last;
 }
 /** What a person wrote last in a room: a routine's answer there, and a program's message, are nobody's. */
-export function lastWritten(turns: readonly { id: string; at: string; fromKey?: string; routine?: object }[]) {
-  const last = turns.findLast((turn) => !turn.fromKey && !turn.routine);
+export function lastWritten(
+  turns: readonly { id: string; at: string; fromKey?: string; routine?: object; woke?: object }[],
+) {
+  const last = turns.findLast((turn) => !turn.fromKey && !turn.routine && !turn.woke);
   return last ? { id: last.id, at: Date.parse(last.at) } : null;
 }
 /** The newest lines that fit in what a routine is handed. */

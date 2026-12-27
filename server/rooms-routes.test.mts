@@ -235,7 +235,7 @@ test("requests are refused without JSON, from another origin, or with bad settin
   assert.match(String((oneMember.res.body as any).error), /at least 2/);
   const badSettings = await call(
     routes,
-    request({ method: "POST", body: { name: "X", members: ["alpha", "beta"], settings: { maxWaves: 9 } } }),
+    request({ method: "POST", body: { name: "X", members: ["alpha", "beta"], settings: { maxWaves: 21 } } }),
     "/api/rooms",
   );
   assert.equal(badSettings.res.status, 400);

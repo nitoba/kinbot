@@ -8,6 +8,7 @@
 //
 // "Needs you" is never stored. A discussion needs you when a participant's thread has a pending request, the same rule
 // the gateway uses (`discussionGroup` in server/room-discussions.mts); it pulls a muted or resolved one up too.
+import type { RunningWork } from "../../../../shared/long-work.mts";
 import { requestKindOf } from "./needsYou.ts";
 import { mentionSuggestions, type MentionBot } from "../mentionMenu.ts";
 import type { ThreadShell } from "../types.ts";
@@ -65,6 +66,8 @@ export type DiscussionSummary = {
   lastActivityAt: string | null;
   lastAttentionAt?: string | null;
   running: boolean;
+  /** The commands its bots left running; absent in an older copy. */
+  work?: RunningWork[];
 };
 
 /** "You added X to #room": a bot a message brought in from outside. */

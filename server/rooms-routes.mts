@@ -128,6 +128,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   moveRoutines = async () => ({ left: [] }),
   leaving = () => () => {},
   told = () => () => {},
+  stopWork,
   writes = (_req, _id, _words, save) => save(),
   folders,
 }: {
@@ -141,6 +142,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
    * organization; what it gives is called once it is done.
    */
   told?: (req: Req, what: "created" | "changed" | "deleted", room: Room) => () => void;
+  /** Ends what the room's bots left running, before it starts over. */
+  stopWork?: (room: Room) => Promise<void>;
   /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
   writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
   /** (beta) The rooms' project folders, and whether it is the server's owner who asks: nobody else gives, changes or takes one away. */
@@ -241,7 +244,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       lastTurnAt: room.turns.at(-1)?.at ?? null,
       lastActivityAt: activity,
       lastAttentionAt: lastAttentionAt(room.turns), // What bots said to each other is not news
-      lastText: room.turns.at(-1)?.text.slice(0, 80) ?? room.description,
+      lastText: room.turns.findLast((turn) => !turn.woke)?.text.slice(0, 80) ?? room.description,
       queued: room.turns.filter((turn) => turn.status === "queued").length,
       running: room.turns.some((turn) => turn.status === "running") || engine.isBusy(room.id),
     };
@@ -640,6 +643,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         if (action === "reset" && method === "POST") {
           // A turn in flight belongs to the conversation being thrown away.
           await engine.stop(id).catch(() => {});
+          await stopWork?.(room); // T3 starts no conversation over while a command of it goes on
           // T3 settles a stop asynchronously; the next dispatch must not find a dying run.
           await new Promise((resolve) => setTimeout(resolve, 300));
           const startOver = async (removeAll: ((ops: RemoveOps) => Promise<number>) | null): Promise<true> => {

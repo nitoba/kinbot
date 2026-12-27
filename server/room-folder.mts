@@ -15,6 +15,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { accountOf, isFolderCopy, parseModelSelection, type ModelSelection } from "../shared/model.mts";
 import type { RoomFolderMemberReason, RoomFolderReason, RoomFolderView } from "../shared/room-folder.mts";
+import { LONGEST_MS } from "../shared/long-work.mts";
 import { tr } from "./owner-language.mts";
 import { withTimeout } from "./timeout.mts";
 import { RoomsError, validateFolder, type Room, type RoomMember, type RoomsStore } from "./rooms.mts";
@@ -29,6 +30,8 @@ type OnAccount = { id: string; modelSelection?: { instanceId?: string } | null }
 
 const CLAUDE = "claudeAgent";
 const LOADS_CLAUDE_MD = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+/** The longest `timeout` a command may ask for; one left running in the background is stopped after 2 hours without it. */
+const LONGEST_COMMAND = "BASH_MAX_TIMEOUT_MS";
 /** T3's own limit for an account's id. */
 const MAX_ID = 64;
 const CALL = { timeoutMs: 15_000 };
@@ -51,8 +54,9 @@ export function copyOf(account: Account | undefined, folder: string): Account | 
     // First, and in one piece: what the owner wrote may end in `--` or begin with a value.
     config: { ...account?.config, launchArgs: [`--add-dir=${quoted(folder)}`, own].filter(Boolean).join(" ") },
     environment: [
-      ...environment.filter((variable) => variable.name !== LOADS_CLAUDE_MD),
+      ...environment.filter((variable) => variable.name !== LOADS_CLAUDE_MD && variable.name !== LONGEST_COMMAND),
       { name: LOADS_CLAUDE_MD, value: "1", sensitive: false },
+      { name: LONGEST_COMMAND, value: String(LONGEST_MS), sensitive: false },
     ],
   };
 }

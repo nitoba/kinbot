@@ -340,6 +340,7 @@ import {
 } from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
 import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
+import { createRoomWork, createRoomWorkRoutes } from "./room-work.mts";
 import { createRoomFolders } from "./room-folder.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomRoutines, type BoundTask } from "./room-routines.mts"; // what answers in a room that is deleted
@@ -2022,6 +2023,10 @@ const roomWriters = (room: Room) =>
       personMarks.writer(`room:${room.id}:${what}`, room[what] ?? ""),
     ]),
   );
+const botIsHere = async (slug: string) => {
+  const bot = await getBot(slug);
+  return !!bot && !isRemoteBot(bot, await localEnvironmentId().catch(() => null));
+};
 /** (beta) The project folder a room's bots work in together. */
 const roomFolders = createRoomFolders({
   rooms,
@@ -2029,10 +2034,7 @@ const roomFolders = createRoomFolders({
   isolated: () => isolationEnabled(dataRoot),
   alone: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   refuse: adoptionRefusal,
-  here: async (slug) => {
-    const bot = await getBot(slug);
-    return !!bot && !isRemoteBot(bot, await localEnvironmentId().catch(() => null));
-  },
+  here: botIsHere,
   modelOf: async (slug) => (await getBot(slug))?.model ?? (await settingsOrDefaults()).defaultModel,
   rpc: t3rpc,
   exclusive: (change) => isolation.exclusive(change),
@@ -2055,6 +2057,7 @@ if (!remoteOnly) {
   setInterval(tidyRoomFolders, 5 * 60_000).unref();
 }
 const roomEngine = createRoomEngine({
+  spoke: (threadId) => void roomWork.look(threadId),
   folders: roomFolders,
   writersOf: roomWriters,
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
@@ -2113,6 +2116,24 @@ const roomEngine = createRoomEngine({
   withAccess: withThreadAccess, // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
   userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // a bot that @mentions the person speaks to them even in a chat between bots
 });
+/** The commands the rooms' bots leave running, and their coming back when one ends. */
+const roomWork = createRoomWork({
+  rooms,
+  rpc: roomRpc,
+  engine: roomEngine,
+  here: botIsHere,
+  mask: (text) => masker.mask(text),
+  log: (line) => console.log(line),
+});
+const roomWorkRoutes = createRoomWorkRoutes({
+  work: roomWork,
+  engine: roomEngine,
+  send,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+setInterval(() => void roomWork.sweep(), 60_000).unref();
 // Opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
 const roomDiscussionFlow = createRoomDiscussionFlow({
   rooms,
@@ -7494,6 +7515,7 @@ const roomRoutines = createRoomRoutines({
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
+  stopWork: (room) => roomWork.stopAll(room),
   writes: async (req, id, words, save) =>
     personMarks.writing(
       words.map(({ what, ...text }) => ({ what: `room:${id}:${what}`, ...text })),
@@ -9832,6 +9854,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (await roomDiscussionRoutes.handle(req, res, url)) return;
+    if (await roomWorkRoutes.handle(req, res, url)) return;
     // (#306) a person lists only their rooms. (stage 2.4) A message's author is who the session says, never the body.
     const [, writingApi, writingArea, writingIn, writingTo, ...writingMore] = p.split("/");
     const author =
@@ -10506,6 +10529,7 @@ const pushNotifier = createPushNotifier({
     expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]);
     spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]);
     botPause.noticeShell(event as Parameters<typeof botPause.noticeShell>[0]);
+    roomWork.noticeShell(event as Parameters<typeof roomWork.noticeShell>[0]);
   }, // a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 notifyMissed = (task, slot) => pushNotifier.missed(task, slot);

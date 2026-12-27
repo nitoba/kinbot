@@ -1,6 +1,7 @@
 // "What I did in your apps" (section 53 of the design): the first part of "What I did", always open, with what the bot changed in
 // apps without asking. Each line is Undo (Kinbot does it), Ask to undo (the bot tries, in a turn of its own) or can't be undone. What
 // can't be undone, or isn't known, is never folded away. The words here are Kinbot's; what an app or a bot wrote is plain text.
+import { Addresses } from "./Addresses";
 import { clsx } from "clsx";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { ReceiptLine } from "../../../../shared/receipt.mts";
@@ -464,7 +465,13 @@ function Line({
       <div className="kin-rcp-main">
         <div className="kin-rcp-words">
           <p className="kin-rcp-what">
-            {doing ? <ShimmerText>{backText(line, "doing")}</ShimmerText> : back ? backText(line, "done") : what}
+            {doing ? (
+              <ShimmerText>{backText(line, "doing")}</ShimmerText>
+            ) : back ? (
+              backText(line, "done")
+            ) : (
+              <Addresses text={what} />
+            )}
           </p>
           {doing ? (
             <Status icon={<RefreshCwIcon size={14} />} tone="ok">
@@ -485,7 +492,9 @@ function Line({
               {t(undo?.state === "gone" ? "appReceipt.gone" : "appReceipt.notHere")}
             </Status>
           ) : (
-            <p className="kin-rcp-detail">{detailText(line)}</p>
+            <p className="kin-rcp-detail">
+              <Addresses text={detailText(line)} />
+            </p>
           )}
           {place && <p className="kin-rcp-detail">{place}</p>}
           {line.outcome === "sent" && <Status icon={<ClockIcon size={14} />}>{t("appReceipt.going")}</Status>}

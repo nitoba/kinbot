@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import path from "node:path";
 import { findChrome, openChrome, type Chrome } from "./audit-chrome.mts";
 import { measurePhone } from "./audit-phone-page.mts";
-import { allowed, auditPhone, describe, openScenario } from "./phone-audit.mts";
+import { allowed, auditPhone, describe, openScenario, type Mode } from "./phone-audit.mts";
 
 const here = path.join(import.meta.dirname, "..");
 const { version } = JSON.parse(readFileSync(path.join(here, "package.json"), "utf8"));
@@ -39,6 +39,16 @@ const FAULTS: { kind: string; wrong: string; right: string }[] = [
     kind: "broken-word",
     wrong: `<p style="width:40px;overflow-wrap:anywhere">Kinbot grafite</p>`,
     right: `<p style="width:90px;overflow-wrap:anywhere">Kinbot grafite</p>`,
+  },
+  {
+    kind: "covered",
+    wrong: `<div style="height:200px;overflow-y:auto;display:flex;flex-direction:column;justify-content:end"><button style="flex:none;height:44px;width:200px">Remover</button></div><div class="chat-composer" style="position:relative"><p style="position:absolute;top:-14px;margin:0;width:300px;height:40px;background:#ddd">Trabalhando</p></div>`,
+    right: `<div style="height:200px;overflow-y:auto;display:flex;flex-direction:column;justify-content:end"><button style="flex:none;height:44px;width:200px">Remover</button></div><div class="chat-composer" style="position:relative"><p style="position:absolute;top:4px;margin:0;width:300px;height:40px;background:#ddd">Trabalhando</p></div>`,
+  },
+  {
+    kind: "broken-address",
+    wrong: `<p style="width:170px;overflow-wrap:anywhere">para contato@clinicasorriso.test</p>`,
+    right: `<p style="width:170px;overflow-wrap:anywhere">para contato<wbr>@clinicasorriso<wbr>.test</p>`,
   },
   {
     kind: "edge",
@@ -205,17 +215,124 @@ test("a question's title keeps its place beside the chat list in a small window 
   }
 });
 
-async function fit(scenario: string, pages: string[], only?: string[]) {
+const LARGEST = [320, 360].map((width): Mode => ({ width, text: "largest" }));
+// What the pictures of the owner's phone showed: the largest text on a narrow one.
+for (const [what, scenario, pages, only, more] of [
+  [
+    "a receipt's addresses, titles and buttons are whole",
+    "app-receipt",
+    ["thread:rcp-dentist", "thread:rcp-wont"],
+    ["broken-address", "broken-word", "wrap", "narrow", "one-word", "spill"],
+    { modes: [{ width: 393, text: "normal" }, ...LARGEST] },
+  ],
+  [
+    "the bar over the composer covers no button of what waits in line",
+    "conversation",
+    ["thread:thread-conv-vps"],
+    ["covered", "broken-word"],
+    { modes: LARGEST },
+  ],
+  [
+    "a routine's title has room beside Run",
+    "routines",
+    ["routines > ^Check backups"],
+    ["broken-word"],
+    { modes: LARGEST },
+  ],
+  [
+    "the week's days and cards keep to themselves",
+    "routines",
+    ["week"],
+    ["spill", "over", "broken-word"],
+    { modes: LARGEST, locale: "en" },
+  ],
+  [
+    "a paused chat's buttons stay in their card",
+    "conversation",
+    ["thread:thread-conv-beta-week"],
+    ["spill", "wrap"],
+    { modes: LARGEST, locale: "en", before: keepOne },
+  ],
+] as const)
+  test(what, { skip, timeout: 110_000 }, () => fit(scenario, [...pages], [...only], more as More));
+
+/** Pauses a bot, and writes to it as a person does: the message is kept. */
+async function keepOne(fixture: Awaited<ReturnType<typeof openScenario>>["fixture"]) {
+  await fixture.request("/api/settings", "PUT", { language: "en", whatsNewSeen: version });
+  await fixture.request("/api/telemetry", "PUT", { enabled: false });
+  await fixture.request("/api/bots/beta/pause", "POST", { until: null, running: "finish" });
+  await chrome.page("Emulation.setDeviceMetricsOverride", {
+    width: 393,
+    height: 769,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await chrome.page("Page.navigate", { url: `${fixture.url}/?bot=beta&thread=thread-conv-beta-week` });
+  const kept = async () => (await fixture.request("/api/bot-pauses")).body.bots[0]?.kept.length === 1;
+  for (const until = Date.now() + 30_000; !(await kept()) && Date.now() < until;) {
+    await chrome
+      .run(
+        `(() => { const field = document.querySelector(".chat-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "Check the car"); field.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      )
+      .catch(() => {});
+    await new Promise((done) => setTimeout(done, 300));
+    await chrome.run(`document.querySelector('.chat-composer button[aria-label="Send"]')?.click()`).catch(() => {});
+    await new Promise((done) => setTimeout(done, 1500));
+  }
+  assert.ok(await kept(), "the message is kept");
+}
+
+test("the month's faces are never over a day's numbers, with a day open beside it", { skip }, async () => {
+  const { fixture } = await openScenario(here, "routines");
+  try {
+    await fixture.request("/api/settings", "PUT", { whatsNewSeen: version, language: "en" });
+    await chrome.page("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await chrome.page("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await chrome.page("Page.navigate", { url: `${fixture.url}/?page=routines&week=1` });
+    const press = `[...document.querySelectorAll("button")].find((one) => one.textContent.trim() === "Month")?.click()`;
+    const wrapped = `[...document.querySelectorAll(".mo-day")].some((day) => new Set([...day.querySelectorAll(".mo-faces > *")].map((one) => Math.round(one.getBoundingClientRect().top))).size > 1)`;
+    for (const until = Date.now() + 30_000; !(await chrome.run(wrapped).catch(() => false)) && Date.now() < until;) {
+      await chrome.run(press).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    assert.ok(await chrome.run(wrapped), "a day has more faces than fit its line");
+    const over = await chrome.run(
+      `[...document.querySelectorAll(".mo-day")].filter((day) => { const last = [...day.querySelectorAll(".mo-faces > *")].at(-1); return last && last.getBoundingClientRect().bottom > day.querySelector(".mo-said").getBoundingClientRect().top; }).map((day) => day.textContent)`,
+    );
+    assert.deepEqual(over, []);
+  } finally {
+    await fixture.close();
+  }
+});
+
+type More = {
+  modes?: Mode[];
+  locale?: string;
+  before?: (fixture: Awaited<ReturnType<typeof openScenario>>["fixture"]) => Promise<void>;
+};
+async function fit(
+  scenario: string,
+  pages: string[],
+  only?: string[],
+  { modes = [{ width: 360, text: "normal" }], locale, before: first }: More = {},
+) {
   const told: string[] = [];
   const { fixture, ...door } = await openScenario(here, scenario);
   try {
+    await first?.(fixture);
     const { found, states } = await auditPhone({
       chrome,
       fixture,
       ...door,
       scenario,
       version,
-      modes: [{ width: 360, text: "normal" }],
+      modes,
+      ...(locale ? { locale } : {}),
       pages,
       only,
       say: (line) => told.push(line),

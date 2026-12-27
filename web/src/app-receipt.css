@@ -8,6 +8,9 @@
   gap: 10px;
   margin-block: 12px;
 }
+:is(.kin-rcp-card, .kin-rcp, .kin-rcp-sheet-body) {
+  container: kin-rcp / inline-size;
+}
 .kin-rcp-card {
   position: relative;
   overflow: hidden;
@@ -252,6 +255,7 @@
 }
 .kin-rcp-panel-title {
   margin: 0;
+  text-wrap: balance;
   font-size: 14.5px;
   font-weight: 650;
   line-height: 20px;
@@ -442,6 +446,35 @@
   }
   .kin-rcp-all {
     min-height: 44px;
+  }
+}
+/* With the largest text on a narrow phone the buttons have the card's whole width, and a panel's words go under its icon: a button
+ * keeps to one line, and no word is left alone. */
+@container kin-rcp (max-width: 280px) {
+  .kin-rcp-main {
+    display: contents;
+  }
+  .kin-rcp-words {
+    min-width: 0;
+    align-self: center;
+  }
+  .kin-rcp-line .kin-rcp-actions {
+    grid-column: 1 / -1;
+    margin-top: 11px;
+  }
+  .kin-rcp-panel {
+    flex-direction: column;
+  }
+  .kin-rcp-btn {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .kin-rcp-day {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+  .kin-rcp-day > svg:first-child {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

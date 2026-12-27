@@ -17,7 +17,8 @@ export type ComposerStatusInput = {
   leftover?: boolean;
 };
 
-export type ComposerStatus = { text: string; tone: "waiting" | "working" | "offline"; stop: boolean };
+/** `line`: the end of the text that counts the messages in line, which a phone leaves to the list just above. */
+export type ComposerStatus = { text: string; tone: "waiting" | "working" | "offline"; stop: boolean; line?: string };
 
 export const inLine = (count: number) => t("chat.composer.inLine", { count });
 
@@ -48,9 +49,6 @@ export function composerStatus({
   if (!working && queued === 0) return null;
   if (browsing && queued === 0)
     return { text: t("chat.composer.browsing", { bot: botName }), tone: "working", stop: true };
-  return {
-    text: [t("chat.working", { bot: botName }), queued > 0 ? inLine(queued) : ""].filter(Boolean).join(" · "),
-    tone: "working",
-    stop: true,
-  };
+  const line = queued > 0 ? ` · ${inLine(queued)}` : "";
+  return { text: t("chat.working", { bot: botName }) + line, tone: "working", stop: true, ...(line ? { line } : {}) };
 }

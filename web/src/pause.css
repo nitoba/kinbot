@@ -92,8 +92,20 @@
       font-size: 14.5px;
       border-radius: 13px;
     }
-    .kin-pause-go {
-      flex-basis: 100% !important;
+    .kin-pause-actions > .kin-pause-go {
+      flex-basis: 100%;
+      min-width: 0;
+    }
+    .kin-pause-actions {
+      container: kin-pause-actions / inline-size;
+    }
+    @container kin-pause-actions (max-width: 230px) {
+      .kin-pause-actions > .kin-pause-go {
+        padding-inline: 8px;
+      }
+      .kin-pause-go > svg {
+        display: none;
+      }
     }
     .kin-pause-leave {
       display: inline-flex;

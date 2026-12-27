@@ -77,7 +77,7 @@ function Row({
       {ended
         ? t(end!.phase === "over" ? "end.list" : "end.listFailed")
         : held
-          ? t("pause.routineHeld", { name: bot.name })
+          ? t("pause.routineHeld")
           : limited
             ? t("routines.next.pausedLimit")
             : status === "paused" && !view.author?.paused

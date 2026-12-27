@@ -9,6 +9,8 @@
 }
 .mo-grid {
   display: grid;
+  /* The page scrolls: the weeks are as tall as their days' faces, never squeezed to the window. */
+  flex: none;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   overflow: hidden;
   border: 1px solid var(--edge);

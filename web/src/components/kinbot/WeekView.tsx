@@ -562,29 +562,40 @@ function PhoneDay({
   const parts = PARTS.filter((part) => own.some((card) => card.part === part));
   return (
     <>
-      <div role="group" aria-label={t("routines.weekView.title")} className="grid grid-cols-7 gap-1">
-        {span.days.map((head, index) => {
-          const dots = cards.filter((card) => card.day === index);
-          return (
-            <button
-              key={index}
-              type="button"
-              aria-pressed={index === day}
-              aria-current={head.today ? "date" : undefined}
-              aria-label={`${dayName(head)} ${head.day}, ${t("routines.week.runs", { count: dots.length })}`}
-              onClick={() => onDay(index)}
-              className="wk-day wk-day-phone"
-            >
-              <span className="text-[12px] leading-4">{dayName(head)}</span>
-              <span className="tabular text-[19px] leading-6 font-semibold">{head.day}</span>
-              <span aria-hidden="true" className="flex h-1.5 justify-center gap-[3px]">
-                {dots.slice(0, 5).map((card) => (
-                  <span key={card.key} data-state={card.state} className="wk-dot" />
-                ))}
-              </span>
-            </button>
-          );
-        })}
+      <div role="group" aria-label={t("routines.weekView.title")} className="wk-days-phone">
+        <div className="grid grid-cols-7 gap-1">
+          {span.days.map((head, index) => {
+            const dots = cards.filter((card) => card.day === index);
+            return (
+              <button
+                key={index}
+                type="button"
+                aria-pressed={index === day}
+                aria-current={head.today ? "date" : undefined}
+                aria-label={`${dayName(head)} ${head.day}, ${t("routines.week.runs", { count: dots.length })}`}
+                onClick={() => onDay(index)}
+                className="wk-day wk-day-phone"
+              >
+                <span className="text-[12px] leading-4">
+                  {head.today ? (
+                    <>
+                      <span className="wk-day-word">{dayName(head)}</span>
+                      <span className="wk-day-short">{weekdayName(head.weekday)}</span>
+                    </>
+                  ) : (
+                    dayName(head)
+                  )}
+                </span>
+                <span className="tabular text-[19px] leading-6 font-semibold">{head.day}</span>
+                <span aria-hidden="true" className="flex h-1.5 justify-center gap-[3px]">
+                  {dots.slice(0, 5).map((card) => (
+                    <span key={card.key} data-state={card.state} className="wk-dot" />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       {parts.map((part) => (
         <section key={part} aria-label={t(`routines.weekView.part.${part}`)} className="flex flex-col gap-2">

@@ -26,6 +26,14 @@ test("one message is left kept, and several are", () => {
   setLocale("en");
 });
 
+test("a routine held by the pause says so in few words: the bot's name, beside it already, was cut", () => {
+  for (const locale of ["pt-BR", "en"] as const) {
+    setLocale(locale);
+    assert.ok(t("pause.routineHeld").length <= 20, t("pause.routineHeld"));
+  }
+  setLocale("en");
+});
+
 test("until when each choice is, in this device's time", () => {
   assert.equal(untilOf("hour", NOW), NOW + 3_600_000);
   assert.equal(untilOf("tomorrow", NOW), new Date(2026, 11, 25, 8).getTime());

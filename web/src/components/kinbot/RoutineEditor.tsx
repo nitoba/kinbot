@@ -411,7 +411,7 @@ export function RoutineEditor({
             state={FACE[status as keyof typeof FACE] ?? "idle"}
           />
         )}
-        <div className="min-w-0 flex-1">
+        <div className="routine-editor-title min-w-0 flex-1">
           <h2 className="font-display line-clamp-2 text-[18px] leading-6 font-semibold">
             {task ? task.title : t("routines.newRoutine")}
           </h2>

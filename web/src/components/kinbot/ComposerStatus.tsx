@@ -5,7 +5,7 @@
 import { stopThreadCommand } from "../RunControls";
 import { clsx } from "clsx";
 import { SquareIcon } from "../../icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../lib/i18n";
 import { composerStatus } from "../../lib/kinbot/composerStatus";
 import { useCut } from "../../lib/kinbot/cutAnswer";
@@ -26,6 +26,8 @@ import { useBrowserWork } from "./useBrowserWork";
 const RUNNING = new Set(["preparing", "starting", "running", "waiting"]);
 /** The tab goes down behind the composer before it is gone. */
 const TAB_LEAVE_MS = 260;
+/** How tall the tab may be before it reaches what the page ends with. */
+const TAB_ROOM = 64;
 
 export function ComposerStatus({
   bot,
@@ -107,13 +109,31 @@ export function ComposerStatus({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [shown, escStops]);
+  // The page keeps 66 px under its last line for the tab (composer.css); one with more lines than that has the rest too.
+  useLayoutEffect(() => {
+    const tab = root.current;
+    const page = tab?.closest<HTMLElement>(".chat-view");
+    if (!mounted || inline || !tab || !page || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      page.style.setProperty("--cmp-over", `${Math.max(0, tab.offsetHeight - TAB_ROOM)}px`),
+    );
+    observer.observe(tab);
+    return () => {
+      observer.disconnect();
+      page.style.removeProperty("--cmp-over");
+    };
+  }, [inline, mounted]);
   const view = status ?? last;
   if (!mounted || !view) return null;
   // Every sentence that says what a bot does starts with its name; a phone leaves the name out (composer.css).
+  const { line = "" } = view;
   const words = view.text.startsWith(`${bot.name} `) ? (
     <>
       <span className="kin-composer-who">{bot.name} </span>
-      <span className="kin-composer-does">{view.text.slice(bot.name.length + 1)}</span>
+      <span className="kin-composer-does">
+        {view.text.slice(bot.name.length + 1, view.text.length - line.length)}
+        {line && <span className="kin-composer-line">{line}</span>}
+      </span>
     </>
   ) : (
     view.text
@@ -154,7 +174,8 @@ export function ComposerStatus({
           aria-keyshortcuts={escStops ? "Escape" : undefined}
           className={clsx("kin-stop")}
         >
-          <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> {t("chat.stop")}
+          <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" />{" "}
+          <span className="kin-stop-word">{t("chat.stop")}</span>
           {escStops && <kbd className="max-sm:hidden">Esc</kbd>}
         </button>
       )}

@@ -61,6 +61,7 @@ export const SCENARIOS: Record<string, string[]> = {
   "latest-t3": ["needs", "threads", "routines"],
   conversation: ["threads"],
   "cut-answer": ["threads"],
+  "app-receipt": ["threads", "rooms"],
   questions: ["needs", "threads"],
   "what-i-did": ["threads"],
   helpers: ["threads"],

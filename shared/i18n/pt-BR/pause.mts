@@ -113,6 +113,6 @@ export const PT_PAUSE: Record<keyof typeof EN_PAUSE, string> = {
   "pause.othersOpen": "Sua mensagem fica guardada até ele voltar.",
   "pause.roomKept": "A mensagem fica guardada para ele.",
   "pause.pauseVerb": "Pausar",
-  "pause.routineHeld": "Em pausa com {name}",
+  "pause.routineHeld": "Em pausa com o bot",
   "pause.error": "Não deu. Tente de novo.",
 };

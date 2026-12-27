@@ -761,6 +761,16 @@ a.work-card:focus-visible {
 @media (max-width: 767px) {
   .routine-run {
     min-height: 44px;
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+  /* The title keeps room for its words: where "Run" leaves it less, that goes under it, as wide as the head. */
+  .routine-editor-head {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+  .routine-editor-title {
+    flex: 999 1 150px;
   }
 }
 .routine-tabs,
@@ -1787,6 +1797,24 @@ a.work-card:focus-visible {
 .wk-day-phone[aria-current="date"]:not([aria-pressed="true"]) {
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
+.wk-days-phone {
+  container: wk-days / inline-size;
+}
+.wk-day-phone .wk-day-short {
+  display: none;
+}
+/* With the largest text on a narrow phone "Today" is wider than its day: that one says its weekday, and its edge says it is today. */
+@container wk-days (max-width: 250px) {
+  .wk-day-phone .wk-day-word {
+    display: none;
+  }
+  .wk-day-phone .wk-day-short {
+    display: inline;
+  }
+  .wk-day-phone[aria-current="date"] {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}
 .wk-dot {
   width: 5px;
   height: 5px;
@@ -1869,6 +1897,21 @@ a.work-card:focus-visible {
 }
 .wk-card:is([data-state="missed"], [data-state="waiting"])[aria-pressed="true"] {
   border-color: var(--warn);
+}
+/* With the largest text on a narrow phone the mark leaves its place to the title: the words under it say the same. */
+.wk-card-phone {
+  container: wk-card / inline-size;
+}
+@container wk-card (max-width: 215px) {
+  .wk-card-phone > :first-child {
+    margin-right: -6px;
+  }
+  .wk-card-phone > .wk-card-time {
+    margin-left: -8px;
+  }
+  .wk-card-phone > .wk-mark {
+    display: none;
+  }
 }
 .wk-card-phone {
   min-height: 62px;

@@ -110,6 +110,6 @@ export const EN_PAUSE = {
   "pause.othersOpen": "Your message is kept until it is back.",
   "pause.roomKept": "The message is kept for it.",
   "pause.pauseVerb": "Pause",
-  "pause.routineHeld": "Paused with {name}",
+  "pause.routineHeld": "Paused with its bot",
   "pause.error": "Couldn't do that. Try again.",
 } as const;

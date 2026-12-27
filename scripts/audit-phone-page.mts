@@ -396,6 +396,14 @@ export function measurePhone(foot: boolean): Finding[] {
         add("covered", el, `by ${nameOf(hit)}`);
       continue;
     }
+    // Its middle answers, and what stands on the composer lies over its foot, at the end of the page where it stays so.
+    const end = scroller(el, "y");
+    if (foot && end && end.scrollTop + end.clientHeight >= end.scrollHeight - 2 && !el.closest(".chat-composer")) {
+      const over = [0.2, 0.5, 0.8]
+        .map((share) => at(box.left + box.width * share, box.bottom - box.height * 0.15))
+        .find((one) => !!one && !mine(one) && !!one.closest(".chat-composer"));
+      if (over) add("covered", el, `its foot, by ${nameOf(over)}`);
+    }
     // 44 px, counting the room around it that answers to it too (a label, a padded ::after). Links inside a sentence are exempt.
     if (style(el).display === "inline" || el.closest(".md, .uic-canvas, pre")) continue;
     if (el.matches("input, textarea, select") && box.height >= 36) continue;
@@ -476,6 +484,23 @@ export function measurePhone(foot: boolean): Finding[] {
       }
     }
   }
+  // An e-mail address in two halves, away from its "@" and its dots, where the piece would fit a line of its own.
+  for (const { el } of texts)
+    for (const node of el.childNodes) {
+      if (node.nodeType !== 3 || el.closest(READ) || /auto|scroll/.test(style(el).overflowX)) continue;
+      let block: Element = el;
+      while (block.parentElement && /inline|contents/.test(style(block).display)) block = block.parentElement;
+      for (const address of node.textContent!.matchAll(/[\w.+-]+@[\w.-]+/gu))
+        for (const piece of address[0].matchAll(/@?[^@.]+/gu)) {
+          const range = document.createRange();
+          range.setStart(node, address.index + piece.index);
+          range.setEnd(node, address.index + piece.index + piece[0].length);
+          const parts = [...range.getClientRects()].filter((one) => one.width > 1);
+          const wide = parts.reduce((sum, one) => sum + one.width, 0);
+          if (new Set(parts.map((one) => Math.round(one.top))).size > 1 && wide < block.getBoundingClientRect().width)
+            add("broken-address", el, `"${piece[0]}"`);
+        }
+    }
   for (let i = 0; i < live.length; i++)
     for (let j = i + 1; j < live.length; j++) {
       const [a, b] = [live[i]!, live[j]!];
@@ -510,7 +535,8 @@ export function measurePhone(foot: boolean): Finding[] {
         add("uneven", el, `${Math.round(box.height)} beside ${Math.round(other.height)}`);
     }
     if (!inFoot && !el.matches("[data-pill]")) continue;
-    const inside = [...linesOf(el), ...[...el.querySelectorAll("svg, img")].map((one) => one.getBoundingClientRect())];
+    const drawings = [...el.querySelectorAll("svg, img")].map((one) => one.getBoundingClientRect());
+    const inside = [...linesOf(el), ...drawings.filter((one) => one.width > 0)]; // one that isn't shown has no place
     const lead = Math.min(...inside.map((one) => one.left)) - box.left;
     const tail = box.right - Math.max(...inside.map((one) => one.right));
     if (Math.abs(lead - tail) > 20) add("off-centre", el, `${Math.round(lead)} before, ${Math.round(tail)} after`);

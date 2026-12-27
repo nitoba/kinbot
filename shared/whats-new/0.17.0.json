@@ -1,0 +1,105 @@
+{
+  "important": true,
+  "date": "2026-12-27",
+  "items": [
+    {
+      "icon": "wand-sparkles",
+      "title": {
+        "en": "Undo what a bot did in your apps",
+        "pt-BR": "Desfaça o que um bot fez nos seus apps"
+      },
+      "text": {
+        "en": "The chat lists what the bot changed without asking. In Google Calendar and Gmail, one tap puts back an event, or e-mails it marked or threw away, for a day. An e-mail that was sent can't come back, and the list says so.",
+        "pt-BR": "A conversa mostra o que o bot mudou sem pedir. No Google Agenda e no Gmail, um toque traz de volta um evento, ou e-mails que ele marcou ou jogou fora, por um dia. Um e-mail já enviado não volta, e a lista avisa."
+      }
+    },
+    {
+      "icon": "bot",
+      "title": {
+        "en": "Pause a bot",
+        "pt-BR": "Pause um bot"
+      },
+      "text": {
+        "en": "For an hour, until tomorrow, a date, or until you say. Nothing of it starts, and what you write to it is kept and answered when it is back.",
+        "pt-BR": "Por uma hora, até amanhã, até uma data ou até você voltar. Nada dele começa, e o que você escrever fica guardado e é respondido na volta."
+      }
+    },
+    {
+      "icon": "bell",
+      "title": {
+        "en": "Routines that end, and the whole month",
+        "pt-BR": "Rotinas com fim, e o mês inteiro"
+      },
+      "text": {
+        "en": "A routine can end on a date or after a number of times, and tells you. Beside the week there is the month, with what ran, what failed and what comes.",
+        "pt-BR": "Uma rotina pode terminar numa data ou depois de um número de vezes, e avisa você. Ao lado da semana há o mês, com o que executou, o que falhou e o que vem aí."
+      }
+    },
+    {
+      "icon": "zap",
+      "title": {
+        "en": "Go on from where an answer stopped",
+        "pt-BR": "Continue de onde a resposta parou"
+      },
+      "text": {
+        "en": "When an answer is cut, the bot says why and goes on from there. If an e-mail was on its way, it asks you whether it went, so it is never sent twice.",
+        "pt-BR": "Quando uma resposta é cortada, o bot diz por quê e continua dali. Se um e-mail estava saindo, ele pergunta se foi, para nunca mandar duas vezes."
+      }
+    },
+    {
+      "icon": "sparkles",
+      "title": {
+        "en": "Messages in line, and marking as unread",
+        "pt-BR": "Mensagens na fila, e marcar como não lida"
+      },
+      "text": {
+        "en": "A message waiting for the bot to finish can be sent now, changed or taken out. A chat or a room can be marked as unread.",
+        "pt-BR": "A mensagem que espera o bot terminar pode ir agora, ser mudada ou retirada. Uma conversa ou sala pode ser marcada como não lida."
+      }
+    },
+    {
+      "icon": "folder-lock",
+      "title": {
+        "en": "Safer around the code bots download",
+        "pt-BR": "Mais seguro com o código que os bots baixam"
+      },
+      "text": {
+        "en": "With bots isolated, the repositories they clone have a place of their own. Health tells you when one could start a program as you or lead git elsewhere. It is a help, not a lock.",
+        "pt-BR": "Com os bots isolados, os repositórios que eles clonam têm um lugar só deles. A Saúde avisa quando um poderia iniciar um programa em seu nome ou levar o git a outro lugar. É uma ajuda, não uma tranca."
+      }
+    },
+    {
+      "icon": "book-open",
+      "title": {
+        "en": "One memory across your computers",
+        "pt-BR": "Uma memória só entre os seus computadores"
+      },
+      "text": {
+        "en": "Computers that share a bot join its memory line by line, so none erases what the other learned. A memory that waits for your yes stays where it is. All of them need this version.",
+        "pt-BR": "Os computadores que dividem um bot juntam a memória linha por linha, e nenhum apaga o que o outro aprendeu. Uma lembrança que espera o seu sim fica onde está. Todos precisam desta versão."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "On a phone, the name of a helper's chat opens its details again instead of going back.",
+      "pt-BR": "No celular, o nome da conversa de um ajudante volta a abrir os detalhes, em vez de sair dela."
+    },
+    {
+      "en": "After you stop an answer, the bar no longer says that the bot is working.",
+      "pt-BR": "Depois que você para uma resposta, a barra não diz mais que o bot está trabalhando."
+    },
+    {
+      "en": "The memory of a bot brought from a file no longer waits for a yes without a reason.",
+      "pt-BR": "A memória de um bot trazido de um arquivo não espera mais um sim sem motivo."
+    },
+    {
+      "en": "A long link no longer makes a chat wider than the screen.",
+      "pt-BR": "Um link comprido não deixa mais a conversa mais larga que a tela."
+    },
+    {
+      "en": "With its password file damaged, Kinbot stays locked.",
+      "pt-BR": "Com o arquivo da senha danificado, o Kinbot fica trancado."
+    }
+  ]
+}

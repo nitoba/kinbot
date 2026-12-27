@@ -2161,6 +2161,7 @@ const reserve = createReserve({
     const seen = await (await t3rpc()).call("orchestration.getTurnItem", { threadId, itemId }, { timeoutMs: 10_000 });
     return seen?.item ?? null;
   },
+  undone: (slug, ...what) => fineAccess.undone(slug, ...what),
   modelNow: async (threadId) =>
     parseModelSelection(
       (
@@ -2555,7 +2556,7 @@ const routineTriggers = createRoutineTriggers({
       if (!found.ok) return found.why === "unreadable" ? "no" : "unknown";
       return found.level === "yes" ? "yes" : "no";
     },
-    request: (slug, init) => executorProxy.request(slug, init),
+    request: (slug, init) => executorProxy.request(slug, { ...init, asBot: false }), // Kinbot looks, not the bot
   }),
   mayUseApps: (personId, slug) => can(botRights(personId, slug), "org.connectors"),
   mask: (text) => masker.maskValue(text),
@@ -5308,6 +5309,9 @@ const hearsFrom = createHearsFrom({
 });
 const fineAccess = createFineAccess({
   accessChanged: (slug) => appsChanged(slug),
+  executorRequest: (slug, init) => executorProxy.request(slug, init),
+  executorGeneration: (slug) => executorProxy.generation(slug),
+  executorNever: async (slug) => Boolean(neverSendsFile(await approvalRules.get(slug))),
   keysDir,
   dataDir: appDir,
   baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise
@@ -5418,6 +5422,7 @@ const fineAccess = createFineAccess({
 });
 const executorProxy = createExecutorProxy({
   gate: fineAccess.gate,
+  receipts: fineAccess.receipts,
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
   profile: (slug) => connectionsLink.executorFor(slug).profile, // (#306) the bot's organization's
@@ -5461,6 +5466,7 @@ const t3Tools = createT3ToolsProxy({
     guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns, args),
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   upGate: fineAccess.upGate,
+  receipts: fineAccess.receipts,
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId, key) => {

@@ -39,6 +39,7 @@ export type GatewayEventHandlers = {
   onClosed?: () => void;
   /** ("Acesso fino") A call waits for a person, was answered, or was refused; or a bot's levels changed. */
   onCallApprovals?: () => void;
+  onReceipts?: () => void;
   onSkillOffers?: () => void;
   onBotPauses?: () => void;
   onToolAccess?: (data?: { slug?: string }) => void;
@@ -80,6 +81,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("skill-offers", () => handlers.onSkillOffers?.());
     es.addEventListener("bot-pauses", () => handlers.onBotPauses?.());
     es.addEventListener("call-approvals", () => handlers.onCallApprovals?.());
+    es.addEventListener("receipts", () => handlers.onReceipts?.());
     es.addEventListener("tool-access", (event) => {
       try {
         handlers.onToolAccess?.(JSON.parse((event as MessageEvent).data));

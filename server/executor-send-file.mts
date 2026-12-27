@@ -162,8 +162,13 @@ type Request = (
     body?: string;
     fallback?: ExecutorElicitationMode;
     timeoutMs?: number;
+    signal?: AbortSignal;
+    lane?: "ahead";
   },
 ) => Promise<{ response: Response; done: () => void }>;
+
+/** `signal`: gives the call up. `lane`: whose places it takes at the proxy. */
+type CallHow = { signal?: AbortSignal; lane?: "ahead" };
 
 export type SendFileDeps = {
   /** The bot, when its folder is on this computer. */
@@ -475,7 +480,11 @@ export function executorSession(
    * answer), so a failure once it may have reached Executor says it may have been done, never "try again" (#339 review: a slow
    * upload made a sent file look unanswered, and the bot sent it twice).
    */
-  async function rpc(method: string, params: Json, { notify = false, write = false } = {}): Promise<Json | undefined> {
+  async function rpc(
+    method: string,
+    params: Json,
+    { notify = false, write = false, ...how }: { notify?: boolean; write?: boolean } & CallHow = {},
+  ): Promise<Json | undefined> {
     const own = notify ? undefined : ++next;
     const body = JSON.stringify({
       jsonrpc: "2.0",
@@ -491,6 +500,7 @@ export function executorSession(
         body,
         fallback: "model",
         timeoutMs: answerMs + upload,
+        ...how,
       });
     } catch (error) {
       if (write && (error as { unanswered?: boolean }).unanswered) throw refusal(MAYBE_SENT);
@@ -588,8 +598,13 @@ export function executorSession(
       await rpc("notifications/initialized", {}, { notify: true });
     },
     /** One of Executor's tools (a write, `call` or `resume`, unless said); its result, or a refusal with Executor's words, scrubbed. */
-    async tool(name: string, args: Json, scrub: Scrub, { write = true } = {}): Promise<Json> {
-      const reply = await rpc("tools/call", { name, arguments: args }, { write });
+    async tool(
+      name: string,
+      args: Json,
+      scrub: Scrub,
+      { write = true, ...how }: { write?: boolean } & CallHow = {},
+    ): Promise<Json> {
+      const reply = await rpc("tools/call", { name, arguments: args }, { write, ...how });
       if (!reply || object(reply.error)) {
         const reason = object(reply?.error) ? scrub.text(String(reply.error.message ?? "")).slice(0, 500) : "";
         throw refusal(`Executor refused ${name}${reason ? `: ${reason}` : "."}`);

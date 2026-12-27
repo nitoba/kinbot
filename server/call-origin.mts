@@ -45,10 +45,12 @@ export function createCallOrigin({
     if ([...found].some((id) => !byId.has(id))) return [];
     return [...found].map((id) => {
       const room = roomOf.get(id);
+      const mark = room?.privateChat as { personId?: unknown } | undefined;
       return {
         threadId: id,
         rooms: room && !room.privateChat ? [room.id, ...(room.parentId ? [room.parentId] : [])] : [],
         privateChat: Boolean(room?.privateChat),
+        ...(room && typeof mark?.personId === "string" ? { chat: { id: room.id, personId: mark.personId } } : {}),
       };
     });
   };

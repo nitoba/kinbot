@@ -42,6 +42,8 @@ export type CallPlace = {
   rooms: string[];
   /** A person's private chat with the bot. */
   privateChat: boolean;
+  /** Which one, and whose; not there when that isn't on record. */
+  chat?: { id: string; personId: string };
 };
 
 export type CallRequest = {

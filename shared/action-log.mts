@@ -96,6 +96,8 @@ export const LOG_KINDS = {
   // ("Acesso fino") One exact call answered, and a level changed. Never the arguments.
   "tool.approved": { category: "approvals", details: ["bot", "app", "tool", "always"] },
   "tool.denied": { category: "approvals", details: ["bot", "app", "tool"] },
+  // Kinbot undid something a bot had done by itself, because this person pressed.
+  "tool.undone": { category: "approvals", details: ["bot", "app", "tool"] },
   "tool.level": { category: "approvals", details: ["bot", "app", "tool", "level"] },
   "tool.always-removed": { category: "approvals", details: ["bot", "app", "tool"] },
   // "No limits" turned on or off for a bot.

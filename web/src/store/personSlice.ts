@@ -15,6 +15,7 @@ import {
   type OrgColor,
   type Organization,
 } from "../lib/kinbot/organizations";
+import { receiveReceipts } from "../lib/kinbot/receipts";
 import { setPersonMode } from "../lib/kinbot/people/mode";
 import { whatChanged, type PersonSession, type SessionMembership } from "../lib/kinbot/people/model";
 import { onRoleLost } from "../lib/kinbot/people/roleRequest";
@@ -121,6 +122,7 @@ export function followPersonRoom(): () => void {
           if (!view || view.id !== event.roomId) return;
           const applied = applyLive(view, event);
           set({ roomView: applied.room });
+          if (event.type === "reply" && event.reply.status !== "working") receiveReceipts();
           if (applied.resync) void loadRoom(view.id, true);
           return;
         }
@@ -173,6 +175,7 @@ export function followPrivateChat(): () => void {
             // A turn that ended may have left a memory waiting for their yes (it is the chat's own, read with it).
             if (event.type === "reply" && event.reply.status !== "working" && id === event.roomId)
               void loadPrivateChat(id, true);
+            if (event.type === "reply" && event.reply.status !== "working") receiveReceipts();
             if (event.type === "turn" || event.reply.status !== "working") void loadPrivate();
             return;
           }
@@ -216,8 +219,8 @@ function startPersonEvents() {
     onBots: () => {},
     onMachines: () => {},
     onMcp: () => {},
-    onRooms: () => resync(false),
-    onReconnect: () => resync(true),
+    onRooms: () => (resync(false), receiveReceipts()), // a person hears of a room only by this
+    onReconnect: () => (resync(true), receiveReceipts()),
     // The gateway ends a device's streams the moment its access ends: a closed stream is worth one question.
     onClosed: () => void refreshPerson(),
   });

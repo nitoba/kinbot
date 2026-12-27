@@ -268,6 +268,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "orgLog.tool.reset": "{actor} voltou todos os bots para o padrão seguro",
   "orgLog.tool.alwaysRemoved": "{actor} removeu o “sempre” de {tool} ({app}) para {bot}",
   "vaultAsk.loadFailed": "Não deu para ler quais logins pedem aprovação.",
+  "orgLog.tool.undone": "{actor} desfez {tool} ({app}), feito por {bot}",
   "orgLog.tool.approved": "{actor} aprovou {tool} ({app}) para {bot}",
   "orgLog.tool.always": "{actor} liberou {tool} ({app}) para {bot} daqui em diante, com limites",
   "orgLog.tool.denied": "{actor} recusou {tool} ({app}) para {bot}",

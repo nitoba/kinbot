@@ -28,6 +28,7 @@ import { loadRoutineEnds, receiveRoutineEnds } from "../lib/kinbot/routineEnds";
 import { loadPauses, receivePauses } from "../lib/kinbot/pauseStore";
 import { loadSkillOffers, receiveSkillOffers } from "../lib/kinbot/skillOffers";
 import { loadCallApprovals, receiveCallApprovals } from "../lib/kinbot/callApprovals";
+import { receiveReceipts } from "../lib/kinbot/receipts";
 import { receiveToolAccess } from "../lib/kinbot/toolAccess";
 import { loadApprovalRules, receiveApprovalRules } from "../lib/kinbot/approvalRules"; // Always allow and Never rules (#62)
 import { loadApprovalNotice } from "../lib/kinbot/approvalNotice"; // bots whose apps are approved without asking (#197)
@@ -547,6 +548,7 @@ function startRuntime() {
     onSkillOffers: receiveSkillOffers, // (section 51) a bot offers to learn something, or it was answered
     onBotPauses: receivePauses, // (section 54) a bot was paused or is back
     onToolAccess: receiveToolAccess,
+    onReceipts: receiveReceipts, // (section 53) a bot did something in an app, or it was undone
     onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
     onMemory: receiveMemoryEvent, // (#66) What a bot remembers changed
     onRouter: routerChanged, // (#125) The room router changed on another device
@@ -572,6 +574,7 @@ function startRuntime() {
       void loadApprovalRules();
       void loadHelperRequests();
       void loadCallApprovals();
+      receiveReceipts();
       void loadSkillOffers();
       void loadPauses();
       void loadRoutineEnds();

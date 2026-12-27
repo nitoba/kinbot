@@ -1,5 +1,5 @@
 // Built-in SQLite (WAL) storage for Projects board, Rooms, Routine History, and Action Audit Log.
-// Uses Node 22.18+'s built-in `node:sqlite` (zero native dependencies).
+// Uses Node 24+'s built-in `node:sqlite` (zero native dependencies).
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";

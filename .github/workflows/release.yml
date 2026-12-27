@@ -4,8 +4,29 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+  actions: read
 jobs:
+  # The tag is on files a run has checked, as a rule: then nothing runs again. Else every check runs first.
+  verified:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      done: ${{ steps.look.outputs.done }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "done=$(bash scripts/verified.sh)" >> "$GITHUB_OUTPUT"
+  check:
+    needs: verified
+    if: needs.verified.outputs.done != 'true'
+    uses: ./.github/workflows/check.yml
   release:
+    needs: [verified, check]
+    if: ${{ !cancelled() && needs.verified.result == 'success' && (needs.verified.outputs.done == 'true' || needs.check.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -20,7 +41,6 @@ jobs:
           version="$(node -p 'require("./package.json").version')"
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME doesn't match package.json $version"; exit 1; }
       - run: bun run setup
-      - run: bun run check
       - run: node scripts/pack-release.mts --out release
       - name: Publish the release
         env:
@@ -55,6 +75,7 @@ jobs:
     # bundle with node.exe as a check, keeps them as a workflow artifact and never touches the release.
     name: ${{ matrix.runtime == 'bun' && 'release-windows' || format('release-windows ({0})', matrix.runtime) }}
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }} # `check` is skipped as a rule, and what needs a skipped job is too
     runs-on: windows-latest
     continue-on-error: ${{ matrix.runtime == 'node' }}
     strategy:

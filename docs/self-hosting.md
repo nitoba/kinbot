@@ -1,6 +1,6 @@
 # Self-hosting
 
-Kinbot is one Bun process next to a T3 Code server (Node 22.18+ also runs it). It keeps everything in `KINBOT_HOME` (default `~/.kinbot`).
+Kinbot is one Bun process next to a T3 Code server (Node 24+ also runs it). It keeps everything in `KINBOT_HOME` (default `~/.kinbot`).
 
 Kinbot started from [Threebot](https://github.com/swk-tools/threebot) and is independent of it: its own folder (`~/.kinbot`), settings (`KINBOT_*`), service (`kinbot.service`), command (`kinbot`) and database. It never reads, moves or touches a Threebot on the same machine, and a Threebot never needs to be installed. The one thing they share is the default port, 3780: see [Running beside Threebot](#running-beside-threebot). If you have an older Kinbot (0.2.0 or a 0.2.0 preview) whose data is still in `~/.threebot`, see [Coming from an old Kinbot in ~/.threebot](#coming-from-an-old-kinbot-in-threebot).
 

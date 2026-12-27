@@ -32,10 +32,10 @@ if ($Runtime -eq "bun") {
 
 # Node check
 if ($Runtime -eq "node") {
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 22.18 or newer is required: https://nodejs.org" }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js 24 or newer is required: https://nodejs.org" }
 $nodeVer = (node -e "process.stdout.write(process.versions.node)").Trim()
 $parts = $nodeVer.Split(".")
-if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 18)) { Die "Node.js 22.18 or newer is required; this is v$nodeVer" }
+if ([int]$parts[0] -lt 24) { Die "Node.js 24 or newer is required; this is v$nodeVer" }
 }
 if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun is required to install the server dependencies: https://bun.sh" }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required (ships with Windows 10+)" }

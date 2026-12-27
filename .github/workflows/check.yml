@@ -3,61 +3,59 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release runs it for a tag whose files no run has checked yet.
+  workflow_call:
 # A newer push to a pull request takes the place of the run before it; each push to main runs to its end.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read # whether a run already passed (verified.sh)
 jobs:
-  # Bun is the runtime Kinbot runs on (docs/design/BUN.md, slice 7); this job, the gate on Node, stays until Bun is
-  # stable, so Node keeps working as the way back (`--runtime node`).
+  # A merge that added nothing to what the pull request had was checked there: nothing runs again.
+  verified:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      done: ${{ steps.look.outputs.done }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "done=$(bash scripts/verified.sh)" >> "$GITHUB_OUTPUT"
+  # At most 20 jobs run at once, all the workflows together, so the parts are few enough that none waits, and about as long as each
+  # other. The page's tests need no Windows: they run it in a DOM of their own, and the browser is the same there.
   check:
-    name: check (${{ matrix.env.os }}, ${{ matrix.env.node }}, ${{ matrix.part }})
-    runs-on: ${{ matrix.env.os }}
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.done != 'true' }}
+    name: check (${{ matrix.os }}, ${{ matrix.part }})
+    runs-on: ${{ matrix.os }}
     # A hung test or open handle fails the job instead of running for hours.
     timeout-minutes: 10
     strategy:
       # One failing job doesn't cancel the rest: each says for itself whether its part passes.
       fail-fast: false
       matrix:
-        # 22.18 is the oldest Node Kinbot supports: the first 22.x that runs TypeScript without a flag.
-        env:
-          - { os: ubuntu-latest, node: "22.18.0" }
-          - { os: ubuntu-latest, node: "24" }
-          - { os: windows-latest, node: "24" }
-        # The gate's parts run side by side; web tests are split by file across four jobs, the server's across two.
-        part:
-          [
-            "web-tests:1/4",
-            "web-tests:2/4",
-            "web-tests:3/4",
-            "web-tests:4/4",
-            "server:1/2",
-            "server:2/2",
-            "fixture",
-            "rest",
-          ]
+        os: [ubuntu-latest, windows-latest]
+        part: ["server:1/2", "server:2/2", "fixture:1/2", "fixture:2/2", "rest"]
+        include:
+          - { os: ubuntu-latest, part: "web-tests:1/4" }
+          - { os: ubuntu-latest, part: "web-tests:2/4" }
+          - { os: ubuntu-latest, part: "web-tests:3/4" }
+          - { os: ubuntu-latest, part: "web-tests:4/4" }
+          # The server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3): the runtime that ships.
+          - { os: ubuntu-latest, part: "bun:1/4" }
+          - { os: ubuntu-latest, part: "bun:2/4" }
+          - { os: ubuntu-latest, part: "bun:3/4" }
+          - { os: ubuntu-latest, part: "bun:4/4" }
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: ${{ matrix.env.node }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-      - run: bun run setup
-      - run: node scripts/check.mts ${{ matrix.part }}
-  # The server and fixture tests again under `bun test` (docs/design/BUN.md, slice 3), now on the runtime that ships. The
-  # same Bun the other jobs install, which is also the oldest this was measured on.
-  bun:
-    name: bun test (ubuntu-latest, ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ["1/3", "2/3", "3/3"]
-    steps:
-      - uses: actions/checkout@v5
+      # The oldest Node Kinbot supports is any 24; the same Bun the other jobs install is also the oldest this was measured on.
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
@@ -65,4 +63,4 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun run setup
-      - run: node scripts/check.mts bun:${{ matrix.shard }}
+      - run: node scripts/check.mts ${{ matrix.part }}

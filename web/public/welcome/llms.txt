@@ -13,7 +13,7 @@ Kinbot is a free, MIT-licensed, self-hosted alternative to hosted personal AI ag
 - **Website:** https://github.com/nitoba/kinbot
 - **Documentation & FAQ:** https://github.com/nitoba/kinbot/blob/main/docs/self-hosting.md
 - **Repository:** https://github.com/nitoba/kinbot
-- **Requirements:** T3 Code 0.1.6+ with a signed-in provider, and Node.js 22.18+ (bundled on Windows installers)
+- **Requirements:** T3 Code 0.1.6+ with a signed-in provider, and Node.js 24+ (bundled on Windows installers)
 - **Supported AI providers & harnesses:** Anything T3 Code runs — Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Muse Code, Pi, fx, ACP agents such as Hermes, and local models (including Ollama)
 - **Storage:** No database; plain folders with Markdown memory, instructions, library files, and JSON config under `~/.kinbot`
 

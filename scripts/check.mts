@@ -17,11 +17,8 @@ const TEST_TIMEOUT_MS = 120000;
 // A file that never gets to its tests, or that leaves something running after them (a server a failed hook never stopped), is
 // ended, named, after a few minutes (test-file-limit.mts). Not `--test-force-exit`: it drops, in silence, the tests that come after
 // an `await` at the top of a file.
-// Node 22 takes `--test-timeout` as a whole file's limit too, and ends a file of slow tests that all pass: there it sits past the
-// file's own limit (5 minutes), which names the file. Node 24 and Bun still time each test.
-const NODE_TEST_TIMEOUT_MS = Number(process.versions.node.split(".")[0]) < 24 ? 6 * 60_000 : TEST_TIMEOUT_MS;
 const TEST_TIMEOUT = [
-  `--test-timeout=${NODE_TEST_TIMEOUT_MS}`,
+  `--test-timeout=${TEST_TIMEOUT_MS}`,
   `--import=${pathToFileURL(path.join(root, "scripts", "test-file-limit.mts")).href}`,
 ];
 // What those can't catch (a runner that hangs): a step past this is killed, with
@@ -69,17 +66,19 @@ const run = async (command: string, args: string[], cwd = root) => {
 };
 // CI runs the gate in parts on parallel jobs; with no part given, everything runs here in order.
 //   node scripts/check.mts [web-tests | server | fixture | rest | bun][:<index>/<total>]
-// An index and a total take every total-th test file, so a part too long for one job runs in several (not `fixture` or `rest`).
+// An index and a total take every total-th test file, so a part too long for one job runs in several (not `rest`).
 // Bun is the runtime Kinbot runs on (docs/design/BUN.md, slice 7), and the gate is still Node's: `web-tests`, `server`,
 // `rest` and `fixture` run on Node until Bun is stable, so `--runtime node` keeps working. `bun` is the server and fixture tests again
 // under `bun test` (slice 3), part of `all`: merges are gated on the local check, so either breaking shows there.
 const [part = "all", shard] = (process.argv[2] ?? "all").split(":");
-const SHARDED = ["web-tests", "server", "bun"];
+const SHARDED = ["web-tests", "server", "fixture", "bun"];
 if (
   !["all", "fixture", "rest", ...SHARDED].includes(part) ||
   (shard && !(SHARDED.includes(part) && /^\d+\/\d+$/.test(shard)))
 ) {
-  console.error(`Unknown part ${process.argv[2]}. Use web-tests[:i/n], server[:i/n], bun[:i/n], fixture or rest.`);
+  console.error(
+    `Unknown part ${process.argv[2]}. Use web-tests[:i/n], server[:i/n], fixture[:i/n], bun[:i/n] or rest.`,
+  );
   process.exit(2);
 }
 /** This job's share of `files`. */
@@ -108,7 +107,7 @@ if (runs("rest")) {
 }
 const serverTests = readdirSync(path.join(root, "server")).filter((name) => name.endsWith(".test.mts"));
 if (runs("server")) await run("node", ["--test", ...TEST_TIMEOUT, ...mine(serverTests)], path.join(root, "server"));
-if (runs("fixture")) await run("node", ["--test", ...TEST_TIMEOUT, ...scriptTests]);
+if (runs("fixture")) await run("node", ["--test", ...TEST_TIMEOUT, ...mine(scriptTests)]);
 if (runs("rest")) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
   await run("bun", ["check", "--no-script", "-p", "telemetry/tsconfig.json", "--no-pretty"]);

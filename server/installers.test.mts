@@ -740,7 +740,7 @@ test("the runtime asked for must be installed, and Node only when it is the runt
   const noNodeAgain = machine({ node: false });
   result = noNodeAgain.run(["--runtime", "node"]);
   assert.equal(result.status, 1);
-  assert.equal(result.stderr, "kinbot install: needs Node.js 22.18 or newer: https://nodejs.org\n");
+  assert.equal(result.stderr, "kinbot install: needs Node.js 24 or newer: https://nodejs.org\n");
   nothingWritten(noNodeAgain);
   // Bun installs the server dependencies for both runtimes, so Node without Bun gets Bun too.
   const noBunAgain = machine({ bun: false, bunInstaller: false });

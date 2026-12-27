@@ -68,8 +68,8 @@ sha256() {
   else die "needs sha256sum or shasum"; fi
 }
 
-# Node 22.18 or newer; what the launcher may run.
-node_ok() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' >/dev/null 2>&1; }
+# Node 24 or newer; what the launcher may run.
+node_ok() { [ -x "$1" ] && "$1" -e 'process.exit(Number(process.versions.node.split(".")[0])>=24?0:1)' >/dev/null 2>&1; }
 # a path that only means something in one shell or follows a version manager (fnm's per-shell folder is wiped at
 # reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says; vite-plus's `bin/bun`
 # links to its `vp`, which picks a Bun by folder and HOME and runs it from a folder named after that version). Never persisted.
@@ -120,7 +120,7 @@ stable_node() {
       # that goes away when it switches. A stable `node` further down PATH is used instead, as stableRuntime does.
       if vite_plus_path "$found" || vite_plus_path "$real"; then
         real="$(path_node)"
-        [ -n "$real" ] || die "the node on your PATH is vite-plus's, which switches versions by itself. Install Node.js 22.18 or newer (https://nodejs.org) or use --runtime bun."
+        [ -n "$real" ] || die "the node on your PATH is vite-plus's, which switches versions by itself. Install Node.js 24 or newer (https://nodejs.org) or use --runtime bun."
       else real="$("$found" -p process.execPath)"; fi
     fi
     found="$real"
@@ -166,10 +166,10 @@ else RUNTIME_NAME=bun; fi
 OS="$(uname -s)"
 
 command -v tar >/dev/null 2>&1 || die "needs tar"
-[ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "needs Node.js 22.18 or newer: https://nodejs.org"
+[ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "needs Node.js 24 or newer: https://nodejs.org"
 # (#84) vite-plus's `node` isn't run to ask its version (stable_node looks past it, or says why it can't).
 [ "$RUNTIME_NAME" = bun ] || vite_plus_path "$(command -v node)" || node_ok "$(command -v node)" \
-  || die "needs Node.js 22.18 or newer; this one is $(node --version)"
+  || die "needs Node.js 24 or newer; this one is $(node --version)"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM

@@ -323,7 +323,7 @@ export function ReserveCard({
           look: "plain",
           icon: <HourglassIcon size={19} />,
           title: t("reserve.card.cancelled"),
-          text: t("reserve.card.expiredText", { bot: name }),
+          text: t(event.overtaken ? "reserve.card.overtakenText" : "reserve.card.expiredText", { bot: name }),
         };
       case "failed":
         return {

@@ -33,6 +33,7 @@ export const EN_CUT = {
   "cut.going": "Going on…",
   "cut.leave": "Leave it",
   "cut.moved": "This answer already went on, or something came after it.",
+  "cut.onItsWay": "It is already going on. Stop it when it starts, if you don't want it.",
   "cut.overtaken": "Another message went first, and this wasn't sent. If you still want it, write what is missing.",
   "cut.answered": "It was already answered, on another device.",
   "cut.failed": "No answer yet. Try again: it won't go twice.",

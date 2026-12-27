@@ -315,8 +315,8 @@ export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: M
       stopped?: ModelSelection;
     }
   | { kind: "cancelled"; runId: string }
-  /** It waited too long, and won't go by itself any more. */
-  | { kind: "expired"; runId: string }
+  /** It won't go by itself any more: it waited too long, or (`overtaken`) something else went first in its conversation. */
+  | { kind: "expired"; runId: string; overtaken?: true }
 );
 
 /** A conversation now. */

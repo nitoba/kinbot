@@ -118,7 +118,14 @@ export function createCutAnswers({
       const cut = (await look(threadId))?.cut;
       return cut && !(await load()).includes(cut.runId) ? cut : null;
     },
-    async leave(runId: string): Promise<void> {
+    async leave(threadId: string, runId: string): Promise<void> {
+      // On a device that hadn't heard: already answered, it would go all the same.
+      const going = await reserve.cutGoing(threadId, runId);
+      if (going && !going.held) throw fail("It is already going on.", 409, "going");
+      if (going)
+        await reserve.cancel(threadId).catch((error: Error & { code?: string }) => {
+          throw error.code === "already-sent" ? fail("It is already going on.", 409, "going") : error;
+        });
       const before = await load();
       if (before.includes(runId)) return;
       left = [...before, runId].slice(-MAX_LEFT);
@@ -187,7 +194,7 @@ export function createCutAnswerRoutes({
         const { runId, said = null } = (await readBody(req, 4096)) ?? {};
         if (typeof runId !== "string" || !runId || runId.length > 300 || ![null, "went", "not"].includes(said))
           throw fail("Send { runId, said? }.", 400);
-        if (verb === "leave") await cuts.leave(runId);
+        if (verb === "leave") await cuts.leave(threadId, runId);
         else if (verb === "take-back") await cuts.takeBack(threadId, runId);
         else if ((await cuts.goOn(threadId, runId, said)) === "held")
           return (send(res, 202, { ok: true, code: CUT_KEPT }), true);

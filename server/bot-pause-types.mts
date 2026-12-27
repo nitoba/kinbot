@@ -77,6 +77,8 @@ export type BotPauseDeps = {
   endOf?: (id: string) => Promise<{ until: number; left: number } | null>;
   /** Before a kept message goes to a conversation. Throws (423) while something said there before it has to go first. */
   before?: (threadId: string) => Promise<void>;
+  /** Whether something said before is still to go out in a conversation, or in any: the owner's messages there go after it. */
+  owing?: (threadId?: string) => boolean;
   /** Whether nothing else holds the routine off (a spend limit, its author's access). "never": it ended, and stays off. */
   mayResume: (id: string) => Promise<boolean | "never">;
   /** Sends inside the bot's access queue, its level acknowledged first. */

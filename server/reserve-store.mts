@@ -185,6 +185,8 @@ export function createReserveStore({ dir, log }: { dir: string; log?: (line: str
       settings = next;
     },
     state: loadState,
+    /** What is in memory; null until the file was read. */
+    now: () => state,
     /**
      * Changes the state and has it on disk before it resolves; one change at a time. A change that can't be written didn't happen: what
      * is in memory is never ahead of what a restart would read.

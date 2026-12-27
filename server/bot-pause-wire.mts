@@ -32,6 +32,7 @@ export function createBotPauseWire({
   mayResume,
   endOf,
   before,
+  owing,
   zone,
   locale,
   t,
@@ -50,6 +51,7 @@ export function createBotPauseWire({
   mayResume: BotPauseDeps["mayResume"];
   endOf: NonNullable<BotPauseDeps["endOf"]>;
   before: NonNullable<BotPauseDeps["before"]>;
+  owing: NonNullable<BotPauseDeps["owing"]>;
   zone: () => Promise<string>;
   locale: () => string;
   t: (key: "pause.until" | "pause.open", params: { name: string; when: string }) => string;
@@ -91,6 +93,7 @@ export function createBotPauseWire({
     mayResume,
     endOf,
     before,
+    owing,
     withAccess: withThreadAccess,
     answerInRoom: (roomId, turnId, slug) => engineOf(roomId).answerLate(roomId, turnId, slug),
     roomTurn: whose.roomTurn,

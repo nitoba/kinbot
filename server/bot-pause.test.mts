@@ -902,6 +902,37 @@ test("what a routine missed is counted only up to its own end", async () => {
   );
 });
 
+test("written as the bot is back, with something said before still to go out: it is kept, seen, and goes after it", async () => {
+  let owed = true;
+  const pause = boot({
+    owing: (threadId) => owed && (threadId === undefined || threadId === "main"),
+    before: async () => {
+      if (owed) throw Object.assign(new Error("not yet"), { status: 423 });
+    },
+  });
+  await pause.load();
+  assert.equal(pause.quiet(), false, "the page's frames are looked at");
+  assert.deepEqual(await fromPage(pause, message("m1")), {
+    pass: false,
+    answer: { kind: "Success", error: undefined },
+  });
+  assert.deepEqual(
+    (await pause.view("atlas"))?.kept.map(({ id, state }) => [id, state]),
+    [["m1", "going"]],
+  );
+  assert.equal((await fromPage(pause, message("o1", "o1", "other"))).pass, true, "another chat's goes on");
+  assert.deepEqual(t3.world.sent, []);
+  owed = false;
+  now += 6_000;
+  await pause.pump("atlas");
+  assert.deepEqual(t3.world.sent, ["m1"]);
+  t3.world.threads.get("main")!.runs[0]!.status = "completed";
+  now += 11_000;
+  await pause.tick();
+  await pause.pump("atlas");
+  assert.equal(await pause.view("atlas"), null, "and nothing is left behind");
+});
+
 test("a kept message waits while something said before it in its conversation goes first", async () => {
   let first = true;
   const pause = boot({

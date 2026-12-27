@@ -1887,6 +1887,7 @@ const {
     (await routineEnds.holds(id)) ? "never" : routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
   endOf: (id) => routineEnds.endOf(id),
   before: (threadId) => reserve.beforeKept(threadId),
+  owing: (threadId) => reserve.owing(threadId),
   zone: async () => routineZoneNow ?? (await spendToday()).zone,
   locale: () => ownerLocale(),
   t: (key, params) => tr(key, params),
@@ -2132,6 +2133,8 @@ const modelGuard = createModelGuard({
 });
 // (#423) The reserve model: a bot goes on in another model while its AI plan is running out, and comes back by itself.
 const reserveStore = createReserveStore({ dir: appDir, log: (line) => console.log(line) });
+// Read before anybody is answered: what is written as Kinbot starts goes after what was said before it (`owing`).
+await reserveStore.state().catch((error) => console.error("[reserve]", (error as Error).message));
 const reserveMeter = createReserveMeter({
   file: path.join(appDir, "reserve-meter.json"),
   day: () => dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, Date.now()),

@@ -39,6 +39,7 @@ const FAILED: Record<string, MessageKey> = {
   moved: "cut.moved",
   answered: "cut.answered",
   overtaken: "cut.overtaken",
+  going: "cut.onItsWay",
 };
 const WHY = {
   you: ["cut.you", "cut.youText"],

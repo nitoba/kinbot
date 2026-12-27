@@ -34,6 +34,7 @@ export const PT_CUT: Record<keyof typeof EN_CUT, string> = {
   "cut.going": "Continuando…",
   "cut.leave": "Deixar assim",
   "cut.moved": "Esta resposta já continuou, ou veio algo depois dela.",
+  "cut.onItsWay": "Esta resposta já está continuando. Se não quiser, pare quando ela começar.",
   "cut.overtaken": "Outra mensagem foi na frente, e isto não foi enviado. Se ainda quiser, escreva o que falta.",
   "cut.answered": "Isto já foi respondido, em outro aparelho.",
   "cut.failed": "Ainda sem resposta. Tente de novo: não vai duas vezes.",

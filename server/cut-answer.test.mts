@@ -250,6 +250,74 @@ test("what a pause kept for the same conversation goes after what was said of th
   assert.equal(w.t3.sent.length, 1);
 });
 
+test("something else went first after all: the person is told, unless it had gone", async (t) => {
+  for (const went of [false, true]) {
+    const w = world(t);
+    open(w);
+    w.t3.paused = "said";
+    await w.cuts.goOn("t1", "r1", "not");
+    w.t3.runs.push({ id: "r2", ordinal: 2, status: "completed", userMessageId: went ? continueId("r1") : "m2" });
+    await w.says({ latestRunId: "r2", status: "completed" });
+    w.t3.paused = null;
+    await w.tick();
+    await w.tick();
+    assert.equal(w.t3.sent.length, 0);
+    assert.deepEqual(
+      (await w.reserve.view()).threads.t1?.events.map((one) => [one.kind, "overtaken" in one && one.overtaken]),
+      went ? [] : [["expired", true]],
+    );
+  }
+});
+
+test("what is written before the kept one is out waits for it; nothing waits otherwise", async (t) => {
+  const w = world(t);
+  assert.equal(w.reserve.owing(), false);
+  w.t3.paused = "said";
+  await w.cuts.goOn("t1", "r1", null);
+  assert.deepEqual([w.reserve.owing(), w.reserve.owing("t1"), w.reserve.owing("other")], [true, true, false]);
+  w.t3.paused = null;
+  w.t3.fail = "away"; // T3 doesn't answer right as the bot is back
+  await w.reserve.botsBack();
+  assert.equal(w.reserve.owing("t1"), true);
+  w.t3.fail = null;
+  await w.reserve.beforeKept("t1");
+  assert.equal(w.t3.sent.length, 1);
+  assert.equal(w.reserve.owing(), false);
+});
+
+test("'Leave it' on a device that hadn't heard takes the kept one away, and says so of one that is on its way", async (t) => {
+  const w = world(t);
+  w.t3.paused = "said";
+  await w.cuts.goOn("t1", "r1", null);
+  await w.cuts.leave("t1", "r1");
+  assert.equal(await w.cuts.of("t1"), null);
+  w.t3.paused = null;
+  await w.reserve.botsBack();
+  await w.tick();
+  assert.equal(w.t3.sent.length, 0);
+  const going = world(t);
+  going.t3.fail = "away";
+  await going.cuts.goOn("t1", "r1", null).catch(() => {});
+  await assert.rejects(going.cuts.leave("t1", "r1"), { status: 409, code: "going" });
+});
+
+test("a chat that was put away gets nothing until it is opened again", async (t) => {
+  const w = world(t);
+  open(w);
+  w.t3.paused = "said";
+  await w.cuts.goOn("t1", "r1", "not");
+  await w.says({ archivedAt: "2026-12-25T13:05:00Z" });
+  w.t3.paused = null;
+  await w.reserve.botsBack();
+  await w.tick(9 * 86_400_000);
+  assert.equal(w.t3.sent.length, 0);
+  assert.equal(w.reserve.owing("t1"), false, "and it holds nobody's message");
+  await w.reserve.beforeKept("t1");
+  await w.says({ archivedAt: null });
+  await w.tick();
+  assert.match(w.t3.sent[0]!.text, /Make it now, once/u);
+});
+
 test("T3 doesn't take it for long: tried again by the person, it goes with what they had said", async (t) => {
   const w = world(t);
   open(w);
@@ -755,7 +823,7 @@ test("nothing is said of an answer that isn't the owner's own, or that can't be 
 
 test("one left as it is stays left, also after a restart", async (t) => {
   const w = world(t);
-  await w.cuts.leave("r1");
+  await w.cuts.leave("t1", "r1");
   assert.equal(await w.cuts.of("t1"), null);
   await w.restart();
   assert.equal(await w.cuts.of("t1"), null);

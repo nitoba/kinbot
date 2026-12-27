@@ -689,7 +689,13 @@ export function createReserve(deps: ReserveDeps) {
   }
 
   /** A message to send once the conversation's queue is free: the bot's own queue may be waiting for it (`beforeAnswer`). */
-  type Send = { threadId: string; bot: string; runId: string };
+  type Send = {
+    threadId: string;
+    bot: string;
+    runId: string;
+    /** Nobody is waiting for what comes of it: when it doesn't go after all, a card says so. */
+    alone?: true;
+  };
   /** Under the queue: the message is on disk before it is sent, so one T3 didn't take is sent again (`tick`), under the same id. */
   async function toSend(threadId: string, bot: string, runId: string, cut?: CutNote): Promise<Send> {
     await store.change((state) => {
@@ -728,7 +734,7 @@ export function createReserve(deps: ReserveDeps) {
     });
   };
   /** False when it isn't sent after all: something came first. */
-  async function sendIt({ threadId, bot, runId }: Send): Promise<boolean> {
+  async function sendIt({ threadId, bot, runId, alone }: Send): Promise<boolean> {
     const thread = threads.get(threadId);
     if (!thread) return false;
     const projection = await deps.whole(thread.id);
@@ -747,7 +753,8 @@ export function createReserve(deps: ReserveDeps) {
       const latest = threads.get(threadId)?.latestRunId;
       if (!latest || latest === runId) return false;
       await stayed(threadId);
-      await forget(threadId, runId);
+      if (alone && kept?.yes) await passedBy(threadId, runId);
+      else await forget(threadId, runId);
       return true;
     };
     // Also before the conversation's access is changed, which would break the answer that has just begun.
@@ -993,18 +1000,32 @@ export function createReserve(deps: ReserveDeps) {
       })
       .then(changed);
 
+  /** The same for one a person had said goes on: something else went first there, and they are told, unless it had gone after all. */
+  async function passedBy(threadId: string, runId: string) {
+    const seen = await deps.projection(threadId);
+    if (!seen) throw new Error("whether it went can't be read");
+    await forget(threadId, runId);
+    const model = parseModelSelection(threads.get(threadId)?.modelSelection);
+    if (!model || seen.runs?.some((run) => run.userMessageId === continueId(runId))) return;
+    const card = { id: `wait:${runId}`, at: now(), kind: "expired" as const, runId, overtaken: true as const };
+    await event(threadId, { ...card, from: model, to: model });
+  }
+
   /** A kept message is sent when the plan or the reserve can answer it. Under its queue. */
   async function release(threadId: string): Promise<Send | void> {
     const state = await store.state();
     const kept = state.kept[threadId];
     const thread = threads.get(threadId);
-    if (!kept || !thread || busy(thread)) return;
+    // Put away, nothing begins in it: it waits for the person to open it again.
+    if (!kept || !thread || thread.archivedAt || busy(thread)) return;
     if (thread.latestRunId && thread.latestRunId !== kept.runId) {
       // Somebody wrote again, or it already went on: the kept message is part of that conversation now.
-      return forget(threadId, kept.runId);
+      return kept.yes ? passedBy(threadId, kept.runId) : forget(threadId, kept.runId);
     }
     if (waitsForBot(kept)) {
       if (await botPaused(kept.bot, true)) return;
+      // As when it is pressed: no plan stopped it. In one step, or a message written between two would pass it (`owing`).
+      if (kept.cut) return { ...(await toSend(threadId, kept.bot, kept.runId)), alone: true };
       await store.change((saved) => {
         const waits = saved.kept[threadId];
         if (waits?.runId !== kept.runId) return;
@@ -1016,7 +1037,6 @@ export function createReserve(deps: ReserveDeps) {
         delete card.ask;
         delete card.yes;
       });
-      if (kept.cut) return toSend(threadId, kept.bot, kept.runId); // as when it is pressed: no plan stopped it
     }
     // It was going with a message that never went: where it goes is looked at anew.
     await stayed(threadId);
@@ -1037,7 +1057,7 @@ export function createReserve(deps: ReserveDeps) {
       )
         return;
     }
-    return toSend(threadId, kept.bot, kept.runId);
+    return { ...(await toSend(threadId, kept.bot, kept.runId)), alone: true };
   }
 
   /** A message nobody dealt with for long is let go: what it asked may be long done by then. Its card says so. */
@@ -1510,6 +1530,19 @@ export function createReserve(deps: ReserveDeps) {
     return { thread, owner };
   }
 
+  /**
+   * Whether what a person already said goes on is still to go out in a conversation, or in any: what is written there meanwhile goes
+   * after it. Told at once, by what is in memory (the gateway reads it as it starts).
+   */
+  function owing(threadId?: string): boolean {
+    const kept = store.now()?.kept ?? {};
+    return Object.entries(kept).some(([id, one]) => {
+      if (threadId !== undefined && id !== threadId) return false;
+      if (!one.yes || !(one.going || waitsForBot(one))) return false;
+      return threads.size === 0 || (threads.has(id) && !threads.get(id)!.archivedAt);
+    });
+  }
+
   return {
     noticeShell(shell: ShellEvent) {
       if (shell.kind === "thread.removed" && shell.threadId) {
@@ -1838,6 +1871,7 @@ export function createReserve(deps: ReserveDeps) {
         });
       return "sent";
     },
+    owing,
     /** Bots may be back: what a person had said goes on, and waited for one, goes now. */
     async botsBack() {
       for (const [id, kept] of Object.entries((await store.state()).kept))
@@ -1849,13 +1883,10 @@ export function createReserve(deps: ReserveDeps) {
      * that came before it. Throws 423 ("not its turn") while that one isn't out.
      */
     async beforeKept(threadId: string) {
-      const comes = async () => {
-        const kept = (await store.state()).kept[threadId];
-        return !!kept?.yes && (!!kept.going || waitsForBot(kept));
-      };
-      if (!(await comes()) || (threads.size > 0 && !threads.has(threadId))) return;
+      await store.state();
+      if (!owing(threadId)) return;
       await thenSend(threadId, () => release(threadId)).catch(swallow(threadId));
-      if (await comes()) throw Object.assign(new Error("What was said before it goes first."), { status: 423 });
+      if (owing(threadId)) throw Object.assign(new Error("What was said before it goes first."), { status: 423 });
     },
     /** Whether a model can be chosen as `bot`'s or a plan's reserve now, apart from what the owner has to accept. */
     async problemOf(fromInstance: string | null, choice: ReserveChoice): Promise<ReserveProblem | null> {

@@ -131,6 +131,8 @@ export const PT_RESERVE: Record<keyof typeof EN_RESERVE, string> = {
   "reserve.card.wasPausedText": "{bot} estava em pausa quando ia continuar. Só continua se você quiser.",
   "reserve.card.stuck": "A mensagem ainda não foi enviada",
   "reserve.card.stuckText": "{bot} tentou continuar várias vezes e não conseguiu. Sua mensagem está guardada.",
+  "reserve.card.overtakenText":
+    "Outra mensagem foi na frente, e {bot} não continuou daqui. Escreva o que falta se ainda quiser.",
   "reserve.card.expiredText": "Ela esperou demais. Escreva de novo se ainda quiser que {bot} continue.",
   "reserve.card.helper": "um pedido a um ajudante",
   "reserve.card.tool": "uma ação",

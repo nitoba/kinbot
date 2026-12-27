@@ -95,7 +95,7 @@ export function createBotPause(deps: BotPauseDeps) {
   const mine = (slug: string) => (store.now()?.kept ?? []).filter((one) => one.slug === slug);
   const quiet = () => {
     const s = store.now();
-    return !!s && !anyPaused() && !s.kept.length && !s.gone.length;
+    return !!s && !anyPaused() && !s.kept.length && !s.gone.length && !deps.owing?.();
   };
 
   // ---- The gate ----
@@ -113,10 +113,15 @@ export function createBotPause(deps: BotPauseDeps) {
     const again = String((payload.type === "message.dispatch" && payload.messageId) || "");
     const known =
       again !== "" && (store.now()!.gone.includes(again) || store.now()!.kept.some(({ id }) => id === again));
-    if (!known && !anyPaused() && !store.now()!.kept.some(lined)) return null;
+    const owed =
+      payload.type === "message.dispatch" &&
+      payload.createdBy === "user" &&
+      start.threadId !== undefined &&
+      deps.owing?.(start.threadId) === true;
+    if (!known && !owed && !anyPaused() && !store.now()!.kept.some(lined)) return null;
     const slug = await deps.ownerOf(environmentId, start);
     if (!slug) return null;
-    if (known || paused(slug)) return slug;
+    if (known || owed || paused(slug)) return slug;
     const behind =
       payload.type === "message.dispatch" &&
       payload.createdBy === "user" &&
@@ -183,6 +188,7 @@ export function createBotPause(deps: BotPauseDeps) {
     if (typeof text !== "string" || text.trim() === "/compact" || command.createdBy !== "user") return false;
     const slug = await deps.ownerOf(environmentId, { threadId });
     if (!slug) return false;
+    if (!(await load()).bots[slug]) showAgain(slug); // so that it is seen while it waits its turn, also with the pause forgotten
     await put(
       {
         id: messageId,

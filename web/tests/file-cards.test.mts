@@ -49,18 +49,18 @@ test("file card accents map file types to their band colors", () => {
 test("sizes format compactly as B, kB and MB", () => {
   for (const [bytes, label] of [
     [null, null],
-    [0, "0B"],
-    [21, "21B"],
-    [512, "512B"],
-    [1023, "1023B"],
-    [1024, "1kB"],
-    [1946, "1.9kB"],
-    [16_589, "16kB"],
-    [36864, "36kB"],
-    [1_048_576, "1MB"],
-    [1_258_291, "1.2MB"],
-    [1_572_864, "1.5MB"],
-    [1_610_612_736, "1.5GB"],
+    [0, "0\u00a0B"],
+    [21, "21\u00a0B"],
+    [512, "512\u00a0B"],
+    [1023, "1023\u00a0B"],
+    [1024, "1\u00a0kB"],
+    [1946, "1.9\u00a0kB"],
+    [16_589, "16\u00a0kB"],
+    [36864, "36\u00a0kB"],
+    [1_048_576, "1\u00a0MB"],
+    [1_258_291, "1.2\u00a0MB"],
+    [1_572_864, "1.5\u00a0MB"],
+    [1_610_612_736, "1.5\u00a0GB"],
   ] as const) {
     assert.equal(formatSize(bytes), label, String(bytes));
   }

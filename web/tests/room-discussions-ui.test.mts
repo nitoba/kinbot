@@ -459,7 +459,7 @@ test("a room with a project folder says it under its name, and a topic shows who
     assert.match(panel(), /Está em[\s\S]*Atlas passed it to Dev[\s\S]*Pronto\./, "between the two replies");
     assert.equal(all("[data-handoff]").length, 1);
     assert.deepEqual(asked, [["cenas/roteiro.md"]], "a reply that names no file asks nothing");
-    assert.match(find(".kin-room-file").textContent, /roteiro\.mdcenas\s·\s2kBOpen/);
+    assert.match(find(".kin-room-file").textContent, /roteiro\.mdcenas\s·\s2\skBOpen/);
   } finally {
     globalThis.fetch = answer;
   }

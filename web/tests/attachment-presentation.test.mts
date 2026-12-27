@@ -127,7 +127,7 @@ afterEach(async () => {
 test("CSV tile shows the full file name, compact size and a signed table preview", async () => {
   await render([{ id: "csv", type: "file", name: "sample.csv", mimeType: "text/csv", sizeBytes: 27 }]);
   const open = button("Open sample.csv");
-  assert.equal(open.textContent, "sample.csv27B");
+  assert.equal(open.textContent, "sample.csv27\u00a0B");
   assert.equal(open.title, "sample.csv");
   assert.equal(open.querySelector("[data-glyph]").getAttribute("data-glyph"), "sheet");
   assert.equal(button("Download sample.csv").title, "Download sample.csv");
@@ -156,10 +156,10 @@ test("the card glyph follows the file type: PDF, spreadsheet, document, slides a
 
 test("file sizes include genuine zero and scale valid byte counts without invented metadata", async () => {
   for (const [bytes, detail] of [
-    [0, "0B"],
-    [1023, "1023B"],
-    [1024, "1kB"],
-    [1572864, "1.5MB"],
+    [0, "0\u00a0B"],
+    [1023, "1023\u00a0B"],
+    [1024, "1\u00a0kB"],
+    [1572864, "1.5\u00a0MB"],
   ]) {
     await render([{ id: "size", name: "archive.bin", sizeBytes: bytes }]);
     assert.equal(button("Open archive.bin").textContent, "archive.bin" + detail);
@@ -177,7 +177,7 @@ test("extensionless image MIME survives thumbnail failure and opens the real ima
   const thumbnail = button("Open holiday").querySelector("img");
   assert.equal(thumbnail.getAttribute("src"), "/t3/assets/current-1");
   await act(async () => thumbnail.dispatchEvent(new window.Event("error")));
-  assert.equal(button("Open holiday").textContent, "holiday512B");
+  assert.equal(button("Open holiday").textContent, "holiday512\u00a0B");
   await click("Open holiday");
   const image = document.querySelector<HTMLImageElement>('[role="dialog"] img');
   assert.equal(image.getAttribute("src"), "/t3/assets/current-2");
@@ -218,7 +218,7 @@ for (const [mimeType, selector] of [
 ]) {
   test(`extensionless ${mimeType} uses metadata for the actual resource viewer`, async () => {
     await render([{ id: "extensionless", name: "resource", mimeType, sizeBytes: 27 }]);
-    assert.equal(button("Open resource").textContent, "resource27B");
+    assert.equal(button("Open resource").textContent, "resource27\u00a0B");
     await click("Open resource");
     if (selector === null) {
       assert.equal(document.querySelector('[role="dialog"] iframe'), null, "pdf.js draws PDFs, not a frame");

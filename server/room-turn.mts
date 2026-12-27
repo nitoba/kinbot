@@ -701,6 +701,8 @@ export function createRoomEngine({
     reply: { id: string; runId: string; text: string; at: string | null } | null;
     delegated: number;
     limit?: SpendRefusalReason;
+    /** Its AI plan ran out, and it answers by itself when it is back. */
+    kept?: true;
   }> {
     let runId: string | null = null;
     let waiting = false;
@@ -732,7 +734,7 @@ export function createRoomEngine({
       ) {
         askedAbout.add(run.id);
         const next = await hooks.onStopped(run.id).catch(() => "none" as const);
-        if (next === "wait") return { status: "timeout", runId, reply: null, delegated };
+        if (next === "wait") return { status: "timeout", runId, reply: null, delegated, kept: true };
         if (next === "go" && now < deadline && pollMs > 0) {
           await sleep(pollMs);
           continue;
@@ -848,6 +850,8 @@ export function createRoomEngine({
     /** Every time a member spoke in this turn, in order: a roundtable can bring a member back in. */
     const parts: RoomRun[] = [];
     const refused: RoomRun[] = [];
+    /** The last to speak took longer than its time, with no reason that is told elsewhere. */
+    let silent = false;
     const has = new Map((from?.has ?? []).map((part) => [part.slug, part]));
     const earlier =
       late || from ? turn.runs.filter((run) => has.get(run.slug)?.messageId !== run.messageId || !run.messageId) : [];
@@ -871,7 +875,6 @@ export function createRoomEngine({
     // a reply brought this member in: the person is not waiting for it.
     const speakOne = async (candidate: RoomMember, viaBot = false): Promise<void> => {
       const at = () => new Date(nowMs()).toISOString();
-      // Also a bot another brought in: a person can't @-mention a bot that can't be shared into acting.
       const had = has.get(candidate.slug);
       has.delete(candidate.slug);
       /** What T3 began by itself is stopped too. */
@@ -883,6 +886,7 @@ export function createRoomEngine({
             .catch((error: Error) => log(`[rooms] ${room.name}: ${candidate.slug} wasn't stopped: ${error.message}`));
         await noteSkipped(candidate.slug, reasons);
       };
+      // Also a bot another brought in: a person can't @-mention a bot that can't be shared into acting.
       const reasons = await blockedFor(candidate.slug);
       if (reasons.length > 0) return refuse(reasons);
       if (spendAttribution && spend) {
@@ -901,6 +905,7 @@ export function createRoomEngine({
       const { status: _over, late: _late, error: _error, ...known } = had ?? { runId: null };
       const part: RoomRun = { ...known, slug: candidate.slug, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);
+      silent = false;
       const cut = () => state.abort || state.left.has(candidate.slug);
       let lastLiveCheck = 0;
       const stoppedRuns: string[] = [];
@@ -1149,6 +1154,7 @@ export function createRoomEngine({
         }
         if (result.status === "timeout" && result.delegated > 0) part.delegationTimedOut = true;
         if (result.status === "timeout" && result.runId) part.late = true;
+        silent = part.late === true && !result.kept;
         const replied = result.reply && !isPass(result.reply.text) ? result.reply.text : null;
         if (replied) {
           said += 1;
@@ -1280,7 +1286,7 @@ export function createRoomEngine({
       const cut = cutBy(state.abort || !roundtable ? null : speakers, {
         time: nowMs() >= turnDeadline,
         replies: said >= budget,
-        silent: roundtable && parts.at(-1)?.status === "timeout" && !!parts.at(-1)?.runId,
+        silent,
       });
 
       // The last word of a turn is the room's answer, even when bots passed the floor to each other to reach it; only the

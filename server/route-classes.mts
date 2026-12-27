@@ -573,6 +573,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/plan-usage$/, "owner"],
   [/^\/api\/reserve(?:\/threads\/([^/]+)\/(ready|back|cancel|resume)|\/routines\/([^/]+)\/ready)?$/, "owner"],
   [/^\/api\/cut-answers\/([^/]{1,300})(?:\/(go-on|leave|take-back))?$/, "owner"],
+  [/^\/api\/rooms\/([^/]{1,80})\/(?:work\/([\w-]{1,80})(\/stop)?|turns\/([\w-]{1,80})\/resume)$/u, "owner"], // what a command writes may be anything of the computer's
   [/^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/, "owner"],
   [/^\/api\/providers(?:\/(events)|\/([^/]+)(?:\/(install|sign-in|sign-in\/code|sign-out|turn-on))?)?$/, "owner"],
   [/^\/t3\/(environments\/[^/]+\/)?api\/assets\/[^/.]+\.[^/.]+\/./, "owner"],

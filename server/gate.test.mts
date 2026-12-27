@@ -297,6 +297,13 @@ test("a person reaches the public routes as anyone", async () => {
     assert.equal(await outcome(who, "GET", address), "allow", address);
 });
 
+test("a room's long work and its cut turns are the server owner's, whatever a person may do in the room", async () => {
+  const who = gateFor(person(membership(ORG_A, "owner")));
+  assert.equal(await outcome(who, "GET", "/api/rooms/roomA1/work/b1"), 404);
+  assert.equal(await outcome(who, "POST", "/api/rooms/roomA1/work/b1/stop"), 404);
+  assert.equal(await outcome(who, "POST", "/api/rooms/roomA1/turns/t1/resume"), 404);
+});
+
 test("deny by default: a path no row names is refused to everyone but the server's owner, and logged without its query", async () => {
   const who = gateFor(person(membership(ORG_A, "owner")));
   assert.equal(await outcome(who, "GET", "/api/not-a-thing/secret-abc123def456/x?token=hunter2"), 404);

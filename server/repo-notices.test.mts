@@ -812,7 +812,8 @@ test(
       `${file}: a link that couldn't be followed to its end, so nobody can say where git would write`,
     );
     git(dir, "gc", "-q");
-    assert.deepEqual(readdirSync(outside), ["graph"], "git writes there");
+    // The file, or its lock while another of git's own runs is at it: written outside either way.
+    assert.match(readdirSync(outside).join(" "), /^graph/, "git writes there");
     // One that goes round, and one beside git's folder, where git writes nothing.
     rmSync(path.join(info, "commit-graph"));
     symlinkSync("shallow", path.join(dir, ".git/shallow"));

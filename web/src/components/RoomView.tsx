@@ -46,6 +46,7 @@ import { useQuestionDock } from "../lib/kinbot/useQuestionDock";
 import { useDictation } from "../lib/kinbot/useDictation"; // The mic
 import { rememberReplies } from "../lib/kinbot/replyContext";
 import { ComposerShell, FIELD_MAX, fadeField, fitField } from "./kinbot/composer/ComposerShell";
+import { MentionMarks } from "./kinbot/composer/MentionMarks";
 import { ComposerSend } from "./kinbot/composer/ComposerSend";
 import { DictateButton, DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
 import { useComposerLife } from "../lib/kinbot/useComposerLife";
@@ -1113,6 +1114,14 @@ function RoomComposer({
     ) : (
       <span className="kin-cmp-hint min-w-0">{responderHint}</span>
     );
+  // The same people, marked in the words.
+  const called = useMemo(
+    () =>
+      addressed.flatMap((item) =>
+        item.member ? [{ name: item.name, color: item.member.color }] : [{ name: "all" }, { name: "everyone" }],
+      ),
+    [addressed],
+  );
   const saysWhom = (addressed.length > 0 || focused) && !dock.answering;
 
   return (
@@ -1286,6 +1295,7 @@ function RoomComposer({
               }
             }}
           />
+          <MentionMarks text={text} who={called} />
           {dictating && (
             <>
               <HeardWords text={text} dictation={dictation} />

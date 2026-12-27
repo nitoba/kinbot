@@ -251,7 +251,7 @@ export function RoutineSetup({
             rows={4}
             placeholder={t(role ? "roleRoutines.placeholder" : "routines.field.promptPlaceholder")}
             aria-invalid={errors.prompt ? true : undefined}
-            className={clsx(field, "resize-y py-3 leading-[1.5]", caret(errors.prompt))}
+            className={clsx(field, "kf-grow scroll-thin py-3 leading-[1.5]", caret(errors.prompt))}
           />
         </Field>
       </Block>

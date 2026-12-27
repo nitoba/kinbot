@@ -182,7 +182,7 @@ export function AddDialog({
             void save();
           }
         }}
-        className="kf-input !h-auto block w-full resize-none px-4 py-3 !text-[15px] leading-6"
+        className="kf-input block w-full resize-none px-4 py-3 !text-[15px] leading-6"
       />
       <div>
         <h3 className="mem2-label" id="mem2-who">

@@ -1014,7 +1014,7 @@ function RuleEditor({
         onChange={(event) => setDraft(event.target.value)}
         placeholder={placeholder}
         rows={3}
-        className="settings-input w-full resize-y py-2"
+        className="settings-input w-full py-2"
       />
       <p id={`${id}-hint`} className="text-[13px] text-muted">
         {t("oldSettings.ruleHint")}

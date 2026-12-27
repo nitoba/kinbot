@@ -1,6 +1,6 @@
 // a discussion's right panel: title, who is in it, how the user follows it, the message it started from, the
 // replies, and a composer to reply in it. A resolved discussion says by whom and its composer becomes Reopen.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import {
   ArrowRightIcon,
@@ -38,6 +38,8 @@ import { mentionsInText } from "../../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn, RoomView } from "../../lib/rooms";
 import { cutTurns, heldLine, workRows, type RoomLongWork } from "../../lib/kinbot/roomWork";
 import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
+import { fitField } from "./composer/ComposerShell";
+import { MentionMarks } from "./composer/MentionMarks";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { RoomReplyFiles } from "./RoomReplyFiles";
 import { t } from "../../lib/i18n";
@@ -486,6 +488,8 @@ function FollowMenu({
   );
 }
 
+/** How tall a reply grows before it scrolls. */
+const REPLY_MAX = 160;
 function Reply({
   members,
   running,
@@ -499,6 +503,11 @@ function Reply({
 }) {
   const offline = useApp((s) => s.offline);
   const [text, setText] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    fitField(field.current, REPLY_MAX);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the field grows with what is written
+  }, [text]);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
@@ -544,20 +553,24 @@ function Reply({
       )}
       {offline && <p className="px-1 pb-1 text-[11.5px] text-muted">{t("discussion.offlineReply")}</p>}
       <div className="composer-shell kin-disc-reply">
-        <textarea
-          value={text}
-          rows={1}
-          placeholder={t("discussion.replyIn")}
-          aria-label={t("discussion.replyIn")}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          className="scroll-thin max-h-[120px] min-h-[30px] min-w-0 flex-1 resize-none bg-transparent py-[5px] text-[13.5px] leading-5 outline-none placeholder:text-faint"
-        />
+        <div className="kin-disc-field">
+          <textarea
+            ref={field}
+            value={text}
+            rows={1}
+            placeholder={t("discussion.replyIn")}
+            aria-label={t("discussion.replyIn")}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+            className="scroll-thin placeholder:text-faint"
+          />
+          <MentionMarks text={text} who={members} />
+        </div>
         {running && (
           <IconButton
             onClick={() => void halt()}

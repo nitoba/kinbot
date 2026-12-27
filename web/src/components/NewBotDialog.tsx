@@ -278,7 +278,7 @@ export function NewBotDialog() {
                   onChange={(e) => setDoes(e.target.value)}
                   rows={2}
                   placeholder={t("newBotDialog.shouldDoExample")}
-                  className="kf-input !h-auto px-3 mt-1 w-full py-2"
+                  className="kf-input px-3 mt-1 w-full py-2"
                 />
               </label>
               <label className="block text-[12.5px] text-muted">
@@ -289,7 +289,7 @@ export function NewBotDialog() {
                   onChange={(e) => setDoesNot(e.target.value)}
                   rows={2}
                   placeholder={t("newBotDialog.shouldNotExample")}
-                  className="kf-input !h-auto px-3 mt-1 w-full py-2"
+                  className="kf-input px-3 mt-1 w-full py-2"
                 />
               </label>
               <label className="block text-[12.5px] text-muted">

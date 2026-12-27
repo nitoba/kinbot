@@ -823,6 +823,24 @@
     height: 38px;
     padding-inline: 12px;
   }
+  /* A box for more than one line grows with what is written, up to most of the page, and then scrolls. Never give one an `!important`
+     height: it cancels the corner a person drags. The Vault's sheet has its own. */
+  textarea:is(.kf-input, .settings-input, .kf-grow):not(.vault-edit-sheet *) {
+    height: auto;
+    min-height: calc(3lh + 18px);
+    max-height: 60dvh;
+    field-sizing: content;
+    resize: vertical;
+  }
+  textarea[rows="2"]:is(.kf-input, .settings-input, .kf-grow):not(.vault-edit-sheet *) {
+    min-height: calc(2lh + 18px);
+  }
+  textarea[rows="4"]:is(.kf-input, .settings-input, .kf-grow):not(.vault-edit-sheet *) {
+    min-height: calc(4lh + 26px);
+  }
+  textarea[rows="8"]:is(.kf-input, .settings-input, .kf-grow):not(.vault-edit-sheet *) {
+    min-height: calc(8lh + 22px);
+  }
   .settings-select {
     height: 38px;
     padding-inline: 13px 11px;

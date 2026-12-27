@@ -188,10 +188,11 @@ async function setup(t: TestContext) {
 const accountsOf = (messages: any[]) => messages.map((message) => message.modelSelection?.instanceId ?? null);
 
 test("a copy of an account is that account with the folder loaded, and nothing else", () => {
-  const copy = copyOf(ACCOUNT, `/home/x/it's "q" $a \`b\` \\c`)!;
+  const folder = `/home/x/it's "q" $a \`b\` \\c`;
+  const copy = copyOf(ACCOUNT, folder)!;
   assert.deepEqual(copy, {
     ...ACCOUNT,
-    displayName: `Claude · it's "q" $a \`b\` \\c`,
+    displayName: `Claude · ${path.basename(folder)}`,
     config: {
       binaryPath: "/opt/own claude",
       launchArgs: '--add-dir="/home/x/it\'s \\"q\\" \\$a \\`b\\` \\\\c" --verbose',
@@ -226,10 +227,8 @@ test("the room's messages go on the copy, its topics' too; the bots' other conve
   const [first] = await s.say(s.room, "one");
   assert.deepEqual(first.modelSelection, on(copy));
   assert.equal(first.freshContext, undefined, "a conversation that was going keeps what it had");
-  assert.match(
-    unquiet(first.text),
-    new RegExp(`works on the project in ${s.project}\\. .*whoever coordinates the work, that is Alpha`),
-  );
+  assert.ok(unquiet(first.text).includes(`works on the project in ${s.project}. `));
+  assert.match(unquiet(first.text), /whoever coordinates the work, that is Alpha/);
   const [second] = await s.say(s.room, "two");
   assert.deepEqual([second.modelSelection, second.freshContext], [undefined, undefined], "it is there already");
 
@@ -382,7 +381,7 @@ test("what can't be a room's folder is refused with why", async (t) => {
     [path.join(s.root, "nope"), "missing"],
     [file, "not-folder"],
     [homedir(), "refused"],
-    ["/", "refused"],
+    [path.parse(homedir()).root, "refused"],
   ] as const)
     await assert.rejects(s.folders.set(s.room, given), { code }, String(given));
   if (process.getuid?.() !== 0) {

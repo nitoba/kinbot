@@ -91,7 +91,8 @@ export async function leftToRead(folder: string): Promise<string[]> {
   const found = new Set<string>();
   const add = async (file: string) => {
     if (found.size >= MAX_READS || file.length > 1_000 || !within(folder, file)) return;
-    if ((await fs.stat(file).catch(() => null))?.isFile()) found.add(path.relative(folder, file));
+    if ((await fs.stat(file).catch(() => null))?.isFile())
+      found.add(path.relative(folder, file).replaceAll(path.sep, "/"));
   };
   await add(path.join(folder, "AGENTS.md"));
   for (const own of ["CLAUDE.md", ".claude/CLAUDE.md"]) {

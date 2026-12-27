@@ -460,7 +460,8 @@ test("Stop on one command: the conversation when it is all there is, else only i
 });
 
 test("the last lines: Claude's own file for that command and no other, as a terminal shows them, with secrets hidden", async (t) => {
-  assert.equal(outputFile(said("b1", "/tmp/a b/tasks/b1.output"), "b1"), "/tmp/a b/tasks/b1.output");
+  const file = path.resolve("/tmp/a b/tasks/b1.output"); // on Windows, with its drive
+  assert.equal(outputFile(said("b1", file), "b1"), file);
   for (const [text, id] of [
     [said("b1", "/tmp/tasks/b1.output"), "b2"],
     [said("b1", "/home/x/.ssh/id_rsa"), "b1"],

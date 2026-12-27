@@ -67,7 +67,9 @@ const oneLine = (text: string) => {
 export function outputFile(said: unknown, id: string): string | null {
   const file =
     typeof said === "string"
-      ? /^Command running in background with ID: (\S+?)\. Output is being written to: (\/.+?\.output)\./u.exec(said)
+      ? /^Command running in background with ID: (\S+?)\. Output is being written to: ((?:\/|[A-Za-z]:[\\/]).+?\.output)\./u.exec(
+          said,
+        )
       : null;
   return file?.[1] === id && path.basename(file[2]!) === `${id}.output` ? path.normalize(file[2]!) : null;
 }

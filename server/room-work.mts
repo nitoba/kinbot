@@ -296,7 +296,7 @@ export function createRoomWork({
       const part = one?.part ?? (at >= bornAt ? partOf(before.at(-1)?.id) : undefined);
       if (!part) unsure ||= at >= bornAt;
       if (!part || !run?.userMessageId) continue;
-      if (one) await over(one, ENDS[item.outcome!]!, at);
+      // The return is written down before the end of the command: a gateway that stops in between finds it, and says the end then.
       // A bot that left the room doesn't come back to it.
       if (!room.members.some((member) => member.slug === slug))
         await rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true });
@@ -310,10 +310,18 @@ export function createRoomWork({
           work: one?.work.id ?? "",
           at: item.startedAt ?? iso(now()),
         });
+      if (one) await over(one, ENDS[item.outcome!]!, at);
       parts.push({ turn: part.turn, run: { slug, runId: run.id } });
     }
 
     for (const one of open()) {
+      const back = items.find(
+        (item) => ENDS[item.outcome ?? ""] && partOf(item.runId)?.turn.woke?.work === one.work.id,
+      );
+      if (back) {
+        await over(one, ENDS[back.outcome!]!, time(back.startedAt));
+        continue;
+      }
       if (listed.some((task) => task.taskId === one.work.id)) {
         missing.delete(one.work.id);
         continue;

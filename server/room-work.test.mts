@@ -362,10 +362,27 @@ test("a gateway that was off takes up what ended meanwhile, and a bot that had j
   // And stops again before the answer is out: T3 goes on with it.
   await s.restart();
   s.t3.say("t-alpha", "Ready.");
-  await until("it is taken up", async () => (await s.turns())[1]!.status === "done");
+  await until("it is taken up", async () => (await s.turns())[1]?.status === "done");
   const [, back] = await s.turns();
   assert.deepEqual([back!.status, back!.cut, back!.runs[0]!.status], ["done", undefined, "replied"]);
   assert.equal(s.t3.asked("t-alpha").length, 1);
+});
+
+test("a gateway that stops between the return and the end of its command says both when it is back", async (t) => {
+  const s = await setup(t);
+  await s.leaves();
+  await s.over(1);
+  const { setWork } = s.rooms;
+  s.rooms.setWork = () => new Promise<never>(() => {}); // stopped here
+  s.t3.ends("t-alpha", "b1");
+  void s.work.look("t-alpha");
+  await until("it is back", async () => (await s.turns()).length === 2);
+  s.rooms.setWork = setWork;
+  await s.restart();
+  s.t3.say("t-alpha", "Ready.");
+  await until("it is taken up", async () => (await s.turns())[1]?.status === "done");
+  await until("the end is said", async () => (await s.works())[0]!.end === "done");
+  assert.equal((await s.turns()).length, 2);
 });
 
 test("Kinbot wasn't there when it began nor when it ended: an old one isn't taken up", async (t) => {

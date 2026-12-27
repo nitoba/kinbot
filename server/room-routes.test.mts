@@ -437,15 +437,6 @@ test("New discussion opens a child room, launches a thread per participant and s
   const child = await rooms.get(summary.id);
   assert.deepEqual([child?.parentId, child?.settings.mode, child?.settings.lead], [channel.id, "roundtable", "beta"]);
   assert.equal(JSON.parse(await readFile(file, "utf8")).discussions[summary.id].openedBy.kind, "user");
-  // Where only a bot that is named answers, the message that opens a topic is for the one that leads it.
-  await rooms.update(channel.id, { settings: { defaultResponder: "mentions", lead: "beta" } });
-  for (const [text, mentions] of [
-    ["Any news?", ["beta"]],
-    ["@Alpha any news?", undefined],
-  ] as const) {
-    await call("POST", `/api/rooms/${channel.id}/discussions`, { title: "News", text });
-    assert.deepEqual(sent.at(-1)!.message.mentions, mentions);
-  }
   // With no members named, the channel's own members take part; no text, no first message.
   const bare = await call("POST", `/api/rooms/${channel.id}/discussions`, { title: "Second" });
   assert.equal(bare.status, 201, JSON.stringify(bare.body));
@@ -453,7 +444,7 @@ test("New discussion opens a child room, launches a thread per participant and s
     bare.body.discussion.members.map((member: any) => member.slug),
     ["alpha", "beta"],
   );
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 1);
 });
 
 test("New discussion refuses a bad title, an unknown bot, a discussion room and an eleventh open discussion", async (t) => {

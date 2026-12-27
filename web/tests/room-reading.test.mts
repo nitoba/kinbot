@@ -10,6 +10,7 @@ const env = await moduleEnv(
 export { BotLink } from ${path("components/BotMention.tsx")};
 export { applyLook, lookOf } from ${path("lib/kinbot/themeLook.ts")};
 export { MemberFaces } from ${path("components/kinbot/SidebarRooms.tsx")};
+export { RichMarkdown } from ${path("components/RichMarkdown.tsx")};
 export { personNames, personIn } from ${path("lib/kinbot/youMention.ts")};`,
 );
 const { h, mod } = env;
@@ -106,4 +107,19 @@ test("the narrow sidebar has room for three faces, or two and how many more", as
   assert.deepEqual(await drawn(3, true), [3, ""]);
   assert.deepEqual(await drawn(8, true), [2, "+6"]);
   assert.deepEqual(await drawn(8, false), [3, "+5"]);
+});
+
+test("an address a bot wrote by hand neither breaks the room nor passes for a person", async () => {
+  const { RichMarkdown, BotLink, personNames } = mod as any;
+  const bots = personNames([], null, "Marina Alves");
+  const said =
+    "[one](bot:%zz) [two](bot:%FF) [three](bot:@Boss) [four](bot:%40Boss) [five][x] @user\n\n[x]: bot:%40Boss";
+  await env.unmount();
+  await env.mount(h(RichMarkdown, { bots, components: { a: BotLink } }, said));
+  const main = document.querySelector("main")!;
+  assert.match(main.textContent ?? "", /one two three four five/);
+  assert.deepEqual(
+    [...main.querySelectorAll(".kin-called-you")].map((mark) => mark.textContent),
+    ["@Marina"],
+  );
 });

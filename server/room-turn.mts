@@ -396,6 +396,8 @@ export function linesFor(
   member: RoomMember,
   history: RoomLine[] = [],
   nameOf: (slug: string) => string = nameOfSlug,
+  /** It already read these in this turn: said again, they are short. */
+  again = false,
 ): string[] {
   const since = Date.parse(member.lastTurnAt ?? "");
   const unseen = history.filter((line) => !Number.isFinite(since) || (Date.parse(line.at) || 0) > since);
@@ -404,7 +406,8 @@ export function linesFor(
   const kept = new Set([...programs, ...others]);
   // What calls it, and the newest one, are what it has to work on: a long review with what to do at the end, cut, is no use to anybody.
   const newest = others.at(-1);
-  const whole = (line: RoomLine) => line === newest || (line.author.kind === "bot" && calls(line.text, member, nameOf));
+  const whole = (line: RoomLine) =>
+    !again && (line === newest || (line.author.kind === "bot" && calls(line.text, member, nameOf)));
   return unseen.filter((line) => kept.has(line)).map((line) => formatRoomLine(line, whole(line) ? TOLD : HEARD));
 }
 
@@ -1034,10 +1037,15 @@ export function createRoomEngine({
         part.messageId = messageId; // The room tools tell this member's run by it
         state.threads.set(member.slug, member.threadId);
         // The member's own unseen user messages, then — in a roundtable — what was said before it.
+        const lastSaid = spoken.findLastIndex((line) => line.slug === member.slug);
         const floor = roundtable
           ? spoken
               .filter((line) => line.slug !== member.slug)
-              .map(({ slug, text }) => `${nameOf(slug)}: ${clip(text, calls(text, member, nameOf) ? TOLD : HEARD)}`)
+              // What it was told before it last spoke it has read already.
+              .map((line) => {
+                const news = spoken.indexOf(line) > lastSaid && calls(line.text, member, nameOf);
+                return `${nameOf(line.slug)}: ${clip(line.text, news ? TOLD : HEARD)}`;
+              })
           : [];
         // The user's messages from this one on are not history: this one is quoted in full below,
         // and later ones are still waiting in the queue.
@@ -1064,7 +1072,7 @@ export function createRoomEngine({
                   room,
                   member: note?.model ? { ...member, model: note.model } : member,
                   message,
-                  lines: [...linesFor(room, member, before, nameOf), ...floor],
+                  lines: [...linesFor(room, member, before, nameOf, lastSaid >= 0), ...floor],
                   nameOf,
                   ownerOnly: alone,
                   writers: writersOf(room),

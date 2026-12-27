@@ -860,6 +860,9 @@ html:not([data-sides="left"]) .kin-said[data-yours] .kin-said-words.kin-said-wor
   background: var(--bubble-user);
   color: var(--bubble-user-fg);
 }
+html:not([data-sides="left"]) .kin-said[data-yours] .justify-start {
+  justify-content: flex-end;
+}
 /* A chat with one bot. */
 html[data-sides="left"] :is(.kin-said-mine, .kin-said-mine > *) {
   align-items: flex-start;

@@ -173,6 +173,8 @@ export async function lookProblem(
   if ("accent" in patch && !["bot", "black"].includes(patch.accent as string)) return "accent must be bot or black";
   if ("corners" in patch && !(CORNERS as readonly unknown[]).includes(patch.corners))
     return `corners must be one of ${CORNERS.join(", ")}`;
+  if ("messageSides" in patch && !["split", "left", "right"].includes(patch.messageSides as string))
+    return "messageSides must be split, left or right";
   if ("font" in patch && !(FONTS as readonly unknown[]).includes(patch.font))
     return `font must be one of ${FONTS.join(", ")}`;
   if ("uiScale" in patch && !(UI_SCALES as readonly unknown[]).includes(patch.uiScale))

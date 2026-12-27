@@ -20,3 +20,13 @@ export function personNames(turns: readonly Turn[], runId: string | null | undef
 
 /** The name in a mention's slug when it is a person's, else null. */
 export const personIn = (slug: string): string | null => (slug.startsWith(PERSON) ? slug.slice(PERSON.length) : null);
+
+/** The slug a `bot:` address holds; null for any other address, or one a bot wrote by hand that can't be read. */
+export function mentionSlug(href: string | undefined): string | null {
+  if (!href?.startsWith("bot:")) return null;
+  try {
+    return decodeURIComponent(href.slice(4));
+  } catch {
+    return null;
+  }
+}

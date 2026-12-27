@@ -221,6 +221,7 @@ test("settings: the look fields are checked, only the ones sent", async () => {
       { theme: "x" },
       { accent: "x" },
       { corners: "square" },
+      { messageSides: "middle" },
       { font: "comic" },
       { uiScale: 87 },
       { uiScale: "100" },

@@ -6,7 +6,9 @@ import { moduleEnv } from "./harness.mts";
 
 const env = await moduleEnv(
   "mention-marks",
-  (path) => `export { MentionMarks } from ${path("components/kinbot/composer/MentionMarks.tsx")};`,
+  (path) => `export { MentionMarks } from ${path("components/kinbot/composer/MentionMarks.tsx")};
+export { BotLink } from ${path("components/BotMention.tsx")};
+export { personNames, personIn } from ${path("lib/kinbot/youMention.ts")};`,
 );
 const { h, mod } = env;
 const { MentionMarks } = mod as any;
@@ -19,6 +21,7 @@ const show = async (text: string, who: readonly object[] = WHO) => {
   await env.mount(h("div", {}, h("textarea", { defaultValue: text }), h(MentionMarks, { text, who })));
   return document.querySelector<HTMLElement>(".kin-marks");
 };
+const turn = (author: object | null) => [{ runs: [{ runId: "r1" }], author }];
 const marks = (box: HTMLElement | null) => [...(box?.querySelectorAll("mark") ?? [])].map((mark) => mark.textContent);
 
 test("only names that can be called are marked, the longest one first", async () => {
@@ -55,4 +58,23 @@ test("no box for words has a height a person can't drag", () => {
     for (const [field] of readFileSync(new URL(file, src), "utf8").matchAll(/<textarea[\s\S]*?\/>/g))
       assert.doesNotMatch(field, /!h-|h-\S+!/, `${file}: an !important height cancels the corner that resizes it`);
   }
+});
+
+test("a bot that calls the person shows their name, whoever wrote the message", async () => {
+  const { personNames, personIn, BotLink } = mod as any;
+  const shown = (turns: object[], owner = "Marina Alves") => personIn(personNames(turns, "r1", owner)[0].slug);
+  assert.equal(shown(turn(null)), "Marina");
+  assert.equal(shown(turn({ name: "Marina Alves", serverOwner: true })), "Marina");
+  assert.equal(
+    shown(turn({ name: "Ana Beatriz", serverOwner: false })),
+    "Ana",
+    "the one the reply answers, not the owner",
+  );
+  assert.equal(shown([], ""), "You", "nobody told Kinbot a name");
+  assert.equal(personIn("ana"), null, "a bot is a bot");
+  const names = personNames([], null, "Marina Alves").map((one: { name: string }) => one.name);
+  assert.deepEqual(names, ["user", "you", "Marina Alves", "Marina"]);
+  await env.unmount();
+  await env.mount(h(BotLink, { href: `bot:${encodeURIComponent("@João")}` }, "@user"));
+  assert.equal(document.querySelector(".kin-you")?.textContent, "@João");
 });

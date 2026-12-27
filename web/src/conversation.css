@@ -768,6 +768,15 @@
   color: inherit;
   font-weight: inherit;
 }
+/* The person's own name, where a bot calls them: what has to be found in a long talk between bots. */
+.kin-you {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--action) 22%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+  white-space: nowrap;
+}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
   .kin-conv .bubble[data-message-body="plain"] {

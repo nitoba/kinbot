@@ -4,6 +4,7 @@ import { ChevronRightIcon } from "../icons";
 import { botTextColor } from "../lib/character";
 import { botReferenceKey, openExchange, select, useApp } from "../store";
 import type { Bot } from "../lib/types";
+import { personIn } from "../lib/kinbot/youMention";
 import { t } from "../lib/i18n";
 
 /** Every mention and relationship chip shares one focus ring, visible on both light and dark themes. */
@@ -60,7 +61,9 @@ export function BotLink({
   ...rest
 }: ComponentPropsWithoutRef<"a"> & { node?: unknown; plain?: boolean }) {
   const bots = useApp((state) => state.bots);
-  const slug = href?.startsWith("bot:") ? href.slice(4) : null;
+  const slug = href?.startsWith("bot:") ? decodeURIComponent(href.slice(4)) : null;
+  const person = slug && personIn(slug);
+  if (person) return <span className="kin-you">@{person}</span>;
   const bot = slug ? Object.values(bots).find((candidate) => candidate.slug === slug) : null;
   if (bot) return <BotMention bot={bot} plain={plain} />;
   return (

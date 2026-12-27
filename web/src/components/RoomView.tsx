@@ -2,6 +2,7 @@ import { usePauses, watchPauses } from "../lib/kinbot/pauseStore";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
+import { personNames } from "../lib/kinbot/youMention";
 import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" as text in a room
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
 import { startsDay, useLocalCalendar } from "../lib/messageTime";
@@ -611,7 +612,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                         className="md bubble kin-room-msg fade-up w-fit text-[14px] leading-[22px] break-words"
                       >
                         {/* Plain text, as on the boards */}
-                        <RichMarkdown bots={botNames} components={{ a: RoomBotLink }}>
+                        <RichMarkdown
+                          bots={[...botNames, ...personNames(room.turns, row.reply.runId, userName)]}
+                          components={{ a: RoomBotLink }}
+                        >
                           {row.reply.text}
                         </RichMarkdown>
                       </div>

@@ -40,6 +40,7 @@ import { cutTurns, heldLine, workRows, type RoomLongWork } from "../../lib/kinbo
 import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { fitField } from "./composer/ComposerShell";
 import { MentionMarks } from "./composer/MentionMarks";
+import { personNames } from "../../lib/kinbot/youMention";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { RoomReplyFiles } from "./RoomReplyFiles";
 import { t } from "../../lib/i18n";
@@ -73,6 +74,7 @@ export function DiscussionPanel({
   const title = summary?.title ?? (room ? titleOf(room.name) : t("words.discussion"));
   const members: MemberView[] = room?.members ?? [];
   const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
+  const userName = useApp((s) => s.settings?.userName ?? "");
   const resolved = summary?.state.state === "resolved" ? summary.state : null;
   const threads = useApp((s) => s.threads);
   const stands = summary && discussionRow(summary, threads);
@@ -356,7 +358,10 @@ export function DiscussionPanel({
                       </span>
                     </div>
                     <div data-message-body="markdown" className="md text-[13px] leading-[19px] break-words">
-                      <RichMarkdown bots={[]} components={{ a: BotLink }}>
+                      <RichMarkdown
+                        bots={personNames(room?.turns ?? [], row.line.runId, userName)}
+                        components={{ a: BotLink }}
+                      >
                         {row.line.text}
                       </RichMarkdown>
                     </div>

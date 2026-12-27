@@ -28,7 +28,7 @@ const REPLIES: Record<string, Record<string, FolderReply>> = {
       text: "Achei 6 fontes boas. A melhor filmou 300 pessoas no metrô. Está tudo em `videos/bocejo/dossie.md`, e separei uma imagem em `videos/bocejo/metro.svg`.\n\n@Roteirista, é com você.",
     },
     Roteirista: {
-      text: "Escrevi o roteiro em `videos/bocejo/roteiro.md`. Abre com um bocejo no meio de uma reunião.",
+      text: "Escrevi o roteiro em `videos/bocejo/roteiro.md`. Abre com um bocejo no meio de uma reunião.\n\n@user, leia antes de eu passar para o Diretor.",
       asks: {
         id: "script",
         question: "Aprovar este roteiro?",

@@ -35,7 +35,7 @@ const HOLDS_KEYS = new RegExp(
 const inside = (root: string, file: string) => file.startsWith(root + path.sep);
 /** Whether a path in the folder is one nobody is shown: something hidden on the way, or a name secrets go by. */
 export const isKept = (relative: string) =>
-  relative.split(path.sep).some((part) => part.startsWith(".") || KEYS.test(part) || HOLDS_KEYS.test(part));
+  relative.split(/[\\/]/).some((part) => part.startsWith(".") || KEYS.test(part) || HOLDS_KEYS.test(part));
 
 type Opened = { handle: FileHandle; stat: Stats; relative: string };
 

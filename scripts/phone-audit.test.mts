@@ -233,6 +233,13 @@ for (const [what, scenario, pages, only, more] of [
     { modes: LARGEST },
   ],
   [
+    "the name of a helper's chat answers for itself, not for the way back",
+    "questions",
+    ["thread:thread-alpha-child"],
+    ["covered", "taken"],
+    { modes: [{ width: 393, text: "normal" }] },
+  ],
+  [
     "a routine's title has room beside Run",
     "routines",
     ["routines > ^Check backups"],

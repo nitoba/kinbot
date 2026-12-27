@@ -753,7 +753,8 @@ button {
     padding: 10px 16px;
   }
   .chat-header .chat-back {
-    position: static;
+    position: relative; /* its touch area (kf-hit) is measured from it */
+    inset: auto;
     width: 42px;
     height: 42px;
     border: 1px solid var(--border-strong);

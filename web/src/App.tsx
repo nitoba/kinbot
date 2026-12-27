@@ -118,7 +118,7 @@ function useTheme() {
   }, [loaded]);
   // The door (sign-in, first access) is drawn before the settings can be read: it follows the system, as the design's light and dark do.
   const atTheDoor = useApp((s) => s.auth === "password" || s.auth === "unreadable");
-  const { theme: chosen, palette, themeId, corners, font, uiScale: sharedScale } = settings ?? {};
+  const { theme: chosen, palette, themeId, corners, font, messageSides, uiScale: sharedScale } = settings ?? {};
   const uiScale = textScale(useDeviceTextSize(), sharedScale); // Text size: this device's choice wins over the old shared one
   // A person has no settings to read: their look is this device's (lib/kinbot/people/look.ts).
   const personal = usePersonTheme((state) => state.theme);
@@ -130,7 +130,7 @@ function useTheme() {
     const apply = () =>
       applyLook(
         lookOf(
-          { theme, palette, themeId, corners, font, uiScale },
+          { theme, palette, themeId, corners, font, messageSides, uiScale },
           themes.map((t) => t.theme),
           mq.matches,
         ),
@@ -138,7 +138,7 @@ function useTheme() {
     apply();
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [theme, palette, themeId, corners, font, uiScale, themes]);
+  }, [theme, palette, themeId, corners, font, messageSides, uiScale, themes]);
 }
 
 /** The main button of the whole app wears the main bot's colour (lib/kinbot/lead.ts). */

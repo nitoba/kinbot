@@ -46,15 +46,18 @@ export function MemberFaces({
   size = 18,
   max = 3,
   overlap = size * 0.3,
+  narrow = false,
 }: {
   members: readonly MemberView[];
   size?: number;
   max?: number;
   /** How far a face sits over the one before it, in px. */
   overlap?: number;
+  /** In the rail's 40 px: the count takes a face's place, and is smaller. */
+  narrow?: boolean;
 }) {
   const here = members.filter((member) => !member.removed);
-  const shown = here.slice(0, max);
+  const shown = here.slice(0, narrow && here.length > max ? max - 1 : max);
   const more = here.length - shown.length;
   return (
     <FaceStack
@@ -75,7 +78,16 @@ export function MemberFaces({
         ),
       }))}
     >
-      {more > 0 && <span className="kin-member-more tabular ml-1 text-[10.5px] text-text-subtle">+{more}</span>}
+      {more > 0 && (
+        <span
+          className={clsx(
+            "kin-member-more tabular text-text-subtle",
+            narrow ? "ml-0.5 text-[9.5px] leading-3" : "ml-1 text-[10.5px]",
+          )}
+        >
+          +{more}
+        </span>
+      )}
     </FaceStack>
   );
 }
@@ -196,7 +208,7 @@ export function RoomsRail() {
           )}
         >
           <span className="text-[15px] leading-4 font-semibold text-muted">#</span>
-          <MemberFaces members={room.members} size={14} />
+          <MemberFaces members={room.members} size={13} overlap={4} narrow />
           {unread(room) && (
             <span
               className="kin-room-dot kin-count absolute top-0.5 right-0.5 size-2 rounded-full bg-fg ring-2 ring-[var(--bg-sidebar)]"

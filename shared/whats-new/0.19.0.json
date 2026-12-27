@@ -1,0 +1,60 @@
+{
+  "important": true,
+  "date": "2026-12-27",
+  "items": [
+    {
+      "icon": "bot",
+      "title": {
+        "en": "A bot that is called always comes",
+        "pt-BR": "Quem é chamado agora sempre vem"
+      },
+      "text": {
+        "en": "In a room, a bot called at the end of a long message didn't come, and the work stopped there. Now it comes, and reads all of what it was told, not only the start.",
+        "pt-BR": "Numa sala, um bot chamado no fim de uma mensagem longa não vinha, e o trabalho parava ali. Agora ele vem, e lê o recado inteiro, e não só o começo."
+      }
+    },
+    {
+      "icon": "smartphone",
+      "title": {
+        "en": "Your messages on the right",
+        "pt-BR": "As suas mensagens à direita"
+      },
+      "text": {
+        "en": "In rooms and discussions, yours are on the right, in a bubble, and the bots' on the left. In Settings › Appearance you can put everyone's on one side.",
+        "pt-BR": "Em salas e tópicos, as suas ficam à direita, num balão, e as dos bots à esquerda. Em Configurações › Aparência você pode deixar todas de um lado só."
+      }
+    },
+    {
+      "icon": "wand-sparkles",
+      "title": {
+        "en": "See who was called",
+        "pt-BR": "Veja quem foi chamado"
+      },
+      "text": {
+        "en": "A bot's name after an @ is marked in its colour while you write, and shows its face in the messages. When a bot calls you, your name is marked too.",
+        "pt-BR": "O nome de um bot depois do @ ganha a cor dele enquanto você escreve, e aparece com o rosto nas mensagens. Quando um bot chama você, o seu nome também fica marcado."
+      }
+    },
+    {
+      "icon": "wrench",
+      "title": {
+        "en": "Text boxes that grow",
+        "pt-BR": "Caixas de texto que crescem"
+      },
+      "text": {
+        "en": "A room's rules, a bot's instructions and the reply in a discussion grow with what you write.",
+        "pt-BR": "As regras da sala, as instruções de um bot e a resposta num tópico crescem com o que você escreve."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "A bot's helpers run on the bot's own model. Some went to a smaller one.",
+      "pt-BR": "Os ajudantes de um bot usam o mesmo modelo dele. Alguns iam para um modelo menor."
+    },
+    {
+      "en": "In the narrow sidebar, the faces of a room with many bots no longer go over the edge.",
+      "pt-BR": "Na barra lateral recolhida, os rostos de uma sala com muitos bots não passam mais da borda."
+    }
+  ]
+}

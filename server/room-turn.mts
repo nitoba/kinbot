@@ -8,6 +8,8 @@ import {
   chainReply,
   clip,
   formatRoomLine,
+  HEARD,
+  TOLD,
   isPass,
   recordedRoomReply,
   ROOM_RUN_OVER,
@@ -384,14 +386,26 @@ export function speakersFor(
 }
 
 const LINES = 24;
+const calls = (text: string, member: RoomMember, nameOf: (slug: string) => string) => {
+  const { slugs, all } = addressedMembers(text, [{ slug: member.slug, name: nameOf(member.slug) }], "anywhere");
+  return all || slugs.length > 0;
+};
 /** Lines the member has not seen: the room history after its last turn, newest 24, at most half of them programs'. */
-export function linesFor(room: Room, member: RoomMember, history: RoomLine[] = []): string[] {
+export function linesFor(
+  room: Room,
+  member: RoomMember,
+  history: RoomLine[] = [],
+  nameOf: (slug: string) => string = nameOfSlug,
+): string[] {
   const since = Date.parse(member.lastTurnAt ?? "");
   const unseen = history.filter((line) => !Number.isFinite(since) || (Date.parse(line.at) || 0) > since);
   const programs = unseen.filter((line) => line.author.kind === "program").slice(-LINES / 2);
   const others = unseen.filter((line) => line.author.kind !== "program").slice(programs.length - LINES);
   const kept = new Set([...programs, ...others]);
-  return unseen.filter((line) => kept.has(line)).map(formatRoomLine);
+  // What calls it, and the newest one, are what it has to work on: a long review with what to do at the end, cut, is no use to anybody.
+  const newest = others.at(-1);
+  const whole = (line: RoomLine) => line === newest || (line.author.kind === "bot" && calls(line.text, member, nameOf));
+  return unseen.filter((line) => kept.has(line)).map((line) => formatRoomLine(line, whole(line) ? TOLD : HEARD));
 }
 
 /**
@@ -674,7 +688,7 @@ export function createRoomEngine({
             : isGuest(readAuthor(turn.author))
               ? { kind: "person" as const, who: readAuthor(turn.author)! }
               : { kind: "user" as const },
-          text: [marker, clip(turn.text.trim(), 1_200)].filter(Boolean).join(" "),
+          text: [marker, clip(turn.text.trim(), TOLD)].filter(Boolean).join(" "),
         };
       });
     const people = [...room.members, ...room.formerMembers];
@@ -702,7 +716,7 @@ export function createRoomEngine({
           history.push({
             at: reply.at ?? "",
             author: { kind: "bot", slug: member.slug, name: nameOf(member.slug) },
-            text: clip(text, 1_200),
+            text: clip(text, TOLD),
           });
         }
       }),
@@ -1021,7 +1035,9 @@ export function createRoomEngine({
         state.threads.set(member.slug, member.threadId);
         // The member's own unseen user messages, then — in a roundtable — what was said before it.
         const floor = roundtable
-          ? spoken.filter((line) => line.slug !== member.slug).map((line) => `${nameOf(line.slug)}: ${line.text}`)
+          ? spoken
+              .filter((line) => line.slug !== member.slug)
+              .map(({ slug, text }) => `${nameOf(slug)}: ${clip(text, calls(text, member, nameOf) ? TOLD : HEARD)}`)
           : [];
         // The user's messages from this one on are not history: this one is quoted in full below,
         // and later ones are still waiting in the queue.
@@ -1048,7 +1064,7 @@ export function createRoomEngine({
                   room,
                   member: note?.model ? { ...member, model: note.model } : member,
                   message,
-                  lines: [...linesFor(room, member, before), ...floor],
+                  lines: [...linesFor(room, member, before, nameOf), ...floor],
                   nameOf,
                   ownerOnly: alone,
                   writers: writersOf(room),
@@ -1266,7 +1282,7 @@ export function createRoomEngine({
           said += 1;
           // a reply bots gave each other is for the person only when it speaks to them.
           if (viaBot && mentionsUser(replied, await userName?.())) part.toUser = true;
-          spoken.push({ slug: member.slug, text: clip(replied, 1_200), forUser: forUser(part), part });
+          spoken.push({ slug: member.slug, text: replied, forUser: forUser(part), part }); // whole: who it calls may be in its last line
         }
         Object.assign(part, {
           at: at(),
@@ -1864,7 +1880,7 @@ export function createRoomEngine({
       if (!room) return [];
       for (const [slug, bot] of await bots()) names.set(slug, bot.name);
       const lines = (await readHistory(room)).filter((line) => (Date.parse(line.at) || 0) > since);
-      return lines.slice(-40).map(formatRoomLine);
+      return lines.slice(-40).map((line) => formatRoomLine(line));
     },
 
     /** The room's last message once it was answered, with what each bot said to it; null while one is at work, or with none. */

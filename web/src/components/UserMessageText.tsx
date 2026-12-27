@@ -13,11 +13,11 @@ import { MaskedText } from "./kinbot/SecretMark";
 export const UserMessageText = memo(function UserMessageText({
   text,
   muted = false,
-  plain = false,
+  marked = false,
 }: {
   text: string;
   muted?: boolean;
-  plain?: boolean; /* a room writes "@Name" as text */
+  marked?: boolean; /* in a room, on the bot's colour */
 }) {
   const bots = useApp((s) => s.bots);
   // Only the names matter for parsing, and polling replaces the Bot objects even when the names
@@ -43,7 +43,7 @@ export const UserMessageText = memo(function UserMessageText({
       {segments.map((segment, index) => {
         const bot = segment.bot === undefined ? undefined : byName.get(segment.bot.toLowerCase());
         return bot ? (
-          <BotMention key={`${index}:${bot.slug}`} bot={bot} muted={muted} plain={plain} />
+          <BotMention key={`${index}:${bot.slug}`} bot={bot} muted={muted} marked={marked} />
         ) : (
           <span key={index}>
             <MaskedText text={segment.text} />

@@ -51,6 +51,9 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.appearance.corners": "Cantos",
   "settings.row.appearance.corners.help":
     "O quanto os botões, cartões e campos são arredondados: retos, suaves ou redondos.",
+  "settings.row.appearance.sides": "Lado das mensagens",
+  "settings.row.appearance.sides.help":
+    "As suas à direita e as dos bots à esquerda, ou todas de um lado só. Vale em conversas, salas e tópicos.",
   "settings.row.appearance.font": "Fonte",
   "settings.row.appearance.font.help":
     "O texto do aplicativo: Geist, Inter ou a do sistema. O código continua em monoespaçada.",

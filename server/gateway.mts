@@ -3287,6 +3287,7 @@ const DEFAULT_SETTINGS = {
   accent: "bot",
   themeId: "", // One of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
   corners: "soft", // Sharp, Soft or Round, for every device
+  messageSides: "split", // Your messages on the right and the bots' on the left, or everyone's on one side ("left", "right")
   font: "geist", // Geist, Inter or the system font
   uiScale: 100, // Interface size as a zoom: 90, 100, 110 or 125
   timezone: "",

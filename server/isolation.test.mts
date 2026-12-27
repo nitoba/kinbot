@@ -1722,6 +1722,7 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   const privacyOnly = {
     model: "mine",
     disableAllHooks: true,
+    env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" },
     deniedMcpServers: [{ serverName: "ai-memory" }],
     permissions: {
       deny: [
@@ -1746,6 +1747,7 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   const on = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(on.disableAllHooks, undefined);
   assert.equal(on.sandbox.enabled, true);
+  assert.deepEqual(on.env, { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" });
   assert.deepEqual(on.deniedMcpServers, [{ serverName: "ai-memory" }]);
   assert.ok(on.permissions.deny.includes("mcp__ai-memory"));
   assert.ok(
@@ -1766,6 +1768,7 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   assert.equal(adopted.sandbox.enabled, true);
   assert.equal(adopted.deniedMcpServers, undefined);
   assert.equal(adopted.disableAllHooks, undefined);
+  assert.equal(adopted.env, undefined, "the owner's own helpers there keep the model they were given");
   assert.ok(
     !JSON.stringify(adopted.permissions.deny).includes("ai-memory"),
     "neither the server nor the store is denied",

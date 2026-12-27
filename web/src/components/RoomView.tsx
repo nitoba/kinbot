@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { personNames } from "../lib/kinbot/youMention";
-import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" as text in a room
+import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" with its face, marked
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
 import { startsDay, useLocalCalendar } from "../lib/messageTime";
 import { RichMarkdown } from "./RichMarkdown";
@@ -511,7 +511,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                   {t("roomView.passed", { name: row.reply.member.name })}
                 </p>
               ) : row.kind === "ui" ? (
-                <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
+                <div id={`room-card:${row.id}`} className="kin-said fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
                   <Avatar
                     shape={row.member.shape}
                     color={row.member.color}
@@ -535,7 +535,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                   </div>
                 </div>
               ) : row.kind === "card" ? (
-                <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
+                <div id={`room-card:${row.id}`} className="kin-said fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
                   <Avatar
                     shape={row.member.shape}
                     color={row.member.color}
@@ -561,7 +561,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                   </div>
                 </div>
               ) : row.kind === "delegated" ? (
-                <div className="fade-up mt-2 flex items-start gap-2.5">
+                <div className="kin-said fade-up mt-2 flex items-start gap-2.5">
                   <Avatar
                     shape={row.row.member.shape}
                     color={row.row.member.color}
@@ -584,7 +584,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               ) : (
                 <>
                   {/* The reply, then its discussion cards at the row's level like every card */}
-                  <div className="fade-up mt-3 flex items-start gap-2.5">
+                  <div className="kin-said fade-up mt-3 flex items-start gap-2.5">
                     <Avatar
                       shape={row.reply.member.shape}
                       color={row.reply.member.color}

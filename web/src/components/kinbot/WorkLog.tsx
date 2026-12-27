@@ -260,7 +260,7 @@ function RunHead({
   const [arrives] = useState(!working);
   return (
     <div className={clsx("kin-msg-head", arrives && "fade-up")} id={runId ? turnAnchor(runId) : undefined}>
-      <div className="flex items-start gap-3.5">
+      <div className="kin-msg-who flex items-start gap-3.5">
         {working ? (
           <ActivityAvatar
             threadId={threadId}

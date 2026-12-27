@@ -1,13 +1,15 @@
-// The names a message calls are marked over the text box: the same words in the same places, only the names standing out.
+// What makes a room easy to read: the names a message calls, marked as it is written and as it is read; whose messages are on which side.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { after, afterEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 
 const env = await moduleEnv(
-  "mention-marks",
+  "room-reading",
   (path) => `export { MentionMarks } from ${path("components/kinbot/composer/MentionMarks.tsx")};
 export { BotLink } from ${path("components/BotMention.tsx")};
+export { applyLook, lookOf } from ${path("lib/kinbot/themeLook.ts")};
+export { MemberFaces } from ${path("components/kinbot/SidebarRooms.tsx")};
 export { personNames, personIn } from ${path("lib/kinbot/youMention.ts")};`,
 );
 const { h, mod } = env;
@@ -22,6 +24,8 @@ const show = async (text: string, who: readonly object[] = WHO) => {
   return document.querySelector<HTMLElement>(".kin-marks");
 };
 const turn = (author: object | null) => [{ runs: [{ runId: "r1" }], author }];
+const members = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({ slug: `b${at}`, name: `b${at}`, shape: "blob", color: "teal" }));
 const marks = (box: HTMLElement | null) => [...(box?.querySelectorAll("mark") ?? [])].map((mark) => mark.textContent);
 
 test("only names that can be called are marked, the longest one first", async () => {
@@ -76,5 +80,30 @@ test("a bot that calls the person shows their name, whoever wrote the message", 
   assert.deepEqual(names, ["user", "you", "Marina Alves", "Marina"]);
   await env.unmount();
   await env.mount(h(BotLink, { href: `bot:${encodeURIComponent("@João")}` }, "@user"));
-  assert.equal(document.querySelector(".kin-you")?.textContent, "@João");
+  assert.equal(document.querySelector(".kin-called-you")?.textContent, "@João");
+});
+
+test("whose messages sit on which side: a switch on <html>, none for yours on the right", () => {
+  const { applyLook, lookOf } = mod as any;
+  const root = document.documentElement;
+  const wear = (messageSides?: string) => {
+    applyLook(lookOf({ theme: "dark", messageSides }, [], false));
+    return root.dataset.sides;
+  };
+  assert.deepEqual([wear("left"), wear("right"), wear("split"), wear()], ["left", "right", undefined, undefined]);
+});
+
+test("the narrow sidebar has room for three faces, or two and how many more", async () => {
+  const { MemberFaces } = mod as any;
+  const drawn = async (count: number, narrow: boolean) => {
+    await env.unmount();
+    await env.mount(h(MemberFaces, { members: members(count), narrow }));
+    return [
+      document.querySelectorAll(".kin-member-face").length,
+      document.querySelector(".kin-member-more")?.textContent ?? "",
+    ];
+  };
+  assert.deepEqual(await drawn(3, true), [3, ""]);
+  assert.deepEqual(await drawn(8, true), [2, "+6"]);
+  assert.deepEqual(await drawn(8, false), [3, "+5"]);
 });

@@ -28,7 +28,7 @@ const REPLIES: Record<string, Record<string, FolderReply>> = {
       text: "Achei 6 fontes boas. A melhor filmou 300 pessoas no metrô. Está tudo em `videos/bocejo/dossie.md`, e separei uma imagem em `videos/bocejo/metro.svg`.\n\n@Roteirista, é com você.",
     },
     Roteirista: {
-      text: "Escrevi o roteiro em `videos/bocejo/roteiro.md`. Abre com um bocejo no meio de uma reunião.\n\n@user, leia antes de eu passar para o Diretor.",
+      text: "Escrevi o roteiro em `videos/bocejo/roteiro.md`. Abre com um bocejo no meio de uma reunião.",
       asks: {
         id: "script",
         question: "Aprovar este roteiro?",
@@ -43,7 +43,7 @@ const REPLIES: Record<string, Record<string, FolderReply>> = {
   [TOPICS.lighthouse]: { Pesquisador: { text: "", works: true } },
   [TOPICS.rain]: {
     Empacotador: {
-      text: "Título e thumbnail prontos. O vídeo está em `videos/chuva/final.mp4` e a narração em `videos/chuva/narracao.wav`.",
+      text: "@user, título e thumbnail prontos. O vídeo está em `videos/chuva/final.mp4` e a narração em `videos/chuva/narracao.wav`.",
     },
   },
   [TOPICS.cats]: { Revisor: { text: "Revisei tudo e não achei erro." } },

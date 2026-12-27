@@ -53,15 +53,19 @@ export function isPass(text: string): boolean {
   return /^\(?\s*pass\s*\)?$/i.test(text.trim());
 }
 
+/** How much of a message a teammate is shown, in characters; and of one that calls it, or that it was just told, which is its work. */
+export const HEARD = 1_200;
+export const TOLD = 8_000;
+
 /** One line of the transcript as the room and the prompt show it. */
-export function formatRoomLine(line: RoomLine): string {
+export function formatRoomLine(line: RoomLine, max: number = HEARD): string {
   if (line.author.kind === "program")
-    return `${programSaid(line.author.name)}\n${programLines(clip(line.text, 1_200))}`;
+    return `${programSaid(line.author.name)}\n${programLines(clip(line.text, HEARD))}`;
   if (line.author.kind === "person")
-    return `${personSaid(whoLabel(line.author.who))}\n${personLines(clip(line.text, 1_200))}`;
+    return `${personSaid(whoLabel(line.author.who))}\n${personLines(clip(line.text, HEARD))}`;
   const who = line.author.kind === "user" ? "User" : line.author.name;
   const quote = line.replyToName ? `[replying to ${line.replyToName}] ` : "";
-  return `${who}: ${quote}${clip(line.text, 1_200)}`;
+  return `${who}: ${quote}${clip(line.text, max)}`;
 }
 
 /** Cuts long text with an ellipsis. Line breaks stay: pasted lists and code keep their shape. */

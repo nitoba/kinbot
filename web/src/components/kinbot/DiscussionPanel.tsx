@@ -15,7 +15,7 @@ import {
 } from "../../icons";
 import { Avatar } from "../Avatar";
 import { ApprovalCard, MessageTime, QuestionCard, SecretCard } from "../Cards";
-import { BotLink } from "../BotMention";
+import { RoomBotLink } from "./RoomBotLink";
 import { RichMarkdown } from "../RichMarkdown";
 import { UserMessageText } from "../UserMessageText";
 import { IconButton, Pill, Spinner } from "../ui";
@@ -268,7 +268,11 @@ export function DiscussionPanel({
             )}
             {timeline.map((row) =>
               row.kind === "user" ? (
-                <div key={row.id} className="flex items-start gap-2.5">
+                <div
+                  key={row.id}
+                  className="kin-said flex items-start gap-2.5"
+                  data-yours={row.fromKey ? undefined : ""}
+                >
                   {row.fromKey ? <KeyMark /> : <YouMark />}
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-baseline gap-1.5">
@@ -279,8 +283,8 @@ export function DiscussionPanel({
                         <MessageTime at={row.at} />
                       </span>
                     </div>
-                    <p className="text-[13px] leading-[19px] break-words whitespace-pre-wrap">
-                      <UserMessageText text={row.text} muted />
+                    <p className="kin-said-words text-[13px] leading-[19px] break-words whitespace-pre-wrap">
+                      <UserMessageText text={row.text} marked />
                     </p>
                   </div>
                 </div>
@@ -313,7 +317,7 @@ export function DiscussionPanel({
                   </span>
                 </p>
               ) : row.kind === "card" ? (
-                <div key={row.id} id={`disc-card:${row.id}`} className="flex items-start gap-2.5">
+                <div key={row.id} id={`disc-card:${row.id}`} className="kin-said flex items-start gap-2.5">
                   <Avatar
                     shape={row.card.member.shape}
                     color={row.card.member.color}
@@ -338,7 +342,7 @@ export function DiscussionPanel({
                   </div>
                 </div>
               ) : (
-                <div key={row.id} className="flex items-start gap-2.5">
+                <div key={row.id} className="kin-said flex items-start gap-2.5">
                   <Avatar
                     shape={row.line.member.shape}
                     color={row.line.member.color}
@@ -359,8 +363,8 @@ export function DiscussionPanel({
                     </div>
                     <div data-message-body="markdown" className="md text-[13px] leading-[19px] break-words">
                       <RichMarkdown
-                        bots={personNames(room?.turns ?? [], row.line.runId, userName)}
-                        components={{ a: BotLink }}
+                        bots={[...members, ...personNames(room?.turns ?? [], row.line.runId, userName)]}
+                        components={{ a: RoomBotLink }}
                       >
                         {row.line.text}
                       </RichMarkdown>

@@ -50,6 +50,9 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.appearance.size.help": "Applies to the whole app, on this device.",
   "settings.row.appearance.corners": "Corners",
   "settings.row.appearance.corners.help": "How round buttons, cards and fields are: sharp, soft or round.",
+  "settings.row.appearance.sides": "Message sides",
+  "settings.row.appearance.sides.help":
+    "Yours on the right and the bots' on the left, or everyone's on one side. In chats, rooms and topics.",
   "settings.row.appearance.font": "Font",
   "settings.row.appearance.font.help": "The app's text: Geist, Inter or the system's. Code stays monospace.",
   "settings.row.appearance.accent": "Accent",

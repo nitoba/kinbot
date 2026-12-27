@@ -68,7 +68,11 @@ export function ComposerBots({
   working: boolean;
 }) {
   const { mounted, leaving } = usePresence(life.up && faces.length > 0, LEAVE_MS);
-  const most = useSyncExternalStore(onResize, () => (pageWindow().width < NARROW ? 2 : MAX_FACES));
+  const most = useSyncExternalStore(
+    onResize,
+    () => (pageWindow().width < NARROW ? 2 : MAX_FACES),
+    () => MAX_FACES,
+  );
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!life.hops || reducedMotion()) return;

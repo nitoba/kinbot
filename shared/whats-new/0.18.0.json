@@ -1,0 +1,71 @@
+{
+  "important": true,
+  "date": "2026-12-27",
+  "items": [
+    {
+      "icon": "bot",
+      "title": {
+        "en": "A team of bots on the same project",
+        "pt-BR": "Uma equipe de bots no mesmo projeto"
+      },
+      "text": {
+        "en": "Give a room a folder of this computer, and its bots work in it together, by the project's rules and skills. Each keeps its own job and memory. It is a test: turn it on in Settings › Beta.",
+        "pt-BR": "Dê a uma sala uma pasta deste computador, e os bots dela trabalham juntos ali, com as regras e as skills do projeto. Cada um mantém a própria função e memória. Está em teste: ligue em Configurações › Beta."
+      }
+    },
+    {
+      "icon": "smartphone",
+      "title": {
+        "en": "See who is working and what waits for you",
+        "pt-BR": "Veja quem está trabalhando e o que espera você"
+      },
+      "text": {
+        "en": "A room with a folder opens on its discussions, by what needs you, what is going and what stopped. You see when a bot passes the work to another, and the files it names open right there.",
+        "pt-BR": "Uma sala com pasta abre nos tópicos: o que precisa de você, o que está andando e o que parou. Você vê quando um bot passa o trabalho para outro, e os arquivos que ele cita abrem ali mesmo."
+      }
+    },
+    {
+      "icon": "zap",
+      "title": {
+        "en": "Long work that brings the bot back",
+        "pt-BR": "Trabalho longo que chama o bot de volta"
+      },
+      "text": {
+        "en": "In a room, a bot can leave a render or a build running and free the chat. When it ends, the bot comes back by itself. You see how long it has been, how it goes, and can stop it.",
+        "pt-BR": "Numa sala, um bot pode deixar um render ou outro trabalho demorado rodando e liberar a conversa. Quando termina, ele volta sozinho. Você vê há quanto tempo está rodando, acompanha e pode parar."
+      }
+    },
+    {
+      "icon": "wand-sparkles",
+      "title": {
+        "en": "Go on from where the team stopped",
+        "pt-BR": "Continue de onde a equipe parou"
+      },
+      "text": {
+        "en": "If the room reached its limit or Kinbot restarted half way, a card says so, and one tap goes on with who was next.",
+        "pt-BR": "Se a sala chegou ao limite ou o Kinbot reiniciou no meio, um cartão avisa, e um toque continua com quem era o próximo."
+      }
+    },
+    {
+      "icon": "wrench",
+      "title": {
+        "en": "Higher limits for a room, and its discussions follow them",
+        "pt-BR": "Limites maiores na sala, e os tópicos seguem"
+      },
+      "text": {
+        "en": "A bot can have up to 3 hours and a message up to 12. New discussions take their room's times and replies; before, they always stopped at 20 minutes.",
+        "pt-BR": "Um bot pode ter até 3 horas, e uma mensagem, até 12. Os tópicos novos seguem os tempos e as respostas da sala; antes, paravam sempre em 20 minutos."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "On a phone, a discussion's title no longer touches the top of the screen, and its reply field no longer cuts its hint.",
+      "pt-BR": "No celular, o título de um tópico não encosta mais no topo da tela, e o campo de resposta não corta mais o texto."
+    },
+    {
+      "en": "An answer that was redone after a restart is no longer asked for again.",
+      "pt-BR": "Uma resposta refeita depois de um reinício não é mais pedida de novo."
+    }
+  ]
+}

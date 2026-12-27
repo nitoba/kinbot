@@ -9,6 +9,7 @@ import {
   deleteRoom as deleteRoomApi,
   fetchRoom,
   fetchRooms,
+  putRoomFolder,
   resetRoom as resetRoomApi,
   sendRoomMessage as sendRoomMessageApi,
   stopRoom as stopRoomApi,
@@ -98,6 +99,7 @@ function roomFingerprint(room: RoomView): string {
     room.section ?? "",
     String(room.pinned),
     JSON.stringify(room.settings),
+    JSON.stringify([room.folder ?? null, room.folderOff ?? null]),
     room.members.map((member) => `${member.slug}:${member.threadId}:${member.status}:${member.lastTurnAt}`).join(","),
     (room.formerMembers ?? []).map((member) => `${member.slug}:${member.threadId}`).join(","),
     room.turns
@@ -382,8 +384,21 @@ export function showRoom(id: string) {
   void loadRoom(id);
 }
 
+/**
+ * (beta) Gives the room its project folder, or takes it away (null). `working`: the conversations of it that are answering, which stop
+ * first, so none goes on in the folder that was.
+ */
+export async function changeRoomFolder(id: string, path: string | null, working: readonly string[] = []) {
+  await Promise.all(working.map((one) => stopRoomApi(one)));
+  return keepSaved(await putRoomFolder(id, path));
+}
+
 export async function saveRoom(id: string, input: UpdateRoomInput) {
-  const room = await updateRoomApi(id, input);
+  return keepSaved(await updateRoomApi(id, input));
+}
+
+/** What the gateway answered to a change is the room from now on. */
+function keepSaved(room: RoomView) {
   const fallback: RoomSummary = {
     id: room.id,
     name: room.name,

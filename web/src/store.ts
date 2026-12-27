@@ -128,6 +128,7 @@ export {
   ensureRoom,
   createRoom,
   showRoom,
+  changeRoomFolder,
   saveRoom,
   removeRoom,
   resetRoom,

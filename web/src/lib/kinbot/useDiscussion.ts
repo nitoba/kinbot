@@ -7,6 +7,7 @@ import { useApp, watchThread } from "../../store";
 import { fetchRoom, sendRoomMessage as sendRoomMessageApi, type RoomView } from "../rooms";
 import { roomCards } from "../roomCards";
 import { delegatedRows, roomLines } from "../roomDelegation";
+import { handoffs } from "./roomDiscussions";
 import { t } from "../i18n.ts";
 
 export type DiscussionLoad =
@@ -72,6 +73,7 @@ export function useDiscussion(id: string, version: string) {
     () => delegatedRows(members, room?.turns ?? [], threadData),
     [members, room?.turns, threadData],
   );
+  const passed = useMemo(() => handoffs(members, room?.turns ?? [], lines), [members, room?.turns, lines]);
   const knownRuns = useMemo(
     () =>
       new Set([
@@ -90,5 +92,5 @@ export function useDiscussion(id: string, version: string) {
     [id],
   );
 
-  return { load, room, lines, cards, send, retry: () => setReading((count) => count + 1) };
+  return { load, room, lines, passed, cards, send, retry: () => setReading((count) => count + 1) };
 }

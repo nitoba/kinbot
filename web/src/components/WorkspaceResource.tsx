@@ -3,7 +3,7 @@ import { ArrowUpIcon, DownloadIcon, ZoomInIcon, ZoomOutIcon } from "../icons";
 import { t } from "../lib/i18n";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, assetSource, dropAsset, isAssetSource } from "../lib/assetCopies";
-import { workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../lib/workspaceLinks";
+import { isSignedAsset, workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import { themedWorkspacePage } from "../lib/workspacePage";
 import { parseCsv } from "../lib/vaultCsv";
@@ -207,7 +207,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     (async () => {
       if (resource._tag === "workspace-file") workspaceClient(resource.threadId);
       const url = await workspaceAssetUrl(resource, ownerThreadId);
-      if (!url.startsWith("/t3/")) throw new Error("Invalid asset response"); // i18n-ok: a diagnostic for the console
+      if (!isSignedAsset(url)) throw new Error("Invalid asset response"); // i18n-ok: a diagnostic for the console
       // Media elements report HTTP/decode failures themselves and support
       // streaming/range requests. Do not prefetch or buffer the complete file.
       if (["image", "video", "audio"].includes(resolvedFileKind)) {

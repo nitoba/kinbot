@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ExternalLinkIcon, FileImageIcon, XIcon } from "../icons"; // FileImage names the file in the dialog head
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, localAssetUrl, promptly } from "../lib/assetCopies";
-import type { LibraryResource } from "../lib/workspaceLinks";
+import { isSignedAsset, type LibraryResource } from "../lib/workspaceLinks";
 import { workspaceClient } from "../lib/workspaceTransport";
 import "./ImageViewer.css";
 import { modalPanels } from "../lib/kinbot/overlayExit";
@@ -102,7 +102,7 @@ const DOUBLE_TAP_SCALE = 2.5;
 async function signedUrl(resource: LibraryResource, scopeThreadId: string | null) {
   if (resource._tag === "workspace-file") workspaceClient(resource.threadId);
   const url = await workspaceAssetUrl(resource, scopeThreadId);
-  if (!url.startsWith("/t3/")) throw new Error("Invalid asset response"); // i18n-ok
+  if (!isSignedAsset(url)) throw new Error("Invalid asset response"); // i18n-ok
   return url;
 }
 

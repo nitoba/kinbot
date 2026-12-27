@@ -134,6 +134,8 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "roomView.oneFile": "1 arquivo não terminou de enviar. Anexe de novo.",
   "roomView.manyFiles": "{count} arquivos não terminaram de enviar. Anexe de novo.",
   "roomView.noMentionAll": "Sem @menção: todos respondem",
+  "roomView.noMentionAwake": "Sem @menção: todos, menos quem está em pausa",
+  "roomView.noMentionPaused": "Em pausa: {name} responde quando voltar",
   "roomView.noMentionNone": "Sem @menção: ninguém responde",
   "roomView.noMentionRouter": "Sem @menção: o roteador escolhe",
   "roomView.noMentionLead": "Sem @menção: {name} responde",

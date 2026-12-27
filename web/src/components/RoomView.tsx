@@ -1,4 +1,5 @@
 import { SKIPPED_PAUSED } from "../../../shared/bot-pause.mts";
+import { usePauses, watchPauses } from "../lib/kinbot/pauseStore";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
@@ -885,15 +886,17 @@ function RoomComposer({
     requestAnimationFrame(() => ta.current?.focus({ preventScroll: true }));
   };
 
+  useEffect(watchPauses, []);
+  const pausedBots = usePauses((state) => state.notices);
   const leadName = members.find((member) => member.slug === lead)?.name ?? t("words.theLead");
   const responderHint =
     defaultResponder === "everyone"
-      ? t("roomView.noMentionAll")
+      ? t(members.some(({ slug }) => slug in pausedBots) ? "roomView.noMentionAwake" : "roomView.noMentionAll")
       : defaultResponder === "mentions"
         ? t("roomView.noMentionNone")
         : defaultResponder === "router"
           ? t("roomView.noMentionRouter")
-          : t("roomView.noMentionLead", { name: leadName });
+          : t(lead && lead in pausedBots ? "roomView.noMentionPaused" : "roomView.noMentionLead", { name: leadName });
 
   const recompute = (value: string, cursor: number | null) => {
     if (cursor === null || dismissed.current === value) {

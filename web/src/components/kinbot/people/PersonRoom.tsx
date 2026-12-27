@@ -91,7 +91,7 @@ import { usePerson } from "../../../lib/kinbot/people/personStore";
 import { followPersonRoom, refreshPerson } from "../../../store/personSlice";
 import { SKIPPED_PAUSED } from "../../../../../shared/bot-pause.mts";
 import { usePauses } from "../../../lib/kinbot/pauseStore";
-import { PausedForPeople, PersonBotFace } from "../PauseCard";
+import { PausedForPeople, PausableFace } from "../PauseCard";
 import { loadCallApprovals } from "../../../lib/kinbot/callApprovals";
 import { CallRequests } from "../CallApprovalCard";
 
@@ -276,7 +276,7 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
             faces={room.members.slice(0, 4).map((member) => ({
               key: member.slug,
               face: (
-                <PersonBotFace
+                <PausableFace
                   slug={member.slug}
                   shape={member.shape}
                   color={member.color}

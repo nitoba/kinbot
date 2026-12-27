@@ -4,6 +4,7 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { botTokens } from "../../../lib/kinbot/botTokens";
 import { usePresence } from "../../../lib/kinbot/presence";
+import { usePausedFace } from "../../../lib/kinbot/spendHooks";
 import { reducedMotion } from "../../../lib/kinbot/faceMotion";
 import type { AvatarState } from "../../../lib/character";
 import type { ComposerLife } from "../../../lib/kinbot/useComposerLife";
@@ -30,10 +31,19 @@ function Face({
   state: AvatarState;
   gaze: ComposerLife["gaze"];
 }) {
+  // Paused, it is asleep here too, whatever is being written; what it still finishes is work, and isn't paused yet.
+  const paused = usePausedFace(null, face.slug);
   return (
     <span className="kin-cmp-peek-face" style={{ ...botTokens(face.color), "--i": index } as CSSProperties}>
       <span className="kin-cmp-peek-body">
-        <Avatar shape={face.shape} color={face.color} picture={face.avatarImage} size={54} state={state} gaze={gaze} />
+        <Avatar
+          shape={face.shape}
+          color={face.color}
+          picture={face.avatarImage}
+          size={54}
+          state={paused?.state ?? state}
+          gaze={gaze}
+        />
       </span>
     </span>
   );

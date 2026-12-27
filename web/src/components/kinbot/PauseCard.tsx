@@ -267,8 +267,8 @@ function PauseNote({
   );
 }
 
-/** A bot's face for a person's page: asleep while the bot is paused. */
-export function PersonBotFace({ slug, ...face }: { slug: string } & ComponentProps<typeof Avatar>) {
+/** A bot's face, asleep while the bot is paused: for the owner's pages, and for a person's. */
+export function PausableFace({ slug, ...face }: { slug: string } & ComponentProps<typeof Avatar>) {
   useEffect(watchPauses, []);
   const paused = usePauses((state) => slug in state.notices);
   return <Avatar {...face} {...(paused ? { state: "sleeping" as const } : {})} />;

@@ -82,6 +82,42 @@ test("opening makes a child room named from the channel and records the discussi
   assert.ok(changes() > 0, "the app is told");
 });
 
+test("a topic starts with its channel's settings; it is still a roundtable, led by whoever opened it", async (t) => {
+  const { discussions, rooms, channel } = await setup(t);
+  const custom = {
+    allowCrossMentions: false,
+    maxWaves: 5,
+    maxReplies: 20,
+    memberTimeoutMin: 45,
+    turnDeadlineMin: 120,
+    notifications: false,
+  };
+  await rooms.update(channel.id, {
+    settings: {
+      ...custom,
+      mode: "panel",
+      defaultResponder: "router",
+      lead: "beta",
+      model: { instanceId: "x", model: "y" },
+    },
+    routing: { alpha: "numbers", beta: "words" },
+  });
+  const byBot = (await open(discussions, channel.id, "Budget")).room;
+  assert.deepEqual(byBot.settings, {
+    ...custom,
+    mode: "roundtable",
+    defaultResponder: "router",
+    lead: "alpha",
+    model: "inherit",
+    mentionPolicy: "anywhere",
+  });
+  assert.deepEqual(byBot.routing, { alpha: "numbers", beta: "words" });
+  const byUser = { opener: { kind: "user" } };
+  assert.equal((await open(discussions, channel.id, "Mine", byUser)).room.settings.lead, "beta", "the channel's lead");
+  const without = { ...byUser, members: [ALPHA] };
+  assert.equal((await open(discussions, channel.id, "Without", without)).room.settings.lead, "alpha");
+});
+
 test("a discussion room name is trimmed to the store limit and gets a suffix on conflict", async (t) => {
   const { discussions, channel } = await setup(t);
   const first = await open(discussions, channel.id, "Server update");

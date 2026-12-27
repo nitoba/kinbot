@@ -7,7 +7,7 @@ import { MAX_MEMBERS, RoomsError, validateMembers, type BotIdentity, type Room, 
 import type { RoomBotView } from "./rooms-routes.mts";
 import { seedRouting } from "./room-router.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
-import type { RoomEngine, RoomMessage } from "./room-turn.mts";
+import { namedSpeakers, type RoomEngine, type RoomMessage } from "./room-turn.mts";
 import {
   canUndo,
   isResolved,
@@ -188,6 +188,7 @@ export function createRoomDiscussionFlow({
       const slugs = Array.isArray(wanted) && input.opener.kind === "bot" ? [input.opener.slug, ...wanted] : wanted;
       const members = discussionMembers(slugs, roster);
       const text = input.text?.trim();
+      const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
       // Launched and started inside the open, so a reset or a delete of the channel waits for the threads.
       return discussions.open(
         {
@@ -199,11 +200,15 @@ export function createRoomDiscussionFlow({
           plan: input.plan,
         },
         async (room) => {
-          const launched = await launchMembers(room, roster);
+          const launched = await launchMembers(await seedRouting(rooms, room, roster), roster);
           // The person's own message, carried into the discussion by the bot that opened it: they still wait for its answer.
           if (text)
             await engine.send(launched.id, {
               text,
+              // It opens the topic, so it is for somebody even in a room where only a bot that is @mentioned answers.
+              ...(launched.settings.defaultResponder === "mentions" && !namedSpeakers(launched, { text }, nameOf)
+                ? { mentions: [launched.settings.lead] }
+                : {}),
               ...(input.fromKey ? { fromKey: input.fromKey } : {}),
               ...(input.author ? { author: input.author } : {}),
             });

@@ -186,6 +186,21 @@ export function normalizeTitle(value: unknown): string {
 
 const fits = (name: string, suffix: string) => `${name.slice(0, MAX_NAME - suffix.length).trimEnd()}${suffix}`;
 
+/** What a topic takes from its channel as it opens. The model stays each bot's own, and a mention counts anywhere. */
+function channelSettings({ settings }: Room) {
+  const { defaultResponder, allowCrossMentions, maxWaves, maxReplies, memberTimeoutMin, turnDeadlineMin } = settings;
+  const { notifications } = settings;
+  return {
+    defaultResponder,
+    allowCrossMentions,
+    maxWaves,
+    maxReplies,
+    memberTimeoutMin,
+    turnDeadlineMin,
+    notifications,
+  };
+}
+
 /** `<channel> › <title>`, cut to the store's name limit, with a suffix when the name is taken. */
 export function childRoomName(parentName: string, title: string, taken: ReadonlySet<string>): string {
   const base = `${parentName} › ${title}`.replace(/\s+/g, " ").trim();
@@ -506,7 +521,12 @@ export function createRoomDiscussions({
         const taken = (await rooms.namesBeside(parent)).add(parent.name.toLowerCase());
         const opener = input.opener.kind === "bot" ? input.opener.slug : null;
         const lead =
-          opener && members.some((member) => member.slug === opener) ? opener : (input.lead ?? members[0].slug);
+          opener && members.some((member) => member.slug === opener)
+            ? opener
+            : (input.lead ??
+              (!opener && members.some((member) => member.slug === parent.settings.lead)
+                ? parent.settings.lead
+                : members[0].slug));
         const plan = input.plan?.trim() ?? "";
         const guidance = opener
           ? `Opened by ${members.find((member) => member.slug === opener)?.name ?? opener} from #${parent.name}.${plan ? ` Plan: ${plan}` : ""}`
@@ -521,7 +541,8 @@ export function createRoomDiscussions({
               description: `A discussion from #${parent.name}`.slice(0, 200),
               guidance: guidance.slice(0, 2_000),
               members,
-              settings: { mode: "roundtable", defaultResponder: "lead", lead },
+              settings: { ...channelSettings(parent), mode: "roundtable", lead },
+              routing: parent.routing,
               parentId: parent.id,
             });
           } catch (err) {

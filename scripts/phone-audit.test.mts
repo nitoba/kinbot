@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import path from "node:path";
 import { findChrome, openChrome, type Chrome } from "./audit-chrome.mts";
 import { measurePhone } from "./audit-phone-page.mts";
-import { allowed, auditPhone, describe, openScenario, type Mode } from "./phone-audit.mts";
+import { SCENARIOS, allowed, auditPhone, describe, openScenario, type Mode } from "./phone-audit.mts";
 
 const here = path.join(import.meta.dirname, "..");
 const { version } = JSON.parse(readFileSync(path.join(here, "package.json"), "utf8"));
@@ -146,6 +146,21 @@ for (const [what, scenario, pages, only] of [
   ["a question with more after it fits", "interactions", () => ["thread:thread-gamma"], ["broken-word", "narrow"]],
 ] as const)
   test(`${what} a 360 px phone`, { skip, timeout: 110_000 }, () => fit(scenario, pages(), only && [...only]));
+
+test(
+  "a room with a project folder fits a phone: its topics, one of them, its settings and the choice of a folder",
+  {
+    skip,
+    timeout: 110_000,
+  },
+  () =>
+    fit("rooms:folder", SCENARIOS["rooms:folder"]!, undefined, {
+      modes: [
+        { width: 360, text: "normal" },
+        { width: 320, text: "largest" },
+      ],
+    }),
+);
 
 // A rule for the keyboard's focus that reaches further than its outline: "See all" was 90 px wide and 14 with the focus.
 test("the keyboard's focus changes the size of nothing, on a computer", { skip, timeout: 110_000 }, async () => {

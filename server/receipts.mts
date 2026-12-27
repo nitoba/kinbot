@@ -143,7 +143,13 @@ const endOfPaused = ({ part, midway }: StoredLine, accepts: boolean) => {
 /** An id as the apps make them. Another one an app chose may be words for whoever reads it. */
 const PLAIN_ID = /^[\w@.-]{1,128}$/;
 /** An action a person took back, or may have, by what the bot itself knows of it: nothing of what the app holds. */
-export type Undone = { tool: string; ids: string[]; result: "undone" | "partly undone" | "maybe undone, check it" };
+export type Undone = {
+  tool: string;
+  ids: string[];
+  result: "undone" | "partly undone" | "maybe undone, check it";
+  /** Of an event it made, only to know which call that was: never told. */
+  title?: string;
+};
 const UNDONE: Partial<Record<string, Undone["result"]>> = {
   done: "undone",
   gone: "undone",
@@ -161,7 +167,7 @@ export function undoneIn(
   since: number,
   known: (id: string) => boolean,
 ): Undone[] {
-  return lines.flatMap(({ at, from, undo, back, app, tool }) => {
+  return lines.flatMap(({ at, from, undo, back, app, tool, what }) => {
     let result = UNDONE[undo?.state ?? ""];
     if (undo?.state === "partial" && !undo.back) result = undefined;
     if (!result || Date.parse(at) < since) return [];
@@ -170,7 +176,8 @@ export function undoneIn(
     const here = from?.length
       ? from.some((one) => threadIds.includes(one.threadId))
       : from !== null || ids.some((id) => id.length >= 5 && known(id));
-    return here ? [{ tool: `${app.id}.${tool}`, ids: ids.slice(0, 20), result }] : [];
+    const title = what.kind === "event" && what.did === "created" ? { title: what.title } : {};
+    return here ? [{ tool: `${app.id}.${tool}`, ids: ids.slice(0, 20), result, ...title }] : [];
   });
 }
 

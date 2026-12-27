@@ -641,6 +641,19 @@ test("held by its bot's pause, it doesn't go by itself when the bot is back: a p
   assert.equal(await kept(), undefined);
 });
 
+test("'Try again' pressed while the bot is paused: it is the person's word, so it goes by itself when the bot is back", async (t) => {
+  const w = await world(t, { at: 100 });
+  w.t3.paused = true;
+  await w.stops();
+  await w.reserve.resume("t1");
+  const now = async () => (await w.reserve.view()).threads.t1!;
+  assert.deepEqual((await now()).waiting, { until: null, runId: "r1", ask: "paused", yes: true });
+  assert.equal((await now()).events.filter((one) => one.kind === "waiting").length, 1);
+  w.t3.paused = false;
+  await w.tick();
+  assert.deepEqual([...w.t3.sent.keys()], [continueId("r1")]);
+});
+
 test("a conversation that stopped before this was turned on doesn't wake up", async (t) => {
   const w = await world(t);
   const old = {

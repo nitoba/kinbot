@@ -8,7 +8,9 @@ import { STOPPED_BY_PERSON } from "../shared/cut-answer.mts";
 import { continueId } from "../shared/reserve.mts";
 import { commandReceipts, windowOf, wholeOf } from "../scripts/t3-rules.mts";
 import { createCutAnswers, whyCut } from "./cut-answer.mts";
-import { askable, leftOpen, shownCall, type TracedCall } from "./cut-calls.mts";
+import { askable, leftOpen, markUndone, shownCall, type TracedCall } from "./cut-calls.mts";
+import { BotPausedError } from "./bot-pause-gate.mts";
+import type { Undone } from "./receipts.mts";
 import { continueText } from "./reserve-continue.mts";
 import { createReserve } from "./reserve.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -46,13 +48,15 @@ test("only a cause T3 wrote down counts", () => {
 });
 
 type World = ReturnType<typeof world>;
-function world(t: TestContext, over: { inRoom?: boolean } = {}) {
+function world(t: TestContext, over: { inRoom?: boolean; undone?: Undone[] } = {}) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-cut-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let at = Date.parse("2026-12-25T13:00:00Z");
   const t3 = {
     receipts: commandReceipts(),
     fail: null as "refuse" | "lose" | "away" | null,
+    /** The bot is paused: the gate refuses what would start it (bot-pause-gate.mts). `said`: only the gate knows, not who asks first. */
+    paused: null as "said" | "gate" | null,
     messages: [{ id: "m1", createdBy: "user" }] as object[],
     items: [said("The B plan is the cheapest, but"), stop(STOPPED_BY_PERSON)] as object[],
     runs: [{ ...run("interrupted"), completedAt: "2026-12-25T12:59:00Z" }] as object[],
@@ -86,6 +90,8 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
       verdict: async () => ({ ok: true }),
       covered: () => null,
       dispatch: async (command) => {
+        if (t3.paused && (command as { type?: string }).type === "message.dispatch")
+          throw new BotPausedError("atlas", "Atlas is paused.");
         if (t3.fail === "away") throw new Error("T3 timed out");
         await t3.receipts(command, () => {
           if (t3.fail === "refuse") throw new Error("T3 said no");
@@ -102,6 +108,8 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
         await t3.onWhole();
         return seen(id);
       },
+      paused: async () => t3.paused === "said",
+      undone: async () => over.undone ?? [],
       withAccess: async (_slug, _thread, send) => (t3.accesses++, send()),
       setTaskModel: async () => {},
       pins: { get: async () => null, hold: async () => false, adopted: async () => false, release: async () => {} },
@@ -120,12 +128,15 @@ function world(t: TestContext, over: { inRoom?: boolean } = {}) {
     get cuts() {
       return now.cuts;
     },
+    get reserve() {
+      return now.reserve;
+    },
     async restart() {
       now = make();
       await now.reserve.idle();
     },
-    async tick() {
-      at += 30_000;
+    async tick(ms = 30_000) {
+      at += ms;
       await now.reserve.tick();
       await now.reserve.idle();
     },
@@ -178,6 +189,112 @@ test("a call nobody knows the end of is asked about, and what the person says go
     assert.match(w.t3.sent[0]!.text, says);
     assert.doesNotMatch(w.t3.sent[0]!.text, never);
   }
+});
+
+test("said while the bot is paused: it is kept, and goes once by itself when the bot is back, with what was said", async (t) => {
+  for (const paused of ["said", "gate"] as const) {
+    const w = world(t);
+    open(w);
+    w.t3.paused = paused;
+    assert.equal(await w.cuts.goOn("t1", "r1", "not"), "held");
+    assert.equal(await w.cuts.goOn("t1", "r1", "not"), "held", "pressed again");
+    await assert.rejects(w.cuts.goOn("t1", "r1", "went"), { code: "answered" });
+    const card = await w.cuts.of("t1");
+    assert.deepEqual(card?.kept, { said: "not" });
+    assert.deepEqual(card?.open?.to, ["ana@example.com"], "the card still says what it is about");
+    const { threads } = await w.reserve.view();
+    assert.equal(threads.t1?.waiting, undefined, "no second card");
+    assert.deepEqual(threads.t1?.events, []);
+    await w.tick();
+    await w.restart();
+    await w.reserve.botsBack();
+    assert.equal(w.t3.sent.length, 0);
+    assert.deepEqual((await w.cuts.of("t1"))?.kept, { said: "not" }, "a restart loses nothing");
+    w.t3.paused = null;
+    await w.reserve.botsBack();
+    await w.reserve.botsBack();
+    await w.tick();
+    assert.deepEqual(
+      w.t3.sent.map((one) => one.messageId),
+      [continueId("r1")],
+    );
+    assert.match(w.t3.sent[0]!.text, /ana@example\.com.*it did not go through\. Make it now, once/u);
+    assert.doesNotMatch(w.t3.sent[0]!.text, /AI plan ran out|Never repeat/u);
+  }
+});
+
+test("a pause longer than a message is kept for: what was said still goes; and it can be taken back before", async (t) => {
+  const w = world(t);
+  open(w);
+  w.t3.paused = "said";
+  await w.cuts.goOn("t1", "r1", "went");
+  await w.cuts.takeBack("t1", "r1");
+  assert.equal((await w.cuts.of("t1"))?.kept, undefined);
+  assert.ok((await w.cuts.of("t1"))?.open, "it is asked again");
+  await assert.rejects(w.cuts.takeBack("t1", "r1"), { code: "moved" });
+  await w.cuts.goOn("t1", "r1", "not");
+  for (let days = 0; days < 10; days++) await w.tick(86_400_000);
+  w.t3.paused = null;
+  await w.tick();
+  assert.match(w.t3.sent[0]!.text, /Make it now, once/u);
+});
+
+test("what a pause kept for the same conversation goes after what was said of the cut answer", async (t) => {
+  const w = world(t);
+  await w.reserve.beforeKept("t1"); // nothing waits: nothing is held
+  w.t3.paused = "said";
+  await w.cuts.goOn("t1", "r1", null);
+  await assert.rejects(w.reserve.beforeKept("t1"), { status: 423 });
+  w.t3.paused = null;
+  await w.reserve.beforeKept("t1");
+  assert.equal(w.t3.sent.length, 1);
+});
+
+test("T3 doesn't take it for long: tried again by the person, it goes with what they had said", async (t) => {
+  const w = world(t);
+  open(w);
+  w.t3.fail = "away";
+  await w.cuts.goOn("t1", "r1", "not").catch(() => {});
+  for (let times = 0; times < 30; times++) await w.tick();
+  assert.equal((await w.reserve.view()).threads.t1?.waiting?.ask, "stuck");
+  w.t3.fail = null;
+  await w.reserve.resume("t1");
+  assert.match(w.t3.sent[0]!.text, /Make it now, once/u);
+  assert.doesNotMatch(w.t3.sent[0]!.text, /AI plan ran out/u);
+});
+
+const MADE = { ...MAIL, toolName: "mcp__google_calendar__create_event" };
+const visit = { summary: "Visit", start: "2026-12-28T10:00:00Z" };
+const taken = (id: string): Undone => ({
+  tool: "google_calendar.create_event",
+  ids: [id],
+  result: "undone",
+  title: "Visit",
+});
+test("cut and undone: the receipt says it was made, so it isn't asked about and has one order", async (t) => {
+  const w = world(t, { undone: [taken("ev-new-1")] });
+  w.t3.items.splice(1, 0, { ...MADE, input: visit });
+  const cut = await w.cuts.of("t1");
+  assert.equal(cut?.open, undefined);
+  assert.deepEqual(cut?.calls, []);
+  await w.cuts.goOn("t1", "r1", null);
+  const { text } = w.t3.sent[0]!;
+  assert.match(text, /undid these[^]*google_calendar\.create_event[^]*ev-new-1/u);
+  assert.deepEqual(listOf(text), []);
+  assert.doesNotMatch(text, /Nobody knows|Make it now|Visit/u);
+});
+test("one that finished was undone, and one like it was cut: the cut one is still asked about", async (t) => {
+  for (const output of ['{"id":"ev-new-1"}', null]) {
+    const w = world(t, { undone: [taken("ev-new-1")] });
+    const made = { ...MADE, status: "completed", input: visit, ...(output ? { output } : { outputOmitted: true }) };
+    w.t3.items.splice(1, 0, made, { ...MADE, ordinal: 3, input: visit });
+    assert.ok((await w.cuts.of("t1"))?.open, String(output));
+  }
+  const call: TracedCall = { tool: MADE.toolName, raw: visit, runId: "r1" };
+  const trail = [{ ...call, ended: "ok" as const, output: '{"id":"ev-new-1"}' }, call];
+  const marks = (id: string) => markUndone(trail, [taken(id)]).map((one) => !!one.undone);
+  assert.deepEqual(marks("ev-new-1"), [false, false]);
+  assert.deepEqual(marks("ev-new-2"), [false, true], "the undone one isn't the one that finished");
 });
 
 /** What the message to the model says was cut, and what to do about each. */

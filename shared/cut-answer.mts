@@ -35,7 +35,11 @@ export type CutAnswer = {
   calls: CutCall[];
   /** There may be more that isn't listed. */
   gap?: true;
+  /** The person already answered, and the bot is paused: it goes on by itself, with what they said, when the bot is back. */
+  kept?: { said: CutSaid };
 };
+/** The code of a "Go on" that was taken and waits for a paused bot. */
+export const CUT_KEPT = "kept-for-pause";
 
 const APPS: [RegExp, string, string][] = [
   [/gmail/iu, "Gmail", "https://mail.google.com/mail/u/0/#sent"],

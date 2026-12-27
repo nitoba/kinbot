@@ -30,6 +30,8 @@ export function createBotPauseWire({
   engineOf,
   runTask,
   mayResume,
+  endOf,
+  before,
   zone,
   locale,
   t,
@@ -46,6 +48,8 @@ export function createBotPauseWire({
   engineOf: (roomId: string) => Engine;
   runTask: (id: string) => Promise<unknown>;
   mayResume: BotPauseDeps["mayResume"];
+  endOf: NonNullable<BotPauseDeps["endOf"]>;
+  before: NonNullable<BotPauseDeps["before"]>;
   zone: () => Promise<string>;
   locale: () => string;
   t: (key: "pause.until" | "pause.open", params: { name: string; when: string }) => string;
@@ -85,6 +89,8 @@ export function createBotPauseWire({
       return machine && machine !== "local" ? call(machine, "scheduledTasks.runNow", { id }) : runTask(id);
     },
     mayResume,
+    endOf,
+    before,
     withAccess: withThreadAccess,
     answerInRoom: (roomId, turnId, slug) => engineOf(roomId).answerLate(roomId, turnId, slug),
     roomTurn: whose.roomTurn,

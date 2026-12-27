@@ -312,3 +312,15 @@ test("what an end may be", () => {
   ])
     assert.equal(parseEndRule(bad), null);
 });
+
+test("until when a routine still runs, and how many times, for who counts what it missed", async () => {
+  const ends = boot();
+  assert.equal(await ends.endOf("pill"), null);
+  await ends.set("pill", times(3));
+  await ends.noticeRun(run("a"));
+  assert.deepEqual(await ends.endOf("pill"), { until: Infinity, left: 2 });
+  await ends.set("pill", { type: "day", day: "2026-12-14" });
+  now = Date.parse("2026-12-20T10:00:00Z");
+  await ends.tick();
+  assert.deepEqual(await ends.endOf("pill"), { until: Date.parse("2026-12-15T03:00:00Z") - 1, left: Infinity });
+});

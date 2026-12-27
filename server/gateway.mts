@@ -1885,10 +1885,15 @@ const {
   // One that ended meanwhile stays off, and isn't asked about again.
   mayResume: async (id) =>
     (await routineEnds.holds(id)) ? "never" : routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  endOf: (id) => routineEnds.endOf(id),
+  before: (threadId) => reserve.beforeKept(threadId),
   zone: async () => routineZoneNow ?? (await spendToday()).zone,
   locale: () => ownerLocale(),
   t: (key, params) => tr(key, params),
-  onChange: () => events.emit("bot-pauses"),
+  onChange: () => {
+    events.emit("bot-pauses");
+    void reserve.botsBack().catch((error) => console.error("[reserve]", (error as Error).message));
+  },
   log: (line) => console.log(line),
 });
 /** Whether nothing holds a routine: its bot's pause, a spend limit, or its own end. */
@@ -2176,6 +2181,7 @@ const reserve = createReserve({
       )?.thread?.modelSelection,
     ),
   withAccess: (slug, threadId, send) => withThreadAccess(slug, threadId, send),
+  paused: async (slug) => !!(await botPause.paused(slug)),
   setTaskModel: (taskId, model) => modelGuard.setTaskModel(taskId, model),
   pins: {
     get: async (taskId) => (await routineModelPins.get())[taskId]?.modelSelection ?? null,

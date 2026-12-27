@@ -310,6 +310,8 @@ export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: M
       runId: string;
       unsure?: string[];
       ask?: ReserveAsk;
+      /** With `ask: "paused"`: the person already said that it goes, so it does when the bot is back. */
+      yes?: true;
       stopped?: ModelSelection;
     }
   | { kind: "cancelled"; runId: string }
@@ -322,7 +324,7 @@ export type ReserveThread = {
   bot: string;
   /** On the reserve, with the model it goes back to. */
   on?: { from: ModelSelection; to: ModelSelection; since: number; renewsAt: number | null; answers: number };
-  waiting?: { until: number | null; runId: string; unsure?: string[]; ask?: ReserveAsk };
+  waiting?: { until: number | null; runId: string; unsure?: string[]; ask?: ReserveAsk; yes?: true };
   /** The last answer a plan stopped that went on or waits: what else says "the plan ran out" stays quiet about it. */
   took?: string;
   /** It changed provider, and its next message waits for the note of what was done before. */

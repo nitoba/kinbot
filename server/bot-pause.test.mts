@@ -871,6 +871,59 @@ test("a room's message taken back from T3 tells its turn that it waits", async (
   assert.equal((await pause.view("atlas"))!.kept[0]!.kind, "room");
 });
 
+test("what a routine missed is counted only up to its own end", async () => {
+  const daily = { enabled: true, nextRunAt: "2026-12-24T19:00:00Z" };
+  const clock = { type: "fixed_time", timeOfDay: "16:00" };
+  t3.world.tasks.push(
+    { id: "day", title: "By day", ...daily, schedule: clock },
+    { id: "times", title: "By times", ...daily, schedule: clock },
+    { id: "hours", title: "Hours", ...daily, schedule: { type: "interval", everyMs: 3_600_000 } },
+    { id: "over", title: "Over", ...daily, schedule: clock },
+    { id: "open", title: "Open", ...daily, schedule: clock },
+  );
+  const ends: Record<string, { until: number; left: number }> = {
+    day: { until: Date.parse("2026-12-26T02:59:59Z"), left: Infinity },
+    times: { until: Infinity, left: 1 },
+    hours: { until: Infinity, left: 5 },
+    over: { until: START, left: Infinity },
+  };
+  const pause = boot({ endOf: async (id) => ends[id] ?? null });
+  await pause.pause("atlas", forever);
+  now = Date.parse("2026-12-30T11:00:00Z");
+  await pause.resume("atlas");
+  assert.deepEqual(
+    (await pause.view("atlas"))!.missed.map(({ taskId, count, at }) => [taskId, count, at.slice(0, 13)]),
+    [
+      ["day", 2, "2026-12-25T19"],
+      ["times", 1, "2026-12-24T19"],
+      ["hours", 5, "2026-12-24T23"],
+      ["open", 6, "2026-12-29T19"],
+    ],
+  );
+});
+
+test("a kept message waits while something said before it in its conversation goes first", async () => {
+  let first = true;
+  const pause = boot({
+    before: async () => {
+      if (first) throw Object.assign(new Error("not yet"), { status: 423 });
+    },
+  });
+  await pause.pause("atlas", forever);
+  await pause.keepFromPage(null, message("m1", "Hi"));
+  await pause.resume("atlas");
+  for (let times = 0; times < 5; times++) {
+    now += 6_000;
+    await pause.pump("atlas");
+  }
+  assert.deepEqual(t3.world.sent, []);
+  assert.equal((await pause.view("atlas"))?.kept[0]?.state, "going", "it isn't given up");
+  first = false;
+  now += 6_000;
+  await pause.pump("atlas");
+  assert.deepEqual(t3.world.sent, ["m1"]);
+});
+
 test("a routine that ended during the pause isn't switched on, nor asked about for ever", async () => {
   t3.world.tasks.push({ id: "daily", title: "Daily", enabled: true, schedule: null });
   const pause = boot({ mayResume: async () => "never" });

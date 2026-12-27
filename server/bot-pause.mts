@@ -665,13 +665,22 @@ export function createBotPause(deps: BotPauseDeps) {
 
   // ---- Back again ----
 
-  function countMissed(one: PauseRecord, slug: string, zone: string, end: number) {
+  type Ends = ReadonlyMap<string, { until: number; left: number }>;
+  function countMissed(one: PauseRecord, slug: string, zone: string, back: number, ends: Ends) {
     for (const off of one.off) {
+      // It would have run no more after its own end.
+      const { until, left } = ends.get(off.id) ?? { until: Infinity, left: Infinity };
+      const end = Math.min(back, until);
       const from = Date.parse(off.next ?? "");
-      if (off.quiet || !Number.isFinite(from) || from > end) continue;
+      if (off.quiet || !Number.isFinite(from) || from > back) continue;
+      if (from > end || left < 1) {
+        off.next = null;
+        continue;
+      }
       const every = off.schedule?.type === "interval" ? Number(off.schedule.everyMs) : 0;
-      const times = off.schedule?.type === "fixed_time" ? slotTimes(off.schedule, zone, from, end) : null;
-      const count = every > 0 ? Math.floor((end - from) / every) + 1 : (times?.length ?? 1);
+      const slots = off.schedule?.type === "fixed_time" ? slotTimes(off.schedule, zone, from, end) : null;
+      const times = slots?.slice(0, left);
+      const count = every > 0 ? Math.min(left, Math.floor((end - from) / every) + 1) : (times?.length ?? 1);
       const last = every > 0 ? from + (count - 1) * every : (times?.at(-1) ?? from);
       noteMissed(slug, off.id, iso(last), Math.max(1, count), off.title);
       off.next = null; // counted: bringing the routine back later counts nothing twice
@@ -681,13 +690,18 @@ export function createBotPause(deps: BotPauseDeps) {
   async function bringBack(slug: string, byClock: boolean): Promise<void> {
     const zone = await deps.zone().catch(() => "UTC");
     const s = await load();
+    const ends = new Map<string, { until: number; left: number }>();
+    for (const { id } of paused(slug)?.off ?? []) {
+      const end = await deps.endOf?.(id).catch(() => null);
+      if (end) ends.set(id, end);
+    }
     const one = paused(slug);
     if (!one) return;
     const due = one.until ? Date.parse(one.until) : NaN;
     one.phase = "back";
     one.endedAt = iso();
     if (byClock && now() - due > LATE_MS) one.late = true;
-    countMissed(one, slug, zone, now());
+    countMissed(one, slug, zone, now(), ends);
     for (const kept of s.kept) if (kept.slug === slug && kept.kind === "own" && !kept.ask) kept.state = "go";
     await save();
     trouble.delete(slug);
@@ -771,6 +785,7 @@ export function createBotPause(deps: BotPauseDeps) {
     try {
       if (one.room) await deps.answerInRoom(one.room.id, one.room.turnId, one.slug);
       else {
+        await deps.before?.(one.threadId!);
         releasing.add(command!.commandId);
         try {
           await deps.withAccess(one.slug, one.threadId!, () => {
@@ -792,7 +807,7 @@ export function createBotPause(deps: BotPauseDeps) {
     } catch (error) {
       if (takenBack()) return;
       if ((error as { status?: number }).status === 423) {
-        // Its room is busy with another message: this one's turn hasn't come.
+        // Its room is busy with another message, or something goes first (`before`): this one's turn hasn't come.
         one.state = "go";
         one.nextAt = now() + 5_000;
         return await save();

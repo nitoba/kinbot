@@ -70,6 +70,8 @@ export type Kept = {
   fails?: number;
   /** It waits for a person to try again. */
   ask?: ReserveAsk;
+  /** A person already said that it goes: held by its bot's pause (`ask: "paused"`), it goes by itself when the bot is back. */
+  yes?: true;
   /** What the answer had done couldn't be read, so it is looked at when a person tries again. */
   unread?: true;
   /** Since when its own plan could answer again. */
@@ -77,6 +79,9 @@ export type Kept = {
   /** (section 54) No plan stopped it: a person sends on an answer that was cut. */
   cut?: CutNote;
 };
+
+/** Whether it waits only for its bot to be back: the person said what they had to. */
+export const waitsForBot = (kept: Kept) => kept.ask === "paused" && kept.yes === true;
 
 export type ReserveState = {
   /** When the owner turned this on: what stopped before is left alone. */

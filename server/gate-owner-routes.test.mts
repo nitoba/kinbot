@@ -51,6 +51,7 @@ const SAMPLES = [
   "/api/reserve",
   "/api/cut-answers/t1",
   "/api/cut-answers/t1/go-on",
+  "/api/cut-answers/t1/take-back",
   "/api/reserve/threads/t1/back",
   "/api/reserve/routines/r1/ready",
   "/api/profiles/work/restart",

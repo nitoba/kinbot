@@ -38,3 +38,14 @@ test("app-receipt: a chat's receipt, and a press that puts the thing back in the
     ["done", null, null, "done"],
   );
 });
+
+test("app-receipt: Undo is the person's, not the bot's: it works while the bot is paused", async (t) => {
+  const fixture = await createFixture({ scenario: "app-receipt" });
+  t.after(() => fixture.close());
+  const [event] = (await fixture.request("/api/receipts?thread=rcp-dentist")).body.lines;
+  const paused = await fixture.request(`/api/bots/${event.bot.slug}/pause`, "POST", { until: null, running: "finish" });
+  assert.equal(paused.body.pause.phase, "paused", JSON.stringify(paused.body));
+  const pressed = await fixture.request(`/api/receipts/${event.id}/undo`, "POST", {});
+  assert.deepEqual([pressed.status, pressed.body.line.undo.state], [200, "done"]);
+  assert.equal(fixture.receiptApps!.google.events.get("dentist")!.status, "cancelled");
+});

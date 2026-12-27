@@ -8,6 +8,7 @@
 import { A_GAP, A_HELPER } from "../shared/reserve.mts";
 import { classifyTool } from "../shared/tool-access.mts";
 import type { CutCall, CutSaid } from "../shared/cut-answer.mts";
+import type { Undone } from "./receipts.mts";
 
 /** A call, `raw` being what it was given, as T3 has it. */
 export type OpenCall = { tool: string; raw: unknown; command?: true; helper?: true };
@@ -17,6 +18,10 @@ export type TracedCall = OpenCall & {
   ended?: "ok" | "failed";
   /** Of an answer before this one, that somebody wrote on top of. */
   past?: true;
+  /** What one that ended returned; null when T3 left it out for its size. */
+  output?: unknown;
+  /** It was made, and a person took it back since: the receipt says so, and it is told there and nowhere else. */
+  undone?: true;
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -205,6 +210,35 @@ function remade(later: OpenCall, asked: OpenCall): boolean {
   return who.length > 0 && who.every((one) => all.some((other) => alike(one, other)));
 }
 
+/** Whether what a receipt says was undone may be what this call made: by an id it was given, or by the title of the event it made. */
+function madeIt(call: TracedCall, { tool, ids, title }: Undone): boolean {
+  const at = call.command ? null : target(call);
+  if (!at || !alike([at.app, at.action].join("."), tool)) return false;
+  const given = JSON.stringify(call.raw ?? "");
+  if (ids.some((id) => given.includes(id))) return true;
+  return !!title && record(at.args) && alike(titleOf(at.args)?.trim() ?? "", title.trim());
+}
+/**
+ * The calls with those that were cut and that a person undid marked. An undone thing is first a finished call's: the one whose answer
+ * has its id, or one whose answer isn't there to look in. What is left over can only be of a call that was cut.
+ */
+export function markUndone(trail: readonly TracedCall[], undone: readonly Undone[]): TracedCall[] {
+  const marked = new Set<TracedCall>();
+  const taken = new Set<TracedCall>();
+  for (const one of undone) {
+    const made = trail.filter((call) => madeIt(call, one));
+    const named = (call: TracedCall) =>
+      one.ids.some((id) => (JSON.stringify([call.output, call.raw]) ?? "").includes(id));
+    const its =
+      made.find((call) => call.ended === "ok" && named(call)) ??
+      made.find((call) => call.ended === "ok" && (call.output === null || !one.ids.length) && !taken.has(call)) ??
+      made.findLast((call) => !call.ended && !marked.has(call));
+    if (its?.ended) taken.add(its);
+    else if (its) marked.add(its);
+  }
+  return trail.map((call) => (marked.has(call) ? { ...call, undone: true } : call));
+}
+
 /** What the person said of the one call each run had left open (reserve-store.mts). */
 export type Said = Readonly<Record<string, Exclude<CutSaid, null>>>;
 export type OpenRow = {
@@ -227,9 +261,10 @@ export function openRows(
 ): OpenRow[] {
   // A person is asked only about the one thing a run left open: what they said is of no other.
   const left = new Map<string, number>();
-  for (const call of trail) if (!call.ended && shownCall(call)) left.set(call.runId, (left.get(call.runId) ?? 0) + 1);
+  const open = (call: TracedCall) => !call.ended && !call.undone;
+  for (const call of trail) if (open(call) && shownCall(call)) left.set(call.runId, (left.get(call.runId) ?? 0) + 1);
   const rows = trail.flatMap((call, at): OpenRow[] => {
-    const shown = call.ended ? null : shownCall(call);
+    const shown = open(call) ? shownCall(call) : null;
     if (!shown) return [];
     const just = now?.runId === call.runId;
     const known =

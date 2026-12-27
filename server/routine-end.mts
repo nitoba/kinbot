@@ -293,6 +293,16 @@ export function createRoutineEnds({
       const phase = found?.ends?.[id]?.phase;
       return phase !== undefined && phase !== "on";
     },
+    /** Until when a routine still runs, and how many times at most; null for one with no end. */
+    async endOf(id: string): Promise<{ until: number; left: number } | null> {
+      const end = (await load()).ends[id];
+      const where = zone();
+      if (!end || (end.rule.type === "day" && !where)) return null;
+      return {
+        until: end.rule.type === "day" ? endOfDay(end.rule.day, where!) - 1 : Infinity,
+        left: Math.max(0, countable(end) - runningOf(id)),
+      };
+    },
     async views(): Promise<Record<string, RoutineEndView>> {
       const { ends } = await load();
       return Object.fromEntries(

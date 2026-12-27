@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { originRun } from "../shared/reserve.mts";
-import { STOPPED_BY_PERSON, type CutAnswer, type CutSaid, type CutWhy } from "../shared/cut-answer.mts";
+import { CUT_KEPT, STOPPED_BY_PERSON, type CutAnswer, type CutSaid, type CutWhy } from "../shared/cut-answer.mts";
 import { firstRead, readObject } from "./first-read.mts";
 import { leftOpen, shownCall } from "./cut-calls.mts";
 import type { StoppedProjection } from "./reserve-continue.mts";
@@ -64,7 +64,7 @@ export function createCutAnswers({
   file,
   now = Date.now,
 }: {
-  reserve: Pick<Reserve, "cutWork" | "cutGoing" | "goOnCut">;
+  reserve: Pick<Reserve, "cutWork" | "cutGoing" | "goOnCut" | "cancel">;
   file: string;
   now?: () => number;
 }) {
@@ -86,7 +86,7 @@ export function createCutAnswers({
     };
     const found = await reserve.cutWork(threadId, (window, id) => cause(window, id) !== null);
     if (!found) return null; // answering, or the reserve model has it
-    const { projection, work, runId } = found;
+    const { projection, work, runId, held } = found;
     const runs = (projection.runs ?? []) as Run[];
     const run = runs.find((one) => one.id === runId);
     if (!run || !work.begun) return null;
@@ -108,6 +108,7 @@ export function createCutAnswers({
       ...(again ? { again } : {}),
       calls: calls.flatMap((call) => shownCall(call) ?? []),
       ...(gap ? { gap: true } : {}),
+      ...(held ? { kept: { said: held.said ?? null } } : {}),
     };
     return { cut, ...(ask ? { of: ask.runId } : {}) };
   }
@@ -125,11 +126,11 @@ export function createCutAnswers({
       await replaceFile(file, `${JSON.stringify({ version: 1, left })}\n`, 0o600);
     },
     /** Goes on from it. `said`: what the person answered about the one call nobody knows the end of. */
-    async goOn(threadId: string, runId: string, said: CutSaid): Promise<void> {
+    async goOn(threadId: string, runId: string, said: CutSaid): Promise<"sent" | "held"> {
       const going = await reserve.cutGoing(threadId, runId);
       if (going) {
-        // Pressed again, or on another device: it is on its way, with what was said first.
-        if ((going.said ?? null) === said) return;
+        // Pressed again, or on another device: it is on its way, or kept till the bot is back, with what was said first.
+        if ((going.note.said ?? null) === said) return going.held ? "held" : "sent";
         throw fail("Something else was already answered about it.", 409, "answered");
       }
       const found = await look(threadId);
@@ -137,18 +138,27 @@ export function createCutAnswers({
         throw fail("This answer already went on, or something came after it.", 409, "moved");
       if (said && !found.of) throw fail("There is no such call.", 409, "moved");
       if (!said && found.of) throw fail("Say whether it went through first.", 400);
-      await reserve.goOnCut(threadId, runId, {
+      return reserve.goOnCut(threadId, runId, {
         why: found.cut.why,
         ...(said ? { said } : {}),
         ...(said && found.of !== runId ? { of: found.of } : {}),
       });
     },
+    /** Takes back what was said while its bot is paused: the card asks again. */
+    async takeBack(threadId: string, runId: string): Promise<void> {
+      if (!(await reserve.cutGoing(threadId, runId))?.held)
+        throw fail("This answer already went on, or something came after it.", 409, "moved");
+      await reserve.cancel(threadId);
+    },
   };
 }
 export type CutAnswers = ReturnType<typeof createCutAnswers>;
 
-/** `/api/cut-answers/:threadId`, and its `/go-on` and `/leave` with `{ runId, said? }`. */
-const ROUTE = /^\/api\/cut-answers\/([^/]{1,300})(?:\/(go-on|leave))?$/;
+/**
+ * `/api/cut-answers/:threadId`, and its `/go-on`, `/leave` and `/take-back` with `{ runId, said? }`. A `/go-on` for a bot that is paused
+ * is answered 202 with `CUT_KEPT`: it goes by itself when the bot is back.
+ */
+const ROUTE = /^\/api\/cut-answers\/([^/]{1,300})(?:\/(go-on|leave|take-back))?$/;
 export function createCutAnswerRoutes({
   cuts,
   send,
@@ -178,7 +188,9 @@ export function createCutAnswerRoutes({
         if (typeof runId !== "string" || !runId || runId.length > 300 || ![null, "went", "not"].includes(said))
           throw fail("Send { runId, said? }.", 400);
         if (verb === "leave") await cuts.leave(runId);
-        else await cuts.goOn(threadId, runId, said);
+        else if (verb === "take-back") await cuts.takeBack(threadId, runId);
+        else if ((await cuts.goOn(threadId, runId, said)) === "held")
+          return (send(res, 202, { ok: true, code: CUT_KEPT }), true);
         send(res, 200, { ok: true });
       } catch (error) {
         const { status = 500, code, message } = error as Error & { status?: number; code?: string };

@@ -73,6 +73,10 @@ export type BotPauseDeps = {
   setTaskEnabled: (environmentId: string | null, id: string, enabled: boolean) => Promise<unknown>;
   /** "Run now", of T3's or of Kinbot's own trigger. */
   runTask: (slug: string, id: string) => Promise<unknown>;
+  /** Until when a routine still runs, and how many times, when it has an end of its own; null when it has none. */
+  endOf?: (id: string) => Promise<{ until: number; left: number } | null>;
+  /** Before a kept message goes to a conversation. Throws (423) while something said there before it has to go first. */
+  before?: (threadId: string) => Promise<void>;
   /** Whether nothing else holds the routine off (a spend limit, its author's access). "never": it ended, and stays off. */
   mayResume: (id: string) => Promise<boolean | "never">;
   /** Sends inside the bot's access queue, its level acknowledged first. */

@@ -501,6 +501,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.error.role-in-use": "Pessoas ou convites têm este cargo. Escolha o cargo que passam a ter.",
   "people.error.room-folder":
     "Uma sala que isto abriria trabalha em uma pasta deste computador, então ninguém mais pode entrar nela ainda. Tire a pasta da sala primeiro.",
+  "people.error.invite-closed": "Este convite não pode ser usado agora. Fale com quem convidou você.",
   "people.error.bad-replacement": "Escolha outro cargo para eles.",
   "people.error.too-many-roles": "Esse é o máximo de cargos de uma organização. Apague um antes.",
 };

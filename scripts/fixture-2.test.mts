@@ -1541,6 +1541,35 @@ test("with Beta → roomFolder on, a room is given a project folder, or told why
   }
 });
 
+test(
+  "a room isn't given the folder of a bot made from a project, whoever's room it is and whenever the bot was made",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "adopt" });
+    try {
+      const folder = path.join(fixture.root, ADOPT_REPO);
+      const members = ((await fixture.request("/api/bots")).body.bots as Json[]).slice(0, 2).map((bot) => bot.slug);
+      await fixture.request("/api/settings", "PUT", { beta: { roomFolder: true } });
+      const { room } = (await fixture.request("/api/rooms", "POST", { name: "site", members })).body;
+      const at = `/api/rooms/${room.id}`;
+      const given = await fixture.request(`${at}/folder`, "PUT", { path: folder });
+      assert.equal(given.body.room?.folder?.usable, true, JSON.stringify(given.body));
+      const adopted = await fixture.request("/api/bots/adopt", "POST", {
+        projectId: "project-app",
+        name: "App Keeper",
+      });
+      assert.equal(adopted.status, 200, JSON.stringify(adopted.body));
+      const { reason, message, usable } = (await fixture.request(at)).body.room.folder;
+      assert.deepEqual([usable, reason], [false, "bot"]);
+      assert.match(message, /App Keeper/);
+      const refused = await fixture.request(`${at}/folder`, "PUT", { path: folder });
+      assert.deepEqual([refused.status, refused.body.code], [409, "bot"]);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
 test("global provider configuration is left alone by default", async () => {
   const fixture = await createFixture();
   try {

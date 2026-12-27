@@ -146,7 +146,7 @@ test("a topic's line says who waits or works in it, how it ended, or how much wa
   ]);
   assert.deepEqual(
     line(discussion("a"), { "a-dev": { pendingRuntimeRequest: { id: "q", kind: "user_input", blocking: true } } })[0],
-    "Dev is waiting for your answer",
+    "Dev needs your answer",
   );
   const none = { pendingRuntimeRequest: null };
   assert.deepEqual(line(discussion("a"), { "a-atlas": { ...none, ...at(2) }, "a-dev": { ...none, ...at(9) } }), [

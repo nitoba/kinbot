@@ -269,7 +269,7 @@ export const EN_ROOMS = {
   "roomPanel.noDiscussionsHint": "When a bot's work takes more than one message, it opens a discussion here.",
   "words.newDiscussion": "New discussion",
   "discuss.waitsApproval": "{name} is waiting for your OK",
-  "discuss.waitsAnswer": "{name} is waiting for your answer",
+  "discuss.waitsAnswer": "{name} needs your answer",
   "discuss.atWork": "{count, plural, one {{names} is} other {{names} are}} working",
   "discuss.someAtWork": "Working…",
   "discuss.resolvedAs": "Resolved: {summary}",
@@ -438,4 +438,18 @@ export const EN_ROOMS = {
   "roomFile.open": "Open",
   "roomFile.gone": "This file isn't in the folder any more",
   "roomFile.label": "Open {name}",
+  "roomFolder.why.bot":
+    "This folder already is {bot}'s, who was made from it: its instructions are there, and every bot of the room would follow them. Choose another folder.",
+  "roomFolder.refused.home":
+    "This is your home folder, with everything of yours in it. Choose the project's own folder.",
+  "roomFolder.refused.bots": "This folder is where a bot keeps its own things. Choose a project's folder.",
+  "roomFolder.refused.holds-bots":
+    "Kinbot keeps its own files inside this folder, and the bots of a room can't be let change them. Choose the project's own folder.",
+  "roomFolder.refused.link": "This is a link to another folder. Choose the folder it leads to.",
+  "roomFolder.key":
+    "This room works in a folder of this computer, so it takes no messages sent with an access key, which may be other people's words.",
+  "roomFolder.keysCut":
+    "{count, plural, one {The access key {names} was made for this room. While the room has a folder, what it sends is refused.} other {The access keys {names} were made for this room. While the room has a folder, what they send is refused.}}",
+  "roomFolder.notSent":
+    "The room's folder changed, and this bot's conversation couldn't be taken out of the old one. Send the message again.",
 } as const;

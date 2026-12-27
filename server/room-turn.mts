@@ -35,6 +35,7 @@ import {
   REPLY_QUOTE,
   roomAboutBy,
   roomFolder,
+  roomFolderReads,
   roomHeader,
   roomNamedBy,
   roomIntro,
@@ -178,7 +179,7 @@ export type EngineDeps = {
    */
   paused?: (room: Room, turn: RoomTurn, slug: string) => Promise<boolean>;
   /** (beta) The room's project folder, asked for each message. Without it no room has one. */
-  folders?: Pick<RoomFolders, "turn">;
+  folders?: Pick<RoomFolders, "turn" | "usable">;
   /**
    * The conversations of a member that hold what the room may not hear (a bot's memory from before it was split, own-memory.mts): the next
    * message opens a new context in the same thread, with the room's history told again. `can`: whether T3 does that.
@@ -344,6 +345,7 @@ export function promptFor({
   ownerOnly = false,
   writers = {},
   folder = null,
+  folderReads = [],
 }: {
   room: Room;
   member: RoomMember;
@@ -354,6 +356,8 @@ export function promptFor({
   writers?: RoomWriters;
   /** The project folder the room works in, when it has one this member can reach. */
   folder?: string | null;
+  /** Files of it to read before working there. */
+  folderReads?: readonly string[];
 }): string {
   const others = room.members
     .filter((candidate) => candidate.slug !== member.slug)
@@ -431,6 +435,7 @@ export function promptFor({
     about,
     mode,
     folder ? roomFolder(folder, nameOf(room.settings.lead)) : "",
+    folder && folderReads.length ? roomFolderReads(folderReads.join(", ")) : "",
     discussionHint(room), // One line on discussions
     body,
     quote,
@@ -832,46 +837,51 @@ export function createRoomEngine({
         const dispatchMessage = async () => {
           const note = await carry?.(member.threadId!);
           const work = await folders?.turn(room, member, note?.modelSelection);
-          if (work?.startsOver) {
-            member.fresh = true;
-            member.lastTurnAt = null; // it is told what was said here again
+          try {
+            if (work?.startsOver) {
+              member.fresh = true;
+              member.lastTurnAt = null; // it is told what was said here again
+            }
+            const modelSelection = work?.selection ?? note?.modelSelection;
+            const command = {
+              type: "message.dispatch",
+              threadId: member.threadId,
+              messageId,
+              ...(modelSelection ? { modelSelection } : {}), // (#423) it changes model with this message, or the account with the room's folder
+              text: [
+                member.fresh === true ? "" : note?.text,
+                promptFor({
+                  room,
+                  member: note?.model ? { ...member, model: note.model } : member,
+                  message,
+                  lines: [...linesFor(room, member, before), ...floor],
+                  nameOf,
+                  ownerOnly: alone,
+                  writers: writersOf(room),
+                  folder: work?.folder,
+                  folderReads: work?.reads,
+                }),
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
+              attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
+              // Start over: the member's next message opens a new provider session. T3 refuses this
+              // while the last session still runs background work; the failed part says so below.
+              ...(member.fresh === true ? { freshContext: true } : {}),
+              createdBy: "agent",
+              creationSource: "server",
+              dispatchMode: { type: "queue_after_active" },
+            };
+            await rpc.dispatch(command).catch((error: Error) => {
+              // T3 took nothing: the account with the folder is off or gone there, and the bot answers on its own.
+              if (!work?.instead || !/Provider instance .*_room-/u.test(error.message)) throw error;
+              return rpc.dispatch({ ...command, modelSelection: work.instead });
+            });
+            await note?.done().catch(() => {}); // or it is told once more
+            await work?.sent?.().catch(() => {}); // or it starts over once more
+          } finally {
+            work?.over?.();
           }
-          const modelSelection = work?.selection ?? note?.modelSelection;
-          const command = {
-            type: "message.dispatch",
-            threadId: member.threadId,
-            messageId,
-            ...(modelSelection ? { modelSelection } : {}), // (#423) it changes model with this message, or the account with the room's folder
-            text: [
-              member.fresh === true ? "" : note?.text,
-              promptFor({
-                room,
-                member: note?.model ? { ...member, model: note.model } : member,
-                message,
-                lines: [...linesFor(room, member, before), ...floor],
-                nameOf,
-                ownerOnly: alone,
-                writers: writersOf(room),
-                folder: work?.folder,
-              }),
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-            attachments: files.map((file) => ({ ...file, name: quiet(file.name) })), // T3 writes the names in the prompt
-            // Start over: the member's next message opens a new provider session. T3 refuses this
-            // while the last session still runs background work; the failed part says so below.
-            ...(member.fresh === true ? { freshContext: true } : {}),
-            createdBy: "agent",
-            creationSource: "server",
-            dispatchMode: { type: "queue_after_active" },
-          };
-          await rpc.dispatch(command).catch((error: Error) => {
-            // T3 took nothing: the account with the folder is off or gone there, and the bot answers on its own.
-            if (!work?.instead || !/Provider instance .*_room-/u.test(error.message)) throw error;
-            return rpc.dispatch({ ...command, modelSelection: work.instead });
-          });
-          await note?.done().catch(() => {}); // or it is told once more
-          await work?.sent?.().catch(() => {}); // or it starts over once more
         };
         await rooms.setTurnRun(roomId, turn.id, part); // The member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {
@@ -1224,9 +1234,12 @@ export function createRoomEngine({
       void drain(roomId);
       return;
     }
-    const refused = mayStart
-      ? await mayStart(room!, turn).catch(() => ({ why: "couldn't be checked", skipped: "not-checked" }))
-      : null;
+    // The room may have been given a folder while a program's message waited (rooms-routes.mts refuses one sent after).
+    const intoFolder = turn.fromKey ? Promise.resolve(folders?.usable(room!)) : Promise.resolve(null);
+    const refused: { why: string; skipped?: string } | null = await intoFolder
+      .then((folder) => (folder ? { why: "an access key sent it, and the room has a folder now" } : null))
+      .then(async (cut) => cut ?? (await mayStart?.(room!, turn)) ?? null)
+      .catch(() => ({ why: "couldn't be checked", skipped: "not-checked" }));
     if (refused) {
       log(`[rooms] a queued message didn't run: ${refused.why}`);
       const { skipped } = refused;

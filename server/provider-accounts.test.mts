@@ -156,6 +156,16 @@ test("only an account added here, and signed out, can be taken out", async (t) =
   assert.equal((await s.of(again.id)).task, null, "the sign-in that was stopped isn't the new account's");
 });
 
+test("an account's copies for the rooms' folders go before it does, and another account's stay", async (t) => {
+  const s = await setup(t);
+  const { id } = await s.accounts.add({ driver: "claudeAgent", name: "Work" });
+  const { id: other } = await s.accounts.add({ driver: "claudeAgent", name: "Work 2" });
+  for (const one of [id, other]) s.fx.instances[`${one}_room-0a1b2c3d`] = structuredClone(s.fx.instances[one]);
+  await s.accounts.remove(id);
+  assert.deepEqual(Object.keys(s.fx.instances), [other, `${other}_room-0a1b2c3d`]);
+  assert.deepEqual(s.forgot, [`${id}_room-0a1b2c3d`, id]);
+});
+
 test("signing out is T3's, only of one that is signed in and not signing in", async (t) => {
   const s = await setup(t);
   await rejects(s.providers.signOut("antigravity"), "cannot-sign-out");

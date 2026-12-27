@@ -9,7 +9,8 @@
 //   POST   /api/rooms/:id/reset     forget the messages and start every Bot a fresh session
 //   PUT    /api/rooms/:id/folder    { path }: the project folder its Bots work in together (beta, room-folder.mts); DELETE takes it away
 import { plainName } from "./person-words.mts";
-import { tr } from "./owner-language.mts";
+import { formatList } from "../shared/i18n/index.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 import type { IncomingHttpHeaders } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -144,7 +145,12 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   /** (custom roles) Saves a room whose words, which its bots read, somebody is changing: whose they are is kept with them. */
   writes?: <T>(req: Req, roomId: string, words: readonly RoomWord[], save: () => Promise<T>) => Promise<T>;
   /** (beta) The rooms' project folders, and whether it is the server's owner who asks: nobody else gives, changes or takes one away. */
-  folders?: Pick<RoomFolders, "view" | "set" | "notNow"> & { mine: (req: Req) => boolean; changed: () => void };
+  folders?: Pick<RoomFolders, "view" | "set" | "usable" | "notNow"> & {
+    mine: (req: Req) => boolean;
+    changed: () => void;
+    /** The names of the access keys made for one of these rooms. */
+    keys?: (roomIds: readonly string[]) => string[];
+  };
   /** A room is gone: what named it (a custom role's scope) stops doing so. */
   removed?: (roomId: string) => void;
   engine: RoomEngine;
@@ -416,8 +422,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       /** A room as the one who asks is shown it. */
       const shown = async (room: Room, roster?: Map<string, RoomBotView>) => {
         if (person) return person.room(room, roster ?? (await bySlug()));
-        const folder = await folders?.view(room);
-        const folderOff = folder ? null : await folders?.notNow(room);
+        const folder = key ? null : await folders?.view(room); // where the owner's files are isn't a program's to know
+        const folderOff = key || folder ? null : await folders?.notNow(room);
         return { ...(await view(room, roster)), ...(folder ? { folder } : {}), ...(folderOff ? { folderOff } : {}) };
       };
       /** The bots a request may name as a room's members: those in it already, and those the one who asks may add. */
@@ -553,6 +559,9 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           const body = ((await readBody(req)) ?? {}) as RoomMessage;
           const text = typeof body.text === "string" ? body.text : "";
           if (key) {
+            // What it sends may be anybody's words (a chat bridge), and these bots work on the owner's files.
+            if (await folders?.usable(room))
+              return (send(res, 409, { error: tr("roomFolder.key"), code: "room-folder" }), true);
             // A program writes to the bots of this room, and no more: T3's other files, the cards bots draw and who is in the room aren't its.
             const here = new Set(["all", "everyone", ...room.members.map((member) => member.slug)]);
             if ((body as { answersCard?: unknown }).answersCard)
@@ -630,7 +639,18 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             told(req, "changed", updated)();
             folders.changed();
           }
-          return (send(res, 200, { room: await shown(updated, roster) }, { "cache-control": "no-store" }), true);
+          const topics = (await rooms.list()).filter((one) => one.parentId === id).map((one) => one.id);
+          const keys = updated.folder ? (folders.keys?.([id, ...topics]) ?? []) : [];
+          const cut = keys.length
+            ? {
+                keys,
+                message: tr("roomFolder.keysCut", { count: keys.length, names: formatList(ownerLocale(), keys) }),
+              }
+            : {};
+          return (
+            send(res, 200, { room: await shown(updated, roster), ...cut }, { "cache-control": "no-store" }),
+            true
+          );
         }
 
         if (action === "stop" && method === "POST") {

@@ -85,6 +85,7 @@ const STATUS: Record<PeopleErrorCode, number> = {
   "role-changed": 409,
   "role-in-use": 409,
   "room-folder": 409,
+  "invite-closed": 409,
   "bad-replacement": 400,
   "too-many-roles": 409,
 };
@@ -352,7 +353,7 @@ export function createPeopleStore(
   // ---------- people ----------
 
   /** Refused when `after` opens a room that works in a folder of this computer, and what they had (`before`) didn't. */
-  function keepsOut(orgId: string, before: Held | null, after: Held): void {
+  function keepsOut(orgId: string, before: Held | null, after: Held, code: PeopleErrorCode = "room-folder"): void {
     const closedTo = (held: Held | null) => {
       const { rooms, everyRoom } = held
         ? roomsOf({ orgId, ...held, rooms: [...(held.rooms ?? [])] })
@@ -360,7 +361,7 @@ export function createPeopleStore(
       return (room: string) => !everyRoom && !rooms.includes(room);
     };
     const [was, is] = [closedTo(before), closedTo(after)];
-    if (facts.folderRooms?.(orgId).some((room) => was(room) && !is(room))) throw new PeopleError("room-folder");
+    if (facts.folderRooms?.(orgId).some((room) => was(room) && !is(room))) throw new PeopleError(code);
   }
 
   /** The rooms a membership opens, as the people's list and an invite show them. */
@@ -738,7 +739,8 @@ export function createPeopleStore(
         invite.createdBy,
         now(),
       );
-      keepsOut(invite.orgId, null, toMembership(memberRow(person, invite.orgId)!));
+      // They are nobody here yet, so they aren't told of the owner's folder.
+      keepsOut(invite.orgId, null, toMembership(memberRow(person, invite.orgId)!), "invite-closed");
       run("INSERT INTO kinbot_invite_use (invite_id, person_id, used_at) VALUES (?, ?, ?)", invite.id, person, now());
       return {
         personId: person,

@@ -274,7 +274,7 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "roomPanel.noDiscussionsHint": "Quando o trabalho de um bot passa de uma mensagem, ele abre um tópico aqui.",
   "words.newDiscussion": "Novo tópico",
   "discuss.waitsApproval": "{name} espera sua aprovação",
-  "discuss.waitsAnswer": "{name} espera uma resposta sua",
+  "discuss.waitsAnswer": "{name} espera sua resposta",
   "discuss.atWork": "{count, plural, one {{names} está} other {{names} estão}} trabalhando",
   "discuss.someAtWork": "Trabalhando…",
   "discuss.resolvedAs": "Resolvido: {summary}",
@@ -445,4 +445,17 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "roomFile.open": "Abrir",
   "roomFile.gone": "Este arquivo não está mais na pasta",
   "roomFile.label": "Abrir {name}",
+  "roomFolder.why.bot":
+    "Esta pasta já é de {bot}, que foi feito a partir dela: as instruções dele estão ali, e todos os bots da sala as seguiriam. Escolha outra pasta.",
+  "roomFolder.refused.home": "Esta é a sua pasta pessoal, com tudo o que é seu. Escolha a pasta do próprio projeto.",
+  "roomFolder.refused.bots": "Esta pasta é onde um bot guarda as coisas dele. Escolha a pasta de um projeto.",
+  "roomFolder.refused.holds-bots":
+    "O Kinbot guarda os próprios arquivos dentro desta pasta, e os bots de uma sala não podem mudá-los. Escolha a pasta do próprio projeto.",
+  "roomFolder.refused.link": "Isto é um atalho para outra pasta. Escolha a pasta para onde ele leva.",
+  "roomFolder.key":
+    "Esta sala trabalha em uma pasta deste computador, então não aceita mensagens enviadas com uma chave de acesso, que podem ser palavras de outras pessoas.",
+  "roomFolder.keysCut":
+    "{count, plural, one {A chave de acesso {names} foi feita para esta sala. Enquanto a sala tiver uma pasta, o que ela envia é recusado.} other {As chaves de acesso {names} foram feitas para esta sala. Enquanto a sala tiver uma pasta, o que elas enviam é recusado.}}",
+  "roomFolder.notSent":
+    "A pasta da sala mudou, e não deu para tirar a conversa deste bot da pasta antiga. Envie a mensagem de novo.",
 };

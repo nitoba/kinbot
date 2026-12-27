@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
-import { safeGit } from "./safe-git.mts";
+import { plainRepository, safeGit, UnsafeRepository } from "./safe-git.mts";
 import { CLI_NAME } from "../shared/brand.mts";
 import {
   IMPORT_BACKUP_PREFIX,
@@ -304,8 +304,13 @@ export async function repairWorktrees(botsRoot: string, say: (line: string) => v
     if (!trees.length) continue;
     try {
       // The repository is a bot's: git runs the way the gateway runs it there, with nothing in the repository able to start a program.
+      await plainRepository(repo);
       await safeGit(repo, ["worktree", "repair", ...trees]);
     } catch (error) {
+      if (error instanceof UnsafeRepository) {
+        say(`Left the git worktrees of ${name} as they were: ${error.message}. Look at that before you use git there.`);
+        continue;
+      }
       say(
         `Couldn't repair the git worktrees of ${name} (${message(error)}). \`git -C ${repo} worktree repair\` does it by hand.`,
       );

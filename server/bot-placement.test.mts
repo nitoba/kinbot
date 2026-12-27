@@ -136,3 +136,26 @@ test("the conversation a bot is given on another machine names no file; what the
   assert.match(prompt, /\u2060@~\/before/);
   assert.match(prompt, /see @~\/now/);
 });
+
+test("(#280) a bot never moves into another machine's home folder", async () => {
+  let asked = false;
+  const move = executeBotFailover({
+    bot: { slug: "ana", name: "Ana", workspaceRoot: "/home/ana" } as never,
+    targetEnvironmentId: "env-nas",
+    previousLabel: "laptop",
+    targetWorkspaceRoot: "/home/ana",
+    modelSelection: null,
+    dispatchOnTarget: async () => {
+      asked = true;
+    },
+    findOrCreateProject: async () => {
+      asked = true;
+      return "p";
+    },
+    saveBot: async () => {
+      throw new Error("not reached");
+    },
+  });
+  await assert.rejects(move, (error: any) => error.status === 409 && /home folder/.test(error.message));
+  assert.equal(asked, false);
+});

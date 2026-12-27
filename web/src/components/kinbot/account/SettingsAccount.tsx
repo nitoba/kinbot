@@ -24,6 +24,7 @@ import {
 } from "../../../icons";
 import type { AccountDetails, AccountDevice } from "../../../../../shared/account.mts";
 import { getLocale, t } from "../../../lib/i18n";
+import { Addresses } from "../Addresses";
 import { botTokens } from "../../../lib/kinbot/botTokens";
 import { accountApi } from "../../../lib/kinbot/account/accountApi";
 import {
@@ -335,7 +336,9 @@ function Hero({ details }: { details: AccountDetails }) {
             ) : (
               <h2 className="acc-hero-name">{person.name || t("settings.profile.noName")}</h2>
             )}
-            <p className="acc-hero-mail">{person.email}</p>
+            <p className="acc-hero-mail">
+              <Addresses text={person.email} />
+            </p>
             <div className="acc-hero-chips">
               {person.role === "owner" ? (
                 <span>
@@ -551,7 +554,7 @@ function SignInRows({
           id="account.email"
           icon={<MailIcon size={18} />}
           title={t("account.settings.email")}
-          sub={details.person.email}
+          sub={<Addresses text={details.person.email} />}
           onClick={onEmail}
           end={narrow ? chevron : <PillLabel>{t("account.settings.emailChange")}</PillLabel>}
         />

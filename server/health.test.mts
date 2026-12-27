@@ -681,9 +681,11 @@ test("each damaged file that started again is a row with what to do, and goes wi
   assert.equal(new Set(rows().map((row) => row.message)).size, 9);
   for (const row of rows()) {
     assert.ok(isCheckId(row.id) && row.id.startsWith("set-aside:"));
-    assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [true, "guide", 2]);
-    assert.doesNotMatch(row.message + row.guide!.join(), /T3/);
-    const keep = row.id.endsWith("left-threads.json");
+    const keep = row.id.endsWith("left-threads.json"); // nothing to do about that one
+    assert.deepEqual([row.needsYou, row.action?.id, row.guide?.length], [!keep, "guide", 2]);
+    // The temporary folders' own names may have any letters.
+    const words = [row.message, ...row.guide!].join().replaceAll(keys, "").replaceAll(app, "");
+    assert.doesNotMatch(words, /T3/);
     assert.equal(row.guide![1]!.includes(row.detail!), !keep, "the copy that keeps Kinbot careful isn't to be deleted");
   }
   rmSync(path.join(keys, "push.json.broken-1766500000000"));
@@ -829,6 +831,33 @@ test("Stop and delete runs from any device for what its button named, and says w
     outcome = "deleted";
     assert.deepEqual(await ask(), [200, "Stopped and deleted."]);
     assert.deepEqual(new Set(asked), new Set(["mark"]));
+  } finally {
+    await served.close();
+  }
+});
+
+test("Accept takes only what its row showed, and says when it changed", async () => {
+  const asked: unknown[] = [];
+  const served = await serve(
+    createHealthRoutes({
+      health: { forget: () => {} } as never,
+      data: {} as never,
+      service: control(temp()).service,
+      acceptRepo: async (shown) => (asked.push(shown), shown === "row/now"),
+      send,
+      readBody,
+      requireJson: () => {},
+      checkOrigin: () => true,
+      isRemote: () => true,
+    }),
+  );
+  const ask = async (param: string) => {
+    const body = JSON.stringify({ param });
+    return (await fetch(`${served.base}/api/health/actions/accept-repo`, { method: "POST", body })).status;
+  };
+  try {
+    assert.deepEqual([await ask("row/now"), await ask("row/before")], [200, 409]);
+    assert.deepEqual(asked, ["row/now", "row/before"]);
   } finally {
     await served.close();
   }

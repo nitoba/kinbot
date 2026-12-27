@@ -3,7 +3,7 @@
 // thread's run completes, and wears the status badge. A surface that has a thread uses ActivityAvatar instead; both draw the same
 // badge from the same state.
 import type { ComponentProps } from "react";
-import { type FaceStatus, PAUSED_STATE, STUCK_STATE, badgeForState, stateOfStatus } from "../../lib/kinbot/faceBadge";
+import { type FaceStatus, STUCK_STATE, badgeForState, stateOfStatus } from "../../lib/kinbot/faceBadge";
 import { usePausedFace } from "../../lib/kinbot/spendHooks";
 import { CHEER_MS } from "../../lib/avatarActivity";
 import { useFinishCheer } from "../../lib/kinbot/faceMotion";
@@ -11,6 +11,7 @@ import { useStuckFace } from "../../lib/kinbot/useStuck";
 import { Avatar } from "../Avatar";
 
 type FaceLook = {
+  slug?: string;
   shape: string;
   color: string;
   avatarImage?: string | null;
@@ -38,10 +39,10 @@ export function StatusFace({
 }) {
   const cheer = useFinishCheer(status, threadId, cheerMs);
   // A bot the budget has stopped rests with a "Paused by budget" badge, whatever its status says.
-  const paused = usePausedFace(threadId);
+  const paused = usePausedFace(threadId, bot.slug);
   // The watchdog says this thread's run may be stuck (#57): a working face shows it, with its own chip.
   const stuck = useStuckFace(status === "working" ? threadId : null) !== null || status === "stuck";
-  const state = paused ? PAUSED_STATE : stuck ? STUCK_STATE : (cheer ?? stateOfStatus(status));
+  const state = paused ? paused.state : stuck ? STUCK_STATE : (cheer ?? stateOfStatus(status));
   return (
     <Avatar
       {...rest}
@@ -51,7 +52,7 @@ export function StatusFace({
       picture={bot.avatarImage}
       size={size}
       state={state}
-      badge={badge ? (paused ? "paused" : stuck ? "stuck" : badgeForState(stateOfStatus(status))) : undefined}
+      badge={badge ? (paused ? paused.badge : stuck ? "stuck" : badgeForState(stateOfStatus(status))) : undefined}
       badgeLabel={paused?.label}
     />
   );

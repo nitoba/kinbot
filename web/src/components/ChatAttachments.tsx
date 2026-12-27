@@ -263,7 +263,8 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             onClick={open}
             aria-label={t("words.openFile", { name: attachment.name })}
             title={attachment.name}
-            className="min-w-0 overflow-hidden rounded-2xl text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+            // Room for a finger before the image is there, and beside "Download" when it is a tiny one.
+            className="grid min-h-24 min-w-32 place-items-center overflow-hidden rounded-2xl hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
           >
             <img
               src={thumbnail}

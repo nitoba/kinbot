@@ -48,6 +48,7 @@ import {
   useRemembered,
 } from "./finish";
 import { t } from "../../lib/i18n";
+import { Addresses } from "./Addresses";
 import { foldIncludes } from "../../../../shared/fold.mts";
 import { LoginBots } from "./people/RoleVault";
 import { useVaultAsks, VaultAskChip, VaultAskPanel, VaultAskProblem, VaultAskToggle } from "./VaultAsk";
@@ -374,7 +375,7 @@ export function VaultSection() {
                     // One line: an address isn't broken in two on a phone.
                     <>
                       <span className="block truncate" title={item.username || item.domain}>
-                        {item.username || item.domain || t("vault.noUsername")}
+                        <Addresses text={item.username || item.domain || t("vault.noUsername")} />
                       </span>
                       {item.earlier && (
                         <span className="block truncate text-warn-text md:hidden">{t("vaultEarlier.short")}</span>

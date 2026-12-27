@@ -78,6 +78,7 @@ import {
 } from "../../../lib/kinbot/people/roomRequests";
 import { newSinceIndex } from "../../../lib/kinbot/roomUnread";
 import type { MemberView, RoomTurn, RoomView } from "../../../lib/rooms";
+import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "../AppReceipt";
 import { ensureRoom, sendRoomMessage, useApp, type Attachment } from "../../../store";
 import { Empty } from "../finish";
 import { NewSinceDivider, RoomUserMessage } from "../RoomUserMessage";
@@ -88,6 +89,9 @@ import { NotFoundPage } from "./PersonPages";
 import { RoomRemoved } from "./AccessNotices";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 import { followPersonRoom, refreshPerson } from "../../../store/personSlice";
+import { SKIPPED_PAUSED } from "../../../../../shared/bot-pause.mts";
+import { usePauses } from "../../../lib/kinbot/pauseStore";
+import { PausedForPeople, PausableFace } from "../PauseCard";
 import { loadCallApprovals } from "../../../lib/kinbot/callApprovals";
 import { CallRequests } from "../CallApprovalCard";
 
@@ -95,7 +99,7 @@ export type Row =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
   | { kind: "reply"; id: string; at: string; member: MemberView | null; name: string; reply: TurnReply }
   | { kind: "answering"; id: string; at: string; members: MemberView[] }
-  | { kind: "skipped"; id: string; at: string; bots: { name: string; reasons: string[] }[] }
+  | { kind: "skipped"; id: string; at: string; bots: { slug?: string; name: string; reasons: string[] }[] }
   | { kind: "request"; id: string; at: string; card: RequestCard };
 
 /** The channel's rows: each message, the bots that skipped it, what the members said back, who is answering now, and the requests in time order. */
@@ -116,6 +120,7 @@ export function personRows(
         id: `s:${turn.id}`,
         at: turn.at,
         bots: turn.skipped.map((bot: SkippedBot) => ({
+          slug: bot.slug,
           name: bySlug.get(bot.slug)?.name ?? bot.slug,
           reasons: bot.reasons,
         })),
@@ -150,6 +155,27 @@ export function personRows(
     });
   return rows.toSorted((a, b) => a.at.localeCompare(b.at));
 }
+
+/** Whose answer came when, and who is still at work: where a bot's receipt goes (AppReceipt.tsx). */
+export const saidIn = (rows: readonly Row[]) =>
+  rows.flatMap((row) =>
+    row.kind === "reply" && row.reply.status !== "working" ? [{ slug: row.reply.slug, at: row.at }] : [],
+  );
+export const busyIn = (rows: readonly Row[]) =>
+  new Set(
+    rows.flatMap((row) =>
+      row.kind === "reply" && row.reply.status === "working"
+        ? [row.reply.slug]
+        : row.kind === "answering"
+          ? row.members.map((member) => member.slug)
+          : [],
+    ),
+  );
+export const receiptMember = (row: Extract<Row, { kind: "reply" }>) => ({
+  slug: row.reply.slug,
+  name: row.name,
+  ...(row.member?.color ? { color: row.member.color } : {}),
+});
 
 const NONE: RoomRequestView[] = [];
 
@@ -195,6 +221,7 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
   };
 
   const rows = useMemo(() => (room ? personRows(room, requests, role) : []), [room, requests, role]);
+  const said = useMemo(() => saidIn(rows), [rows]);
   const newAt = newSinceIndex(rows, since);
   const last = rows.at(-1)?.id;
   useLayoutEffect(() => {
@@ -217,6 +244,12 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
     );
 
   const writer = mayWriteRoom(membership, roomId, room.parentId);
+  const ask: RoomAsk = writer
+    ? {
+        now: true,
+        send: async (text, member) => void (await sendRoomMessage(roomId, `@${member.name} ${text}`, [member.slug])),
+      }
+    : null;
   const owner = membership?.owner?.name ?? null;
   const people = new Set(room.turns.flatMap((turn) => (turn.author ? [turn.author.personId] : []))).size;
   return (
@@ -242,7 +275,15 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
             ring={1.5}
             faces={room.members.slice(0, 4).map((member) => ({
               key: member.slug,
-              face: <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={22} />,
+              face: (
+                <PausableFace
+                  slug={member.slug}
+                  shape={member.shape}
+                  color={member.color}
+                  picture={member.avatarImage}
+                  size={22}
+                />
+              ),
             }))}
           />
           <span className="max-sm:hidden">
@@ -273,11 +314,15 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
               {newAt === index && since && <NewSinceDivider since={since} />}
               {row.kind === "user" && <RoomUserMessage turn={row.turn} roomId={roomId} />}
               {row.kind === "reply" && <Reply row={row} />}
+              {row.kind === "reply" && row.reply.status !== "working" && (
+                <RoomReceipt roomId={roomId} member={receiptMember(row)} at={row.at} replies={said} ask={ask} />
+              )}
               {row.kind === "answering" && <Answering members={row.members} />}
               {row.kind === "skipped" && <Skipped bots={row.bots} />}
               {row.kind === "request" && <Request card={row.card} owner={owner} onAnswered={reloadRequests} />}
             </Fragment>
           ))}
+          <RoomReceiptEnd roomId={roomId} members={room.members} replies={said} busy={busyIn(rows)} ask={ask} />
         </div>
       </div>
 
@@ -428,22 +473,27 @@ export function Answering({ members }: { members: MemberView[] }) {
 }
 
 /** "Contas a pagar doesn't answer guests: it can't be shared yet." under a person's message, one line per bot. */
-export function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] }) {
+export function Skipped({ bots }: { bots: { slug?: string; name: string; reasons: string[] }[] }) {
+  const notices = usePauses((state) => state.notices);
   return (
     <ul className="people-skipped" data-testid="skipped">
       {bots.map((bot) => (
         <li key={bot.name}>
-          {lostWriter([bot]) ??
-            (bot.reasons.every(isLimitReason)
-              ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
-                t("teamUsage.skipped.line", {
-                  bot: bot.name,
-                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-                })
-              : t("people.skipped.line", {
-                  bot: bot.name,
-                  reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-                }))}
+          {bot.reasons.includes(SKIPPED_PAUSED) && (
+            <PausedForPeople bots={[{ name: bot.name, until: bot.slug ? notices[bot.slug]?.until : null }]} />
+          )}
+          {!bot.reasons.includes(SKIPPED_PAUSED) &&
+            (lostWriter([bot]) ??
+              (bot.reasons.every(isLimitReason)
+                ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
+                  t("teamUsage.skipped.line", {
+                    bot: bot.name,
+                    reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                  })
+                : t("people.skipped.line", {
+                    bot: bot.name,
+                    reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+                  })))}
         </li>
       ))}
     </ul>

@@ -295,8 +295,8 @@ export type ReserveWhy = { kind: "percent"; percent: number } | { kind: "stopped
 /** Why it came back: the plan renewed, somebody asked, the reserve ran out or can't be used any more, or the owner turned this off. */
 export type BackWhy = "renewed" | "asked" | "reserve-out" | "off" | ReserveProblem;
 
-/** Why a kept message waits for a person and not for a plan: it was sent twice and stopped again, or T3 doesn't take it. */
-export type ReserveAsk = "again" | "stuck";
+/** Why a kept message waits for a person and not for a plan: it was sent twice and stopped again, T3 doesn't take it, or its bot was paused. */
+export type ReserveAsk = "again" | "stuck" | "paused";
 
 /** What happened in a conversation, newest last: the cards of its history. Times are epoch ms. */
 export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: ModelSelection } & (
@@ -310,11 +310,13 @@ export type ReserveEvent = { id: string; at: number; from: ModelSelection; to: M
       runId: string;
       unsure?: string[];
       ask?: ReserveAsk;
+      /** With `ask: "paused"`: the person already said that it goes, so it does when the bot is back. */
+      yes?: true;
       stopped?: ModelSelection;
     }
   | { kind: "cancelled"; runId: string }
-  /** It waited too long, and won't go by itself any more. */
-  | { kind: "expired"; runId: string }
+  /** It won't go by itself any more: it waited too long, or (`overtaken`) something else went first in its conversation. */
+  | { kind: "expired"; runId: string; overtaken?: true }
 );
 
 /** A conversation now. */
@@ -322,7 +324,7 @@ export type ReserveThread = {
   bot: string;
   /** On the reserve, with the model it goes back to. */
   on?: { from: ModelSelection; to: ModelSelection; since: number; renewsAt: number | null; answers: number };
-  waiting?: { until: number | null; runId: string; unsure?: string[]; ask?: ReserveAsk };
+  waiting?: { until: number | null; runId: string; unsure?: string[]; ask?: ReserveAsk; yes?: true };
   /** The last answer a plan stopped that went on or waits: what else says "the plan ran out" stays quiet about it. */
   took?: string;
   /** It changed provider, and its next message waits for the note of what was done before. */

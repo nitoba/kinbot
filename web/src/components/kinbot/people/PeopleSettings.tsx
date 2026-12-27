@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EllipsisIcon, KeyRoundIcon, SearchIcon, TrashIcon, UserPlusIcon, UsersIcon } from "../../../icons";
 import { fmt, t } from "../../../lib/i18n";
+import { Addresses } from "../Addresses";
 import {
   lastOwner,
   mayManagePeople,
@@ -517,7 +518,9 @@ function PersonRow({
           {person.you && <span className="people-you">{t("words.you")}</span>}
           {person.serverOwner && <OwnerMark />}
         </b>
-        <span title={person.email}>{person.email}</span>
+        <span title={person.email}>
+          <Addresses text={person.email} />
+        </span>
       </span>
       <span className="people-row-rooms">
         <span>

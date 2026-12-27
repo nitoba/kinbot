@@ -11,6 +11,7 @@
 @import "./conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
 @import "./what-i-did.css"; /* "What I did": the evidence block under a turn (issue #64) */
+@import "./app-receipt.css"; /* its first part: what a bot changed in apps without asking, with Undo (section 53) */
 @import "./sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./logo.css"; /* the logo: porcelain body by theme, the bulb's states */
 @import "./inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */

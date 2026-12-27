@@ -173,6 +173,8 @@ export type OwnSide = {
   split: (slug: string) => Promise<MemorySplit | null>;
   /** The other computers, by name, that keep this bot's memory to themselves: nothing of it goes between them and this one. */
   elsewhere?: (slug: string) => Promise<string[]>;
+  /** Whether this one keeps it to itself, was put together again, and has other computers linked. */
+  onlyHere?: (slug: string) => Promise<boolean>;
 };
 /** Why a memory waits, for the owner alone to read: the bot is only told that it does. */
 const WHY_SHARED = "It came from a conversation of yours, and every bot reads it.";
@@ -618,6 +620,7 @@ export function createMemoryReview({
           const found = await ledger.review(bot, current, fileEvidence(slug));
           const away = own?.asks(req) ? ((await own.elsewhere?.(slug)) ?? []) : [];
           if (away.length) found.elsewhere = away;
+          if (own?.asks(req) && (await own.onlyHere?.(slug))) found.onlyHere = true;
           if (apart) {
             const mine = await apart.mine.review(apart.ownBot(slug), current, async () => UNREADABLE);
             return (send(res, 200, mask(together(found, mine, await own!.split(slug))), noStore), true);

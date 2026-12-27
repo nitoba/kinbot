@@ -160,7 +160,12 @@ export type ChannelPorts = {
   /** The bots the owner can talk to (not hidden), with their main conversations. */
   bots(): Promise<ChannelBot[]>;
   /** Sends the owner's message to the bot's main conversation under `messageId` (a retry is the same command). */
-  dispatch(bot: ChannelBot, message: { messageId: string; text: string; attachments: unknown[] }): Promise<void>;
+  dispatch(
+    bot: ChannelBot,
+    message: { messageId: string; text: string; attachments: unknown[]; channel: ChannelId },
+  ): Promise<void>;
+  /** (section 54) Whether a message waits for a paused bot ("gone": the owner took it away), and "Atlas is paused until …". */
+  waiting?(slug: string, messageId: string): Promise<{ standing: "kept" | "gone" | null; line: string }>;
   projection(bot: ChannelBot, threadId: string): Promise<ThreadProjection>;
   /** (#423) Whether an answer its AI plan stopped goes on by itself, now or when the plan is back. */
   goesOn?(threadId: string, runId: string): Promise<{ waiting: boolean; when: string | null } | null>;
@@ -673,6 +678,7 @@ export function createChannelHub({
             messageId,
             text: prepared.text,
             attachments: prepared.attachments,
+            channel: row.channel,
           });
         } catch (error) {
           if (!(await handedOver(bot, messageId))) throw error;
@@ -685,6 +691,12 @@ export function createChannelHub({
         dispatchedAt: iso(),
       });
       store.setChatBot(row.channel, row.chatId, bot.slug);
+      const waits = await ports.waiting?.(bot.slug, messageId).catch(() => null);
+      if (waits?.standing === "kept") {
+        if (!waits.line) return void typing(row.channel, row.chatId); // the bot is back: it goes after those before it
+        say(row.channel, row.chatId, t("channels.paused", { line: waits.line }), { botSlug: bot.slug });
+        return;
+      }
       if (now().getTime() - Date.parse(row.sentAt) > LATE_MS)
         say(row.channel, row.chatId, t("channels.late", { bot: bot.name, at: row.sentAt.slice(11, 16) }), {
           botSlug: bot.slug,
@@ -885,6 +897,10 @@ export function createChannelHub({
     const all = await bots();
     const bot = all.find((candidate) => candidate.slug === row.botSlug);
     if (!bot) return store.markInbox(row.id, { state: "done" });
+    const waits = await ports.waiting?.(bot.slug, row.messageId).catch(() => undefined);
+    if (waits === undefined && ports.waiting) return; // whether it still waits can't be told now
+    // It waits for a paused bot: its time counts from when it goes out.
+    if (waits?.standing === "kept") return store.markInbox(row.id, { dispatchedAt: iso() });
     const projection = await ports.projection(bot, row.threadId).catch(() => null);
     if (!projection) return;
     const runs = projection.runs ?? [];
@@ -908,6 +924,8 @@ export function createChannelHub({
       return;
     }
     const age = now().getTime() - Date.parse(row.dispatchedAt ?? row.receivedAt);
+    // Taken away by the owner while it waited. (One that went out is "gone" too, and T3 has its run by then.)
+    if (!run && waits?.standing === "gone" && age > 60_000) return store.markInbox(row.id, { state: "done" });
     const notes = row.notes.slice();
     const resolved =
       run && ROOM_RUN_OVER.has(run.status)

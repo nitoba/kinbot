@@ -25,6 +25,7 @@ import { constants, promises as fs, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { gitError, limitedGit } from "./git-limits.mts";
 
 /** Git's own name for the null device: Git for Windows maps it, and refuses Node's `\\.\nul` ("Invalid argument"), so every command failed. */
 const devNull = "/dev/null";
@@ -49,6 +50,13 @@ export const NEUTRAL_CONFIG = [
   "core.logAllRefUpdates=false",
 ];
 
+/**
+ * No remote is ever reached, whatever the repository's config says of its remotes and protocols (#279): reading an object that isn't there
+ * can make git fetch it, which runs a program. The first is git's own switch, for the versions that have it; the second allows no
+ * protocol (a list with no name in it), and wins over every `protocol.*` setting.
+ */
+export const NO_REMOTES = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: ":" };
+
 /** Files in `.git` that send git to another folder: a repository holding one is refused (`plainRepository`). */
 const REDIRECTS = [
   "commondir",
@@ -64,12 +72,15 @@ const ZERO = (length: number) => "0".repeat(length);
 
 export class UnsafeRepository extends Error {}
 
+/** This process's environment with no `GIT_*` variable: one of them can name another repository, or a program for git to run. */
+export const withoutGitVariables = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")));
+
 function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) if (!key.startsWith("GIT_")) env[key] = value;
   const gitDir = path.join(dir, ".git");
   return {
-    ...env,
+    ...withoutGitVariables(),
+    LC_ALL: "C",
     GIT_DIR: gitDir,
     GIT_COMMON_DIR: gitDir,
     GIT_OBJECT_DIRECTORY: path.join(gitDir, "objects"),
@@ -80,6 +91,7 @@ function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.Process
     GIT_ATTR_NOSYSTEM: "1",
     GIT_NO_REPLACE_OBJECTS: "1",
     GIT_TERMINAL_PROMPT: "0",
+    ...NO_REMOTES,
     GIT_PAGER: "cat",
     GIT_AUTHOR_NAME: PRODUCT_NAME,
     GIT_AUTHOR_EMAIL: "kinbot@local",
@@ -93,11 +105,11 @@ type RunOptions = { input?: string | Buffer; env?: Record<string, string>; timeo
 
 /** Runs `git <args>` in `dir`'s repository with the repository's own config unable to run anything. Rejects on a non-zero exit. */
 export function safeGit(dir: string, args: string[], options: RunOptions = {}): Promise<string> {
-  const argv = [...NEUTRAL_CONFIG.flatMap((setting) => ["-c", setting]), ...args];
+  const git = limitedGit("git", [...NEUTRAL_CONFIG.flatMap((setting) => ["-c", setting]), ...args]);
   return new Promise((resolve, reject) => {
     const child = execFile(
-      "git",
-      argv,
+      git.command,
+      git.args,
       {
         cwd: dir,
         env: gitEnv(dir, options.env),
@@ -106,7 +118,7 @@ export function safeGit(dir: string, args: string[], options: RunOptions = {}): 
         encoding: "buffer",
       },
       (error, stdout, stderr) => {
-        if (error) return reject(Object.assign(error, { stderr: String(stderr) }));
+        if (error) return reject(gitError(error, String(stderr)));
         resolve(String(stdout));
       },
     );
@@ -151,18 +163,21 @@ export async function plainRepository(dir: string, maxEntries = MAX_GIT_ENTRIES)
   };
   await walk(gitDir);
   // Anywhere, not just at a line's start: git reads `[core][include]` as two headers. A false match only refuses.
-  const config = await readInside(gitDir, "config");
-  if (config && (config.kind !== "file" || config.bytes.length > MAX_CONFIG_BYTES))
-    throw new UnsafeRepository(`${gitDir}/config isn't a small plain file`);
-  if (config && /\[[ \t]*include(if)?\b/i.test(config.bytes.toString("utf8")))
-    throw new UnsafeRepository(`${gitDir}/config includes another file`);
+  // `config.worktree` is read beside it when the config says so (`extensions.worktreeConfig`).
+  for (const name of ["config", "config.worktree"]) {
+    const config = await readInside(gitDir, name);
+    if (config && (config.kind !== "file" || config.bytes.length > MAX_CONFIG_BYTES))
+      throw new UnsafeRepository(`${gitDir}/${name} isn't a small plain file`);
+    if (config && /\[[ \t]*include(if)?\b/i.test(config.bytes.toString("utf8")))
+      throw new UnsafeRepository(`${gitDir}/${name} includes another file`);
+  }
   return true;
 }
 
 const split0 = (text: string) => text.split("\0").filter(Boolean);
 
 async function objectFormat(dir: string): Promise<"sha1" | "sha256"> {
-  const format = (await safeGit(dir, ["rev-parse", "--show-object-format"]).catch(() => "sha1")).trim();
+  const format = (await safeGit(dir, ["rev-parse", "--show-object-format"])).trim();
   return format === "sha256" ? "sha256" : "sha1";
 }
 
@@ -314,8 +329,13 @@ async function stagedAll(
   return { next, known };
 }
 
+/** What was asked for with `-q` isn't there (status 1); any other error is one, and never a repository with nothing in it. */
+const noAnswer = (error: unknown) => {
+  if ((error as { code?: unknown }).code !== 1) throw error;
+  return "";
+};
 async function headCommit(dir: string): Promise<string | null> {
-  return (await safeGit(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]).catch(() => "")).trim() || null;
+  return (await safeGit(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]).catch(noAnswer)).trim() || null;
 }
 
 /** Commits the tree `env`'s index holds, when it differs from HEAD's (or, with `allowEmpty`, when there is no commit yet). */
@@ -344,13 +364,13 @@ async function commitIndex(
  * A repository whose refs aren't files (`reftable`, written by renames only) still goes through `update-ref`.
  */
 async function moveHead(dir: string, commit: string, head: string | null) {
-  const refFormat = (await safeGit(dir, ["rev-parse", "--show-ref-format"]).catch(() => "files")).trim();
+  const refFormat = (await safeGit(dir, ["rev-parse", "--show-ref-format"])).trim();
   if (refFormat !== "files") {
     const zero = ZERO((await objectFormat(dir)) === "sha256" ? 64 : 40);
     await safeGit(dir, ["update-ref", "HEAD", commit, head ?? zero]);
     return;
   }
-  const branch = (await safeGit(dir, ["symbolic-ref", "-q", "HEAD"]).catch(() => "")).trim();
+  const branch = (await safeGit(dir, ["symbolic-ref", "-q", "HEAD"]).catch(noAnswer)).trim();
   const ref = branch || "HEAD";
   if (
     branch &&
@@ -370,7 +390,7 @@ async function moveHead(dir: string, commit: string, head: string | null) {
   try {
     await handle.writeFile(`${commit}\n`);
     await handle.close();
-    const now = (await safeGit(dir, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(() => "")).trim() || null;
+    const now = (await safeGit(dir, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(noAnswer)).trim() || null;
     if (now !== head) throw new Error(`${ref} moved while the commit was made`);
     await fs.rename(lock, file);
   } catch (error) {

@@ -24,10 +24,20 @@ import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
 import { EN_QUESTIONS } from "./en/questions.mts";
 import { PT_QUESTIONS } from "./pt-BR/questions.mts";
+import { EN_ROUTINE_END } from "./en/routine-end.mts";
+import { PT_ROUTINE_END } from "./pt-BR/routine-end.mts";
+import { EN_ROUTINE_MONTH } from "./en/routine-month.mts";
+import { PT_ROUTINE_MONTH } from "./pt-BR/routine-month.mts";
+import { EN_PAUSE } from "./en/pause.mts";
+import { PT_PAUSE } from "./pt-BR/pause.mts";
+import { EN_UNREAD_QUEUE } from "./en/unread-queue.mts";
+import { PT_UNREAD_QUEUE } from "./pt-BR/unread-queue.mts";
 import { EN_SPEND } from "./en/spend.mts";
 import { PT_SPEND } from "./pt-BR/spend.mts";
 import { EN_PLAN } from "./en/plan.mts";
 import { PT_PLAN } from "./pt-BR/plan.mts";
+import { EN_CUT } from "./en/cut.mts";
+import { PT_CUT } from "./pt-BR/cut.mts";
 import { EN_RESERVE } from "./en/reserve.mts";
 import { PT_RESERVE } from "./pt-BR/reserve.mts";
 import { EN_WORK } from "./en/work.mts";
@@ -87,6 +97,8 @@ import { PT_UI } from "./pt-BR/ui.mts";
 import { EN_CHATS } from "./en/chats.mts";
 import { EN_FINE_ACCESS } from "./en/fine-access.mts";
 import { PT_FINE_ACCESS } from "./pt-BR/fine-access.mts";
+import { EN_RECEIPT } from "./en/receipt.mts";
+import { PT_RECEIPT } from "./pt-BR/receipt.mts";
 import { PT_CHATS } from "./pt-BR/chats.mts";
 import { EN_CONVERSATION } from "./en/conversation.mts";
 import { PT_CONVERSATION } from "./pt-BR/conversation.mts";
@@ -191,9 +203,14 @@ export const EN = {
   ...EN_REQUESTS,
   ...EN_QUESTIONS,
   ...EN_ROUTINES,
+  ...EN_PAUSE,
+  ...EN_ROUTINE_MONTH,
+  ...EN_ROUTINE_END,
   ...EN_SPEND,
+  ...EN_UNREAD_QUEUE,
   ...EN_PLAN,
   ...EN_RESERVE,
+  ...EN_CUT,
   ...EN_WORK,
   ...EN_SKILLS,
   ...EN_APPS,
@@ -218,6 +235,7 @@ export const EN = {
   ...EN_COMPUTER_SKILLS,
   ...EN_CHATS,
   ...EN_FINE_ACCESS,
+  ...EN_RECEIPT,
   ...EN_CONVERSATION,
   ...EN_ROOMS,
   ...EN_APP,
@@ -279,9 +297,14 @@ const PT: Record<MessageKey, string> = {
   ...PT_REQUESTS,
   ...PT_QUESTIONS,
   ...PT_ROUTINES,
+  ...PT_PAUSE,
+  ...PT_ROUTINE_MONTH,
+  ...PT_ROUTINE_END,
   ...PT_SPEND,
+  ...PT_UNREAD_QUEUE,
   ...PT_PLAN,
   ...PT_RESERVE,
+  ...PT_CUT,
   ...PT_WORK,
   ...PT_SKILLS,
   ...PT_APPS,
@@ -306,6 +329,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_COMPUTER_SKILLS,
   ...PT_CHATS,
   ...PT_FINE_ACCESS,
+  ...PT_RECEIPT,
   ...PT_CONVERSATION,
   ...PT_ROOMS,
   ...PT_APP,

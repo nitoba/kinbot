@@ -5,7 +5,7 @@
 import { ChevronLeftIcon, HashIcon, SearchIcon } from "../../icons";
 import type { RoomView } from "../../lib/rooms";
 import { openDialog } from "../../store";
-import { Avatar } from "../Avatar";
+import { PausableFace } from "./PauseCard";
 import { IconButton } from "../ui";
 import { FaceStack } from "./FaceStack";
 import { RoomPanelToggle } from "./RoomWorkspace";
@@ -61,7 +61,15 @@ export function RoomChannelHeader({
             ring={1.5}
             faces={room.members.slice(0, 4).map((member) => ({
               key: member.slug,
-              face: <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={22} />,
+              face: (
+                <PausableFace
+                  slug={member.slug}
+                  shape={member.shape}
+                  color={member.color}
+                  picture={member.avatarImage}
+                  size={22}
+                />
+              ),
             }))}
           />
           <span className="max-sm:hidden">

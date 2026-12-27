@@ -58,6 +58,9 @@ type WorkLog = {
   redoOf: Map<string, RedoLink>;
   /** The turn that ended last: the only block that may open by itself. */
   latest: string | null;
+  /** The items by run, and the entries on screen: where a turn's receipt goes too (AppReceipt.tsx). */
+  grouped: ReadonlyMap<string, readonly TurnItem[]>;
+  entries: readonly { id: string; ordinal: number; runId: string | null }[];
 };
 const WorkLogContext = createContext<WorkLog | null>(null);
 
@@ -107,14 +110,14 @@ export function WorkLogProvider({
     () => evidenceByRun(runs, grouped, { workspaceRoot, nameOfThread }),
     [runs, grouped, workspaceRoot, nameOfThread],
   );
-  const blocks = useMemo(() => {
+  const entries = useMemo(() => {
     const byItem = new Map(items.map((item) => [item.id, item]));
-    const entries = (entryKey ? entryKey.split("\n") : []).flatMap((id) => {
+    return (entryKey ? entryKey.split("\n") : []).flatMap((id) => {
       const item = byItem.get(id);
       return item ? [{ id, ordinal: item.ordinal, runId: item.runId }] : [];
     });
-    return blockAnchors(turns, grouped, entries);
-  }, [turns, grouped, items, entryKey]);
+  }, [items, entryKey]);
+  const blocks = useMemo(() => blockAnchors(turns, grouped, entries), [turns, grouped, entries]);
   const redone = useMemo(() => redosByRun(items), [items]);
   const redoOf = useMemo(() => {
     const out = new Map<string, RedoLink>();
@@ -128,8 +131,8 @@ export function WorkLogProvider({
   }, [items]);
   const latest = useMemo(() => latestTurn(turns, grouped), [turns, grouped]);
   const value = useMemo(
-    () => ({ steps, heads, places, runs: byId, items, turns, blocks, redone, redoOf, latest }),
-    [steps, heads, places, byId, items, turns, blocks, redone, redoOf, latest],
+    () => ({ steps, heads, places, runs: byId, items, turns, blocks, redone, redoOf, latest, grouped, entries }),
+    [steps, heads, places, byId, items, turns, blocks, redone, redoOf, latest, grouped, entries],
   );
   return (
     <WorkLogContext value={value}>

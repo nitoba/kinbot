@@ -316,6 +316,13 @@ test(
       await readFile(path.join(root, "bots", ".botapp", "orgs", orgId, "shared-memory.md"), "utf8"),
       "# Shared facts (all Bots)\n\nAcme closes at 18h.\n",
     );
+    // What the bots knew they know: nothing of it waits for a yes, nor is left out as unchecked.
+    const { entries } = (await http(`${personalUrl}/api/bots/alpha/memory/review`)).body;
+    assert.deepEqual(
+      entries.map((entry: { text: string; status: string }) => [entry.text, entry.status]),
+      [["Acme's door code is 4711.", "active"]],
+    );
+    assert.deepEqual((await http(`${personalUrl}/api/memory?slug=alpha`)).body.shared.unjudged, []);
 
     // It says plainly what didn't come, and that routines wait for the organization's AI account.
     const codes = done.notes.map((note: { code: string }) => note.code);

@@ -73,6 +73,7 @@ export function renderAgentsMd({
   isolation = "off",
   heldWithPeople = false,
   sharedMemory = null,
+  reposDir = null,
   writers = { name: null, label: null },
 }: {
   bot: TemplateBot;
@@ -87,6 +88,8 @@ export function renderAgentsMd({
   heldWithPeople?: boolean;
   /** (#306) The shared memory file of the Bot's organization; without it, the first organization's, `.botapp/shared-memory.md`. */
   sharedMemory?: string | null;
+  /** (#279) The folder in the Bot's own where its clones go, when they have one (`bot-repos.mts`). */
+  reposDir?: string | null;
   /** Who of the organization wrote its name and its job line, when it wasn't the server's owner. */
   writers?: BotWriters;
 }): string {
@@ -117,7 +120,7 @@ ${
     ? `- Your folder is ${userName}'s project at ${folder}: you were made from it, and its code, threads and history are theirs. Your own files live in \`.bot/\` (your profile is \`.bot/bot.json\`), and your instructions in \`CLAUDE.local.md\` and \`AGENTS.override.md\`. Git ignores all of these through \`.git/info/exclude\`: never commit them, never add them to \`.gitignore\`, and don't edit the project's own CLAUDE.md or AGENTS.md for yourself.
 `
     : `- Your folder is this project (${folder}). Your profile is \`.bot/bot.json\`.
-`
+${reposDir ? `- Every clone and every repository you make goes in \`${reposDir}/<name>\` in your folder. The settings and hooks of your own folder's repository are locked; status, add, commit and branches work as usual there.\n` : ""}`
 }${
     bot.adopted
       ? `- Your standing instructions from ${userName} are \`.bot/INSTRUCTIONS.md\`, copied under "Standing instructions" at the end of this block. ${userName} edits them in the Instructions tab. Follow them; change the file only when ${userName} asks you to.
@@ -406,6 +409,45 @@ export function withoutMemory(text: string): string {
   if (close) left = left.slice(close.index + close[0].length).replace(/^\r?\n/u, "");
   const open = /^[ \t]*<memory>[ \t]*$/mu.exec(left);
   return open ? left.slice(0, open.index) : left;
+}
+const MEMORY_PLACE = "\n## Visuals\n";
+const SECTION = /^## /mu;
+/**
+ * Kinbot's part of the file without the memory block. Its marks stay, and so does the rest of what it says, also when somebody took out one
+ * of the block's own marks: then what goes is from the block's first line to the section after it.
+ */
+function managedWithoutMemory(managed: string): string {
+  const inner = managed.slice(MANAGED_START.length, -MANAGED_END.length).replaceAll(MEMORY_BLOCK, "");
+  const mark = /^[ \t]*<(\/?)memory>[ \t]*$/mu.exec(inner);
+  let left = inner;
+  if (mark) {
+    const first = mark[1] ? inner.search(/^### (?:Shared by all Bots|This Bot \()/mu) : mark.index;
+    const from = first >= 0 && first < mark.index ? first : mark.index;
+    const place = inner.indexOf(MEMORY_PLACE, from);
+    const next = inner.slice(from).search(SECTION);
+    left = inner.slice(0, from) + (place >= 0 ? inner.slice(place) : next >= 0 ? inner.slice(from + next) : "\n");
+  }
+  return MANAGED_START + left.replace(/\n{3,}/gu, "\n\n") + MANAGED_END;
+}
+/**
+ * A bot's instructions as two computers compare and send them: without what the bot remembers, which each has of its own. The empty lines
+ * around the block go with it, so a bot that remembers nothing has the same text. What the owner wrote goes as it is, whatever it looks
+ * like, and so does a file with no part of Kinbot's.
+ */
+export function withoutOwnMemory(text: string): string {
+  const parts = splitManaged(text);
+  if (!parts) return text;
+  return text.slice(0, text.indexOf(MANAGED_START)) + managedWithoutMemory(parts.managed) + parts.custom;
+}
+/** Those instructions with this computer's block (`renderMemoryBlock`) where the template puts it. */
+export function withOwnMemory(text: string, block: string): string {
+  const bare = withoutOwnMemory(text);
+  const parts = splitManaged(bare);
+  if (!block || !parts) return bare; // with no part of Kinbot's own, it is written whole at the next look
+  const start = bare.indexOf(MANAGED_START);
+  const place = parts.managed.indexOf(MEMORY_PLACE);
+  const at = start + (place === -1 ? parts.managed.length - MANAGED_END.length : place);
+  return `${bare.slice(0, at)}\n${block}\n${bare.slice(at)}`;
 }
 /** The file with no memory block but the one Kinbot wrote in its own part: one in the owner's part came from elsewhere. */
 export function onlyOwnMemory(text: string): string {

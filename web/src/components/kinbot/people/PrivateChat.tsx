@@ -15,7 +15,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronLeftIcon, LockIcon, PlusIcon, SendIcon, SquareIcon, TrashIcon } from "../../../icons";
-import { Avatar } from "../../Avatar";
+import { PausableFace } from "../PauseCard";
 import { DateSep } from "../../Cards";
 import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
@@ -54,7 +54,8 @@ import { followPrivateChat, refreshPerson } from "../../../store/personSlice";
 import { BoneRows, Empty } from "../finish";
 import { RoomUserMessage } from "../RoomUserMessage";
 import { NotFoundPage } from "./PersonPages";
-import { Answering, Reply, Request, Skipped, personRows } from "./PersonRoom";
+import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "../AppReceipt";
+import { Answering, Reply, Request, Skipped, busyIn, personRows, receiptMember, saidIn } from "./PersonRoom";
 
 const NONE: RoomRequestView[] = [];
 const clockOf = (at: string | null) => {
@@ -162,7 +163,7 @@ function FirstTime({ slug, narrow, onBack }: { slug: string; narrow: boolean; on
         </IconButton>
       )}
       <div className="private-first-card">
-        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={72} />
+        <PausableFace slug={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={72} />
         <h1>{t("private.first.title", { bot: bot.name })}</h1>
         <p>{t("private.first.text")}</p>
         <div className="private-suggestions">
@@ -226,6 +227,8 @@ function Conversation({
   const running = chat.turns.some((turn) => turn.status === "running" || turn.status === "queued");
   const title = chat.name.trim() || t("private.title.untitled");
   const writer = !!membership && !!permissionsOf(membership).bots.private;
+  const said = useMemo(() => saidIn(rows), [rows]);
+  const ask: RoomAsk = writer && !chat.closed ? { now: true, send: (text) => sendPrivate(chat.id, text) } : null;
 
   return (
     <section
@@ -249,7 +252,7 @@ function Conversation({
           </h1>
           <span className="private-pill" title={t("private.only")}>
             <LockIcon size={12} aria-hidden="true" />
-            {t("private.pill")}
+            <span>{t("private.pill")}</span>
           </span>
           {narrow && (
             <IconButton
@@ -288,11 +291,15 @@ function Conversation({
                 {startsDay(row.at, rows[index - 1]?.at) && <DateSep at={row.at} />}
                 {row.kind === "user" && <RoomUserMessage turn={row.turn} roomId={chat.id} />}
                 {row.kind === "reply" && <Reply row={row} />}
+                {row.kind === "reply" && row.reply.status !== "working" && (
+                  <RoomReceipt roomId={chat.id} member={receiptMember(row)} at={row.at} replies={said} ask={ask} />
+                )}
                 {row.kind === "answering" && <Answering members={row.members as MemberView[]} />}
                 {row.kind === "skipped" && <Skipped bots={row.bots} />}
                 {row.kind === "request" && <Request card={row.card} owner={null} scope="private" onAnswered={reload} />}
               </Fragment>
             ))}
+            <RoomReceiptEnd roomId={chat.id} members={bot ? [bot] : []} replies={said} busy={busyIn(rows)} ask={ask} />
             {chat.memory.map((memory) => (
               <MemoryCard key={memory.id} chatId={chat.id} memory={memory} org={org} />
             ))}
@@ -349,7 +356,9 @@ function Pane({
       aria-label={t("private.list.label", { name: bot?.name ?? "" })}
     >
       <div className="private-hero">
-        {bot && <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={44} />}
+        {bot && (
+          <PausableFace slug={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={44} />
+        )}
         <div>
           <b>{bot?.name ?? chat.slug}</b>
           <span>

@@ -7,8 +7,7 @@ import { ChevronDownIcon, EllipsisIcon, PlusIcon } from "../../icons";
 import { openDialog, select, toast, updateBot } from "../../store";
 import { botRole } from "../../lib/botRoles";
 import { botTokens } from "../../lib/kinbot/botTokens";
-import { pausedLine } from "../../lib/kinbot/spend";
-import { useBudgetPausedBot } from "../../lib/kinbot/spendHooks";
+import { useHeldLine } from "../../lib/kinbot/usePause";
 import { enterOnce } from "../../lib/kinbot/enter";
 import { useSidebarGrowth } from "../../lib/kinbot/sidebarGrowth";
 import {
@@ -178,7 +177,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
   const phrase = useWorkingPhrase(watched, !!watched);
   const state = rosterState(roster);
   // A bot its cap holds says so, whatever its chats are doing: "Asleep" would be a quiet lie.
-  const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? rosterLine(roster, phrase);
+  const line = useHeldLine(bot.slug) ?? rosterLine(roster, phrase);
   const bubble = rosterBubble(roster);
   const role = roleName(bot);
   const movable = !!dragProps && !!onKeyMove;
@@ -195,6 +194,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
       data-status={state}
       data-tone={line.tone}
       data-bot-slug={bot.slug}
+      data-unread-chat={bot.mainThreadId ?? undefined}
       data-dragging={dragging || undefined}
       {...(dragProps && section !== undefined ? dragProps(bot.slug, section) : {})}
       onKeyDown={movable ? onKeyDown : undefined}

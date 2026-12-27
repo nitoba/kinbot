@@ -42,6 +42,12 @@ test(
       ["mem_guess", "The PELICAN lawyer is Dr. Reis.", thread], // written in the file, and only guessed to be the room's
       ["mem_before", "The PELICAN plan was dropped.", thread],
     ] as const;
+    // Long ago in that room: T3's short answer about it doesn't reach back to where the line was saved.
+    for (let n = 0; n < 90; n += 1)
+      await fetch(`http://127.0.0.1:${fixture.t3Port}/fixture/saves`, {
+        method: "POST",
+        body: JSON.stringify({ threadId: thread, text: `Something else, ${n}` }),
+      });
     remembers(lines);
     await until(() => agents().includes("PELICAN contract"), "the memory in AGENTS.md");
 

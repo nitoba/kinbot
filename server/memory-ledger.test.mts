@@ -389,6 +389,26 @@ test("keep saves a waiting memory, don't keep is not asked again, forget and red
   }
 });
 
+test("a line the bot had taken out, added by hand, is one entry and the person's", async () => {
+  const t = setup();
+  try {
+    const saved = await t.ledger.remember(
+      t.bot,
+      { text: "Prefers tea" },
+      { settings: t.settings(), evidence: ev(chat) },
+    );
+    assert.equal(await t.ledger.drop(t.bot, saved.entry!.id), true);
+    assert.ok((await t.ledger.add(t.bot, { text: "Prefers tea" })).ok);
+    const { entries } = await t.ledger.snapshot(t.bot);
+    assert.deepEqual(
+      entries.map((entry) => [entry.text, entry.status, entry.author]),
+      [["Prefers tea", "active", "owner"]],
+    );
+  } finally {
+    t.done();
+  }
+});
+
 test("an edit makes the memory the person's: locked, and a change made elsewhere is not overwritten", async () => {
   const t = setup();
   try {

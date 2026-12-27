@@ -23,6 +23,8 @@ export const APP_KEY_FILES = [
   "approval-decisions.json",
   // The bots the owner lets use Podman and Docker (#168): a bot must not be able to put itself there.
   "container-access.json",
+  // What the owner accepted that a repository in a bot's folder runs (#279): a bot must not be able to accept its own.
+  "accepted-repo-runs.json",
   // Each bot's model and app approval (#197): a bot must not be able to have its own apps approved.
   "bot-settings.json",
   "bot-approval-notice.json",

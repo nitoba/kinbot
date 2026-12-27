@@ -25,6 +25,7 @@ import {
 import { startFakeExecutor } from "./fixture-executor.mts";
 import { seedToolHomes } from "./fixture-tool-homes.mts";
 import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did" checks against the disk
+import { receiptGoogle, seedReceipts } from "./fixture-app-receipt.mts"; // (section 53) What the bots did in their apps, with Undo
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
@@ -183,6 +184,8 @@ export function gatewayInvocation(
                 `--allow-fs-read=${root}`,
                 `--allow-fs-write=${root}`,
                 ...(gitBinary || memoryBin || machineBwrap ? ["--allow-child-process"] : []),
+                // While bots are isolated, the gateway looks at who could change the git it runs.
+                ...(gitBinary ? [`--allow-fs-read=${gitBinary}`] : []),
                 ...(memoryBin ? [`--allow-fs-read=${path.dirname(memoryBin)}`] : []),
                 ...(machineBwrap ? [`--allow-fs-read=${path.dirname(machineBwrap)}`] : []),
                 ...["--allow-net", "--allow-addons"].filter((flag) => process.allowedNodeEnvironmentFlags.has(flag)),
@@ -226,6 +229,7 @@ export function gatewayInvocation(
         ? { T3_ENVIRONMENTS_FILE: path.join(root, "environments.json") }
         : {}),
       T3_TOKEN_FILE: path.join(root, "unused-token"),
+      TAILSCALE_PATH: "off", // Settings › Remote access showed this computer's own account and machines
       KINBOT_KEEP_AWAKE_DRY: "1", // (#299) "Keep the computer awake" can be on, and never holds this computer's sleep
       KINBOT_PROC_ROOT: path.join(root, "proc"), // (#160) A made-up process table: nothing runs until a test says so
       T3_SECRETS_DIR: path.join(root, "secrets"),
@@ -431,6 +435,8 @@ async function seed(root: string, scenario = "basic") {
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "generative-ui")
     await seedChangeLedger(appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (#297) the changes' records
+  if (scenario === "app-receipt")
+    await seedReceipts(appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot")));
   if (scenario === "skill-offers") {
     await seedSkillOffers(root, appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (section 51)
     await seedComputerSkills(root);
@@ -794,6 +800,7 @@ export async function createFixture({
   let fake: Awaited<ReturnType<typeof startFakeT3>> | undefined;
   let executor: Awaited<ReturnType<typeof startFakeExecutor>> | undefined;
   let executorEnv: Record<string, string> | undefined; // connectors
+  let receiptApps: ReturnType<typeof receiptGoogle> | undefined; // app-receipt: its calendar and inbox
   let skills: SkillsFixture | undefined; // (#120) The skills scenario's mirror of GitHub and fake skills.sh
   let child: ChildProcessByStdio<null, Readable, Readable> | undefined;
   let closed = false;
@@ -824,6 +831,9 @@ export async function createFixture({
     /** The fake Executor itself, for what a scenario's test makes happen in an app. */
     get fakeExecutor() {
       return executor ?? null;
+    },
+    get receiptApps() {
+      return receiptApps ?? null;
     },
     get executorUrl() {
       return executor?.origin ?? null;
@@ -916,6 +926,7 @@ export async function createFixture({
     if (scenario === "executor") executor = await startFakeExecutor();
     if (scenario === "fine-access") executor = await startFakeExecutor(0, { fineAccess: true }); // "Acesso fino"
     if (scenario === "routine-triggers") executor = await startFakeExecutor(0, { watch: true }); // a Gmail and a calendar to look at
+    if (scenario === "app-receipt") executor = await startFakeExecutor(0, { watch: (receiptApps = receiptGoogle()) }); // where Undo puts things back
     if (scenario === "skills") skills = await startSkillsFixture(root);
     // Connectors (Settings › Connectors): a fake Executor Cloud over https with its own certificate, and nothing set up,
     // so a person pastes the token (fixture-only) in the page. The gateway trusts only that certificate for it.

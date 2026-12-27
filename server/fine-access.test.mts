@@ -60,6 +60,9 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
     keysDir: path.join(dir, "keys"),
     dataDir: path.join(dir, "data"),
     checkKeys: () => {},
+    executorRequest: () => Promise.reject(new Error("no Executor here")),
+    executorGeneration: () => "0",
+    executorNever: async () => false,
     existingBots: async () => ["notas", "diario"],
     executorProfile: () => profile,
     executorOn: () => true,
@@ -445,7 +448,7 @@ test("where a call may come from: the conversations going on, up to the one a he
   const rooms: LateRoom[] = [
     { id: "finance", members: [{ slug: "notas", threadId: "t-room" }], turns: [{ status: "running" }] },
     { id: "talk", parentId: "finance", members: [{ slug: "notas", threadId: "t-talk" }], turns: [] },
-    { id: "dm", members: [{ slug: "notas", threadId: "t-dm" }], privateChat: {}, turns: [] },
+    { id: "dm", members: [{ slug: "notas", threadId: "t-dm" }], privateChat: { personId: "ana" }, turns: [] },
     { id: "other", members: [{ slug: "diario", threadId: "t-other" }], turns: [{ status: "running" }] },
   ];
   const idle = { activityRunStatus: "idle" };
@@ -470,6 +473,7 @@ test("where a call may come from: the conversations going on, up to the one a he
   assert.deepEqual(await places("helper"), [["main", "", false]], "T3 said which one calls");
   assert.deepEqual(await places("t-talk"), [["t-talk", "talk,finance", false]]);
   assert.deepEqual(await places("t-dm"), [["t-dm", "", true]]);
+  assert.deepEqual((await origin("notas", "t-dm"))[0]!.chat, { id: "dm", personId: "ana" }, "and whose it is");
   rooms[1] = { ...rooms[1]!, members: [{ slug: "notas", threadId: null }], turns: [{ status: "running" }] };
   assert.deepEqual(await places(), [], "a conversation that has no name yet: nobody can tell");
   // A conversation going on that isn't in the list: it may be the owner's, so nobody can tell.
@@ -485,4 +489,129 @@ test("where a call may come from: the conversations going on, up to the one a he
   rooms[0] = { ...rooms[0]!, turns: [] };
   assert.deepEqual(await places(), [], "nor the bot's main one: the list is of another machine");
   assert.deepEqual(await places("t-gone"), []);
+});
+
+const dm = (id: string, personId: string): CallPlace => ({
+  threadId: `t-${id}`,
+  rooms: [],
+  privateChat: true,
+  chat: { id, personId },
+});
+
+const dmLine = (n: number, from: CallPlace[] | null, did: "created" | "deleted" = "created") => ({
+  id: `rcp_${String(n).padStart(24, "0")}`,
+  at: new Date().toISOString(),
+  app: { id: "agenda", name: "Agenda" },
+  tool: "x",
+  toolTitle: "X",
+  what: { kind: "event" as const, did, title: "Terapia", start: null },
+  outcome: "done" as const,
+  way: "ask" as const,
+  from,
+});
+
+test("the receipt: people see only what was done in rooms they read, and act only where they may approve", async (t) => {
+  const { access, raw, state, keysDir } = await setup(t);
+  await access.receipts.store.add("notas", [
+    dmLine(1, [own]),
+    dmLine(2, [chat]),
+    dmLine(3, []),
+    dmLine(4, [room("finance")]),
+    dmLine(5, [room("finance"), own]),
+    dmLine(6, [room("sales")]),
+  ]);
+  const all = "/api/receipts?bot=notas&since=1970-01-01T00:00:00Z";
+  const see = async () =>
+    ((await (await raw("GET", all)).json()) as { lines: any[] }).lines.map(
+      (one) => `${Number(one.id.slice(4))}${one.what.kind === "hidden" ? " hidden" : ""}`,
+    );
+  assert.deepEqual(await see(), ["1", "3", "4", "5", "6"], "the server's owner");
+  const as = (personId: string) => (state.who = { ...person(membership(ORG_A, "admin")), personId } as Principal);
+  as("finance");
+  assert.deepEqual(await see(), ["4"]);
+  // Who manages the bot still isn't told of the owner's conversations with it, nor of anybody's private chat.
+  as("admin");
+  assert.deepEqual(await see(), ["4", "6"]);
+  PEOPLE.reader = {
+    role: "visitor",
+    custom: { ...approver({ all: true }).custom!, rooms: { read: { all: true }, post: null, approve: null } },
+  };
+  t.after(() => delete PEOPLE.reader);
+  as("reader");
+  assert.deepEqual(await see(), ["4 hidden", "6 hidden"]);
+  assert.equal((await raw("POST", `/api/receipts/rcp_${"4".padStart(24, "0")}/undo`, {})).status, 404);
+  as("nobody");
+  assert.deepEqual(await see(), []);
+  state.who = bot;
+  assert.deepEqual(await see(), [], "a bot reads none of it");
+  assert.ok((await fs.stat(path.join(keysDir, "receipts", "notas.json"))).isFile());
+});
+
+test("the receipt of a private chat is its person's: the owner is told only how much was done, by app", async (t) => {
+  const { access, raw, state } = await setup(t, { hearsFrom: async () => ({ people: true, channels: [] }) });
+  await access.receipts.store.add("notas", [
+    dmLine(1, [dm("dm_a", "ana")]),
+    dmLine(2, [dm("dm_a", "ana")], "deleted"),
+    dmLine(3, [dm("dm_b", "bia")]),
+    dmLine(4, [own, dm("dm_a", "ana")]),
+    dmLine(5, null),
+  ]);
+  const see = async (query: string) => (await (await raw("GET", `/api/receipts?${query}`)).json()) as any;
+  const day = "bot=notas&since=1970-01-01T00:00:00Z";
+  const owner = await see(day);
+  // One that may be from a private chat is said, with nothing of what it was.
+  assert.deepEqual(
+    owner.lines.map((one: any) => [Number(one.id.slice(4)), one.what, one.mayUndo]),
+    [[5, { kind: "hidden", of: "event" }, false]],
+  );
+  assert.deepEqual(owner.elsewhere, [{ app: "Agenda", count: 4 }]);
+  assert.ok(!JSON.stringify(owner).includes("Terapia") && !JSON.stringify(owner).includes("dm_a"));
+  assert.deepEqual((await see("room=dm_a")).lines, []);
+  assert.deepEqual((await see("thread=t-dm_a")).lines, []);
+  // Nor by its address: nothing is undone there, nor said to be asked.
+  for (const what of ["undo", "asked"])
+    for (const n of [1, 4, 5])
+      assert.equal((await raw("POST", `/api/receipts/rcp_${String(n).padStart(24, "0")}/${what}`, {})).status, 404);
+  const as = (personId: string, held: Held) => {
+    PEOPLE[personId] = held;
+    t.after(() => delete PEOPLE[personId]);
+    state.who = { ...person(membership(ORG_A, "member")), personId } as Principal;
+  };
+  as("ana", { role: "member" });
+  const ana = await see("room=dm_a");
+  assert.deepEqual(
+    ana.lines.map((one: any) => [Number(one.id.slice(4)), one.what.kind, one.mayUndo, one.threadId]),
+    [
+      [1, "event", false, null],
+      // Whose event it was before isn't hers to be told.
+      [2, "hidden", false, null],
+    ],
+  );
+  assert.deepEqual([ana.elsewhere, ana.lost, ana.cut], [[], [], []]);
+  as("bia", { role: "admin" });
+  assert.deepEqual((await see("room=dm_a")).lines, [], "an admin sees nobody else's");
+  assert.equal((await see("room=dm_b")).lines[0].mayUndo, true, "and approves in their own");
+});
+
+test("where T3 can't say the conversation, it may be a private chat only if people talk to the bot", async (t) => {
+  for (const [people, from] of [
+    [true, null],
+    [false, []],
+  ] as const) {
+    const { access, state } = await setup(t, { hearsFrom: async () => ({ people, channels: [] }) });
+    state.from = [];
+    const sent = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "make_note", arguments: {} } };
+    const watch = await access.receipts.begin("notas", JSON.stringify(sent), { server: "notes" });
+    watch!.chunk(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [] } }));
+    watch!.over();
+    for (let tries = 0; ; tries++) {
+      const [line] = (await access.receipts.store.read("notas")).lines;
+      if (line?.outcome === "done") {
+        assert.deepEqual(line.from, from);
+        break;
+      }
+      assert.ok(tries < 500);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
 });

@@ -140,6 +140,24 @@ export function createOwnMemoryWire({
     }
   }
 
+  /** Puts the two parts together, or brings that to its end. */
+  async function whole(slug: string, how: "join" | "finish" = "finish") {
+    try {
+      await own[how](slug);
+      failed.delete(slug);
+    } catch (error) {
+      failed.add(slug);
+      throw error;
+    }
+  }
+  /** The owner is putting it together and nobody came meanwhile: it isn't to be split again. Throws when nobody can say who came. */
+  const isJoining = async (slug: string) => {
+    if (own.phase(slug) !== "joining") return false;
+    const readers = await world.readers(slug);
+    if (!readers) throw new Error("Kinbot can't tell now who talks to the bot.");
+    return readers.length === 0;
+  };
+
   /**
    * Before anybody but the owner is let near what the bot remembers: its memory is in two parts, or this throws. A bot nobody else reaches
    * never comes here; one that can't work for people has nothing kept apart.
@@ -162,7 +180,8 @@ export function createOwnMemoryWire({
             slug,
             readers.map(({ name }) => name),
           );
-        } else await part(slug, []);
+        } else if (await isJoining(slug)) await whole(slug);
+        else await part(slug, []);
       } catch (error) {
         log(`memory: ${slug}'s couldn't be put in two parts: ${(error as Error).message}`);
       }
@@ -215,6 +234,7 @@ export function createOwnMemoryWire({
     const readers = (await world.readers(slug)) ?? null;
     return {
       phase: phase === "unreadable" || (phase !== "separate" && failed.has(slug)) ? "failed" : phase,
+      ...(phase === "joining" ? { joining: true } : {}),
       at: state?.at ?? "",
       who: state?.who ?? [],
       readers: readers ?? [],
@@ -291,14 +311,13 @@ export function createOwnMemoryWire({
       if (what === "split") {
         if (body.do === "seen") await own.patch(slug, { card: false });
         else if (body.do === "keep") await own.patch(slug, { keep: true });
-        else if (body.do === "again") await part(slug, [], true);
+        else if (body.do === "again") await ((await isJoining(slug)) ? whole(slug) : part(slug, [], true));
         else if (body.do === "join") {
           const readers = await world.readers(slug);
           // Put together, everything the bot knows is in every conversation it has.
           if (!readers || readers.length)
             return (send(res, 409, { error: "Other people still talk to this bot.", code: "readers" }, noStore), true);
-          await own.join(slug);
-          failed.delete(slug);
+          await whole(slug, "join");
         } else return (send(res, 400, { error: "do is seen, keep, again or join." }, noStore), true);
         changed(slug);
         return (send(res, 200, { split: await split(slug) }, noStore), true);

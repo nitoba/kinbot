@@ -40,6 +40,7 @@ export const memoryTwoApi = {
 export function originLine(entry: MemoryEntry, room: string | null): string {
   const { kind, outside, label } = entry.source;
   if (kind === "owner") return t("memTwo.from.you");
+  if (entry.source.elsewhere) return t("memTwo.from.elsewhere");
   if (room !== null) return t("memTwo.from.room", { label: room });
   if (kind === "chat") return t("memTwo.from.chat", { label });
   if (kind === "routine") return t("memTwo.from.routine", { label });

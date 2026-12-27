@@ -632,6 +632,8 @@ export function createOwnMemory({
     steady,
     /** Whether the bot's memory and instructions are this computer's alone (node-sync.mts): it was in two parts here once. */
     kept: (slug: string) => states.has(slug) || keptHere === "unreadable" || keptHere.has(slug),
+    /** Whether it is on record that it was, which is more than `kept` says: with the record unreadable, that is every bot's. */
+    wasInTwo: (slug: string) => keptHere !== "unreadable" && keptHere.has(slug),
     /** Saves a routine's note for a conversation people read, and keeps that it was Kinbot who did. */
     commonNote: <T,>(slug: string, note: SavedNote, write: () => Promise<T>): Promise<T> =>
       steady(slug, async () => {

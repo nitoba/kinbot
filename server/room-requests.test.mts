@@ -384,6 +384,28 @@ test("nobody asking gets nothing, and Home marks a room seen only for a room the
   assert.equal((await call("GET", "/api/elsewhere")).handled, false);
 });
 
+test("a room is marked unread for the person who asks, from its last news, and for nobody else", async () => {
+  const turns = [turnBy("t1", author("ana", "member")), turnBy("t2", author("carla", "admin"))].map((turn, index) => ({
+    ...turn,
+    at: `2026-01-01T10:0${index + 1}:00.000Z`,
+    runs: [],
+  }));
+  const setup = kit({ turns } as Parameters<typeof kit>[0]);
+  const ana = routesFor(viewer("ana"), setup);
+  await ana.call("POST", "/api/home/seen", { roomId: "r1" });
+  const answer = await ana.call("POST", "/api/home/seen", { roomId: "r1", unread: true });
+  assert.equal(answer.status, 200);
+  const seenAt = (await ana.seen.get("ana")).r1!;
+  assert.equal(seenAt, "2026-01-01T10:01:59.999Z", "just before what Carla wrote");
+  assert.deepEqual([news(setup.room, "ana", seenAt).unread, news(setup.room, "ana", seenAt).count], [true, 1]);
+  assert.deepEqual(await ana.seen.get("carla"), {});
+  // Only her own message: nothing to read again. And a room she may not open isn't there.
+  setup.room.turns.splice(1);
+  assert.equal((await ana.call("POST", "/api/home/seen", { roomId: "r1", unread: true })).status, 409);
+  const stranger = routesFor(viewer("stranger"), setup);
+  assert.equal((await stranger.call("POST", "/api/home/seen", { roomId: "r1", unread: true })).status, 404);
+});
+
 test("a request is named by its thread and its id: the same id in another bot's thread is another request", async () => {
   const waiting: Waiting[] = [
     { threadId: "t-r1", requestId: "1", what: "command", at: "2026-01-01T10:05:00.000Z" },

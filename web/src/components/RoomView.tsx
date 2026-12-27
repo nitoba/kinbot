@@ -1,3 +1,5 @@
+import { SKIPPED_PAUSED } from "../../../shared/bot-pause.mts";
+import { usePauses, watchPauses } from "../lib/kinbot/pauseStore";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
@@ -55,8 +57,9 @@ import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // 
 import { useRoomVisit } from "./kinbot/useRoomVisit";
 import { newSinceIndex } from "../lib/kinbot/roomUnread";
 import { RoomWelcome } from "./kinbot/RoomWelcome";
+import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "./kinbot/AppReceipt";
 import { RoomBlock } from "./kinbot/WhatIDid";
-import { useComposerFill } from "../lib/kinbot/composerFill";
+import { fillRoomComposer, useComposerFill } from "../lib/kinbot/composerFill";
 import {
   needsYouCount,
   outsideBots,
@@ -197,6 +200,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           at: turn.at,
           text: t("roomView.restarted"),
         });
+      for (const one of (turn.skipped ?? []).filter(({ reasons }) => reasons.includes(SKIPPED_PAUSED)))
+        rows.push({
+          kind: "event",
+          id: `event:${turn.id}:paused:${one.slug}`,
+          at: turn.at,
+          text: `${t("pause.others", { name: nameOf(one.slug) })}. ${t("pause.roomKept")}`,
+        });
       // (#423) One whose message is kept until its AI plan is back waits: the card above the composer says until when.
       const waitOf = (run: { slug: string; runId?: string | null }) => {
         const threadId = historyMembers.find((member) => member.slug === run.slug)?.threadId;
@@ -273,6 +283,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   }, [room?.turns, events, replies, delegated, cards, uiCards, placed.loose, joinRows]);
 
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]);
+  /** Whose answer came when: what a bot did in apps goes under its first answer after it. */
+  const answered = useMemo(() => replies.map(({ member, at }) => ({ slug: member.slug, at })), [replies]);
+  /** Asking is a message of the room's: the words go in its composer. */
+  const ask = useMemo<RoomAsk>(
+    () => ({ now: false, send: async (text, member) => fillRoomComposer(roomId, `@${member.name} ${text}`) }),
+    [roomId],
+  );
   // (#75) The words of the room's last replies, for dictation in its composer to keep as the bots spelled them
   useEffect(() => {
     rememberReplies(
@@ -569,6 +586,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                       </div>
                     </div>
                   </div>
+                  <RoomReceipt
+                    roomId={roomId}
+                    member={row.reply.member}
+                    at={row.reply.at}
+                    replies={answered}
+                    ask={ask}
+                  />
                   <RoomBlock member={row.reply.member} runId={row.reply.runId} />
                   {/* (#64) What this bot did, one block per bot */}
                   {placed.byRun.has(row.reply.runId) && (
@@ -579,6 +603,21 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             </Fragment>
           ))}
 
+          <RoomReceiptEnd
+            roomId={roomId}
+            members={room.members}
+            replies={answered}
+            // One whose conversation isn't read yet may have answered.
+            busy={
+              new Set([
+                ...answering.map((member) => member.slug),
+                ...room.members.flatMap(({ slug, threadId }) =>
+                  threadId && !threadData[threadId]?.loaded ? [slug] : [],
+                ),
+              ])
+            }
+            ask={ask}
+          />
           {answering.map((member) => (
             <div key={`answering:${member.slug}`} className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={20} />
@@ -847,15 +886,23 @@ function RoomComposer({
     requestAnimationFrame(() => ta.current?.focus({ preventScroll: true }));
   };
 
+  useEffect(watchPauses, []);
+  const pausedBots = usePauses((state) => state.notices);
   const leadName = members.find((member) => member.slug === lead)?.name ?? t("words.theLead");
+  // What a paused bot changes comes first, and in few words: a phone has room for no more.
+  const asleep = members.filter(({ slug }) => slug in pausedBots);
   const responderHint =
     defaultResponder === "everyone"
-      ? t("roomView.noMentionAll")
+      ? asleep.length === 1
+        ? t("roomView.noMentionPaused", { name: asleep[0]!.name })
+        : asleep.length
+          ? t("roomView.noMentionAwake", { count: asleep.length })
+          : t("roomView.noMentionAll")
       : defaultResponder === "mentions"
         ? t("roomView.noMentionNone")
         : defaultResponder === "router"
           ? t("roomView.noMentionRouter")
-          : t("roomView.noMentionLead", { name: leadName });
+          : t(lead && lead in pausedBots ? "roomView.noMentionPaused" : "roomView.noMentionLead", { name: leadName });
 
   const recompute = (value: string, cursor: number | null) => {
     if (cursor === null || dismissed.current === value) {
@@ -1023,7 +1070,7 @@ function RoomComposer({
         ))}
       </>
     ) : (
-      <span className="min-w-0 truncate">{responderHint}</span>
+      <span className="kin-cmp-hint min-w-0">{responderHint}</span>
     );
   const saysWhom = (addressed.length > 0 || focused) && !dock.answering;
 

@@ -2,8 +2,10 @@
 // organizations they are in, Início, Needs you, and the rooms they were given. No Bots, All chats, Work or Bot map, and
 // Routines only for a role that manages them. The account row opens Settings, which holds their account and how the app looks (and what
 // their role runs there). On a phone it is the menu (board "45 · Celular · Menu da Ana").
+import { HoldButton, Menu, type MenuItem, type MenuPoint } from "../../ui";
+import { roomReadItem } from "../../Rooms";
 import { clsx } from "clsx";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { BellIcon, CalendarClockIcon, HashIcon, HomeIcon, SettingsIcon } from "../../../icons";
 import { GroupAvatar } from "../../Avatar";
 import { t } from "../../../lib/i18n";
@@ -57,6 +59,7 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
       (b.lastActivityAt ?? b.lastTurnAt ?? "").localeCompare(a.lastActivityAt ?? a.lastTurnAt ?? "") ||
       a.name.localeCompare(b.name),
   );
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const open = (room: RoomSummary) => page === "room" && selected === room.id;
   return (
     <aside
@@ -109,8 +112,13 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
               selected={open(room)}
               unread={!open(room) && (homeUnread(home, room.id) ?? roomUnread(room, seen[room.id], false))}
               large={wide}
+              onMenu={(point) => {
+                point.preventDefault();
+                setMenu({ x: point.clientX, y: point.clientY, items: [roomReadItem(room)] });
+              }}
             />
           ))}
+          {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
           {list.length === 0 && (
             <p className="section-empty px-2.5 py-2 text-[13px] text-muted">{t("people.sidebar.noRooms")}</p>
           )}
@@ -146,7 +154,9 @@ function PersonRoomRow({
   selected,
   unread,
   large,
+  onMenu,
 }: {
+  onMenu: (point: MenuPoint) => void;
   room: RoomSummary;
   selected: boolean;
   unread: boolean;
@@ -156,8 +166,9 @@ function PersonRoomRow({
     ? t("roomList.answering")
     : room.lastText?.trim() || t("people.room.bots", { count: room.members.length });
   return (
-    <button
-      type="button"
+    <HoldButton
+      data-unread-room={room.id}
+      onMenu={onMenu}
       onClick={() => selectRoom(room.id)}
       aria-current={selected ? "page" : undefined}
       aria-label={t("roomList.openRoom", { name: room.name, unread: unread ? t("roomList.unread") : "" })}
@@ -179,6 +190,6 @@ function PersonRoomRow({
         <span className="bot-row-name block truncate text-[13.5px] leading-5 text-fg">{room.name}</span>
         <span className="bot-row-preview block truncate text-[12.5px] leading-[18px] text-muted">{preview}</span>
       </span>
-    </button>
+    </HoldButton>
   );
 }

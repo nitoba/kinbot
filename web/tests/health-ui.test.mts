@@ -302,6 +302,45 @@ test("the PATH fix asks first, then adds exactly the folder the row named", asyn
   assert.deepEqual(post.body, { param: "/home/sample/.bun/bin" });
 });
 
+test("a row's second button is under its steps, asks first, and sends what the row showed", async () => {
+  const repo = {
+    id: "repo-runs:1",
+    group: "data",
+    title: "A repository in Vega's folder runs programs",
+    state: "warn",
+    message: "A file in /bots/vega/repos/tool would start a program as you.",
+    place: "/bots/vega/repos/tool",
+    files: [{ file: ".git/config", says: ["a.b = c", "a.b = c"] }],
+    guide: ["Look at it.", "Look at it."],
+    action: { id: "guide", label: "See" },
+    also: { id: "accept-repo", label: "Accept", param: "repo-runs:1/abc", confirm: "Kinbot stops warning." },
+  };
+  current = report([...fine, repo]);
+  await page();
+  await env.act(async () => flush());
+  await click(buttonNamed("See", row("repo-runs:1")!));
+  // What a bot may have written stands apart from the page's own sentence, and equal lines are each there.
+  const place = row("repo-runs:1")!.querySelector("[data-place]")!;
+  assert.deepEqual([text(place), place.getAttribute("dir")], ["/bots/vega/repos/tool", "ltr"]);
+  assert.equal(text(row("repo-runs:1")!).split("a.b = c").length, 3);
+  assert.equal(text(row("repo-runs:1")!).split("Look at it.").length, 3);
+  // A list that fits says nothing of scrolling; one that doesn't says it.
+  assert.equal(row("repo-runs:1")!.querySelector("[data-scrolls]"), null);
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+  Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => 900 });
+  current = report([...fine, { ...repo, files: [...repo.files, { file: ".git/hooks", says: ["d"] }] }]);
+  await click(buttonNamed("Check again")!);
+  await env.act(async () => flush());
+  assert.match(text(row("repo-runs:1")!.querySelector("[data-scrolls]")!), /scroll it/);
+  Object.defineProperty(Element.prototype, "scrollHeight", height);
+  await click(buttonNamed("Accept", row("repo-runs:1")!));
+  assert.ok(!requests.some((r) => r.method === "POST"), "nothing is sent before the person agrees");
+  await click(buttonNamed("Accept", q('[role="dialog"]')!));
+  const post = requests.find((r) => r.method === "POST")!;
+  assert.equal(post.path, "/api/health/actions/accept-repo");
+  assert.deepEqual(post.body, { param: "repo-runs:1/abc" });
+});
+
 test("the cleanup asks first; the log shrink goes straight through and the row turns fine", async () => {
   current = report([...fine, kinbotBig, walBig]);
   await page();

@@ -128,6 +128,8 @@ export const EN_ROOMS = {
   "roomView.oneFile": "1 file didn't finish uploading. Attach it again.",
   "roomView.manyFiles": "{count} files didn't finish uploading. Attach them again.",
   "roomView.noMentionAll": "No @mention: every Bot answers",
+  "roomView.noMentionAwake": "{count} are paused",
+  "roomView.noMentionPaused": "{name} is paused",
   "roomView.noMentionNone": "No @mention: nobody answers",
   "roomView.noMentionRouter": "No @mention: the router picks",
   "roomView.noMentionLead": "No @mention: {name} answers",

@@ -76,7 +76,7 @@ export function latestTurn(
  * entry belongs to the turn (a turn with nothing of its own on screen has no place, and no block).
  */
 export function blockAnchors(
-  turns: ReadonlyMap<string, TurnEvidence>,
+  turns: ReadonlyMap<string, unknown>,
   grouped: ReadonlyMap<string, readonly TurnItem[]>,
   entries: readonly { id: string; ordinal: number; runId: string | null }[],
 ): Map<string, string> {

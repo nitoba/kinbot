@@ -12,6 +12,7 @@ import { BOT_MAP_SAMPLES, seedBotMap } from "./fixture-bot-map.mts"; // The Bot 
 import { seedHelpers } from "./fixture-helpers.mts"; // (#220) the helpers' team card, every state
 import { SHOWCASE_SAMPLES, seedShowcase, showcaseRoomReply } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from "./fixture-conversation.mts"; // The Conversation screen's states
+import { RECEIPT_SAMPLES, seedAppReceipt } from "./fixture-app-receipt.mts";
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
 import { UI_EXAMPLES } from "../shared/ui-examples.mts";
 import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
@@ -272,7 +273,9 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
                           ? CONTEXT_SAMPLES
                           : scenario === SHARE_SCENARIO
                             ? SHARE_SAMPLES
-                            : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+                            : scenario === "app-receipt"
+                              ? RECEIPT_SAMPLES
+                              : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -822,13 +825,20 @@ export async function startFakeT3(
   const reserveFx = scenario === "reserve" ? seedReserve({ threads, items, runs, tasks: routinesBase!.tasks }) : null; // (#423) Plans near their end
   const spend = scenario === "spend" ? seedSpend({ base: routinesBase!, threads, runs }) : null; // Spend and caps
   const routines = spend ?? routinesBase;
-  const conversation =
-    scenario === "conversation" || scenario === "memory-review" || scenario === "access"
-      ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === "memory-review" })
-      : null; // The Conversation screen
+  const conversation = ["conversation", "memory-review", "access", "cut-answer"].includes(scenario)
+    ? seedConversation({
+        threads,
+        items,
+        runs,
+        model: MODEL,
+        memoryCalls: scenario === "memory-review",
+        mailOpen: scenario === "cut-answer",
+      })
+    : null; // The Conversation screen
   if (scenario === "access") seedAccessSecrets({ items }); // (#67) a password and a token printed in Alpha's chat
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
+  if (scenario === "app-receipt") seedAppReceipt({ threads, items, runs, model: MODEL }); // what a bot did in apps without asking
   const ui =
     scenario === "generative-ui" || scenario === "dashboard" || scenario === "skill-offers"
       ? seedUi({
@@ -856,8 +866,10 @@ export async function startFakeT3(
       "all-chats",
       "home",
       "conversation",
+      "cut-answer",
       "access",
       "what-i-did",
+      "app-receipt",
       "memory-review",
       "generative-ui",
       "dashboard",
@@ -1333,6 +1345,15 @@ export async function startFakeT3(
         entries.push(savedCall(threadId, entries.length + 1, text, undefined, at));
         return json(res, 200, { ok: true });
       }
+      // The person gives a project another folder in T3.
+      if (url.pathname === "/fixture/project-folder" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const { id, workspaceRoot } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const project = projects.find((candidate) => candidate.id === id);
+        if (project) project.workspaceRoot = workspaceRoot;
+        return json(res, project ? 200 : 404, {});
+      }
       if (url.pathname === "/fixture/commands" && req.method === "GET") return json(res, 200, { commands }); // Every command the gateway or the app sent, in order
       if (interactions?.show && url.pathname === "/fixture/questions/show" && req.method === "POST") {
         const chunks: Buffer[] = [];
@@ -1713,6 +1734,7 @@ export async function startFakeT3(
             scenario === "all-chats" ||
             scenario === "home" ||
             scenario === "conversation" ||
+            scenario === "cut-answer" ||
             scenario === "access" ||
             scenario === "context" ||
             scenario === "memory-review" ||
@@ -1854,6 +1876,15 @@ export async function startFakeT3(
           return exit(ws, id, { sequence: ++sequence });
         }
         // Scripted ACK and running/Stop lifecycle only. Never starts a provider.
+        if (tag === "orchestration.dispatchCommand" && payload.type === "queued-run.cancel") {
+          const line = runs.get(payload.threadId) ?? [];
+          const at = line.findIndex((run) => run.id === payload.runId && run.status === "queued");
+          if (at < 0) return fail(ws, id, "That run is not queued", "OrchestratorDispatchError");
+          line.splice(at, 1);
+          exit(ws, id, { sequence: ++sequence });
+          publish();
+          return;
+        }
         if (tag === "orchestration.dispatchCommand" && ["message.dispatch", "thread.stop"].includes(payload.type)) {
           const thread = threads.find((thread) => thread.id === payload.threadId);
           if (!thread) return fail(ws, id, "Unknown fixture thread");
@@ -2136,8 +2167,28 @@ export async function startFakeT3(
               ); // "long job" keeps a channel run open long enough for a Bot to hand it to a discussion; "busy" keeps every mentioned Bot at work for 45 s (the composer's one-row-each activity strip)
             }
           } else {
-            for (const run of threadRuns)
-              if (run.status === "running") Object.assign(run, { status: "interrupted", completedAt: now });
+            for (const run of threadRuns) {
+              if (run.status === "queued") run.queueHeld = true; // it waits for a person from here on
+              if (run.status !== "running") continue;
+              Object.assign(run, { status: "interrupted", completedAt: now });
+              // As T3 leaves it: what was open is cut, and an item says who stopped it and why.
+              const mine = items.get(thread.id)!;
+              for (const item of mine)
+                if (item.runId === run.id && item.status === "running")
+                  Object.assign(item, { status: "interrupted", completedAt: now, updatedAt: now });
+              mine.push({
+                id: `${run.id}:stopped`,
+                threadId: thread.id,
+                runId: run.id,
+                ordinal: Math.max(0, ...mine.map((item) => item.ordinal ?? 0)) + 1,
+                type: "run_interrupt_result",
+                status: "interrupted",
+                message: payload.reason ?? "Stopped by user",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              });
+            }
             Object.assign(thread, {
               status: "idle",
               activityRunStatus: null,

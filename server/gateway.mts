@@ -31,6 +31,7 @@ import {
   memoryIs,
   mergeManaged,
   onlyOwnMemory,
+  withoutOwnMemory,
   type BotIsolation,
   type TemplateSettings,
 } from "./bot-template.mts";
@@ -102,6 +103,8 @@ import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLi
 import { createHandoffService } from "./handoff.mts";
 import { commitFiles, ensureBotGitRepo, untrackToolFiles } from "./bot-git.mts";
 import { useBotGitSandbox } from "./git-sandbox.mts";
+import { REPOS_DIR } from "./bot-repos.mts";
+import { createRepoNotices } from "./repo-notices.mts";
 import {
   activeEnvironmentOf,
   buildContextSnapshot,
@@ -450,7 +453,7 @@ import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"
 import { createPrivateChats, mayOpenChat } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
 import { createPrivateMemory, KEEP_MS as PRIVATE_MEMORY_KEEP_MS } from "./private-memory.mts";
-import { keepTrying } from "./first-read.mts";
+import { keepTrying, saidToOwner } from "./first-read.mts";
 import { dropSetAside } from "./set-aside.mts";
 import { setAsideFiles } from "./health-aside.mts";
 import { createDmRoutes } from "./dm-routes.mts";
@@ -540,6 +543,7 @@ import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
 import { createMemoryLedger } from "./memory-ledger.mts";
+import { createMemoryLines } from "./memory-sync-lines.mts";
 import { settleMemory } from "./memory-write.mts";
 import { createOwnMemory, type OwnMemory } from "./own-memory.mts";
 import { ownRoutineNotes, withOwnMemory } from "./own-memory-tools.mts";
@@ -549,7 +553,7 @@ import { CONVERSATION_KEY } from "./people-lock.mts";
 import { CONVERSATION_HEADER } from "./t3-tools-relay.mts";
 import type { MemoryReader } from "../shared/memory-review.mts";
 import { createMemoryReview, type MemoryLimits } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
-import { createEvidenceProvider, EVIDENCE_WINDOW_MS, recordOf, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS, isSaving, recordOf, savedIn } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
 import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
@@ -626,8 +630,14 @@ import { assertAppKeys, isolationTrustError, prepareAppKeys } from "./app-keys.m
 import { answerClosedPage, ISOLATION_OFF } from "./closed-page.mts";
 import { readStartedEmpty } from "./keys-kept.mts";
 import { findAbove } from "./above-folders.mts";
+import { holdsHome, looksLikeHome } from "./home-folder.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, fixOf } from "./link-fix.mts";
+import { createRoutineEndRoutes, createRoutineEnds, type EndTask } from "./routine-end.mts"; // (section 54) When a routine ends
+import { botGone } from "./bot-pause-owner.mts";
+import { createBotPauseWire } from "./bot-pause-wire.mts"; // (section 54) Pausing a whole bot
+import { createBotPauseRoutes } from "./bot-pause-routes.mts";
+import type { PauseTask } from "./bot-pause-types.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createReserve } from "./reserve.mts"; // The reserve model (#423)
@@ -635,6 +645,7 @@ import { createReserveMeter } from "./reserve-meter.mts";
 import { withOrigins } from "./reserve-origins.mts";
 import { threadToTell } from "./reserve-read.mts";
 import { createReserveRoutes } from "./reserve-routes.mts";
+import { createCutAnswerRoutes, createCutAnswers } from "./cut-answer.mts"; // "The answer stopped here" (section 54)
 import { paidUseOf, reserveLiveTurns } from "./reserve-spend.mts";
 import { reserveWhen } from "../shared/reserve-words.mts";
 import { createReserveStore } from "./reserve-store.mts";
@@ -846,6 +857,11 @@ function holdClosedForSecrets(problem: string): Promise<never> {
 /** Answers everything with `answer`, and goes no further. */
 function answerClosed(answer: http.RequestListener): Promise<never> {
   const closed = http.createServer(answer);
+  // Nobody else would answer it, nor hear its errors.
+  closed.on("upgrade", (_req, socket) => {
+    closeOnError(socket);
+    socket.destroy();
+  });
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
   void holdTwin(closed, { host: cfg.host, port: cfg.port });
@@ -1297,6 +1313,7 @@ const environmentPool = createEnvironmentPool({
   localDescriptor,
   localId: localEnvironmentId,
   resolveEnvironment,
+  gate: (...asked) => botPause.guard(...asked), // (section 54) a paused bot starts nothing on another machine either
 });
 /** (#289, #316) The owner's notification rules, the zone they are read in, and whether `bot` is muted: what the push and the chat channels both ask. */
 async function notifyPolicy(bot?: string | null) {
@@ -1389,12 +1406,24 @@ const memoryElsewhere = createMemoryElsewhere({
   changed: (slug) => events.emit("memory", { slug, action: "synced" }),
 });
 const nodeSync = createNodeSync({
+  lines: createMemoryLines({
+    ledger: {
+      snapshot: (...of) => memoryReview.ledger.snapshot(...of),
+      join: (...of) => memoryReview.ledger.join(...of),
+      arrived: (...of) => memoryReview.ledger.arrived(...of),
+    },
+    settingsOf: (slug) => memoryReview.settings.get(slug),
+  }),
   apart: (slug) => ownMemory.kept(slug),
   // In two parts, only as everybody's conversations read it; one again, without what the bot remembers.
   offer: async (slug, text) => {
     const bot = ownMemory.phase(slug) === "separate" ? await getBot(slug) : null;
     const common = bot && !(await ownPartInFile(bot)) ? renderMemoryBlock(await judgedSnapshot(bot)) : null;
     return forOthers(text, common);
+  },
+  memoryBlock: async (slug) => {
+    const bot = await getBot(slug);
+    return bot && !bot.adopted ? renderMemoryBlock(await judgedSnapshot(bot)) : null;
   },
   onApart: (peer, slugs) => memoryElsewhere.heard(peer, slugs),
   botsRoot: cfg.botsRoot,
@@ -1831,6 +1860,80 @@ const teamSpend = {
   live: (...args: Parameters<typeof orgSpend.gate.live>) => orgSpend.gate.live(...args),
   orgOf: (roomId: string) => organizationsLink.store()?.roomOrganization(roomId) ?? null,
 };
+// (section 54) Pausing a whole bot: every way of starting its work asks this first.
+const {
+  pause: botPause,
+  pageGate,
+  ...pauseLinks
+} = createBotPauseWire({
+  file: path.join(appDir, "bot-pauses.json"),
+  gone: (slug) => botGone(cfg.botsRoot, slug),
+  owner: {
+    bots: () => listBots(),
+    rooms: () => threadRooms(),
+    threadsOn: (machine) => shellThreads(false, machine ?? "local"),
+    tasksOn: async (machine) => (await usageRoutines(machine ?? "local")) as unknown as PauseTask[],
+    taskOwner: async (task, bots) =>
+      routineOwner(task, bots as Bot[], await routinePrefs.get(task.id).catch(() => null)),
+    environmentOf: (slug) => environmentOfBot(slug),
+  },
+  call: (machine, tag, payload) => environmentPool.call(machine, tag, payload),
+  dispatch: (machine, command) => environmentPool.dispatch(machine, command),
+  withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  engineOf: (roomId) => (PRIVATE_CHAT_ID.test(roomId) ? privateEngine : roomEngine),
+  runTask: (id) => runRoutine(id),
+  // One that ended meanwhile stays off, and isn't asked about again.
+  mayResume: async (id) =>
+    (await routineEnds.holds(id)) ? "never" : routineAuthors.mayRun(id) && (await spendGuard.mayRun(id)).ok,
+  endOf: (id) => routineEnds.endOf(id),
+  before: (threadId) => reserve.beforeKept(threadId),
+  owing: (threadId) => reserve.owing(threadId),
+  zone: async () => routineZoneNow ?? (await spendToday()).zone,
+  locale: () => ownerLocale(),
+  t: (key, params) => tr(key, params),
+  onChange: () => {
+    events.emit("bot-pauses");
+    void reserve.botsBack().catch((error) => console.error("[reserve]", (error as Error).message));
+  },
+  log: (line) => console.log(line),
+});
+/** Whether nothing holds a routine: its bot's pause, a spend limit, or its own end. */
+const routineFree = async (id: string) =>
+  (await botPause.mayRun(id)) && (await spendGuard.mayRun(id)).ok && !(await routineEnds.holds(id));
+const runRoutine = async (id: string) =>
+  routineTriggers.has(id) ? routineTriggers.runNow(id) : t3Adapter.call("scheduledTasks.runNow", { id });
+// (section 54) When a routine ends: T3 runs it for ever, so Kinbot counts and switches it off.
+const routineEnds = createRoutineEnds({
+  file: path.join(appDir, "routine-ends.json"),
+  zone: () => routineZoneNow,
+  setEnabled: (id, enabled) => t3Adapter.call("scheduledTasks.setEnabled", { id, enabled }),
+  free: async (id) => routineAuthors.mayRun(id) && (await botPause.mayRun(id)) && (await spendGuard.mayRun(id)).ok,
+  runTask: async (id) => {
+    await routineAuthors.start(id, null); // the owner pressed it
+    return runRoutine(id);
+  },
+  told: async (task, end) => {
+    const bot = await routineOwnerOf(routineTasks.find((one) => one.id === task.id) ?? ({ id: task.id } as never));
+    await pushStore.send({
+      title: tr(end.phase === "over" ? "end.push.over" : "end.push.failed", { title: task.title }),
+      body: tr(end.phase === "over" ? "end.push.overBody" : "end.push.failedBody", { count: end.done }),
+      tag: `routine-end:${task.id}`,
+      url: `/?page=routines&routine=${encodeURIComponent(task.id)}`,
+      kind: end.phase === "over" ? ("finished" as const) : ("failed" as const),
+      ...(bot ? await botIdentity(bot) : {}),
+      timestamp: Date.now(),
+    });
+  },
+  onChange: () => events.emit("routine-health"),
+  log: (line) => console.log(line),
+});
+const routineEndRoutes = createRoutineEndRoutes({
+  ends: routineEnds,
+  known: (id) => routineTasks.some((task) => task.id === id && task.schedule?.type !== "once"),
+  send,
+  readBody,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 /** The room's requests and who hears them: made with the people (below), after the engine that pushes through it. */
 let roomRequests: ReturnType<typeof createRoomRequests>;
@@ -1939,6 +2042,7 @@ const roomEngine = createRoomEngine({
     done: (...of) => startsOver.done(...of),
   },
   spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
+  paused: pauseLinks.inRoom,
   goOn: (...stopped) => reserve.goOn(...stopped), // (#423)
   carry: (threadId) => reserve.carry(threadId),
   rooms,
@@ -2029,6 +2133,8 @@ const modelGuard = createModelGuard({
 });
 // (#423) The reserve model: a bot goes on in another model while its AI plan is running out, and comes back by itself.
 const reserveStore = createReserveStore({ dir: appDir, log: (line) => console.log(line) });
+// Read before anybody is answered: what is written as Kinbot starts goes after what was said before it (`owing`).
+await reserveStore.state().catch((error) => console.error("[reserve]", (error as Error).message));
 const reserveMeter = createReserveMeter({
   file: path.join(appDir, "reserve-meter.json"),
   day: () => dayIn(Intl.DateTimeFormat().resolvedOptions().timeZone, Date.now()),
@@ -2068,6 +2174,7 @@ const reserve = createReserve({
     const seen = await (await t3rpc()).call("orchestration.getTurnItem", { threadId, itemId }, { timeoutMs: 10_000 });
     return seen?.item ?? null;
   },
+  undone: (slug, ...what) => fineAccess.undone(slug, ...what),
   modelNow: async (threadId) =>
     parseModelSelection(
       (
@@ -2077,6 +2184,7 @@ const reserve = createReserve({
       )?.thread?.modelSelection,
     ),
   withAccess: (slug, threadId, send) => withThreadAccess(slug, threadId, send),
+  paused: async (slug) => !!(await botPause.paused(slug)),
   setTaskModel: (taskId, model) => modelGuard.setTaskModel(taskId, model),
   pins: {
     get: async (taskId) => (await routineModelPins.get())[taskId]?.modelSelection ?? null,
@@ -2258,7 +2366,7 @@ const routineAuthors = createRoutineAuthors({
       (error: Error) => console.error("push: missed run", error.message),
     );
   },
-  mayResume: async (id) => (await spendGuard.mayRun(id)).ok,
+  mayResume: routineFree,
   stopRuns: async (ids) => {
     const projects = new Set(routineTasks.filter((task) => ids.has(task.id)).map((task) => String(task.projectId)));
     const client = await t3rpc();
@@ -2324,10 +2432,15 @@ const leftCleanup = createLeftCleanup({
 /** What T3 gives of a conversation when asked: the newest of it only. Whose it is, or what it holds, is never decided by this alone. */
 const threadWindow = async (threadId: string) =>
   (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
-const { all: wholeConversation, writtenIn } = createWholeThreads({
+const {
+  all: wholeConversation,
+  picked: savesIn,
+  writtenIn,
+} = createWholeThreads({
   window: threadWindow,
   whole: async (threadId) => wholeThread(await t3rpc(), threadId, 60_000),
   alone: onlyOwner,
+  pick: isSaving,
 });
 const lateWork = createLateWork({
   left: leftThreads,
@@ -2414,7 +2527,7 @@ const routineTriggers = createRoutineTriggers({
     return task.threadId ? withThreadAccess(slug, task.threadId, send) : send();
   },
   mayRun: async (id) => {
-    if (!routineAuthors.mayRun(id) || !(await spendGuard.mayRun(id)).ok) return false;
+    if (!routineAuthors.mayRun(id) || !(await routineFree(id))) return false;
     await reserve.beforeRoutine(id); // (#423) it starts right after this
     return true;
   },
@@ -2457,7 +2570,7 @@ const routineTriggers = createRoutineTriggers({
       if (!found.ok) return found.why === "unreadable" ? "no" : "unknown";
       return found.level === "yes" ? "yes" : "no";
     },
-    request: (slug, init) => executorProxy.request(slug, init),
+    request: (slug, init) => executorProxy.request(slug, { ...init, asBot: false }), // Kinbot looks, not the bot
   }),
   mayUseApps: (personId, slug) => can(botRights(personId, slug), "org.connectors"),
   mask: (text) => masker.maskValue(text),
@@ -2496,6 +2609,8 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     routineGate.noticeTasks(tasks, zone);
     routineTriggers.noticeTasks(tasks as TriggerTask[]);
     void routineAuthors.enforce();
+    botPause.noticeTasks(tasks as PauseTask[]);
+    routineEnds.noticeTasks(tasks as EndTask[]);
     keepAwake.noticeTasks(tasks);
     void dashboard.noticeTasks(tasks).catch(() => {});
     reserve.noticeTasks(tasks);
@@ -2508,6 +2623,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     );
   },
   onChange: () => events.emit("routine-health"),
+  onRun: (run) => void routineEnds.noticeRun(run),
   // A dashboard card's refresh is the card itself, not a result to read on Home.
   onEnded: (run) =>
     void routineTriggers.ended(run).catch((error: Error) => console.error("routine triggers:", error.message)),
@@ -2994,7 +3110,7 @@ await keepTrying(
     )
       await lockAppPassword();
   },
-  (error) => console.warn("[access] The app password couldn't be looked at:", error.message),
+  (error) => console.warn("[access] The app password couldn't be looked at:", saidToOwner(error)),
 );
 
 // ---------- helpers ----------
@@ -3369,6 +3485,20 @@ const containerAccess = createContainerAccess({
   bots: async () => (await mainBots.roster()).map(({ slug, workspaceRoot }) => ({ slug, workspaceRoot })),
   publish: (folders) => writeContainerBots(isolationPlan(isolationPaths), folders),
   log: (line) => console.warn(line),
+});
+// (#279) What the owner accepted of the repositories in the bots' folders: in the keys' folder too.
+const repoNotices = createRepoNotices({
+  file: path.join(keysDir, "accepted-repo-runs.json"),
+  beforeWrite: checkKeys,
+  folders: async () =>
+    process.platform === "linux" && isolationEnabled(dataRoot)
+      ? (await listBots()).map(({ slug, name, workspaceRoot, adopted }) => ({
+          slug,
+          name,
+          dir: workspaceRoot,
+          own: !adopted,
+        }))
+      : [],
 });
 // (#306) The Vault items each bot may use: in the keys' folder too.
 // Every bot there is, by its folder (an unreadable bot.json, an adopted project on a disk that isn't mounted, and the ones in the
@@ -4074,6 +4204,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   const memory = (ownMemory.apart(bot.slug) ? null : snapshot) ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
   const commonOnly = ownMemory.apart(bot.slug) && !(await ownPartInFile(bot));
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
+  const isolation = await botIsolation(bot);
   const block = renderAgentsMd({
     bot,
     settings,
@@ -4081,7 +4212,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     executor,
     memory,
     instructions,
-    isolation: await botIsolation(bot),
+    isolation,
+    reposDir: isolation === "own" && process.platform === "linux" ? REPOS_DIR : null, // (#279)
     heldWithPeople: withInstructionsHeld(),
     writers: writersOfBot(bot),
     sharedMemory:
@@ -4100,7 +4232,10 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
   // The owner's own words may have been beside what came out: the file as it was is kept with their part.
   if (content !== merged) await ownMemory.keepAside(bot.slug, "AGENTS.md", existing);
   if (!commonOnly) await ownMemory.fileIsCommon(dir, false);
+  // Where only what the bot remembers changed, the file is as old as it was: the other computers have their own of that (node-sync.mts).
+  const since = withoutOwnMemory(content) === withoutOwnMemory(existing) ? await fs.stat(file).catch(() => null) : null;
   await writeInside(dir, file, content);
+  if (since) await fs.utimes(file, since.atime, since.mtime);
   if (commonOnly) await ownMemory.fileIsCommon(dir, true);
   if (Buffer.byteLength(content, "utf8") > 24_000)
     console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
@@ -4275,7 +4410,8 @@ async function createBot(input: NewBot) {
 }
 async function createBotUnlocked(
   input: NewBot,
-  seed?: (bot: Bot) => Promise<void>,
+  /** What it comes with. Its memory is in its place before anybody can see the bot: it is what its ledger begins with. */
+  seed?: { memory: string; install: (bot: Bot) => Promise<void> },
   origin?: { createdBy: string; brief?: string },
   writers: BotWriters = { name: null, label: null },
 ) {
@@ -4290,6 +4426,7 @@ async function createBotUnlocked(
   const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
   const slug = await freeSlug(input.name ?? "bot");
   const dir = botDir(slug);
+  if (await holdsHome(dir)) throw Object.assign(new Error(tr("adoptUi.homeFolder")), { status: 409 }); // (#280)
   await startsWithNothing(slug);
   if (seed) {
     await fs.mkdir(dir);
@@ -4300,7 +4437,7 @@ async function createBotUnlocked(
     await fs.mkdir(path.join(dir, "library"), { recursive: true });
     const mem = path.join(dir, "memory", "MEMORY.md");
     // Made only where nothing is, a link included (an existence check follows one, and the write would too)
-    await createFileOnce(mem, `# ${input.name} memory\n\n`);
+    await createFileOnce(mem, seed ? seed.memory : `# ${input.name} memory\n\n`, seed ? 0o600 : 0o644);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
     await bornWith(slug, input, writers);
@@ -4375,9 +4512,9 @@ async function createBotUnlocked(
       }).catch(() => {});
       return updated;
     }
-    // Skills and memory land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
+    // Skills land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
     if (seed) {
-      await seed(bot);
+      await seed.install(bot);
       importingSlugs.delete(slug);
     }
     await provisioner?.runNow();
@@ -4431,6 +4568,7 @@ async function adoptionRefusal(dir: string) {
   const unreadable = await unreadableFolder(dir);
   if (unreadable)
     return `${PRODUCT_NAME} can't read this project's folder (${unreadable}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`;
+  if (await holdsHome(dir)) return tr("adoptUi.homeFolder"); // (#280)
   if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
   if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot)))
     return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
@@ -4442,20 +4580,23 @@ async function adoptionRefusal(dir: string) {
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!)));
-  // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
-  const unreadable = await Promise.all(
+  // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish, and so is the
+  // home folder (#280); the rest refused stays out.
+  const explained = await Promise.all(
     projects.map(
-      (project, index) =>
-        refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false),
+      async (project, index) =>
+        refused[index] !== null &&
+        ((await unreadableFolder(project.workspaceRoot!).then(Boolean, () => false)) ||
+          (await holdsHome(project.workspaceRoot!))),
     ),
   );
   const taken = (project: T3ProjectRow, index: number) =>
     bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!)) ||
-    (refused[index] !== null && !unreadable[index]);
+    (refused[index] !== null && !explained[index]);
   return Promise.all(
     projects
       .flatMap((project, index) =>
-        taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }],
+        taken(project, index) ? [] : [{ project, blocked: explained[index] ? refused[index]! : undefined }],
       )
       .map(async ({ project, blocked }) => ({
         id: project.id,
@@ -4503,7 +4644,8 @@ async function adoptProject(input: AdoptRequest) {
       existingAdopted: takenProjects(bots, localId),
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
-      refuse: adoptionRefusal, // (#89) The same refusal a project on this machine gets
+      // (#89) The same refusal a project on this machine gets, and (#280) one by the path alone: its disk can't be looked at from here.
+      refuse: async (dir) => (looksLikeHome(dir) ? tr("adoptUi.homeFolderAway") : adoptionRefusal(dir)),
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
@@ -4673,6 +4815,19 @@ async function syncAdoptedProjects() {
 function filesAbove() {
   return findAbove(isolationPlan(isolationPaths).above);
 }
+/** (#280) The bots here whose folder is the home folder or holds it, from before that was refused. Health says it; they keep working. */
+async function homeBots() {
+  const [bots, projects] = await Promise.all([listBots().catch(() => []), t3Projects(3_000).catch(() => [])]);
+  const found = await Promise.all(
+    bots.map(async ({ name, workspaceRoot, projectId }) => {
+      // T3 can give the project another folder later, and the bot's conversations start in that one.
+      const now = projects.find((project) => project.id === projectId)?.workspaceRoot;
+      for (const folder of [workspaceRoot, now]) if (folder && (await holdsHome(folder))) return { name, folder };
+      return null;
+    }),
+  );
+  return found.filter((bot) => bot !== null);
+}
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {
   void syncAdoptedProjects()
@@ -4740,6 +4895,7 @@ const t3Link = createSharedConnection<T3Client>({
       beforeRequest: checkProfileT3,
       timeoutMs: T3_CONNECT_TIMEOUT_MS,
     });
+    c.gate = (tag, payload) => botPause.guard(null, tag, payload);
     await c.connect();
     c.timeoutMs = undefined;
     return withOrigins(c); // (#423) an answer that went on keeps the run it began with in every read of its conversation
@@ -5167,6 +5323,9 @@ const hearsFrom = createHearsFrom({
 });
 const fineAccess = createFineAccess({
   accessChanged: (slug) => appsChanged(slug),
+  executorRequest: (slug, init) => executorProxy.request(slug, init),
+  executorGeneration: (slug) => executorProxy.generation(slug),
+  executorNever: async (slug) => Boolean(neverSendsFile(await approvalRules.get(slug))),
   keysDir,
   dataDir: appDir,
   baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise
@@ -5277,6 +5436,7 @@ const fineAccess = createFineAccess({
 });
 const executorProxy = createExecutorProxy({
   gate: fineAccess.gate,
+  receipts: fineAccess.receipts,
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
   profile: (slug) => connectionsLink.executorFor(slug).profile, // (#306) the bot's organization's
@@ -5320,6 +5480,7 @@ const t3Tools = createT3ToolsProxy({
     guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns, args),
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   upGate: fineAccess.upGate,
+  receipts: fineAccess.receipts,
   reader: guestReads,
   boundTo: routineBoundTo,
   ownersAlone: async (slug, threadId, key) => {
@@ -5530,6 +5691,8 @@ const memoryReview = createMemoryReview({
     asks: askedByOwner,
     split: (slug) => ownMemoryWire.split(slug),
     elsewhere: async (slug) => memoryElsewhere.of(slug, (await nodeSync.status()).peers),
+    onlyHere: async (slug) =>
+      ownMemory.wasInTwo(slug) && !ownMemory.apart(slug) && (await nodeSync.status()).peers.length > 0,
   },
   keysDir,
   privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },
@@ -5586,7 +5749,7 @@ const ownMemory: OwnMemory = createOwnMemory({
       [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
     );
     if (!room) return null;
-    const found = await t3RecordOf(threadId);
+    const found = await savesIn(threadId); // what was saved long ago too, as a routine's note that waited for T3
     if (!found) return null;
     const whose = await whoseConversation(slug, threadId);
     if (whose !== "people" && whose !== "owner") throw new Error("Kinbot can't tell now whose a conversation is.");
@@ -5811,6 +5974,16 @@ const profileMove = createProfileMove({
       file: path.join(profilePlaces(profileRoot, homedir(), id).appDir, "person-marks.json"),
     });
     for (const { from, to, was, now } of words) await personMarks.made(to, now, theirs.writer(from, was));
+  },
+  // What the profile's bots read of its shared memory, the organization's read here; a line nobody had checked there waits here too.
+  carryShared: async (id, file, body) => {
+    const theirs = profilePlaces(profileRoot, homedir(), id);
+    const dir = path.join(theirs.keysDir, "memory-ledger");
+    const shared = path.join(theirs.appDir, "shared-memory.md");
+    const judge = existsSync(path.join(dir, "_shared.json"))
+      ? await createMemoryLedger({ dir, sharedFile: shared }).judgeShared()
+      : (text: string) => text;
+    await memoryReview.ledger.adoptSharedLocked(judge(body), "", file);
   },
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
@@ -6501,7 +6674,9 @@ const gatewayHealth = createGatewayHealth({
       (await settingsOrDefaults()).timezone?.trim() || undefined,
     ),
   leftChats: leftCleanup,
-  folders: () => ({
+  repos: repoNotices,
+  folders: async () => ({
+    homeBots: await homeBots(),
     keysDir,
     lost: readStartedEmpty(keysDir),
     setAside: setAsideFiles([keysDir, appDir]),
@@ -6726,6 +6901,24 @@ const themeRoutes = createThemeRoutes({
       if (current.themeId === id) await writeJson(settingsPath, { ...current, themeId: "" });
     }),
 });
+const botPauseRoutes = createBotPauseRoutes({
+  pause: botPause,
+  send,
+  readBody,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  botExists: async (slug) => (await getBot(slug)) !== null,
+  personSees: async (req) => {
+    const scope = gateScopeOf(req);
+    if (!scope) return askedByPerson(req) ? () => false : null;
+    const { personId } = scope.principal;
+    const seen = new Set<string>();
+    for (const room of await rooms.list())
+      if (await scope.mayOpenRoom(listedRoom(room))) for (const { slug } of room.members) seen.add(slug);
+    for (const chat of (await privateChatsRef.current?.list()) ?? [])
+      if (chat.privateChat?.personId === personId) seen.add(chat.privateChat.slug);
+    return (slug) => seen.has(slug) || can(botRights(personId, slug), "bots.manage", slug);
+  },
+});
 const spendRoutes = createSpendRoutes({
   guard: spendGuard,
   send,
@@ -6736,6 +6929,16 @@ const spendRoutes = createSpendRoutes({
 });
 const planUsageRoutes = createPlanUsageRoutes({
   plan: planUsage,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const cutAnswerRoutes = createCutAnswerRoutes({
+  cuts: createCutAnswers({
+    reserve,
+    file: path.join(appDir, "cut-answers.json"),
+  }),
   send,
   readBody,
   requireJson,
@@ -7327,6 +7530,7 @@ const channelHub = createChannelHub({
       return exposure.landingOnly ? null : remoteAppOrigin(appUrl);
     },
     mask: (text) => masker.maskNotice(text),
+    pause: pauseLinks.channels,
     notifyPolicy, // (#316) the same quiet hours and muted bots as the push
     goesOn: async (threadId, runId) => {
       const kept = await reserve.goesOn(threadId, runId); // (#423)
@@ -8072,7 +8276,11 @@ const webhookRoutes = () =>
     },
     // A routine a spend cap holds, or (custom roles) one paused with its author's access, never runs from a webhook; any other reaches T3.
     mayRun: async (id) =>
-      routineAuthors.mayRun(id) ? spendGuard.mayRun(id) : { ok: false as const, why: "author" as const },
+      !(await botPause.mayRun(id))
+        ? { ok: false as const, why: "paused" as const }
+        : routineAuthors.mayRun(id)
+          ? spendGuard.mayRun(id)
+          : { ok: false as const, why: "author" as const },
     recordAudit,
     send,
   }));
@@ -8454,6 +8662,7 @@ const privateEngine = createRoomEngine({
   // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
   spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
+  paused: pauseLinks.inRoom,
   notify: notifyPrivateChat,
   startsOver,
   withAccess: withThreadAccess,
@@ -8624,7 +8833,7 @@ const roleRoutines = createRoleRoutines({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   mayRun: async (id) => {
-    if (!(await spendGuard.mayRun(id)).ok) return false;
+    if (!(await routineFree(id))) return false;
     await reserve.beforeRoutine(id); // (#423) it starts right after this
     return true;
   },
@@ -9612,8 +9821,11 @@ const server = http.createServer(async (req, res) => {
     if (await channelRoutes.handle(req, res, url)) return;
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
+    if (await botPauseRoutes(req, res, url)) return;
+    if (await routineEndRoutes(req, res, url)) return;
     if (await planUsageRoutes.handle(req, res, url)) return;
     if (await reserveRoutes.handle(req, res, url)) return;
+    if (await cutAnswerRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
     if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files
@@ -9734,18 +9946,19 @@ const server = http.createServer(async (req, res) => {
             avatarImage: preview.avatarImage,
             instructions: preview.instructions,
           },
-          async (bot) => {
-            const install = async (rel: string, data: Buffer) => {
-              const dest = path.join(bot.workspaceRoot, ...rel.split("/"));
-              await fs.mkdir(path.dirname(dest), { recursive: true });
-              const temp = `${dest}.import-${randomUUID()}`;
-              await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
-              await archiveRename(temp, dest);
-            };
-            await install("memory/MEMORY.md", Buffer.from(preview.memory));
-            for (const [name, data] of files)
-              if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
-                await install(name, data);
+          {
+            memory: preview.memory,
+            install: async (bot) => {
+              for (const [name, data] of files) {
+                if (![".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
+                  continue;
+                const dest = path.join(bot.workspaceRoot, ...name.split("/"));
+                await fs.mkdir(path.dirname(dest), { recursive: true });
+                const temp = `${dest}.import-${randomUUID()}`;
+                await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
+                await archiveRename(temp, dest);
+              }
+            },
           },
           undefined,
           // A name typed now is the owner's; the archive's, whoever's it says.
@@ -9796,7 +10009,7 @@ const server = http.createServer(async (req, res) => {
 
     return await serveStatic(req, res, p);
   } catch (err) {
-    console.error(req.method, p, err);
+    console.error("%s %s", req.method, masker.mask(p).slice(0, 200), err); // anybody chooses the path, before any sign-in
     if (!res.headersSent)
       send(res, (err as HttpError).status ?? 500, {
         error: masker.mask(String((err as HttpError).message ?? err)), // (#180) an error can quote a file or a command
@@ -9888,6 +10101,7 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     streams: previewStreams,
     sessionOf: sessionKeyOf,
     mask: masker,
+    gate: pageGate, // (section 54) a paused bot's messages are kept, and nothing of it starts
     watch: actionLogWire.t3Watch, // (stage 4) the owner's approvals and routines, for the action log
   });
 }
@@ -10076,6 +10290,8 @@ function makeAlertPost() {
     }),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+    keep: async (slug, threadId, command) =>
+      botPause.keepCommand(slug, null, await environmentForThread(threadId), command),
   });
 }
 const outageAlerts = createOutageAlerts({
@@ -10238,9 +10454,12 @@ const pushNotifier = createPushNotifier({
     approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]);
     expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]);
     spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]);
+    botPause.noticeShell(event as Parameters<typeof botPause.noticeShell>[0]);
   }, // a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 notifyMissed = (task, slot) => pushNotifier.missed(task, slot);
+botPause.start();
+if (!remoteOnly) routineEnds.start();
 if (!remoteOnly) {
   pushNotifier.start();
   routineHistoryRoutes.start();

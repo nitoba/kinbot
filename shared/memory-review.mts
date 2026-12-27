@@ -48,6 +48,8 @@ export type MemorySource = {
   quoteBy?: "you" | "outside" | null;
   /** Why it waits for a yes, worked out by the gateway: "This chat read evil.test 40 turns ago." */
   why?: string | null;
+  /** It is saved on another of the person's computers, and came from there. */
+  elsewhere?: true;
 };
 
 export type MemoryAuthor = "owner" | "bot" | "earlier";
@@ -80,6 +82,10 @@ export type MemoryEntry = {
   createdAt: string;
   updatedAt: string;
   forgottenAt?: string | null;
+  /** Of one that waits: when it was saved on another computer (`server/memory-sync-lines.mts`). */
+  heard?: number;
+  /** Of one that was saved here: when another computer took it out. */
+  takenOut?: number;
   /** The T3 run that saved it, so a turn can say "Remembered 1 thing". */
   runId?: string | null;
   /** `shared`: a fact for every bot, kept in the shared memory file instead of this bot's own. */
@@ -109,6 +115,8 @@ export type MemoryReader = {
 export type MemorySplit = {
   /** `separating` and `joining` are on their way; `failed` stopped on it, and nobody's conversation has any of it until it goes on. */
   phase: "separating" | "separate" | "joining" | "failed";
+  /** It is being put together: with `failed`, that is what stopped. */
+  joining?: boolean;
   at: string;
   /** Who came in when it was split. */
   who: string[];
@@ -192,6 +200,8 @@ export type MemoryReview = {
   split?: MemorySplit;
   /** Only to the server's owner: the linked computers that keep this bot's memory to themselves, by name. */
   elsewhere?: string[];
+  /** Only to the server's owner: nothing of this bot's memory goes to the linked computers or comes from them, though it is one again. */
+  onlyHere?: boolean;
 };
 
 export type MemoryReviewEvent = {

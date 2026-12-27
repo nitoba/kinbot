@@ -123,8 +123,14 @@ export const EN_RESERVE = {
   "reserve.card.again": "{plan} stopped this answer again",
   "reserve.card.againText":
     "{bot} already went on twice and couldn't finish. So nothing is spent for no reason, it only goes on now if you want it to.",
+  "reserve.card.keptForBot": "Your answer is kept",
+  "reserve.card.keptForBotText": "{bot} is paused. The answer goes on by itself when it is back.",
+  "reserve.card.wasPaused": "The answer was left half way",
+  "reserve.card.wasPausedText": "{bot} was paused when it was going on. It goes on only if you want.",
   "reserve.card.stuck": "The message wasn't sent yet",
   "reserve.card.stuckText": "{bot} tried to go on several times and couldn't. Your message is kept.",
+  "reserve.card.overtakenText":
+    "Another message went first, so {bot} didn't go on from here. Write what is missing if you still want it.",
   "reserve.card.expiredText": "It waited too long. Write again if you still want {bot} to go on.",
   "reserve.card.helper": "a helper's work",
   "reserve.card.tool": "an action",

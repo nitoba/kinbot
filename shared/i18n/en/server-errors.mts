@@ -232,4 +232,7 @@ export const EN_SERVER_ERRORS = {
   "srv.err.memoryContainsHiddenCharacters": "Memory contains control or bidirectional formatting characters.",
   "srv.err.memoryContainsAPossibleSecret": "Memory contains a possible secret. Store secrets in the Vault.",
   "srv.err.memoryContainsAPossibleOverride": "Memory contains a possible instruction override.",
+  "srv.err.aFolderIsWhereOneOf": "A folder is where one of Kinbot's files should be. Take it away and try again.",
+  "srv.err.aLinkThatLeadsBackTo":
+    "A link that leads back to itself is where one of Kinbot's files should be. Take it away and try again.",
 } as const;

@@ -103,6 +103,7 @@ import { binary, guardBinaries, lockedOf } from "./binaries.mts";
 import { envFileSettings } from "./env-keys.mts";
 import { T3Client } from "./t3rpc.mts";
 import { runImportCommand } from "./import-cli.mts";
+import { saidToOwner } from "./first-read.mts";
 import { portBusyMessage, strangerOnPort } from "./port-busy.mts";
 import { ownerEnvironment } from "./unit-env.mts";
 import { createSavedExecutorStore } from "./executor-saved.mts";
@@ -121,7 +122,7 @@ import {
 } from "./migrate.mts";
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./uninstall.mts";
 import { memoryCommand, memoryDoctor } from "./memory-cli.mts";
-import { limitsIgnored, limitsWarning, reserveLeft } from "./rollback-limits.mts";
+import { limitsIgnored, limitsWarning, pausesWarning, endsWarning, reserveLeft } from "./rollback-limits.mts";
 import { openAutoUpdateStore, skipInLegacyCopy } from "./auto-update-file.mts"; // a rollback skips the version it left (#144: in the keys' folder)
 import { describeLaunchd, launchdIfMac, loginNote } from "./service-status.mts"; // What launchd says about the service, on macOS
 import {
@@ -881,6 +882,10 @@ async function rollbackCommand(flags: Flags) {
     // ("Acesso fino") Said before the switch, while it can still be stopped with Ctrl-C.
     const ignored = limitsIgnored(target, appKeysDir(homedir(), home), appDirOf());
     if (ignored.length) say(limitsWarning(path.basename(target), ignored));
+    const paused = pausesWarning(target, appDirOf());
+    if (paused) say(paused);
+    const endless = endsWarning(target, appDirOf());
+    if (endless) say(endless);
     const reserve = reserveLeft(target, appDirOf());
     if (reserve) say(reserve);
     // (#85) The gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that
@@ -1727,5 +1732,5 @@ try {
     await channelsCommand(args, { keysDir: keys, ask, say, explain, fail, json: Boolean(flags.json) });
   } else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
-  fail(error instanceof Error ? error.message : String(error));
+  fail(saidToOwner(error));
 }

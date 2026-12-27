@@ -114,5 +114,17 @@ test(
     assert.equal(there.elsewhere?.length, 1, JSON.stringify(there.elsewhere));
     assert.equal(there.split, undefined);
     assert.equal((await a.review()).elsewhere, undefined);
+    assert.equal((await a.review()).onlyHere, undefined, "its two parts say it");
+    assert.equal(there.onlyHere, undefined);
+
+    // Put together again, it still doesn't sync, and only the page of the one that had it in two can say so.
+    const { people } = (await a.owner.get(`/api/organizations/${a.org}/people`)).body;
+    for (const one of people.filter((each: { name: string }) => each.name === "Carla"))
+      assert.equal((await a.owner.delete(`/api/organizations/${a.org}/people/${one.id}`)).status, 200);
+    const together = await a.owner.post("/api/own-memory/alpha/split", { do: "join" });
+    assert.equal(together.status, 200, JSON.stringify(together.body));
+    const again = await a.review();
+    assert.deepEqual([again.split, again.onlyHere], [undefined, true]);
+    assert.equal((await b.review()).onlyHere, undefined);
   },
 );

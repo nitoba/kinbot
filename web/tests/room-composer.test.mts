@@ -58,6 +58,7 @@ const bundle = await buildOnce({
       export { createRoot } from "react-dom/client";
       export { RoomComposer } from ${JSON.stringify(roomView)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+      export { usePauses } from ${JSON.stringify(`${src}lib/kinbot/pauseStore.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
       export { readRoomDraft } from ${JSON.stringify(`${src}lib/roomDrafts.ts`)};`
           : undefined,
@@ -217,10 +218,28 @@ after(async () => {
   await rm(directory, { recursive: true });
 });
 
-const mount = async () => {
+const mount = async (more = {}) => {
   const { RoomComposer } = await loaded;
-  await runtime.act(async () => root.render(runtime.createElement(RoomComposer, props)));
+  await runtime.act(async () => root.render(runtime.createElement(RoomComposer, { ...props, ...more })));
 };
+
+test("with no @, a paused bot isn't said to answer: it does when it is back", async () => {
+  const hint = async (more = {}) => {
+    await mount(more);
+    await runtime.act(async () => {
+      textarea().blur();
+      textarea().focus();
+    });
+    return host.textContent;
+  };
+  assert.match(await hint(), /No @mention: Alpha answers/);
+  await runtime.act(async () => runtime.usePauses.setState({ notices: { alpha: { until: null } } }));
+  assert.match(await hint(), /Alpha is paused/);
+  assert.doesNotMatch(host.textContent, /No @mention/);
+  assert.match(await hint({ defaultResponder: "everyone" }), /Alpha is paused/);
+  assert.match(await hint({ lead: "beta" }), /No @mention: Beta answers/);
+  await runtime.act(async () => runtime.usePauses.setState({ notices: {} }));
+});
 
 test("a draft keeps a file whose upload was interrupted", async () => {
   localStorage.setItem(

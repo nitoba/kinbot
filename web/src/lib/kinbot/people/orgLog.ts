@@ -180,6 +180,8 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
       return say(details.on ? "orgLog.tool.noLimitsOn" : "orgLog.tool.noLimitsOff", { bot });
     case "tool.always-removed":
       return say("orgLog.tool.alwaysRemoved", { app: details.app ?? "", tool: details.tool ?? "", bot });
+    case "tool.undone":
+      return say("orgLog.tool.undone", { app: details.app ?? "", tool: details.tool ?? "", bot });
     case "tool.approved":
     case "tool.denied":
     case "tool.level": {

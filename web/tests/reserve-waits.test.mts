@@ -21,7 +21,7 @@ const bundle = await buildOnce({
               from("deriveActivity", "avatarActivity.ts"),
               from("setLocale", "i18n.ts"),
               from("botFace, botLine, chatLive, phoneLine, withOffer", "kinbot/chatStatus.ts"),
-              from("limitTaken, withWaits", "kinbot/reserveWaits.ts"),
+              from("asksPerson, limitTaken, withWaits", "kinbot/reserveWaits.ts"),
               from("rosterFace, rosterLine, rosterOf, rosterState", "kinbot/sidebar.ts"),
               from("subagentStatus", "threadFamily.ts"),
               from("buildBlock", "kinbot/whatIDid.ts"),
@@ -36,6 +36,7 @@ const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
 globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} } as unknown as Storage;
 const {
+  asksPerson,
   botFace,
   botLine,
   buildBlock,
@@ -154,4 +155,9 @@ test("'What I did' of a half the plan stopped waits, or went on: nobody stopped 
 
 test("the ids of Kinbot's two messages are told apart", () => {
   assert.equal(continueId("r1").startsWith(NOTE_PREFIX), false);
+});
+
+test("held only by its bot's pause, what the person already said asks nothing more of them", () => {
+  assert.equal(asksPerson({ ask: "paused" }), true);
+  assert.equal(asksPerson({ ask: "paused", yes: true }), false);
 });

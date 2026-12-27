@@ -193,7 +193,7 @@ export function createAccessKeys({
     const waitMs = attempts.waitMs(req, null);
     if (waitMs) return { waitMs };
     attempts.begin(req, null);
-    console.warn(`[keys] a wrong access key from ${attempts.clientIp(req)}`);
+    console.warn(`[keys] a wrong access key from ${String(attempts.clientIp(req)).slice(0, 64)}`);
     return "wrong";
   }
 

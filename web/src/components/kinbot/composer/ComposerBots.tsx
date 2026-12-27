@@ -1,9 +1,11 @@
 // The bot behind the composer. It isn't there at rest; it rises from behind the top-left edge when someone writes, dictates
 // or brings a file, and while it works, and it hops when a message leaves. In a room it is the bot that will answer, or up
 // to three of them. It is the app's own face, so it blinks, looks and works as it does everywhere else.
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
 import { botTokens } from "../../../lib/kinbot/botTokens";
+import { pageWindow } from "../../../lib/kinbot/pageUnits";
 import { usePresence } from "../../../lib/kinbot/presence";
+import { usePausedFace } from "../../../lib/kinbot/spendHooks";
 import { reducedMotion } from "../../../lib/kinbot/faceMotion";
 import type { AvatarState } from "../../../lib/character";
 import type { ComposerLife } from "../../../lib/kinbot/useComposerLife";
@@ -18,6 +20,12 @@ export type ComposerFace = {
 
 const LEAVE_MS = 320;
 export const MAX_FACES = 3;
+/** Under this width, in the page's own pixels, the third face takes the room of the words beside them. */
+const NARROW = 290;
+const onResize = (told: () => void) => {
+  window.addEventListener("resize", told);
+  return () => window.removeEventListener("resize", told);
+};
 
 function Face({
   face,
@@ -30,10 +38,19 @@ function Face({
   state: AvatarState;
   gaze: ComposerLife["gaze"];
 }) {
+  // Paused, it is asleep here too, whatever is being written; what it still finishes is work, and isn't paused yet.
+  const paused = usePausedFace(null, face.slug);
   return (
     <span className="kin-cmp-peek-face" style={{ ...botTokens(face.color), "--i": index } as CSSProperties}>
       <span className="kin-cmp-peek-body">
-        <Avatar shape={face.shape} color={face.color} picture={face.avatarImage} size={54} state={state} gaze={gaze} />
+        <Avatar
+          shape={face.shape}
+          color={face.color}
+          picture={face.avatarImage}
+          size={54}
+          state={paused?.state ?? state}
+          gaze={gaze}
+        />
       </span>
     </span>
   );
@@ -51,6 +68,11 @@ export function ComposerBots({
   working: boolean;
 }) {
   const { mounted, leaving } = usePresence(life.up && faces.length > 0, LEAVE_MS);
+  const most = useSyncExternalStore(
+    onResize,
+    () => (pageWindow().width < NARROW ? 2 : MAX_FACES),
+    () => MAX_FACES,
+  );
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!life.hops || reducedMotion()) return;
@@ -85,9 +107,9 @@ export function ComposerBots({
       aria-hidden="true"
       className="kin-cmp-peek"
       data-leaving={leaving ? "" : undefined}
-      data-count={Math.min(faces.length, MAX_FACES)}
+      data-count={Math.min(faces.length, most)}
     >
-      {faces.slice(0, MAX_FACES).map((face, index) => (
+      {faces.slice(0, most).map((face, index) => (
         <Face key={face.slug} face={face} index={index} state={state} gaze={life.gaze} />
       ))}
     </div>

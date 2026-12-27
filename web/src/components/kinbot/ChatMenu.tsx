@@ -9,12 +9,14 @@ import {
   ArchiveRestoreIcon,
   CheckCheckIcon,
   LinkIcon,
+  MessageSquareDotIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
   TrashIcon,
 } from "../../icons";
-import { markThreadRead, toast } from "../../store";
+import { toast } from "../../store";
+import { chatHasNews, chatUnread, setUnread } from "../../lib/kinbot/unread";
 import { archiveChat, deleteChat, deleteOpenChat, pinChat, renameChat } from "../../lib/kinbot/chatActions";
 import { chatLink } from "../../lib/kinbot/chatRefs";
 import type { ChatRow } from "../../lib/kinbot/chats";
@@ -41,13 +43,22 @@ export async function copyChatLink(threadId: string) {
 type MenuHandlers = {
   rename: () => void;
   remove: () => void;
-  /** The phone's menu: archive through the sheet (which offers Undo), copy the link, and whether there is news to read. */
-  sheet?: { archive: () => void; unread: boolean };
+  /** The phone's menu: archive through the sheet (which offers Undo), and copy the link. */
+  sheet?: { archive: () => void };
 };
 
 export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuItem[] {
-  if (chat.main) return [];
   const sheet = on.sheet;
+  const unread = chatUnread(chat.threadId);
+  const read: MenuItem = {
+    label: unread ? t("words.markRead") : t("words.markUnread"),
+    icon: unread ? <CheckCheckIcon size={14} /> : <MessageSquareDotIcon size={14} />,
+    // U is the desktop's key.
+    ...(sheet || unread ? {} : { detail: t("unread.key") }),
+    disabled: !unread && !chatHasNews(chat.threadId),
+    onSelect: () => void setUnread({ chat: chat.threadId }, !unread),
+  };
+  if (chat.main) return [read];
   const copy: MenuItem = {
     label: t("words.copyLink"),
     icon: <LinkIcon size={14} />,
@@ -77,17 +88,8 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
       icon: chat.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
       onSelect: () => run(() => pinChat(chat.threadId, !chat.pinned), t("chatMenu.pinFailed")),
     },
-    ...(sheet
-      ? [
-          copy,
-          {
-            label: t("words.markRead"),
-            icon: <CheckCheckIcon size={14} />,
-            disabled: !sheet.unread,
-            onSelect: () => run(() => markThreadRead(chat.threadId), t("chatMenu.readFailed")),
-          } satisfies MenuItem,
-        ]
-      : []),
+    ...(sheet ? [copy] : []),
+    read,
     "divider",
     {
       label: t("words.archive"),
@@ -108,8 +110,8 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
   ];
 }
 
-/** What the phone sheet gives the menu: its Undo-offering archive, and which chats have something unread. */
-export type SheetMenuOptions = { archive: (chat: ChatRow) => void; unread: (chat: ChatRow) => boolean };
+/** What the phone sheet gives the menu: its Undo-offering archive. */
+export type SheetMenuOptions = { archive: (chat: ChatRow) => void };
 
 export function useChatMenu(bot: Bot, sheet?: SheetMenuOptions) {
   const [menu, setMenu] = useState<{ chat: ChatRow; x: number; y: number } | null>(null);
@@ -119,7 +121,7 @@ export function useChatMenu(bot: Bot, sheet?: SheetMenuOptions) {
     ? chatMenuItems(bot, menu.chat, {
         rename: () => setRenaming(menu.chat.threadId),
         remove: () => setDeleting(menu.chat),
-        sheet: sheet && { archive: () => sheet.archive(menu.chat), unread: sheet.unread(menu.chat) },
+        sheet: sheet && { archive: () => sheet.archive(menu.chat) },
       })
     : [];
   const close = () => setMenu(null);

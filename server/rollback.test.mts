@@ -3,12 +3,14 @@
 // user had just left. The CLI is run for real on an installed layout, as update-log.test.mts does.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAutoUpdateStore, createAutoUpdater } from "./auto-update.mts";
+import { endsWarning, pausesWarning } from "./rollback-limits.mts";
 import { appKeysDir } from "./app-keys.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
 
@@ -128,4 +130,34 @@ test("`kinbot rollback` to a version from before the bots' levels says they stop
   assert.equal(saysLimits(null, "older", asking(false)), false);
   const none = JSON.stringify({ settings: {}, later: {} });
   assert.equal(saysLimits(none, "older", null, true), true, "a bot made since is limited with no level of its own yet");
+});
+
+test("`kinbot rollback` says what a version from before the pauses would leave behind", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "rollback-pause-"));
+  const says = (state: object | string | null, target = path.join(dir, "older")) => {
+    rmSync(path.join(dir, "bot-pauses.json"), { force: true });
+    if (state !== null)
+      writeFileSync(path.join(dir, "bot-pauses.json"), typeof state === "string" ? state : JSON.stringify(state));
+    return pausesWarning(target, dir);
+  };
+  const paused = { bots: { atlas: { phase: "paused", off: [] } }, kept: [{}] };
+  assert.match(says(paused), /atlas.*bring the bot back first.*1 message/);
+  assert.match(says({ bots: { atlas: { phase: "back", off: [{ id: "r" }] } }, kept: [] }), /atlas/);
+  assert.equal(says({ bots: { atlas: { phase: "back", off: [] } }, kept: [] }), "");
+  assert.equal(says(null), "");
+  assert.equal(says(paused, path.dirname(import.meta.dirname)), "", "a version that knows them");
+  rmSync(dir, { recursive: true });
+});
+
+test("`kinbot rollback` says that a routine with an end goes on for ever in a version from before ends", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "rollback-ends-"));
+  const says = (ends: object, target = path.join(dir, "older")) => {
+    writeFileSync(path.join(dir, "routine-ends.json"), JSON.stringify({ version: 1, ends }));
+    return endsWarning(target, dir);
+  };
+  assert.match(says({ a: { phase: "on" }, b: { phase: "over" } }), /one routine has an end.*for ever/);
+  assert.match(says({ a: { phase: "on" }, b: { phase: "on" } }), /2 routines have an end/);
+  assert.equal(says({ b: { phase: "over" } }), "", "an ended one is off in T3 already");
+  assert.equal(says({ a: { phase: "on" } }, path.dirname(import.meta.dirname)), "", "a version that knows them");
+  rmSync(dir, { recursive: true });
 });

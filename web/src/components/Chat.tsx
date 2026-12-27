@@ -28,6 +28,7 @@ import { botTokens } from "../lib/kinbot/botTokens";
 import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
 import { BotTurn, LiveWork, RunSteps, WorkingLine, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
+import { ChatReceipt, ChatReceiptEnd } from "./kinbot/AppReceipt"; // (section 53) what the turn changed in apps without asking, with Undo
 import { RedoMark, WhatIDid } from "./kinbot/WhatIDid"; // (#64) "What I did" under a turn that did something, and the line a redo leaves
 import {
   ArchivedBar,
@@ -45,6 +46,7 @@ import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
 import { BotExchange } from "./BotExchange";
 import { EmptyReplyNotice } from "./kinbot/SilentTurn"; // a turn that ended with nothing to read (#57)
+import { PauseSlot } from "./kinbot/PauseCard"; // (section 54) a paused bot, and the messages that wait for it
 import { StuckNotice } from "./kinbot/StuckNotice"; // The watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
 import {
   ApprovalCard,
@@ -123,6 +125,8 @@ import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, thread
 import { ChangeCard } from "./kinbot/ChangeCard";
 import { ReserveCard } from "./kinbot/ReserveCard";
 import { useReserveEvents } from "../lib/kinbot/reserve";
+import { CutAnswerCard } from "./kinbot/CutAnswerCard";
+import { maybeCut, useCut, useWatchCut } from "../lib/kinbot/cutAnswer";
 import { SkillOfferSlot } from "./kinbot/SkillOfferCard";
 import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
@@ -369,6 +373,8 @@ export function Chat({
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
   const reserveEvents = useReserveEvents(threadId); // (#423)
+  useWatchCut(threadId, embedded || archived || !data || data.stale === true ? null : maybeCut(runs, items)); // (section 54)
+  const cut = useCut(threadId)?.runId;
   const timeZone = useLocalCalendar();
   const calendar = localCalendarKey();
   const entries = useMemo(
@@ -383,6 +389,7 @@ export function Chat({
         modelSwitches: switches,
         routineReports,
         reserve: reserveEvents,
+        cut,
         threadTitle,
       }),
     [
@@ -397,6 +404,7 @@ export function Chat({
       switches,
       routineReports,
       reserveEvents,
+      cut,
       timeZone,
     ],
   );
@@ -780,6 +788,13 @@ export function Chat({
                         />
                         <RunSteps entryId={e.id} color={identity.color} />
                         {/* The run's steps recorded after this entry */}
+                        <ChatReceipt
+                          entryId={e.id}
+                          bot={bot}
+                          identity={identity}
+                          threadId={threadId!}
+                          readOnly={archived}
+                        />
                         <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
                         {/* (#64) What the turn did, checked */}
                         {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
@@ -788,6 +803,9 @@ export function Chat({
                         {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
                       </div>
                     ),
+                  )}
+                  {threadId && !embedded && (
+                    <ChatReceiptEnd bot={bot} identity={identity} threadId={threadId} readOnly={archived} />
                   )}
                   {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}
                   {/* (#65) "Continued in …" */}
@@ -805,6 +823,7 @@ export function Chat({
                   )}
                   {threadId && !embedded && !archived && <LimitNotice bot={bot} threadId={threadId} />}
                   {/* (#291) the plan's limit, and when it is back */}
+                  {threadId && !embedded && !working && !archived && <CutAnswerCard threadId={threadId} bot={bot} />}
                   {threadId && frame.frame && !working && !archived && (
                     <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
                   )}
@@ -861,6 +880,7 @@ export function Chat({
                   )}
                 </WorkLogProvider>
                 {threadId && frame.frame && <QueuedBubbles bot={bot} threadId={threadId} />}
+                {threadId && !embedded && !archived && <PauseSlot bot={bot} threadId={threadId} />}
                 {/* Messages in line, after the current step */}
                 {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
               </div>

@@ -294,6 +294,25 @@ test("the page says what the bot knows, asks about the one thing from outside, a
   assert.equal(host.querySelectorAll('[aria-label="You wrote this; nothing changes it"]').length, 1);
 });
 
+test("a line from another computer says so before the yes, and after it", async () => {
+  const unknown = { kind: "unknown", label: "A conversation" };
+  ledger.push(
+    entry("q", "Reports go out as PDF.", 0.3, { status: "pending", source: { ...unknown, elsewhere: true } }),
+    entry("r", "Nobody knows where from.", 0.3, { status: "pending", source: unknown }),
+  );
+  await render();
+  const waiting = () => host.querySelector('section[aria-label="Waiting for you"]')?.textContent ?? "";
+  assert.match(waiting(), /Reports go out as PDF\.\s*From another of your computers/u);
+  assert.match(waiting(), /Nobody knows where from\.\s*No known origin/u);
+  assert.doesNotMatch(waiting(), /A conversation/u);
+  ledger.find((one) => one.id === "q")!.status = "active";
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await render();
+  const row = rows().find((one) => /Reports go out/u.test(one.textContent ?? ""));
+  assert.match(row?.textContent ?? "", /From another of your computers/u);
+});
+
 test("Keep saves it and the card goes; Don't keep is not asked again", async () => {
   await render();
   await click(button("Keep"));

@@ -11,9 +11,11 @@
 // remembers what adoption added, so "Turn back into a plain project" can take exactly that away again.
 import { execFile } from "node:child_process";
 import { binary } from "./binaries.mts";
+import { gitError, limitedGit, outOfMemory } from "./git-limits.mts";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START } from "./bot-template.mts";
+import { NO_REMOTES, withoutGitVariables } from "./safe-git.mts";
 import { folderInside, mkdirInside, removeInside, replaceFile, writeInside } from "./safe-write.mts";
 
 /** Which machine the folder is on. Only this machine for now; the field is there for adopting elsewhere later. */
@@ -174,15 +176,25 @@ const SAFE_GIT_CONFIG = [
   "-c",
   "protocol.file.allow=never",
 ];
-const SAFE_GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+const SAFE_GIT_ENV = {
+  LC_ALL: "C",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
+  ...NO_REMOTES,
+};
+/** The system's config is root's, and may say whose folders git trusts: read, unless this process was started not to. */
+const systemConfig = () =>
+  process.env.GIT_CONFIG_NOSYSTEM ? { GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM } : {};
 /** Runs the machine's git. Errors carry git's exit code, or ENOENT when git isn't installed. */
 export const runGit: Git = (cwd, args) =>
   new Promise((resolve, reject) => {
+    const git = limitedGit(binary("git"), [...SAFE_GIT_CONFIG, "-C", cwd, ...args]);
     execFile(
-      binary("git"),
-      [...SAFE_GIT_CONFIG, "-C", cwd, ...args],
-      { timeout: 15_000, maxBuffer: 8 << 20, env: { ...process.env, ...SAFE_GIT_ENV } },
-      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      git.command,
+      git.args,
+      { timeout: 15_000, maxBuffer: 8 << 20, env: { ...withoutGitVariables(), ...systemConfig(), ...SAFE_GIT_ENV } },
+      (error, stdout, stderr) => (error ? reject(gitError(error, stderr)) : resolve(stdout)),
     ); // SAFE_GIT_*, binary
   });
 
@@ -193,8 +205,8 @@ export async function gitRepo(dir: string, git: Git = runGit): Promise<AdoptedBo
     out = await git(dir, ["rev-parse", "--show-toplevel"]);
   } catch (error) {
     const e = error as Error & { code?: unknown };
-    // 128: not a repo. Anything else (git missing, a broken repo) must not pass for "no repo".
-    if (e.code === 128) return null;
+    // 128: not a repo. Anything else (git missing or out of memory, a broken repo) must not pass for "no repo".
+    if (e.code === 128 && !outOfMemory(e)) return null;
     if (!(await hasGitMarker(dir))) return null;
     throw failure(
       e.code === "ENOENT"

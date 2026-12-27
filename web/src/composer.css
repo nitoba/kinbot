@@ -359,6 +359,16 @@
   gap: 4px 6px;
   font-size: 12px;
 }
+/* Two lines before anything of it is cut: with three faces beside it a phone leaves it few words a line. */
+.kin-cmp-hint {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
 .kin-cmp-in > .kin-cmp-whom {
   padding: 10px 20px 0;
 }
@@ -969,6 +979,12 @@
 .chat-view:has(> .contents > .chat-composer, > .chat-composer) .chat-messages {
   padding-bottom: 66px;
 }
+/* A tab with more lines than that room takes the rest of it (ComposerStatus.tsx): it never lies on the last buttons. */
+.chat-view .chat-messages::after {
+  content: "";
+  flex: none;
+  height: var(--cmp-over, 0px);
+}
 .kin-jump,
 .chat-view :is(.kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
   transition: translate 420ms var(--ease-kin);
@@ -999,6 +1015,21 @@
     right: 22px;
     font-size: 12px;
   }
+  .kin-cmp > .kin-composer-status {
+    container: kin-cmp-tab / inline-size;
+  }
+  /* With the largest text on a narrow phone, Stop is its square (its name is in the label): the words have the room. */
+  @container kin-cmp-tab (max-width: 180px) {
+    .kin-stop {
+      width: 32px;
+      height: 30px;
+      justify-content: center;
+      padding: 0;
+    }
+    .kin-stop-word {
+      display: none;
+    }
+  }
   .kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
     left: 116px;
   }
@@ -1013,7 +1044,8 @@
     display: none;
   }
   /* The bot stands beside it and its name is in the header: here it says what the bot is doing. */
-  .kin-composer-who {
+  .kin-composer-who,
+  .kin-composer-line {
     position: absolute;
     width: 1px;
     height: 1px;

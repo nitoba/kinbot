@@ -1,3 +1,4 @@
+import { onUnreadKey } from "./lib/kinbot/unread";
 import { useWatchSpend } from "./lib/kinbot/spendStore";
 import { textScale, useDeviceTextSize } from "./lib/kinbot/textSize";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -15,6 +16,7 @@ import { BrowserFloat, BrowserFull, BrowserSide } from "./components/kinbot/Brow
 import { parseWindowHash } from "./lib/kinbot/browserPlace";
 import { useSurface } from "./lib/kinbot/browserSurface";
 import { ConnectApps } from "./components/ConnectApps";
+import { PauseDialog, PauseLeftDialog } from "./components/kinbot/PauseDialog";
 import { RenameBotDialog } from "./components/NewBotDialog";
 import { SearchDialog } from "./components/SearchDialog"; // ⌘K opens at once (and is one chunk with the app)
 import { DeleteBotDialog } from "./components/kinbot/DeleteBot"; // Kinbot's Delete bot (type the name, Archive instead)
@@ -177,7 +179,11 @@ function useShortcuts() {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onUnreadKey); // U marks the chat or room as unread
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onUnreadKey);
+    };
   }, []);
 }
 
@@ -612,6 +618,8 @@ function Dialogs() {
         {/* The release notes dialog */}
         {dialog === "connect-apps" && <ConnectApps />}
         {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
+        {typeof dialog === "object" && dialog?.kind === "pause-bot" && <PauseDialog slug={dialog.slug} />}
+        {typeof dialog === "object" && dialog?.kind === "pause-left" && <PauseLeftDialog slug={dialog.slug} />}
         {typeof dialog === "object" && dialog?.kind === "rename-bot" && <RenameBotDialog slug={dialog.slug} />}
         {typeof dialog === "object" && dialog?.kind === "room" && <RoomDialog roomId={dialog.id} />}
         {typeof dialog === "object" &&

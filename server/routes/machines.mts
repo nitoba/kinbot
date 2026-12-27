@@ -9,6 +9,7 @@ import type { EnvironmentTarget } from "../environment-routes.mts";
 import type { AuditInput } from "../db.mts";
 import type { Machine } from "../machines.mts";
 import type { HandoffService } from "../handoff.mts";
+import { readMarks } from "../memory-sync-lines.mts";
 import type { NodeSync } from "../node-sync.mts";
 import type { T3StreamHandle } from "../t3-adapter.mts";
 import { T3ToolError } from "../t3-mcp.mts";
@@ -436,19 +437,25 @@ export function createClusterPeerRoutes({
     return send(res, 200, { ...redeemed, peerId: me.id, peerLabel: me.label }, { "cache-control": "no-store" });
   });
 
-  router.get("/api/cluster/manifest", async ({ req, res }) => {
+  router.get("/api/cluster/manifest", async ({ req, res, url }) => {
     if (!(await nodeSync.verifyBearer(req.headers.authorization)))
       return send(res, 401, { error: "invalid cluster token" });
-    const [files, apart] = [await nodeSync.manifest(), await nodeSync.apartHere()];
+    const bare = url.searchParams.get("bare") === "1";
+    const [files, apart] = [await nodeSync.manifest({ bare }), await nodeSync.apartHere()];
     const more = apart.length ? { apart, offers: await nodeSync.offers() } : {};
-    return send(res, 200, { files, ...more }, { "cache-control": "no-store" });
+    return send(
+      res,
+      200,
+      { files, ...(bare ? { bare } : {}), ...more, ...(await nodeSync.memories()) },
+      { "cache-control": "no-store" },
+    );
   });
 
   router.get("/api/cluster/file", async ({ req, res, url }) => {
     if (!(await nodeSync.verifyBearer(req.headers.authorization)))
       return send(res, 401, { error: "invalid cluster token" });
     const rel = url.searchParams.get("path") ?? "";
-    const file = await nodeSync.readSyncFile(rel);
+    const file = await nodeSync.readSyncFile(rel, { bare: url.searchParams.get("bare") === "1" });
     if (!file) return send(res, 404, { error: "not found" });
     res.writeHead(200, {
       "content-type": "application/octet-stream",
@@ -468,7 +475,10 @@ export function createClusterPeerRoutes({
     const mtimeMs = Number(body?.mtimeMs) || Date.now();
     const epoch = typeof body?.epoch === "number" ? body.epoch : undefined;
     const bytes = Buffer.from(String(body?.contentBase64 ?? ""), "base64");
-    const applied = await nodeSync.applyIncomingFile(rel, bytes, mtimeMs, epoch, { first: body?.first === true });
+    const applied = await nodeSync.applyIncomingFile(rel, bytes, mtimeMs, epoch, {
+      first: body?.first === true,
+      marks: readMarks(body?.marks),
+    });
     if (applied) await onSynced?.([rel]);
     return send(res, 200, { applied }, { "cache-control": "no-store" });
   });

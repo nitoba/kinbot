@@ -10,6 +10,7 @@ import { CallRefused, checkCaps } from "./call-caps.mts";
 import { createCallReader, type CallReader } from "./call-reader.mts";
 import { changes, destination, plain, type ToolSubject } from "./call-subject.mts";
 import type { ToolAccess } from "./tool-access.mts";
+import { parseToolPath } from "./tool-path.mts";
 import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
 
 const MAX_TRACKED = 1_000;
@@ -41,39 +42,12 @@ const questionKey = (slug: string, id: unknown) => `${slug}\n${JSON.stringify(id
 /** A JSON-RPC message's id, or null. */
 const idOf = (message: unknown) => (record(message) ? (message.id ?? null) : null);
 
-/** `tools.gmail.api.send`, `tools["gmail"].send` or `gmail.send` as its app and tool; null for anything else (Executor's `canonical`). */
-export function parseToolPath(path: unknown): { app: string; tool: string } | null {
-  if (typeof path !== "string" || path.length > 600) return null;
-  const trimmed = path.trim();
-  let segments: string[] = [];
-  if (trimmed.startsWith("tools.") || trimmed.startsWith("tools[")) {
-    const member = /^(?:\.([A-Za-z0-9_$][\w$-]*)|\[("(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\])/;
-    for (let rest = trimmed.slice(5); rest !== "";) {
-      const found = member.exec(rest);
-      if (!found) return null;
-      segments.push(found[1] ?? String(JSON.parse(found[2]!)));
-      rest = rest.slice(found[0].length);
-    }
-    segments = segments.join(".").split(".");
-  } else if (/^[A-Za-z0-9_$%-]+(\.[A-Za-z0-9_$%-]+)+$/.test(trimmed)) segments = trimmed.split(".");
-  if (segments.length < 2 || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(segments[0]!)) return null;
-  // Executor writes its reserved names and "%" escaped in a path (`toolPath`); the app's tool is by its own name.
-  const reserved = ["__proto__", "prototype", "constructor"];
-  const tool = segments
-    .slice(1)
-    .map((part) =>
-      part === "%00"
-        ? ""
-        : part.startsWith("%") && reserved.includes(part.slice(1))
-          ? part.slice(1)
-          : part.replaceAll("%25", "%"),
-    )
-    .join(".");
-  return tool ? { app: segments[0]!, tool } : null;
-}
-
 export type GateCall = { app: string; tool: string; input: unknown };
-export type GateVerdict = { ok: true; approved: boolean } | { ok: false; text: string };
+/** `yes`: the calls among them (`callKey`) a person said yes to; the others ran by themselves. */
+export type GateVerdict = { ok: true; approved: boolean; yes?: ReadonlySet<string> } | { ok: false; text: string };
+
+/** One exact call, however many times it is written. */
+export const callKey = ({ app, tool, input }: GateCall) => `${app}\n${tool}\n${callHash(input ?? null)}`;
 
 export type ToolGateDeps = {
   access: Pick<ToolAccess, "limited" | "check" | "server" | "sawServer">;
@@ -235,7 +209,7 @@ export function createToolGate({
           asks.map((one) => one.hash),
         )
       )
-        return { ok: true, approved: true };
+        return { ok: true, approved: true, yes: new Set(asks.map(({ call }) => callKey(call))) };
       if (attempt) break;
       waiting = [];
       const bot = { slug, name: await botName(slug) };
@@ -390,7 +364,7 @@ export function createToolGate({
     return true;
   }
 
-  type Passed = { body: Buffer; watch?: (chunk: string, ended: boolean) => void };
+  type Passed = { body: Buffer; watch?: (chunk: string, ended: boolean) => void; yes?: ReadonlySet<string> };
   type Refused = { status: number; reply: unknown };
 
   /**
@@ -410,6 +384,7 @@ export function createToolGate({
     if (batch && messages.some((one) => record(one) && one.method === "tools/call"))
       return { status: 403, reply: { error: "Send one tool call at a time." } };
     let watch: Passed["watch"];
+    let yes: Passed["yes"];
     for (const message of messages) {
       if (!record(message)) return { status: 400, reply: { error: "Bad request body." } };
       const method = message.method;
@@ -441,6 +416,7 @@ export function createToolGate({
         const verdict = await decide(slug, calls, signal);
         if (!verdict.ok) return refuse(verdict.text);
         watch = watcher(slug, calls, verdict.approved);
+        yes = verdict.yes;
         continue;
       }
       if (name === "resume") {
@@ -460,11 +436,12 @@ export function createToolGate({
         `You have limited access to apps, so "${plain(name).slice(0, 80)}" is off: programs can't be checked. Call the app's tools one by one, or several independent ones, with call.`,
       );
     }
-    return { body: Buffer.from(JSON.stringify(parsed)), ...(watch ? { watch } : {}) };
+    return { body: Buffer.from(JSON.stringify(parsed)), ...(watch ? { watch } : {}), ...(yes ? { yes } : {}) };
   }
 
   /**
-   * What a bot sends one of the owner's MCP servers through the gateway: the answer in the server's place, or null to send it on.
+   * What a bot sends one of the owner's MCP servers through the gateway: the answer in the server's place, or null to send it on
+   * (`{ yes }` when a person said yes to it).
    * A server that was there before and that nobody limited passes as it is. `list` asks the server what tools it has.
    */
   async function server(
@@ -474,7 +451,8 @@ export function createToolGate({
     list: () => Promise<ToolFacts[]>,
     signal?: AbortSignal,
     threadId?: string | null,
-  ): Promise<Refused | null> {
+  ): Promise<Refused | { yes: ReadonlySet<string>; reply?: undefined } | null> {
+    let yes: ReadonlySet<string> | undefined;
     const found = await access.server(slug, name);
     if (found.state === "unchanged") return null;
     const batch = Array.isArray(sent);
@@ -512,8 +490,9 @@ export function createToolGate({
         threadId,
       );
       if (!verdict.ok) return answer(message, verdict.text);
+      yes = verdict.yes;
     }
-    return null;
+    return yes ? { yes } : null;
   }
 
   return { limited: (slug: string) => access.limited(slug), executor, server, decide };

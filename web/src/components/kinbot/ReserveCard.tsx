@@ -238,13 +238,28 @@ export function ReserveCard({
             title: t("reserve.card.sent", { bot: name }),
             text: t("reserve.card.sentText"),
           };
+        if (event.ask === "paused" && event.yes)
+          return {
+            look: "warn",
+            tone: "warn",
+            icon: <HourglassIcon size={19} />,
+            title: t("reserve.card.keptForBot"),
+            text: t("reserve.card.keptForBotText", { bot: name }),
+            actions: !readOnly && (
+              <Action threadId={threadId} action={() => reserveAction(threadId, "cancel")}>
+                {t("reserve.card.cancel")}
+              </Action>
+            ),
+          };
         if (event.unsure || event.ask) {
           const stopped = accountName(names, event.stopped ?? event.from);
           const tools = (event.unsure ?? []).filter((tool) => tool !== A_GAP);
           const [title, text] = event.ask
             ? event.ask === "again"
               ? [t("reserve.card.again", { plan: stopped }), t("reserve.card.againText", { bot: name })]
-              : [t("reserve.card.stuck"), t("reserve.card.stuckText", { bot: name })]
+              : event.ask === "paused"
+                ? [t("reserve.card.wasPaused"), t("reserve.card.wasPausedText", { bot: name })]
+                : [t("reserve.card.stuck"), t("reserve.card.stuckText", { bot: name })]
             : tools.length
               ? [
                   t("reserve.card.unsure", { plan: stopped }),
@@ -261,7 +276,7 @@ export function ReserveCard({
               <>
                 <Action threadId={threadId} variant="primary" action={() => reserveAction(threadId, "resume")}>
                   {t(
-                    event.ask === "stuck"
+                    event.ask === "stuck" || event.ask === "paused"
                       ? "reserve.card.retry"
                       : event.ask
                         ? "reserve.card.goOnAgain"
@@ -308,7 +323,7 @@ export function ReserveCard({
           look: "plain",
           icon: <HourglassIcon size={19} />,
           title: t("reserve.card.cancelled"),
-          text: t("reserve.card.expiredText", { bot: name }),
+          text: t(event.overtaken ? "reserve.card.overtakenText" : "reserve.card.expiredText", { bot: name }),
         };
       case "failed":
         return {
@@ -353,7 +368,7 @@ export function ReserveCard({
 }
 
 /** `gmail.send_email`, as people read it: “gmail · send email”. */
-const toolWords = (tool: string) => {
+export const toolWords = (tool: string) => {
   if (tool === A_HELPER) return t("reserve.card.helper");
   if (tool === A_TOOL) return t("reserve.card.tool");
   return `“${tool

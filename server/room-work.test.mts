@@ -210,8 +210,8 @@ async function setup(_t: TestContext, over: Partial<EngineDeps> = {}, settings: 
     over: (count: number) =>
       until(`${count} turns are over`, async () => {
         const turns = await s.turns();
-        const over = turns.length === count && turns.every((turn) => !["queued", "running"].includes(turn.status));
-        return over && !s.engine.isBusy(made.id);
+        const settled = turns.length === count && turns.every((turn) => !["queued", "running"].includes(turn.status));
+        return settled && !s.engine.isBusy(made.id);
       }),
     asked: (slug: string, count: number) =>
       until(`${slug} is asked ${count} times`, () => t3.asked(`t-${slug}`).length === count),
@@ -867,7 +867,7 @@ test("however much T3 says of a conversation, it is read once and once more", as
   await s.over(1);
   await s.work.look("t-alpha");
   const before = s.t3.reads.length;
-  for (let said = 0; said < 50; said += 1)
+  for (let word = 0; word < 50; word += 1)
     s.work.noticeShell({ thread: { id: "t-alpha", pendingBackgroundTasks: [{}] } });
   await s.work.look("t-alpha");
   assert.equal(s.t3.reads.length - before, 2);

@@ -465,8 +465,8 @@ test("a room with a project folder says it under its name, and a topic shows who
   }
 });
 
+const left = (id, startedAt) => ({ id, item: "i", threadId: "x", what: "Render", startedAt });
 test("while only a command runs, the room and the topic have their Stop, and a bot that didn't go on says why", async () => {
-  const left = (id, startedAt) => ({ id, item: "i", threadId: "x", what: "Render", startedAt });
   const turn = (room, work, more = {}) => ({
     ...room,
     turns: [

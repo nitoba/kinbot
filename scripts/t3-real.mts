@@ -104,15 +104,14 @@ async function inside(root: string, app: string) {
   const t3 = [path.join(app, "resources/app.asar/apps/server/dist/bin.mjs")];
   const program = path.join(app, "t3code");
   const log = openSync(path.join(root, "serve.log"), "a");
-  const server = spawn(program, [...t3, "serve", "--port", String(PORT), "--host", "127.0.0.1"], {
-    cwd: home,
-    env,
-    stdio: ["ignore", log, log],
-  });
-  let failed = 0;
-  try {
-    // A key is asked for only once it answers: before, the program that makes one takes the home for itself, and the server gives up.
-    await until(
+  const serve = () =>
+    spawn(program, [...t3, "serve", "--port", String(PORT), "--host", "127.0.0.1"], {
+      cwd: home,
+      env,
+      stdio: ["ignore", log, log],
+    });
+  const answers = () =>
+    until(
       "T3 answers",
       () =>
         fetch(`http://127.0.0.1:${PORT}/`).then(
@@ -121,6 +120,16 @@ async function inside(root: string, app: string) {
         ),
       60_000,
     );
+  let server = serve();
+  const stop = async () => {
+    server.kill("SIGTERM");
+    await Promise.race([new Promise((resolve) => server.once("exit", resolve)), sleep(4_000)]);
+    server.kill("SIGKILL");
+  };
+  let failed = 0;
+  try {
+    // A key is asked for only once it answers: before, the program that makes one takes the home for itself, and the server gives up.
+    await answers();
     // It answers 503 while it starts, and a key made then isn't one it knows.
     const t3Client = await until(
       "T3 is ready",
@@ -142,7 +151,20 @@ async function inside(root: string, app: string) {
       },
       60_000,
     );
-    const world = await meet(root, t3Client);
+    const world = await meet(root, t3Client, async () => {
+      await stop();
+      server = serve();
+      await answers();
+      await until(
+        "T3 is back",
+        () =>
+          t3Client.connect().then(
+            () => true,
+            () => false,
+          ),
+        60_000,
+      );
+    });
     for (const [name, scenario] of Object.entries(scenarios)) {
       try {
         await world.renew();
@@ -154,9 +176,7 @@ async function inside(root: string, app: string) {
       }
     }
   } finally {
-    server.kill("SIGTERM");
-    await Promise.race([new Promise((resolve) => server.once("exit", resolve)), sleep(4_000)]);
-    server.kill("SIGKILL");
+    await stop();
   }
   process.exit(failed ? 1 : 0);
 }
@@ -165,7 +185,7 @@ const ONE: ModelSelection = { instanceId: "claudeAgent", model: "claude-opus-5-6
 const TWO: ModelSelection = { instanceId: "claude_two", model: "claude-opus-5-6" };
 
 type World = Awaited<ReturnType<typeof meet>>;
-async function meet(root: string, t3: T3Client) {
+async function meet(root: string, t3: T3Client, startAgain: () => Promise<void>) {
   /** What T3 said of its accounts before it read any. */
   const early = (await t3.call("server.getConfig", {})).providers as Json[];
   const home = path.join(root, "home");
@@ -255,10 +275,15 @@ async function meet(root: string, t3: T3Client) {
     await t3.dispatch({ type: "thread.runtime-mode.set", threadId, runtimeMode: "full-access" });
     await reserve.beforeWork(threadId);
   }
-  t3.stream(SHELL, {}, (event) => {
-    for (const thread of event.snapshot?.threads ?? (event.thread ? [event.thread] : [])) shells.set(thread.id, thread);
-    reserve.noticeShell(event);
-  });
+  const listen = () =>
+    t3
+      .stream(SHELL, {}, (event) => {
+        for (const thread of event.snapshot?.threads ?? (event.thread ? [event.thread] : []))
+          shells.set(thread.id, thread);
+        reserve.noticeShell(event);
+      })
+      .done.catch(() => {}); // it ends with T3
+  void listen();
   await reserve.setSettings({ on: true, at: 100, plans: { claudeAgent: { model: TWO } }, bots: {} });
 
   const send = (threadId: string, text: string, more: object) => {
@@ -296,6 +321,11 @@ async function meet(root: string, t3: T3Client) {
     },
     shells,
     ready,
+    /** T3 is switched off and on again, as an update does. */
+    async startAgain() {
+      await startAgain();
+      void listen();
+    },
     async uses(instanceId: string, percent: number) {
       used[instanceId] = percent;
       await sleep(5_200); // the reserve asks T3 for its accounts this seldom
@@ -387,16 +417,26 @@ function roomWorld(w: World, more: Partial<Parameters<typeof createRoomFolders>[
     log: said,
     ...more,
   });
-  const engine = createRoomEngine({
-    rooms: store,
-    rpc: w.t3,
-    bots: async () => new Map(members.map((bot) => [bot.slug, { ...bot, projectId: w.projectId, mainThreadId: null }])),
-    defaults: async () => ({ model: ONE, runtimeMode: "full-access" }),
-    folders,
-    pollMs: 100,
-    log: said,
-  });
-  return { folder, members, store, folders, engine };
+  let alive = {};
+  const gateway = () => {
+    const mine = (alive = {});
+    const only = <T,>(asked: () => Promise<T>) => (mine === alive ? asked() : new Promise<never>(() => {}));
+    return createRoomEngine({
+      rooms: store,
+      rpc: {
+        call: (tag: string, payload: object) => only(() => w.t3.call(tag, payload)),
+        dispatch: (command: object) => only(() => w.t3.dispatch(command)),
+      },
+      bots: async () =>
+        new Map(members.map((bot) => [bot.slug, { ...bot, projectId: w.projectId, mainThreadId: null }])),
+      defaults: async () => ({ model: ONE, runtimeMode: "full-access" }),
+      folders,
+      pollMs: 100,
+      log: said,
+    });
+  };
+  /** `gateway`: another one on the same rooms; the one before it is gone. */
+  return { folder, members, store, folders, engine: gateway(), gateway };
 }
 /** A copy goes some looks after nothing uses it. */
 const copyGoes = (w: World, { tidy }: { tidy: () => Promise<void> }, copy: string) =>
@@ -820,6 +860,58 @@ const scenarios: Record<string, (w: World) => Promise<void>> = {
     await change({ operation: "remove", instanceId: THREE.instanceId });
     await copyGoes(w, folders, copy); // though a conversation is on it, and the room has the folder
   },
+
+  "T3 is started again in the middle of a room's answer: what it goes on with by itself is the answer, and nobody is asked twice":
+    async (w) => {
+      const { members, store, engine, gateway } = roomWorld(w);
+      const room = await store.create({ name: "again", members });
+      const turnOf = async (at: number) => (await store.get(room.id))!.turns[at]!;
+      const begins = async (at: number, by: typeof engine) => {
+        await by.send(room.id, { text: "ASK MAIL WAIT" });
+        const threadId = await until("it is asked", async () => (await store.get(room.id))!.members[0]!.threadId);
+        await until(
+          "it answers",
+          async () => (await turnOf(at)).runs[0]?.runId && w.shells.get(threadId)?.status === "running",
+        );
+        await sleep(700); // the e-mail went
+        return threadId;
+      };
+      const ends = async (at: number, threadId: string) => {
+        const turn = await until(
+          "the room has the answer",
+          async () => {
+            const now = await turnOf(at);
+            return now.status !== "running" && now;
+          },
+          40_000,
+        );
+        const { runs, messages } = await w.whole(threadId);
+        said(
+          runs.map((run: Json) => [
+            run.ordinal,
+            run.status,
+            run.completedAt,
+            run.requestedAt,
+            run.restartContinuationOfRunId,
+          ]),
+        );
+        assert.deepEqual([turn.status, turn.runs.map(({ status }) => status)], ["done", ["replied"]]);
+        const asked = messages.filter((one: Json) => String(one.text).includes("ASK MAIL"));
+        assert.equal(asked.length, at + 1, "the room asked once each time");
+        assert.equal(runs.at(-1).restartContinuationOfRunId, runs.at(-2).id);
+      };
+      const threadId = await begins(0, engine);
+      await w.startAgain();
+      await ends(0, threadId);
+
+      // Kinbot too, as with the computer: somebody says to go on from here as soon as both are back.
+      await begins(1, engine);
+      const second = gateway();
+      await store.interruptRunning();
+      await w.startAgain();
+      await second.resume(room.id, (await turnOf(1)).id);
+      await ends(1, threadId);
+    },
 
   "an account T3 has said nothing of yet isn't taken for one paid by use": async (w) => {
     const silent = w.early.filter((one) => one.enabled && !one.usageLimits);

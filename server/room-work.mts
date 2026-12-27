@@ -274,11 +274,11 @@ export function createRoomWork({
       const left = open().filter(({ work }) => time(work.startedAt) <= at);
       // One T3 names that isn't known here ended without ever being seen: it is none of those that are.
       const name = /"([\s\S]+)"/u.exec(item.summary ?? "")?.[1];
-      const named = left.filter(({ work }) => !!name && work.what === oneLine(mask(name)));
-      const maybe = named.length ? named : left.filter(({ work }) => !name || !work.what);
+      const same = left.filter(({ work }) => !!name && work.what === oneLine(mask(name)));
+      const maybe = same.length ? same : left.filter(({ work }) => !name || !work.what);
       const gone = maybe.filter(({ work }) => !listed.some((task) => task.taskId === work.id));
-      const one = named.length
-        ? (gone[0] ?? named[0])
+      const one = same.length
+        ? (gone[0] ?? same[0])
         : gone.length === 1
           ? gone[0]
           : left.length === 1

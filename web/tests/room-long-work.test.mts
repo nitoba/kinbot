@@ -137,14 +137,15 @@ test("where the team stopped, who is left, and going on from there", async () =>
   assert.doesNotMatch(text(), /Mudar o limite/u, "it isn't one of the room's settings");
 });
 
+const says = (reason: string) => m.heldLine({ slug: "som", reasons: [reason] }, (slug: string) => slug.toUpperCase());
 test("why a bot didn't go on by itself, each in its own words", () => {
-  const says = (reason: string) => m.heldLine({ slug: "som", reasons: [reason] }, (slug: string) => slug.toUpperCase());
   const all = ["room-folder", "stricter-level", "key-in-folder", "paused"].map(says);
   assert.equal(new Set(all).size, 4);
   for (const line of all) assert.match(line, /SOM/u);
   assert.equal(says("codex"), null);
 });
 
+const nothing = () => {};
 test("taking the folder off asks first when a command runs in the room or in a topic, and stops the answers only", async () => {
   const running = [{ id: "b1", slug: "som", what: "Render", startedAt: START }];
   const summary = { id: "r1", name: "Vídeos", members: [], running: false, work: running };
@@ -160,7 +161,6 @@ test("taking the folder off asks first when a command runs in the room or in a t
     },
   });
   const folder = { path: "/home/ana/video", usable: true, members: [] };
-  const nothing = () => {};
   await env.mount(
     h(m.RoomFolderSection, { room: { id: "r1", folder }, onChoose: nothing, onTaken: nothing, onRoom: nothing }),
   );

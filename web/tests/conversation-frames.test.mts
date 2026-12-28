@@ -1587,8 +1587,8 @@ test("an approval that has no time says nothing about expiring; one that has say
 
 // ---- the column, the chat list, the header and the bot's reply, in the CSS and classes the boards ask for ----
 
+const widths = await readFile(new URL("../src/chat-width.css", import.meta.url), "utf8");
 const css = await readFile(new URL("../src/conversation.css", import.meta.url), "utf8");
-const composer = await readFile(new URL("../src/composer.css", import.meta.url), "utf8");
 const block = (selector: string) => {
   const start = css.indexOf(selector);
   assert.ok(start >= 0, `${selector} is styled`);
@@ -1596,10 +1596,22 @@ const block = (selector: string) => {
 };
 
 test("the conversation is one 720 px column, and a bot's reply is plain 14 px text under its head", () => {
-  assert.match(block(".chat-view .chat-messages"), /max-width: 752px/, "720 px of messages and the 16 px gutters");
-  assert.match(composer.slice(composer.indexOf(".composer-content {")), /^[^}]*max-width: 720px/);
+  // The numbers are chat-width.css's: Normal is the boards', Wide and Full and focus are its other steps.
+  const root = widths.slice(widths.indexOf(":root {"), widths.indexOf("}"));
+  for (const step of [/--chat-w: 720px/, /--chat-text: 14px/, /--chat-leading: 22px/]) assert.match(root, step);
+  assert.match(
+    widths,
+    /\.chat-messages, \.kin-loading-turns\) \{\s*max-width: calc\(var\(--chat-w\) \+ 32px\)/,
+    "and the gutters",
+  );
+  assert.match(widths, /\.composer-content[^{]*\{\s*max-width: var\(--chat-w\)/);
   const reply = block('.kin-conv .kin-turn [data-message-body="markdown"] > .bubble');
-  for (const rule of [/box-shadow: none/, /font-size: 14px/, /line-height: 22px/, /background: transparent/])
+  for (const rule of [
+    /box-shadow: none/,
+    /font-size: var\(--chat-text\)/,
+    /line-height: var\(--chat-leading\)/,
+    /background: transparent/,
+  ])
     assert.match(reply, rule, `the reply clears ${rule}`);
   assert.match(
     block('.kin-conv .bubble[data-message-body="plain"] {'),

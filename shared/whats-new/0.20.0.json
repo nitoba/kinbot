@@ -1,0 +1,38 @@
+{
+  "important": true,
+  "date": "2026-12-27",
+  "items": [
+    {
+      "icon": "wand-sparkles",
+      "title": {
+        "en": "Focus on one conversation",
+        "pt-BR": "Foco em uma conversa"
+      },
+      "text": {
+        "en": "A button at the top of a room, a discussion or a chat hides the side columns and makes the text a little larger. Press it again, or Escape, to bring them back.",
+        "pt-BR": "Um botão no topo da sala, do tópico ou da conversa esconde as colunas do lado e aumenta um pouco a letra. Toque de novo, ou aperte Esc, para trazer tudo de volta."
+      }
+    },
+    {
+      "icon": "wrench",
+      "title": {
+        "en": "Choose how wide a conversation is",
+        "pt-BR": "Escolha a largura da conversa"
+      },
+      "text": {
+        "en": "Normal, wide or the full window, in Settings › Appearance. It holds for this browser.",
+        "pt-BR": "Normal, larga ou tela toda, em Configurações › Aparência. Vale para este navegador."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "The sidebar no longer keeps a bot marked when a room or another page is open.",
+      "pt-BR": "A barra lateral não deixa mais um bot marcado quando uma sala ou outra página está aberta."
+    },
+    {
+      "en": "Escape gives up a dictation even right after a click on the microphone.",
+      "pt-BR": "Esc cancela o ditado mesmo logo depois de clicar no microfone."
+    }
+  ]
+}

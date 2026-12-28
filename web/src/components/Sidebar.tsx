@@ -163,17 +163,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const previews = useApp((s) => s.previews);
   // a routine's quiet pass clears the unread marker once the notifier records it (the rosters read quietRuns too).
   useApp((s) => s.quietRuns);
-  const selected = useApp((s) =>
-    s.page === "work" ||
-    s.page === "needs" ||
-    s.page === "health" ||
-    s.page === "chats" ||
-    s.page === "home" ||
-    s.page === "routines" ||
-    s.page === "settings"
-      ? null
-      : s.selected,
-  ); // Needs, chats, home, routines, settings
+  // The bot chosen last is still kept under a room or a page: it is marked only where it is what the page shows.
+  const selected = useApp((s) => (s.page === null || s.page === "memory" ? s.selected : null));
   const settings = useApp((s) => s.settings);
   const compact = useApp((s) => s.sidebarCompact);
   const restoreToggleFocus = useRef(false);

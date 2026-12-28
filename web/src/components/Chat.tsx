@@ -696,6 +696,7 @@ export function Chat({
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scroller}
+            data-keep-place=""
             onScrollCapture={onScrollCapture}
             onWheelCapture={onUserScrollIntent}
             onPointerDownCapture={onUserScrollIntent}

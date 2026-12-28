@@ -41,6 +41,7 @@ import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { fitField } from "./composer/ComposerShell";
 import { MentionMarks } from "./composer/MentionMarks";
 import { personNames } from "../../lib/kinbot/youMention";
+import { FocusButton } from "./FocusButton";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { RoomReplyFiles } from "./RoomReplyFiles";
 import { t } from "../../lib/i18n";
@@ -197,6 +198,7 @@ export function DiscussionPanel({
             <CheckIcon size={15} />
           </IconButton>
         )}
+        <FocusButton className="kin-disc-focus" />
         <IconButton
           onClick={closeDiscussionPanel}
           title={t("words.close")}
@@ -256,6 +258,7 @@ export function DiscussionPanel({
           )}
           <div
             ref={scroller}
+            data-keep-place=""
             className="kf-fade scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5"
           >
             {root && (

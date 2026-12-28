@@ -126,7 +126,9 @@ export function useChatScroll({
       current.view.followLatest = false;
       setShowJump(true);
     };
+    const kept = () => onUserScrollIntent();
     element?.addEventListener("chat-search-reveal", revealSearch);
+    element?.addEventListener("kin-place-kept", kept); // a new width, with the message being read put back (keepPlace.ts)
     // Browser anchoring must not fight restoration while images/layout settle.
     if (element && !view.followLatest) element.style.overflowAnchor = "none";
     setShowJump(!view.followLatest);
@@ -140,6 +142,7 @@ export function useChatScroll({
     return () => {
       observer.disconnect();
       element?.removeEventListener("chat-search-reveal", revealSearch);
+      element?.removeEventListener("kin-place-kept", kept);
       if (element) element.style.overflowAnchor = current.anchoring;
       if (active.current === current) active.current = null;
     };

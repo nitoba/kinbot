@@ -1,6 +1,6 @@
 // The "Actions" group of ⌘K (frame 07 · Search): what the palette can do besides finding things. Only actions that
 // exist are listed, and a shortcut is shown only where the app really binds it (App.tsx: ⌘N opens the new bot dialog,
-// ⌘, opens Settings, ⌘K this palette); an action with no key has no chip.
+// ⌘, opens Settings, ⌘⇧F is Focus, ⌘K this palette); an action with no key has no chip.
 import { raisesDefaultToFull } from "../../../../shared/access-level.mts";
 import {
   openBotMap,
@@ -18,6 +18,7 @@ import type { Bot } from "../types";
 import { setDefaultAccess } from "./accessActions";
 import { accessLabel } from "./accessWords";
 import { createChat } from "./chatActions";
+import { canFocus, setFocusView, focusNow } from "./focusView";
 
 export type SearchAction = {
   id: string;
@@ -51,7 +52,7 @@ export const shortcutLabel = (
 ): string | null => {
   const mod = modifierCap(platform);
   if (mod === "⌘") return `${mod}${keys}`;
-  return BROWSER_KEYS.has(keys) && !installed ? null : `${mod} ${keys}`;
+  return BROWSER_KEYS.has(keys) && !installed ? null : `${mod} ${keys.replace("⇧", "Shift ")}`; // i18n-ok: a key name
 };
 
 /** The palette's actions, in order. New chat is there only when there is a bot with a project to start it in. */
@@ -77,6 +78,20 @@ export function searchActions(chatBot: Bot | undefined): SearchAction[] {
       keys: "N",
       run: () => openDialog("new-bot"),
     },
+    ...(canFocus()
+      ? [
+          {
+            id: "focus",
+            title: t(focusNow() ? "focus.leave" : "focus.enter"),
+            detail: t("focus.detail"),
+            keys: "⇧F",
+            run: () => {
+              openDialog(null);
+              setFocusView(focusNow() ? null : "whole");
+            },
+          },
+        ]
+      : []),
     {
       id: "projects",
       title: t("searchActions.projects"),

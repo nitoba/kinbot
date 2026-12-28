@@ -2,6 +2,7 @@
 // or waiting behind a one-line offer, the keys, and the answer going out through the same draft and commands the question
 // card of Needs you and Home use. The rules themselves are in questionDock.ts. What the composer's text is (a message, or the
 // answer) is decided only in composerField.ts: nothing here writes the field except through `move`. QuestionDock.tsx only draws.
+import { focusNow, setFocusView } from "./focusView";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { t } from "../i18n.ts";
 import { botOfProject } from "./access";
@@ -608,7 +609,8 @@ export function useQuestionDock({
     escape: (event) => {
       if (event.key !== "Escape" || mode !== "open" || !current) return false;
       event.preventDefault(); // folded already: still not a Stop
-      setFolded(current.requestId, true);
+      if (folded && focusNow()) setFocusView(null);
+      else setFolded(current.requestId, true);
       return true;
     },
     sending: response === "submitting" || response === "submitted",

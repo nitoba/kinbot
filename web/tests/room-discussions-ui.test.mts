@@ -1025,6 +1025,7 @@ test("in a room a bot's message is plain text under its author line, and yours i
   css.textContent = [
     await readFile(new URL("../src/kinbot.css", import.meta.url), "utf8"),
     await readFile(new URL("../src/conversation.css", import.meta.url), "utf8"),
+    await readFile(new URL("../src/chat-width.css", import.meta.url), "utf8"),
   ].join("\n");
   document.head.append(css);
   try {

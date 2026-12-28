@@ -248,6 +248,7 @@ export const SECTIONS: readonly SettingsSection[] = [
         "settings.row.appearance.link-previews",
         "settings.row.appearance.link-previews.help",
       ), // #302
+      row("appearance.width", "settings.row.appearance.width", "settings.row.appearance.width.help"),
       row("appearance.sidebar", "settings.row.appearance.sidebar", "settings.row.appearance.sidebar.help"),
       row("appearance.sidebar-all", "settings.row.appearance.sidebar-all", "settings.row.appearance.sidebar-all.help"),
       row(

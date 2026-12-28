@@ -1,6 +1,7 @@
 import { onUnreadKey } from "./lib/kinbot/unread";
 import { useWatchSpend } from "./lib/kinbot/spendStore";
 import { textScale, useDeviceTextSize } from "./lib/kinbot/textSize";
+import { focusNow, setFocusView, useFocusKeys } from "./lib/kinbot/focusView";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { usePresence } from "./lib/kinbot/presence"; // The details panel slides in and out
@@ -166,6 +167,8 @@ function useShortcuts() {
       } else if (e.key === "b") {
         e.preventDefault();
         if (e.altKey) setDetailsOpen(!useApp.getState().detailsOpen);
+        else if (focusNow())
+          setFocusView(null); // hidden, it can only be asked back
         else setSidebarCompact(!useApp.getState().sidebarCompact);
       } else if (/^[1-9]$/.test(e.key)) {
         const bots = Object.values(useApp.getState().bots).filter((b) => !b.hidden);
@@ -346,6 +349,7 @@ function Shell() {
   const narrow = useNarrow();
   useNavigationHistory(narrow);
   useTightSidebar();
+  const focus = useFocusKeys();
 
   useEffect(() => {
     if (settings && !projectsOn && useApp.getState().page === "projects")
@@ -358,12 +362,15 @@ function Shell() {
   }, [bot, narrow, page, settings]);
 
   const content = (
-    <div className={clsx("flex h-full", narrow ? "bg-app" : "bg-sidebar")}>
+    <div
+      className={clsx("kin-shell flex h-full", narrow ? "bg-app" : "bg-sidebar")}
+      data-focus={focus ? "" : undefined}
+    >
       {/* On the desktop the frame is the sidebar's own colour, the page sits inset in it */}
-      <div className={narrow && (bot || page) ? "hidden" : "contents"}>
+      <div className={focus || (narrow && (bot || page)) ? "hidden" : "contents"}>
         <Sidebar wide={narrow} />
       </div>
-      {!narrow && !sidebarCompact && <ColumnDivider column="sidebar" />}
+      {!narrow && !focus && !sidebarCompact && <ColumnDivider column="sidebar" />}
       <main
         data-inset={narrow ? undefined : ""}
         className={

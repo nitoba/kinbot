@@ -32,6 +32,7 @@ import { ActivityAvatar } from "../ActivityAvatar";
 import { ChatSwitcher } from "./ChatSwitcher";
 import { InlineRename, useRename } from "./ChatRename"; // (#293) Rename here: the pencil, a double click, F2
 import { ChatContextMeter } from "./ContextMeter"; // #65
+import { FocusButton } from "./FocusButton";
 import { DevServerChip } from "./DevServerChip"; // #89
 import { Spinner } from "./Shimmer";
 
@@ -194,6 +195,7 @@ export function ConversationHeader({
         >
           <MonitorIcon size={16} aria-hidden="true" />
         </button>
+        <FocusButton />
         <button
           type="button"
           aria-pressed={detailsOpen}

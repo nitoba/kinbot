@@ -9,6 +9,7 @@ import { api, type RemoteItem, type RemoteRead } from "../lib/api";
 import { threadTarget } from "../lib/t3";
 import type { Bot } from "../lib/types";
 import { RichMarkdown } from "./RichMarkdown";
+import { FocusButton } from "./kinbot/FocusButton";
 import { MachineBadge } from "./MachineBadge";
 import { IconButton, Pill, Spinner } from "./ui";
 import { loadMachines, machineOf, openDialog, selectThread, toast, useApp } from "../store";
@@ -204,9 +205,10 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         </IconButton>
         <span className="min-w-0 truncate text-[13.5px] font-medium">{thread?.title ?? t("remote.thread")}</span>
         <MachineBadge environmentId={environmentId} />
+        <FocusButton className="absolute right-3" />
       </header>
-      <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        <div className="mx-auto flex max-w-[760px] flex-col">
+      <div ref={scroller} data-keep-place="" className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <div className="kin-remote-col mx-auto flex flex-col">
           <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-[12.5px] text-muted">
             <span>
               {t(streaming ? "remote.viaLive" : "remote.viaRead", {
@@ -279,7 +281,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         </div>
       </div>
       <form
-        className="mx-auto mb-3 flex w-full max-w-[760px] items-end gap-2 px-4"
+        className="kin-remote-col mx-auto mb-3 flex w-full items-end gap-2 px-4"
         onSubmit={(e) => {
           e.preventDefault();
           void send();

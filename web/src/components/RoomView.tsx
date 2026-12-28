@@ -104,7 +104,16 @@ type TimelineRow =
  * One room timeline: the user's turns from the room index and each member's replies from its own
  * room thread. The view re-reads the room every 2 s while open (see `ensureRoom`).
  */
-export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => void }) {
+export function RoomView({
+  roomId,
+  onBack,
+  topicBeside = false,
+}: {
+  roomId: string;
+  onBack?: () => void;
+  /** A topic is open in its own column beside this one. */
+  topicBeside?: boolean;
+}) {
   useLocalCalendar();
   const room = useApp((s) => (s.roomView?.id === roomId ? s.roomView : null));
   const offline = useApp((s) => s.offline);
@@ -435,6 +444,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         room={room}
         note={offline ? (stale ? t("words.offlineSaved") : t("words.offline")) : stale ? t("words.savedCopy") : null}
         needsYou={needsYouCount(listed?.discussions ?? [], threads)}
+        topicBeside={topicBeside}
         onBack={onBack}
         onMembers={() => setMembersOpen(true)}
       />
@@ -446,6 +456,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           const element = event.currentTarget;
           stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 90;
         }}
+        data-keep-place=""
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
       >
         <div className="chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pt-16 pb-4">

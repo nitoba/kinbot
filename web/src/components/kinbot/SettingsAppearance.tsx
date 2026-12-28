@@ -32,6 +32,7 @@ import { KinbotMark } from "./KinbotMark";
 import { ThemeEditor } from "./ThemeEditor";
 import { ThemeExport } from "./ThemeExport";
 import { ThemeGallery } from "./ThemeGallery";
+import { CHAT_WIDTHS, setChatWidth, useChatWidth } from "../../lib/kinbot/chatWidth";
 import { TextSizeCard } from "./SettingsTextSize";
 import { ThemeImport } from "./ThemeImport";
 import { ShapeRows } from "./ThemeShape";
@@ -160,6 +161,18 @@ function MessageSidesSetting({ settings }: { settings: Settings }) {
       value={settings.messageSides ?? "split"}
       options={sides()}
       save={(messageSides) => saveSettings({ messageSides })}
+    />
+  );
+}
+
+function ChatWidthSetting() {
+  return (
+    <SegmentedSetting
+      id="appearance.width"
+      label={entryOf("appearance.width").label}
+      value={useChatWidth()}
+      options={CHAT_WIDTHS.map((id) => [id, t(`settings.appearance.width.${id}`)] as const)}
+      save={async (width) => setChatWidth(width)}
     />
   );
 }
@@ -299,6 +312,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         </SettingsCard>
       )}
       <SettingsCard title={t("settings.appearance.device")} hint={t("settings.appearance.device.hint")}>
+        <ChatWidthSetting />
         <SegmentedSetting
           id="appearance.sidebar"
           label={entryOf("appearance.sidebar").label}

@@ -1330,6 +1330,22 @@ test("the sidebar has a Routines row that opens the page", async () => {
   assert.equal(useApp.getState().page, "routines");
 });
 
+test("the sidebar marks a bot only while it is what the page shows", async () => {
+  useApp.setState({ selected: "atlas", settings: { sections: [], beta: {} } });
+  const marked = async (page: string | null) => {
+    await act(async () => {
+      useApp.setState({ page });
+      root.render(h(WorkRows.Provider, { value: [] }, h(Sidebar)));
+      await flush();
+    });
+    return host.querySelectorAll(".kin-bot-button[data-selected]").length;
+  };
+  assert.equal(await marked(null), 1, "its chat is open");
+  for (const page of "room map dashboard projects work needs health chats home routines settings".split(" "))
+    assert.equal(await marked(page), 0, page);
+  assert.equal(await marked(null), 1, "and back to it");
+});
+
 test("this page and the Needs you page agree on what is waiting on you", async () => {
   await render();
   const chips = (status: string) =>

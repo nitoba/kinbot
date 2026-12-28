@@ -527,17 +527,17 @@
     white-space: normal;
   }
 }
-/* A room with a folder is its topics: beside the panel, the open one has the room's place. */
+/* A room with a folder is its topics: beside the panel, the open one has the room's place. So does any topic in focus. */
 @media (min-width: 1000px) {
   .kin-room-workspace[data-folder] > .kin-room-panel {
     width: 344px;
   }
 }
 @media (min-width: 761px) {
-  .kin-room-workspace[data-folder][data-discussion-open] > .kin-room-channel {
+  .kin-room-workspace[data-topic-whole][data-discussion-open] > .kin-room-channel {
     display: none;
   }
-  .kin-room-workspace[data-folder][data-discussion-open] > .kin-disc-panel {
+  .kin-room-workspace[data-topic-whole][data-discussion-open] > .kin-disc-panel {
     position: static;
     width: auto;
     min-width: 0;
@@ -545,9 +545,9 @@
     border-left: 0;
     box-shadow: none;
   }
-  /* The reading width of a chat, whatever the window's. */
-  .kin-room-workspace[data-folder][data-discussion-open] > .kin-disc-panel > * {
-    padding-inline: max(16px, calc((100% - 780px) / 2));
+  /* The reading width of a chat, whatever the window's (chat-width.css). */
+  .kin-room-workspace[data-topic-whole][data-discussion-open] > .kin-disc-panel > * {
+    padding-inline: max(16px, calc((100% - var(--topic-w)) / 2));
   }
 }
 /* A phone's field is 16 px so the browser doesn't zoom into it: as the person sees it, so a larger text size doesn't cut the hint. */

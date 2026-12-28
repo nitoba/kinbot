@@ -8,6 +8,7 @@ import { openDialog } from "../../store";
 import { PausableFace } from "./PauseCard";
 import { IconButton } from "../ui";
 import { FaceStack } from "./FaceStack";
+import { FocusButton } from "./FocusButton";
 import { RoomPanelToggle } from "./RoomWorkspace";
 import { RoomContextMeter, type RoomMemberRow } from "./ContextMeter"; // #65
 import { useMemberContexts } from "../../lib/kinbot/useChatContext";
@@ -18,6 +19,7 @@ export function RoomChannelHeader({
   room,
   note,
   needsYou,
+  topicBeside,
   onBack,
   onMembers,
 }: {
@@ -25,6 +27,7 @@ export function RoomChannelHeader({
   /** "Offline", "Saved copy": what is wrong with what is on screen; nothing when it is live. */
   note: string | null;
   needsYou: number;
+  topicBeside: boolean;
   onBack?: () => void;
   onMembers: () => void;
 }) {
@@ -87,6 +90,7 @@ export function RoomChannelHeader({
         >
           <SearchIcon size={15} aria-hidden="true" />
         </button>
+        <FocusButton beside={topicBeside} />
       </div>
     </header>
   );

@@ -58,6 +58,7 @@
 @import "./skill-offer.css"; /* what a bot offers to learn: the card, "See first" and the switch (section 51) */
 @import "./skills-computer.css"; /* the owner's own skills of Claude Code and Codex: the tab, the check, what changed (section 51) */
 @import "./organizations.css"; /* organizations: the switcher, making one, its first steps and Settings › Organization (#306) */
+@import "./chat-width.css"; /* how wide a conversation is: Settings › Chat width, and Focus */
 @import "./people.css"; /* people, roles and invites: the invite page, Settings › People, and the app of someone invited (organizations stage 2) */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */

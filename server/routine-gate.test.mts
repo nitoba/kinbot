@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { createAwakeJournal, spanAt, usualSleepHour, type AwakeSpan } from "./awake-journal.mts";
 import { createKeepAwake, holdCommand, nextWake } from "./keep-awake.mts";
 import { readCheckOutput, runCheck } from "./routine-check-run.mts";
-import { createRoutineGate, slotBefore } from "./routine-gate.mts";
+import { createRoutineGate, slotBefore, type RoutineGate } from "./routine-gate.mts";
 import { createRoutineCheckTools } from "./routine-gate-mcp.mts";
 import { createRoutineHistory, type RoutineTask } from "./routine-history.mts";
 import { findBwrap } from "./isolation.mts";
@@ -115,6 +115,11 @@ test("isolated bots with no sandbox run no check: the routine runs as before", a
   }
 });
 
+/** Waits for what has to be true, however slow the disk is. */
+async function until(done: () => boolean) {
+  for (const last = Date.now() + 20_000; !done(); await new Promise((resolve) => setTimeout(resolve, 5)))
+    if (Date.now() > last) throw new Error("it never happened");
+}
 /** A gate over a fake T3 and a fake check, on a clock the test moves. */
 function rig({ outcome = "nothing-new" as "new" | "nothing-new" | "failed", owner = "atlas" } = {}) {
   const dir = scratch();
@@ -132,6 +137,7 @@ function rig({ outcome = "nothing-new" as "new" | "nothing-new" | "failed", owne
   };
   const journal = createAwakeJournal({ file: path.join(dir, "journal.json"), now: () => clock });
   const keepAwake = createKeepAwake({ file: path.join(dir, "awake.json"), now: () => clock, found: () => false });
+  let changes = 0;
   const make = () =>
     createRoutineGate({
       file: path.join(dir, "checks.json"),
@@ -149,6 +155,7 @@ function rig({ outcome = "nothing-new" as "new" | "nothing-new" | "failed", owne
       journal,
       keepAwake,
       now: () => clock,
+      onChange: () => void changes++,
     });
   return {
     dir,
@@ -158,7 +165,13 @@ function rig({ outcome = "nothing-new" as "new" | "nothing-new" | "failed", owne
     runs,
     make,
     at: (iso: string) => (clock = Date.parse(iso)),
-    settle: () => new Promise((resolve) => setTimeout(resolve, 200)), // what it saves, on a slow disk too
+    /** A check starts with the tick itself and is over once what it found is saved; with none due, there is nothing to wait for. */
+    settle: (gate: RoutineGate) => until(() => gate.checking().length === 0),
+    /** Turning a routine on again says it changed once that is saved. */
+    released: () => {
+      const before = changes;
+      return until(() => changes > before);
+    },
     done: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -170,11 +183,11 @@ test("with nothing new, the run is held: T3 turns it off for that time, and on a
     await gate.setCheck(r.task.id, "atlas", "Is there new email?", "echo '{\"new\": false}'");
     // Two minutes before: too early.
     gate.noticeTasks([r.task], "America/Sao_Paulo");
-    await r.settle();
+    await r.settle(gate);
     assert.equal(r.runs.length, 0);
     r.at("2026-12-14T10:28:45.000Z");
     gate.tick();
-    await r.settle();
+    await r.settle(gate);
     assert.equal(r.runs.length, 1, "a minute and a half before, the check runs");
     assert.equal(r.runs[0].KINBOT_SINCE, r.task.lastRunAt);
     assert.deepEqual(r.calls, [{ id: r.task.id, enabled: false }]);
@@ -189,13 +202,13 @@ test("with nothing new, the run is held: T3 turns it off for that time, and on a
     );
     // The same time is never checked twice.
     gate.tick();
-    await r.settle();
+    await r.settle(gate);
     assert.equal(r.runs.length, 1);
     // After its time, it is turned on again (T3 then counts from the next time).
     gate.noticeTasks([{ ...r.task, enabled: false, nextRunAt: null }]);
     r.at("2026-12-14T10:30:31.000Z");
     gate.tick();
-    await r.settle();
+    await r.released();
     assert.deepEqual(r.calls.at(-1), { id: r.task.id, enabled: true });
     assert.deepEqual(gate.held(), {});
   } finally {
@@ -210,14 +223,14 @@ test("a gateway that stopped while a run was held turns the routine on again whe
     await gate.setCheck(r.task.id, "atlas", "New email?", "true");
     r.at("2026-12-14T10:28:45.000Z");
     gate.noticeTasks([r.task]);
-    await r.settle();
+    await r.settle(gate);
     assert.deepEqual(gate.held(), { [r.task.id]: r.slot });
     // A new gateway reads the hold from disk.
     r.at("2026-12-14T11:00:00.000Z");
     const again = r.make();
     assert.deepEqual(again.held(), { [r.task.id]: r.slot });
     again.tick();
-    await r.settle();
+    await r.released();
     assert.deepEqual(r.calls.at(-1), { id: r.task.id, enabled: true });
     assert.deepEqual(again.held(), {});
   } finally {
@@ -233,7 +246,7 @@ test("something new, or a check that fails, lets the run go; the history says wh
       await gate.setCheck(r.task.id, "atlas", "New email?", "true");
       r.at("2026-12-14T10:28:45.000Z");
       gate.noticeTasks([r.task], "UTC");
-      await r.settle();
+      await r.settle(gate);
       assert.deepEqual(r.calls, [], `${outcome}: nothing held`);
       assert.deepEqual(gate.rows(r.task.id), []);
       const row = gate.annotate(
@@ -265,7 +278,7 @@ test("a check turned off, a paused routine, a once routine or another bot's scri
     await gate.setCheck(r.task.id, "atlas", "New email?", "true");
     r.at("2026-12-14T10:28:45.000Z");
     gate.noticeTasks([r.task]);
-    await r.settle();
+    await r.settle(gate);
     assert.deepEqual(r.runs, [], "a routine now Dev's doesn't run Atlas's script");
     assert.deepEqual(r.calls, []);
     await gate.setOn(r.task.id, false);
@@ -276,7 +289,7 @@ test("a check turned off, a paused routine, a once routine or another bot's scri
     other.at("2026-12-14T10:28:45.000Z");
     second.noticeTasks([other.task, { ...other.task, id: "paused", enabled: false }]);
     second.noticeTasks([{ ...other.task, id: "once", schedule: { type: "once" } }]);
-    await other.settle();
+    await other.settle(second);
     assert.deepEqual(other.runs, []);
     other.done();
   } finally {

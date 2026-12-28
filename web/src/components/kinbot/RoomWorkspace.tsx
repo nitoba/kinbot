@@ -11,6 +11,7 @@ import {
   useRoomPanelShown,
 } from "../../lib/kinbot/discussionPanel";
 import { RoomView } from "../RoomView";
+import { besideClosed, useFocusView } from "../../lib/kinbot/focusView";
 import { PANEL_LEAVE_MS, usePresence } from "../../lib/kinbot/presence";
 import { Spinner } from "../ui";
 import { DiscussionPanel } from "./DiscussionPanel";
@@ -32,6 +33,10 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
     openDiscussionPanel(parentId, roomId);
     selectRoom(parentId);
   }, [parentId, roomId]);
+  const focus = useFocusView();
+  useEffect(() => {
+    if (!open) besideClosed();
+  }, [open]);
   // (beta) On a phone a room with a project folder is its topics first, and closing one comes back to them.
   const topicsFirst = room?.folder && !parentId ? roomId : null;
   useEffect(() => {
@@ -52,6 +57,7 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
       data-discussion-open={open ? "" : undefined}
       data-panel-open={shown ? "" : undefined}
       data-folder={room?.folder ? "" : undefined}
+      data-topic-whole={room?.folder || focus === "whole" ? "" : undefined}
     >
       {room && <RoomPanel room={room} onBack={topicsFirst ? onBack : undefined} />}
       {room && shown && (
@@ -63,7 +69,7 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
         />
       )}
       <div className="kin-room-channel">
-        <RoomView roomId={roomId} onBack={onBack} />
+        <RoomView roomId={roomId} onBack={onBack} topicBeside={!!open && !room?.folder} />
       </div>
       {room && panelMounted && (open ?? held) && (
         <DiscussionPanel channel={room} discussionId={(open ?? held)!} leaving={panelLeaving} />

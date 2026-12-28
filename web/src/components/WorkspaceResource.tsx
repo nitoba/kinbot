@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ArrowUpIcon, DownloadIcon, ZoomInIcon, ZoomOutIcon } from "../icons";
+import { useFocusView } from "../lib/kinbot/focusView";
 import { t } from "../lib/i18n";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, assetSource, dropAsset, isAssetSource } from "../lib/assetCopies";
@@ -176,7 +177,8 @@ export function WorkspaceResourceViewer(props: ResourceViewerProps) {
 }
 
 function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeThreadId, onAsk }: ResourceViewerProps) {
-  const sidebarWidth = useApp((s) => (s.sidebarCompact ? 72 : s.sidebarWidth));
+  const sidebar = useApp((s) => (s.sidebarCompact ? 72 : s.sidebarWidth));
+  const sidebarWidth = useFocusView() ? 0 : sidebar;
   const workspaceContext = useContext(WorkspaceFileContext);
   const ownerThreadId = scopeThreadId ?? workspaceContext?.threadId ?? null;
   const viewport = useVisualViewport();

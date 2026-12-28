@@ -59,6 +59,9 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
     "O texto do aplicativo: Geist, Inter ou a do sistema. O código continua em monoespaçada.",
   "settings.row.appearance.accent": "Cor dos botões",
   "settings.row.appearance.accent.help": "Use a cor de cada bot nos botões dele, ou deixe tudo neutro.",
+  "settings.row.appearance.width": "Largura da conversa",
+  "settings.row.appearance.width.help":
+    "Vale em conversas, salas e tópicos no computador. No celular a conversa já usa a tela toda.",
   "settings.row.appearance.sidebar": "Barra lateral",
   "settings.row.appearance.sidebar.help":
     "Recolhida mostra só os rostos; aberta mostra nomes e o que cada bot faz agora. ⌘B alterna. Só neste aparelho.",

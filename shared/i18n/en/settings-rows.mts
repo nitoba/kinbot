@@ -57,6 +57,9 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.appearance.font.help": "The app's text: Geist, Inter or the system's. Code stays monospace.",
   "settings.row.appearance.accent": "Accent",
   "settings.row.appearance.accent.help": "Use each bot's colour for its buttons, or keep everything neutral.",
+  "settings.row.appearance.width": "Chat width",
+  "settings.row.appearance.width.help":
+    "In chats, rooms and topics on a computer. A phone always uses its whole screen.",
   "settings.row.appearance.sidebar": "Sidebar",
   "settings.row.appearance.sidebar.help":
     "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",

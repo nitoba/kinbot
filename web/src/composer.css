@@ -25,9 +25,6 @@
   --cmp-bottom: color-mix(in srgb, var(--fg) 2%, var(--surface-raised));
   --cmp-drop: rgb(0 0 0 / 0.5);
 }
-.composer-content {
-  max-width: 720px;
-}
 .composer-shell {
   position: relative;
   border: 1px solid var(--edge);

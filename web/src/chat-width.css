@@ -1,0 +1,114 @@
+/* How wide a conversation is, in a chat, a room and a topic: Settings › Chat width (`data-chat-width` on <html>, none for Normal and
+ * on a phone; lib/kinbot/chatWidth.ts) and Focus (`data-focus` on the shell; lib/kinbot/focusView.ts). The one place that says it:
+ * the columns, the composers and the cards read these. Outside the layers, after the rules it widens. */
+:root {
+  --chat-w: 720px; /* a chat's and a room's column, and their composer */
+  --topic-w: 780px;
+  --chat-card: 674px; /* a card beside the 46 px of a face */
+  --chat-text: 14px;
+  --chat-leading: 22px;
+}
+.kin-shell[data-focus] {
+  --chat-w: 960px;
+  --topic-w: 960px;
+  --chat-text: 15px;
+  --chat-leading: 24px;
+}
+html[data-chat-width="wide"],
+html[data-chat-width="wide"] .kin-shell[data-focus] {
+  --chat-w: 1120px;
+  --topic-w: 1120px;
+  --chat-card: 1074px;
+}
+/* A margin that follows the room there is, 16 to 48 px. The composer's own box is 40 px narrower than the page: the same margin, said from there. */
+html[data-chat-width="full"],
+html[data-chat-width="full"] .kin-shell[data-focus] {
+  --chat-w: calc(100% + 40px - 2 * clamp(20px, 4% + 1.6px, 48px));
+  --topic-w: calc(100% - 2 * clamp(16px, 4%, 48px));
+  --chat-card: 1074px;
+}
+
+.chat-view :is(.chat-messages, .kin-loading-turns) {
+  max-width: calc(var(--chat-w) + 32px);
+}
+html[data-chat-width="full"] .chat-view :is(.chat-messages, .kin-loading-turns) {
+  max-width: calc(100% + 32px - 2 * clamp(16px, 4%, 48px));
+}
+.chat-view :is(.composer-content, .kin-ctx-strip, .kin-calls, .rsv-room .rich-card),
+.chat-view .rsv-room > * {
+  max-width: var(--chat-w);
+}
+/* What rises over the composer has a width of its own until the conversation has more. */
+:is(html[data-chat-width], .kin-shell[data-focus]) .chat-view :is(.kin-reading, .room-needs-you, .mem2-missed) {
+  max-width: var(--topic-w);
+}
+:is(html[data-chat-width], .kin-shell[data-focus]) .chat-view :is(.kin-offer, .kin-notice) {
+  max-width: none;
+}
+
+/* What stands in the conversation goes with its column. */
+html[data-chat-width]
+  :is(.chat-view, .kin-disc-panel)
+  :is(.rich-card, .uic-drawing, .uic-failed, .kin-bv-cardwrap, .kin-ht, .page-card) {
+  max-width: var(--chat-card);
+}
+/* Words don't: past some 120 letters the eye loses the next line. Code and tables keep the width. */
+html[data-chat-width]
+  :is(.chat-messages, .kin-disc-panel)
+  .md
+  :is(p, h1, h2, h3, h4, h5, h6, blockquote, li:not(:has(pre, table))) {
+  max-width: 60em;
+}
+html[data-chat-width] :is(.chat-messages, .kin-disc-panel) .kin-said-words {
+  max-width: min(100%, 60em);
+}
+
+html[data-chat-width] .kin-conv .bubble[data-message-body="plain"],
+html[data-chat-width]:not([data-sides="left"]) .kin-said[data-yours] .kin-said-words.kin-said-words {
+  max-width: min(100%, 640px);
+}
+
+/* Everyone's messages on the right: a card that no longer fills its column goes to that side too, under its words. */
+html[data-sides="right"]:is([data-chat-width], :has(.kin-shell[data-focus]))
+  :is(.chat-view, .kin-disc-panel)
+  :is(.rich-card, .uic-drawing, .uic-failed, .page-card) {
+  margin-left: auto;
+}
+@media (min-width: 761px) {
+  html[data-sides="right"]:is([data-chat-width], :has(.kin-shell[data-focus]))
+    .kin-conv
+    :is(.kin-ask, .kin-ht, .uic-card, .uic-drawing, .uic-failed, .kin-bv-cardwrap) {
+    margin-right: 46px;
+    margin-left: auto;
+  }
+}
+
+/* ---- Focus ---- */
+.kin-shell[data-focus] :is(.kin-chat-list, .kin-details-wrap[data-leaving]) {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .kin-shell[data-focus] .kin-room-panel {
+    display: none;
+  }
+}
+.kin-shell[data-focus] .kin-disc-panel :is(.md, .kin-said-words) {
+  font-size: 14.5px;
+  line-height: 22px;
+}
+.kin-focus-btn[aria-pressed="true"],
+.kin-focus-btn[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--action) 24%, transparent);
+  color: var(--fg);
+}
+.kin-disc-focus {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+.kin-remote-col {
+  max-width: 760px;
+}
+:is(html[data-chat-width], .kin-shell[data-focus]) .kin-remote-col {
+  max-width: var(--chat-w);
+}

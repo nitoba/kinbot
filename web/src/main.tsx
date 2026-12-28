@@ -19,6 +19,7 @@ import "./pause.css"; // A paused bot: its card, "Pause Atlas" and what was left
 import "./fine-access.css"; // "Acesso fino": a bot's apps and tools, and the approval of one call
 import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";
+import { watchChatWidth } from "./lib/kinbot/chatWidth";
 import { applyTextSize } from "./lib/kinbot/textSize"; // this device's text size, before the first paint
 import { watchAppUpdate } from "./lib/kinbot/appUpdate"; // "New version · Reload"
 import { watchInstall } from "./lib/kinbot/install"; // "Install app"
@@ -38,6 +39,7 @@ watchLinks(); // a link opened in a tab that is already running changes only the
 watchSession();
 applyCorners();
 applyTextSize();
+watchChatWidth();
 installOverlayExit();
 installReplyVoices();
 watchInstall(); // The install event can fire before the app renders, so listen first

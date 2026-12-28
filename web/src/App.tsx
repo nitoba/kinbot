@@ -1,7 +1,7 @@
 import { onUnreadKey } from "./lib/kinbot/unread";
 import { useWatchSpend } from "./lib/kinbot/spendStore";
 import { textScale, useDeviceTextSize } from "./lib/kinbot/textSize";
-import { useFocusKeys } from "./lib/kinbot/focusView";
+import { focusNow, setFocusView, useFocusKeys } from "./lib/kinbot/focusView";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { usePresence } from "./lib/kinbot/presence"; // The details panel slides in and out
@@ -167,6 +167,8 @@ function useShortcuts() {
       } else if (e.key === "b") {
         e.preventDefault();
         if (e.altKey) setDetailsOpen(!useApp.getState().detailsOpen);
+        else if (focusNow())
+          setFocusView(null); // hidden, it can only be asked back
         else setSidebarCompact(!useApp.getState().sidebarCompact);
       } else if (/^[1-9]$/.test(e.key)) {
         const bots = Object.values(useApp.getState().bots).filter((b) => !b.hidden);

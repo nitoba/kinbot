@@ -12,6 +12,7 @@
 // for the composer to show.
 import { useEffect, useRef, useState } from "react";
 import type { DictationMode, Segment } from "../../../../shared/voice.mts";
+import { hasOpenOverlay } from "../doubleEsc";
 import { cloudTranscription, PROVIDER_LABELS, transcribeInCloud } from "../cloudSpeech";
 import { startLiveDictation, type LiveDictation } from "../cloudLive";
 import {
@@ -460,6 +461,22 @@ export function useDictation({
     handle.undo?.();
     done(handle);
   };
+
+  // Escape gives it up with the keyboard anywhere: a click on the microphone leaves it on the page.
+  const giveUp = useRef(cancel);
+  useEffect(() => {
+    giveUp.current = cancel;
+  });
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || hasOpenOverlay()) return;
+      event.preventDefault();
+      giveUp.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listening]);
 
   /** What the microphone listens in, for the button's name: "Português + English". */
   const label = dictationSetup(prefs.dictation, voiceSettings.lang, navigator.language).label;

@@ -127,6 +127,27 @@ test("focus goes from a room to a chat, ends on another page, and a phone has no
   assert.deepEqual([worn(), document.querySelectorAll(".kin-focus-btn").length], [null, 0]);
 });
 
+test("focus ends with a room that is gone or didn't load, and dictation keeps its Escape", async () => {
+  const lost = { roomView: null, roomGone: false, roomMissing: false, roomError: null };
+  phone = false;
+  m.useApp.setState({ page: "room", selectedRoom: "r1", ...lost });
+  await mount(h(Page, {}, h("div", { className: "chat-composer", id: "composer" })));
+  await act(() => m.setFocusView("whole"));
+  assert.equal(worn(), "whole", "still loading");
+  const composer = document.querySelector("#composer")!;
+  composer.setAttribute("data-rec", "");
+  await press("Escape");
+  assert.equal(worn(), "whole", "the Escape is the dictation's");
+  composer.removeAttribute("data-rec");
+  for (const end of [{ roomGone: true }, { roomMissing: true }, { roomError: "x" }]) {
+    await act(() => m.useApp.setState(lost));
+    await act(() => m.setFocusView("whole"));
+    await act(() => m.useApp.setState(end));
+    assert.deepEqual([worn(), m.canFocus()], [null, false], Object.keys(end)[0]);
+  }
+  m.useApp.setState(lost);
+});
+
 test("search lists Focus with its keys where there is a conversation", () => {
   const listed = () => m.searchActions(undefined).find((action: { id: string }) => action.id === "focus")?.keys ?? null;
   assert.equal(listed(), "⇧F");

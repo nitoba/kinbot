@@ -44,8 +44,11 @@ export function useFocusView(): Focus {
 }
 
 /** A page with a conversation in it: a room, or a bot's chat. */
-const inConversation = ({ page, selected, selectedRoom }: ReturnType<typeof useApp.getState>) =>
-  page === "room" ? !!selectedRoom : !page && !!selected;
+const inConversation = (state: ReturnType<typeof useApp.getState>) =>
+  state.page === "room"
+    ? // One that is gone or didn't load is a notice, with no button to leave by.
+      !!state.selectedRoom && (!!state.roomView || !(state.roomGone || state.roomMissing || state.roomError))
+    : !state.page && !!state.selected;
 
 /** Whether there is a conversation here to have the window. */
 export const canFocus = () => !phone() && inConversation(useApp.getState());
@@ -112,7 +115,7 @@ export function useFocusKeys() {
     let taken = false;
     // Asked before anyone hears the key: a menu that closes on it is gone by the time it gets here.
     const before = (event: KeyboardEvent) => {
-      if (event.key === "Escape") taken = hasOpenOverlay() || typingElsewhere(event.target);
+      if (event.key === "Escape") taken = hasOpenOverlay() || typingElsewhere(event.target) || dictating();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
@@ -139,6 +142,9 @@ export function useFocusKeys() {
   }, [on]);
   return on;
 }
+
+/** Escape gives up what is being dictated, wherever the keyboard is (useDictation.ts). */
+const dictating = () => document.querySelector(".chat-composer[data-rec]") !== null;
 
 /** A field that is not the place to write to the bots (a name being changed, a search) gives up its words with Escape. */
 const typingElsewhere = (target: EventTarget | null) =>

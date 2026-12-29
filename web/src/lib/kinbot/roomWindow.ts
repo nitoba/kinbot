@@ -25,7 +25,7 @@ export function useRoomWindow<R extends Row>({
   const scroller = useRef<HTMLDivElement>(null);
   const view = useMemo(() => ({ ...latestLines(), id }), [id]); // another room opens at its own latest
   const atLatest = useRef(true);
-  const { start, shown, drawn, line, moved, reach, leaving, loadEarlier } = useLineWindow({
+  const { start, shown, drawn, line, moved, reach, leaving, stays, loadEarlier } = useLineWindow({
     view,
     lines: rows,
     ready,
@@ -50,7 +50,9 @@ export function useRoomWindow<R extends Row>({
   const onScroll = useStableCallback(() => {
     const element = scroller.current;
     if (!element) return;
-    atLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
+    const near = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
+    // What came in may have moved the end away from them: holdPlace.ts goes after it.
+    atLatest.current = near || (atLatest.current && stays());
     moved();
   });
 

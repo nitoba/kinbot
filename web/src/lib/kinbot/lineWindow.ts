@@ -260,6 +260,7 @@ export function useLineWindow<L extends Line>({
   });
 
   const leaving = () => hold.current?.settle();
+  const stays = () => hold.current?.stays() === true;
 
-  return { start, shown, drawn, line, moved, reach, leaving, loadEarlier };
+  return { start, shown, drawn, line, moved, reach, leaving, stays, loadEarlier };
 }

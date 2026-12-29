@@ -177,6 +177,7 @@ async function open(count: number, threadData: object = { "dev-room": threadOf(c
 const scrollTo = (top: number) =>
   act(async () => {
     scroller().scrollTop = top;
+    scroller().dispatchEvent(new env.window.Event("wheel") as unknown as Event);
     scroller().dispatchEvent(new env.window.Event("scroll"));
   });
 const lineAt = (name: string) => lines().find((line) => new RegExp(`${name}\\b`).test(line.textContent!))!;
@@ -247,6 +248,25 @@ test("a line over the reader that grows, and one that arrives under them, don't 
   assert.ok(lineAt("answer 60"), "the new one is there");
   assert.equal(scroller().scrollTop, top);
   assert.equal(reading.getBoundingClientRect().top, was);
+});
+
+test("what comes in while the page is still finding its heights never counts as leaving the latest message", async () => {
+  await open(30);
+  await rest();
+  await resized();
+  const end = () => scroller().scrollHeight - WINDOW;
+  assert.equal(scroller().scrollTop, end());
+  // A line over the end shrinks and the browser goes up with it; in the same frame a picture opens under it.
+  await act(async () => {
+    taller.set("answer 29", 400);
+    scroller().scrollTop -= 120;
+    scroller().dispatchEvent(new env.window.Event("scroll") as unknown as Event);
+  });
+  await resized();
+  assert.equal(scroller().scrollTop, end());
+  await another(31);
+  await resized();
+  assert.equal(scroller().scrollTop, end(), "and what comes next is followed");
 });
 
 test("at the latest message a new one keeps the end in sight, and one who just left it is not put back", async () => {

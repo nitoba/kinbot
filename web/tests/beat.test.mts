@@ -112,3 +112,13 @@ test("behind another window they wait, and go on from where they were, still tog
   assert.ok(off(light.startTime!) < 1e-6);
   assert.ok(off(face.startTime! + face.effect.timing.delay) < 1e-6);
 });
+
+test("a click that lands in a frame brings them back at the next move of the pointer", () => {
+  const [light] = running;
+  document.hasFocus = () => false;
+  window.dispatchEvent(new env.window.Event("focus") as unknown as Event);
+  assert.equal(light.startTime, null);
+  document.hasFocus = () => true;
+  document.dispatchEvent(new env.window.Event("pointermove") as unknown as Event);
+  assert.notEqual(light.startTime, null);
+});

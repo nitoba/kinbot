@@ -104,6 +104,7 @@ export function useLineWindow<L extends Line>({
   waits?: () => boolean;
 }) {
   const [, draw] = useState(0);
+  const nowAtLatest = useStableCallback(atLatest); // the scroller outlives the chat it shows
   const start = windowStart(lines, view);
   const shown = useMemo(() => lines.slice(start), [lines, start]);
   /**
@@ -225,7 +226,7 @@ export function useLineWindow<L extends Line>({
     observer.current = near;
     for (const line of onPage.current) near.observe(line);
     hold.current = holdPlace(element, {
-      atLatest,
+      atLatest: nowAtLatest,
       // Every line has another height at another width: those that aren't drawn are, once, to have theirs.
       rewrapped: () => {
         for (const line of onPage.current) {

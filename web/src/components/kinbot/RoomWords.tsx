@@ -1,6 +1,7 @@
 // What a bot says in a room or a topic. As in its own chat, its files open here and the pictures, videos and sounds it shows are
 // shown: they are in its folder, or in the project folder the room works in together.
 import { useContext, useMemo, useState, type ComponentPropsWithoutRef } from "react";
+import { parseThreadLink } from "../../lib/botMessages";
 import type { MemberView, RoomView } from "../../lib/rooms";
 import { defaultUrlTransform } from "../../lib/safeUrl";
 import { WorkspaceFileContext, useWorkspaceFile } from "../../lib/workspaceFile";
@@ -67,7 +68,7 @@ export function RoomWords({
   );
   const urlTransform = useMemo(
     () => (url: string) =>
-      url.startsWith("bot:") || (workspaceRoot && messageMediaPath(url, workspaceRoot))
+      parseThreadLink(url) || url.startsWith("bot:") || (workspaceRoot && messageMediaPath(url, workspaceRoot))
         ? url
         : defaultUrlTransform(url),
     [workspaceRoot],

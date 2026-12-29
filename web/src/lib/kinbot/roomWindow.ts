@@ -33,8 +33,11 @@ export function useRoomWindow<R extends Row>({
     atLatest: () => atLatest.current,
   });
 
+  // A row to go to may be further up than what is on the page.
+  const wanted = useRef<{ row: string; go: () => void } | null>(null);
   useLayoutEffect(() => {
     atLatest.current = true;
+    wanted.current = null;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- in each room
   }, [view]);
   useLayoutEffect(() => {
@@ -51,8 +54,6 @@ export function useRoomWindow<R extends Row>({
     moved();
   });
 
-  // A row to go to may be further up than what is on the page.
-  const wanted = useRef<{ row: string; go: () => void } | null>(null);
   const reveal = (row: string, go: () => void) => {
     const index = rows.findIndex((one) => one.id === row);
     if (index < 0) return;

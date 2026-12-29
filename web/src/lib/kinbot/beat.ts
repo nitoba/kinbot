@@ -83,5 +83,7 @@ export function keepBeat() {
   };
   window.addEventListener("focus", look);
   window.addEventListener("blur", () => setTimeout(look));
+  // Coming back by a click inside a frame gives this window no focus event.
+  document.addEventListener("pointermove", () => away && look(), { passive: true });
   look();
 }

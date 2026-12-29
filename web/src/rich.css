@@ -619,7 +619,12 @@
   /* ---- Phone: the hint and the seal are a row of their own, the buttons fill the width, the main one on top ---- */
   @media (max-width: 639px) {
     .rich-head {
+      flex-wrap: wrap;
       padding: 14px 16px;
+    }
+    /* The title goes under the face when what is left beside it is a narrow column (a small phone, the largest text). */
+    .rich-head-text {
+      flex-basis: calc-size(max-content, min(size, 124px));
     }
     .rich-body {
       padding: 2px 16px 16px;

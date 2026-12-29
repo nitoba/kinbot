@@ -41,7 +41,8 @@ import { PersonMarkdown } from "./PersonMarkdown";
 import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
-import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
+import { fitField } from "../composer/ComposerShell";
+import { clearRoomDraft, readRoomDraft, flushRoomDraft, saveRoomDraft } from "../../../lib/roomDrafts";
 import { lostWriter, mayWriteRoom } from "../../../lib/kinbot/people/model";
 import {
   AttachError,
@@ -785,13 +786,11 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
   const picker = useRef<HTMLInputElement>(null);
   const offline = useApp((state) => state.offline);
   useEffect(() => {
-    writeRoomDraft(roomId, { text, attachments: [], uploading: [] });
+    saveRoomDraft(roomId, { text, attachments: [], uploading: [] });
   }, [roomId, text]);
+  useEffect(() => () => flushRoomDraft(roomId), [roomId]);
   useLayoutEffect(() => {
-    const box = field.current;
-    if (!box) return;
-    box.style.height = "auto";
-    box.style.height = `${Math.min(box.scrollHeight, 180)}px`;
+    fitField(field.current, 180);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- measured again whenever the words change
   }, [text]);
 
@@ -968,6 +967,7 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
           placeholder={t("people.room.composer", { room: name })}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKey}
+          onBlur={() => flushRoomDraft(roomId)}
         />
         <IconButton
           type="button"

@@ -3,6 +3,8 @@
 // takes it all (with the copy in IndexedDB and the worker's caches, store/authSlice.ts `forgetDeviceCopy`), so the next
 // person at this browser finds none of it. How the app looks (theme, text size, language, widths) is the device's, and stays.
 
+import { dropDrafts } from "./draftSaver.ts";
+
 /** Keys that are someone's, whole or as a prefix (ending in "."). */
 export const PERSONAL_KEYS = [
   "kinbot.room.draft.", // a room's half-written message (lib/roomDrafts.ts)
@@ -40,6 +42,7 @@ function sweep(storage: Storage | undefined) {
 
 /** Forgets every personal key of this browser (localStorage) and this tab (sessionStorage). */
 export function forgetPersonalStorage() {
+  dropDrafts(); // one still waiting to be written would come back after the sweep
   sweep(typeof localStorage === "undefined" ? undefined : localStorage);
   sweep(typeof sessionStorage === "undefined" ? undefined : sessionStorage);
 }

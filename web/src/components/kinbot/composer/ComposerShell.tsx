@@ -101,13 +101,55 @@ export function ComposerIdeas({ first, ideas }: { first: string; ideas: readonly
   );
 }
 
+/** The browser that grows a field by itself does it in the page's own layout: nothing here reads or writes its height. */
+const GROWS_ITSELF = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content") === true;
+
 /** The field grows with what is written, up to a point; past it the first line fades under the top edge. */
 export function fitField(field: HTMLTextAreaElement | null, max: number) {
   if (!field) return;
-  field.style.height = "0px";
-  field.style.height = `${Math.min(field.scrollHeight, max)}px`;
+  if (GROWS_ITSELF) {
+    if (field.style.getPropertyValue("field-sizing")) return;
+    field.style.setProperty("field-sizing", "content");
+    field.style.maxHeight = `${max}px`;
+    return;
+  }
+  const height = `${Math.min(wordsHeight(field), max)}px`;
+  if (field.style.height !== height) field.style.height = height;
   fadeField(field);
 }
+
+const COPIED = [
+  "box-sizing",
+  "padding",
+  "border-width",
+  "border-style",
+  "font",
+  "letter-spacing",
+  "line-height",
+  "overflow-wrap",
+  "white-space",
+  "tab-size",
+] as const;
+let measure: HTMLTextAreaElement | null = null;
+
+/** How tall the words are, read off a copy outside the page's flow: shrinking the field itself to measure it lays the conversation out twice. */
+function wordsHeight(field: HTMLTextAreaElement): number {
+  if (!measure?.isConnected) {
+    measure = document.createElement("textarea");
+    measure.tabIndex = -1;
+    measure.setAttribute("aria-hidden", "true");
+    measure.style.cssText =
+      "position:fixed;top:0;left:-9999px;height:0;visibility:hidden;overflow:hidden;contain:strict";
+    document.body.append(measure);
+  }
+  const look = getComputedStyle(field);
+  for (const name of COPIED) measure.style.setProperty(name, look.getPropertyValue(name));
+  measure.style.width = `${field.offsetWidth}px`;
+  measure.placeholder = field.placeholder;
+  measure.value = field.value;
+  return measure.scrollHeight;
+}
+
 export function fadeField(field: HTMLTextAreaElement) {
   field.toggleAttribute("data-faded", field.scrollTop > 2);
 }

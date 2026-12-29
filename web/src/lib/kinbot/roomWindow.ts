@@ -1,114 +1,76 @@
-// A room draws its latest rows and brings the ones before them as the person goes up, as a chat does (lib/chatScroll.ts). At the
-// latest message the window moves on with the room; away from it, or once older rows were asked for, it only grows, so nothing the
-// person is looking at goes away. The rows are all here already: older ones cost no request.
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { onFrame } from "../onFrame";
+// Where a person is in a room or a topic: near the latest message new ones keep it in view, and away from it nothing moves what is
+// being read. The lines on the page are lineWindow.ts's, as in a chat (lib/chatScroll.ts).
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { useStableCallback } from "../useStableCallback";
+import { latestLines, useLineWindow } from "./lineWindow";
 
-export const ROOM_BATCH = 20;
 /** Closer to the end than this, the person is at the latest message and new ones keep it in view. */
 const NEAR_END = 90;
 
 type Row = { id: string; at: string };
-const moment = (row: Row) => Date.parse(row.at) || 0;
-
-/** The first row drawn: the one the window was opened at, or the one now in its place if that row is gone. */
-export function windowStart(rows: readonly Row[], from: Row | null, batch = ROOM_BATCH): number {
-  const latest = Math.max(0, rows.length - batch);
-  if (!from) return latest;
-  const at = rows.findIndex((row) => row.id === from.id);
-  if (at >= 0) return Math.min(at, latest);
-  const next = rows.findIndex((row) => moment(row) >= moment(from));
-  return next < 0 ? latest : Math.min(next, latest);
-}
 
 export function useRoomWindow<R extends Row>({
+  id,
   rows,
+  ready,
   follow,
 }: {
+  id: string;
   rows: readonly R[];
+  /** The conversations the rows come from were read. A room comes before them, and its answers fall in between its messages. */
+  ready: boolean;
   /** Changes when something under the rows came or went: at the latest message, the end stays in view. */
   follow: string;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const [from, setFrom] = useState<Row | null>(null);
-  const stick = useRef(true);
-  const start = windowStart(rows, from);
-  const shown = useMemo(() => rows.slice(start), [rows, start]);
-
-  /** How tall the room was as older rows were asked for: they go above what is being read. */
-  const before = useRef<{ height: number; top: number } | null>(null);
-  const openFrom = (index: number) => {
-    const element = scroller.current;
-    if (element) before.current = { height: element.scrollHeight, top: element.scrollTop };
-    const row = rows[Math.max(0, index)];
-    if (row) setFrom({ id: row.id, at: row.at });
-  };
-  const loadEarlier = () => openFrom(start - ROOM_BATCH);
+  const view = useMemo(() => ({ ...latestLines(), id }), [id]); // another room opens at its own latest
+  const atLatest = useRef(true);
+  const { start, shown, drawn, line, moved, reach, leaving, loadEarlier } = useLineWindow({
+    view,
+    lines: rows,
+    ready,
+    scroller,
+    atLatest: () => atLatest.current,
+  });
 
   useLayoutEffect(() => {
-    const element = scroller.current;
-    const was = before.current;
-    before.current = null;
-    if (!element || !was || stick.current) return;
-    // Browsers that also hold the position themselves would move twice.
-    const anchoring = element.style.overflowAnchor;
-    element.style.overflowAnchor = "none";
-    element.scrollTop = was.top + element.scrollHeight - was.height;
-    element.style.overflowAnchor = anchoring;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once older rows are in
-  }, [start]);
-
+    atLatest.current = true;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- in each room
+  }, [view]);
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element && stick.current) element.scrollTop = element.scrollHeight;
+    if (element && atLatest.current) element.scrollTop = element.scrollHeight;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- as rows come and go, not as they are drawn
-  }, [rows.length, start, follow]);
+  }, [view, rows.length, follow]);
 
-  const read = useStableCallback(() => {
+  // The browser says it once a frame, before anything is drawn: a new row can't put back someone who just left the end.
+  const onScroll = useStableCallback(() => {
     const element = scroller.current;
     if (!element) return;
-    stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
-    const first = rows[start];
-    if (!stick.current && !from && first) setFrom({ id: first.id, at: first.at });
+    atLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
+    moved();
   });
-  const onScroll = useMemo(() => onFrame(read), [read]);
 
-  // Going up brings the rows before their button is reached.
-  const button = useRef<HTMLButtonElement>(null);
-  const ahead = useEffectEvent((seen: IntersectionObserverEntry[]) => {
-    if (seen.at(-1)?.isIntersecting) loadEarlier();
-  });
-  useEffect(() => {
-    if (!start || !button.current) return;
-    const observer = new IntersectionObserver((seen) => ahead(seen), {
-      root: scroller.current,
-      rootMargin: "1200px 0px 0px",
-    });
-    observer.observe(button.current);
-    return () => observer.disconnect();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the button is another place once older rows are in
-  }, [start]);
-
-  // A row to go to may be further up than what is drawn.
-  const wanted = useRef<(() => void) | null>(null);
-  const goTo = (go: () => void) => {
-    stick.current = false;
+  // A row to go to may be further up than what is on the page.
+  const wanted = useRef<{ row: string; go: () => void } | null>(null);
+  const reveal = (row: string, go: () => void) => {
+    const index = rows.findIndex((one) => one.id === row);
+    if (index < 0) return;
+    if (index < start) {
+      wanted.current = { row, go };
+      return reach(row);
+    }
+    wanted.current = null;
+    atLatest.current = false;
+    leaving();
     go();
     onScroll(); // it may be in sight already, with nothing to scroll
   };
-  const reveal = (id: string, go: () => void) => {
-    const index = rows.findIndex((row) => row.id === id);
-    if (index < 0) return;
-    if (index >= start) return goTo(go);
-    wanted.current = go;
-    openFrom(index);
-  };
-  useEffect(() => {
-    const go = wanted.current;
-    wanted.current = null;
-    if (go) goTo(go);
+  const arrived = useEffectEvent(() => {
+    if (wanted.current) reveal(wanted.current.row, wanted.current.go);
   });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once more rows are in
+  useEffect(() => arrived(), [start]);
 
-  return { scroller, shown, start, button, loadEarlier, onScroll, reveal };
+  return { scroller, shown, drawn, start, line, loadEarlier, onScroll, reveal };
 }

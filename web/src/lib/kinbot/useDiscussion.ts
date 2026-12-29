@@ -9,7 +9,7 @@ import { roomCards } from "../roomCards";
 import { delegatedRows, roomLines } from "../roomDelegation";
 import { handoffs } from "./roomDiscussions";
 import { keepParts } from "../sameParts";
-import { useRoomThreads } from "./roomThreads";
+import { threadsRead, useRoomThreads } from "./roomThreads";
 import { useKept } from "./threadParts";
 import { t } from "../i18n.ts";
 
@@ -112,5 +112,14 @@ export function useDiscussion(id: string, version: string) {
     [id],
   );
 
-  return { load, room, lines, passed, cards, send, retry: () => setReading((count) => count + 1) };
+  return {
+    load,
+    room,
+    read: threadsRead(members, threadData),
+    lines,
+    passed,
+    cards,
+    send,
+    retry: () => setReading((count) => count + 1),
+  };
 }

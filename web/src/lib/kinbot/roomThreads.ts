@@ -66,6 +66,12 @@ export function useRoomThreads(threadIds: readonly string[]): Record<string, Roo
   });
 }
 
+/** Every member's thread was read, or could not be (`loaded` says both). */
+export const threadsRead = (
+  members: readonly { threadId?: string | null }[],
+  threads: Readonly<Record<string, RoomThread>>,
+) => members.every(({ threadId }) => !threadId || threads[threadId]?.loaded === true);
+
 // ---- What a member did in a run ("What I did") ----
 
 const groupsOf = perThread((data) => itemsByRun(Object.values(data.items)));

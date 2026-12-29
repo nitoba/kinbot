@@ -38,6 +38,7 @@ import { FocusButton } from "./FocusButton";
 import { KeyMark, YouMark } from "./DiscussionParts";
 import { TopicRow, type TopicTimelineRow } from "./TopicRow";
 import { useKept, useShells } from "../../lib/kinbot/threadParts";
+import { useRoomWindow } from "../../lib/kinbot/roomWindow";
 import { localCalendarKey, useLocalCalendar } from "../../lib/messageTime";
 import { t } from "../../lib/i18n";
 
@@ -68,7 +69,7 @@ export function DiscussionPanel({
         ...(summary.work ?? []).map((work) => work.id),
       ].join("|")
     : "";
-  const { load, room, lines, passed, cards, send, retry } = useDiscussion(discussionId, version);
+  const { load, room, read, lines, passed, cards, send, retry } = useDiscussion(discussionId, version);
   const title = summary?.title ?? (room ? titleOf(room.name) : t("words.discussion"));
   const members: MemberView[] = room?.members ?? [];
   const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
@@ -166,12 +167,12 @@ export function DiscussionPanel({
   const going = useMemo(() => workRows(room?.turns ?? []).going, [room?.turns]);
   const notices = room?.settings.notifications === true && summary?.follow !== "muted";
   const root = room?.turns[0];
-  const scroller = useRef<HTMLDivElement>(null);
-  const rowCount = timeline.length + going.length;
-  useEffect(() => {
-    const element = scroller.current;
-    if (element && rowCount >= 0) element.scrollTop = element.scrollHeight; // a new row keeps the end in view
-  }, [rowCount]);
+  const { scroller, shown, drawn, start, line, loadEarlier, onScroll } = useRoomWindow({
+    id: discussionId,
+    rows: timeline,
+    ready: read,
+    follow: `${!!room}:${going.length}`,
+  });
 
   return (
     <aside
@@ -262,33 +263,48 @@ export function DiscussionPanel({
           )}
           <div
             ref={scroller}
+            onScroll={onScroll}
             data-keep-place=""
-            className="kf-fade scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5"
+            className="kf-fade scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-3.5"
           >
-            {root && (
-              <div data-origin-quote="" className="kf-inset flex items-start gap-2 !py-2.5">
-                {root.fromKey ? <KeyMark size={18} /> : <YouMark size={18} />}
-                <p className="min-w-0 flex-1 text-[12.5px] leading-[18px] text-[var(--text-subtle)] line-clamp-3 break-words">
-                  {root.text}
-                </p>
-              </div>
-            )}
-            {timeline.map((row) => (
-              <TopicRow
-                key={row.id}
-                row={row}
-                place={place}
-                nameOf={named}
-                members={calledHere}
-                notices={notices}
-                calendar={calendar}
-              />
-            ))}
-            {going.map((work) => (
-              <div key={`work:${work.id}`} className="kin-work-place">
-                <RoomWorkCard roomId={discussionId} work={work} name={nameOf(work.slug)} notices={notices} />
-              </div>
-            ))}
+            <div className="flex flex-col gap-3.5">
+              {root && (
+                <div data-origin-quote="" className="kf-inset flex items-start gap-2 !py-2.5">
+                  {root.fromKey ? <KeyMark size={18} /> : <YouMark size={18} />}
+                  <p className="min-w-0 flex-1 text-[12.5px] leading-[18px] text-[var(--text-subtle)] line-clamp-3 break-words">
+                    {root.text}
+                  </p>
+                </div>
+              )}
+              {start > 0 && (
+                <button
+                  type="button"
+                  className="kf-hit mx-auto rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover"
+                  onClick={loadEarlier}
+                >
+                  {t("convo.loadEarlier")}
+                </button>
+              )}
+              {drawn(
+                shown.map((row) => (
+                  <div key={row.id} ref={line} className="kin-line flex flex-col">
+                    <TopicRow
+                      row={row}
+                      place={place}
+                      nameOf={named}
+                      members={calledHere}
+                      notices={notices}
+                      calendar={calendar}
+                    />
+                  </div>
+                )),
+              )}
+              {going.map((work) => (
+                <div key={`work:${work.id}`} className="kin-work-place">
+                  <RoomWorkCard roomId={discussionId} work={work} name={nameOf(work.slug)} notices={notices} />
+                </div>
+              ))}
+            </div>
           </div>
           {resolved ? (
             <div className="shrink-0 p-3">

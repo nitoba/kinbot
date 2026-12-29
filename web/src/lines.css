@@ -1,0 +1,14 @@
+/* The lines of a conversation (lib/kinbot/lineWindow.ts). One far from the screen stays on the page and is not drawn: it keeps the
+ * height it had (`auto`), and find in page, a selection and a screen reader still reach it. Only a far one is boxed in by the
+ * browser (`contain`), so nothing that leaves a line's edge is cut in sight. */
+.kin-line {
+  min-width: 0;
+  contain-intrinsic-block-size: auto 480px;
+}
+.kin-line[data-far] {
+  content-visibility: auto;
+}
+/* What went by, or was put in over the reader, doesn't come in again when it is reached. */
+.kin-line[data-still] .fade-up {
+  animation: none;
+}

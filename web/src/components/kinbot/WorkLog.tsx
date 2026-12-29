@@ -76,7 +76,7 @@ export function WorkLogProvider({
 }: {
   items: readonly TurnItem[];
   runs: readonly Run[];
-  /** The entries on screen, in order: a step goes after the one recorded before it. */
+  /** The conversation's entries, in order: a step goes after the one recorded before it. */
   entryIds?: readonly string[];
   /** The bot's folder, for the paths "What I did" shows (#64). */
   workspaceRoot?: string;

@@ -4,10 +4,10 @@
 type Place = { scroller: HTMLElement; anchor: Element | null; from: number; part: number };
 
 /** The page's zoom (Text size): rects are what the eye sees, `scrollTop` isn't. */
-const zoomOf = (element: HTMLElement) => element.getBoundingClientRect().height / element.offsetHeight || 1;
+export const zoomOf = (element: HTMLElement) => element.getBoundingClientRect().height / element.offsetHeight || 1;
 
 /** The block in sight from `top` down, inside out: the first one whole, or (`cut`) the smallest one the top edge crosses. */
-function blockAt(parent: Element, top: number, cut: boolean): Element | null {
+export function blockAt(parent: Element, top: number, cut: boolean): Element | null {
   for (const child of parent.children) {
     const { display } = getComputedStyle(child);
     const box = child.getBoundingClientRect();

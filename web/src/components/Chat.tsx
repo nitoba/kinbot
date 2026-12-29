@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -452,9 +453,12 @@ export function Chat({
     onScrollCapture,
     onUserScrollIntent,
     visibleEntries,
+    drawn,
     hiddenCount,
+    line,
     loadEarlier,
     revealEntry,
+    leaving,
   } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
   // (#66) The chips sit under the last answer of each of the last few runs, so a long chat doesn't ask once for every turn it has had.
@@ -463,6 +467,8 @@ export function Chat({
     for (const entry of entries) if (entry.kind === "bot" && entry.runId) last.set(entry.runId, entry.id);
     return new Set([...last.values()].slice(-4));
   }, [entries]);
+  // All of them, on the page or not: what each message shows of the work stays the same as older ones come in over it.
+  const entryIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
   // (#119) Until the run writes, its Browser card sits under the live steps, as the board draws it.
   const liveBrowser =
     working && !embedded && !frame.runHasMessage
@@ -491,15 +497,15 @@ export function Chat({
       })
       .finally(() => setOlderLoading(false));
   };
-  // Scrolling up loads earlier messages before the top is reached. After a failed load, the button is there to try again.
+  // Scrolling up asks for earlier messages before the ones here run out. After a failed load, the button is there to try again.
   const earlierButton = useRef<HTMLButtonElement>(null);
   const loadAhead = useEffectEvent((seen: IntersectionObserverEntry[]) => {
-    if (seen.at(-1)?.isIntersecting) showEarlier();
+    if (seen.at(-1)?.isIntersecting && hiddenCount === 0) showEarlier();
   });
   const hasEarlier = hiddenCount > 0 || (!!data?.hasMoreHistory && !offline && !data.stale);
   useEffect(() => {
     if (!hasEarlier || !earlierButton.current || !showJump || olderLoading || stuckThread === threadId) return;
-    const observer = new IntersectionObserver(loadAhead, { root: scroller.current, rootMargin: "2000px 0px 0px" });
+    const observer = new IntersectionObserver(loadAhead, { root: scroller.current, rootMargin: "800% 0px 0px" });
     observer.observe(earlierButton.current);
     return () => observer.disconnect();
   }, [hasEarlier, showJump, olderLoading, stuckThread, threadId, visibleEntries]);
@@ -567,6 +573,7 @@ export function Chat({
       revealEntry(jumpTarget);
       return;
     }
+    leaving();
     element.scrollIntoView({ block: "center" });
     element.focus({ preventScroll: true });
     element.classList.remove("chat-jump-highlight");
@@ -696,7 +703,7 @@ export function Chat({
         )}
         {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
 
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="kin-lines-place relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scroller}
             data-keep-place=""
@@ -765,47 +772,46 @@ export function Chat({
                   </button>
                 )}
                 {openDay?.kind === "date" && <DateSep at={openDay.at} />}
-                <WorkLogProvider
-                  items={items}
-                  runs={runs}
-                  entryIds={visibleEntries.map((e) => e.id)}
-                  workspaceRoot={bot.workspaceRoot}
-                >
+                <WorkLogProvider items={items} runs={runs} entryIds={entryIds} workspaceRoot={bot.workspaceRoot}>
                   {/* The steps and run times the bot's message heads read */}
-                  {visibleEntries.map((e, i) =>
-                    e === liveBrowser ? null : (
-                      <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
-                        <EntryView
-                          calendar={calendar}
-                          entry={e}
-                          prev={visibleEntries[i - 1]}
-                          bot={bot}
-                          identity={identity}
-                          threadId={threadId!}
-                          onOpenFile={setOpenFile}
-                          onReply={archived ? undefined : reply}
-                          putAway={putAway}
-                          onCite={archived ? undefined : cite}
-                          onJump={jumpToQuote}
-                          accent={settings?.accent ?? "bot"}
-                          onAsk={archived ? undefined : askAboutFile}
-                        />
-                        <RunSteps entryId={e.id} color={identity.color} />
-                        {/* The run's steps recorded after this entry */}
-                        <ChatReceipt
-                          entryId={e.id}
-                          bot={bot}
-                          identity={identity}
-                          threadId={threadId!}
-                          readOnly={archived}
-                        />
-                        <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
-                        {/* (#64) What the turn did, checked */}
-                        {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
-                          <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
-                        )}
-                        {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
-                      </div>
+                  {drawn(
+                    visibleEntries.map((e, i) =>
+                      e === liveBrowser ? (
+                        <Fragment key={e.id} />
+                      ) : (
+                        <div key={e.id} ref={line} className="chat-entry kin-line" data-chat-entry={e.id} tabIndex={-1}>
+                          <EntryView
+                            calendar={calendar}
+                            entry={e}
+                            prev={visibleEntries[i - 1]}
+                            bot={bot}
+                            identity={identity}
+                            threadId={threadId!}
+                            onOpenFile={setOpenFile}
+                            onReply={archived ? undefined : reply}
+                            putAway={putAway}
+                            onCite={archived ? undefined : cite}
+                            onJump={jumpToQuote}
+                            accent={settings?.accent ?? "bot"}
+                            onAsk={archived ? undefined : askAboutFile}
+                          />
+                          <RunSteps entryId={e.id} color={identity.color} />
+                          {/* The run's steps recorded after this entry */}
+                          <ChatReceipt
+                            entryId={e.id}
+                            bot={bot}
+                            identity={identity}
+                            threadId={threadId!}
+                            readOnly={archived}
+                          />
+                          <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
+                          {/* (#64) What the turn did, checked */}
+                          {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
+                            <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
+                          )}
+                          {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
+                        </div>
+                      ),
                     ),
                   )}
                   {threadId && !embedded && (

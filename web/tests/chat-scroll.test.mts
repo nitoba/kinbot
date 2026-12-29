@@ -55,18 +55,28 @@ const observers = new Set<FakeResizeObserver>();
 globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
 let height = 1000;
 let viewportHeight = 300;
+/** Every message is this tall, for a test that looks at where one is; `height` is all there is of the others' page. */
+let lineHeight = 0;
+const entriesOn = () => [...document.querySelectorAll("[data-chat-entry]")];
+const pageHeight = () => (lineHeight ? entriesOn().length * lineHeight : height);
 const tops = new WeakMap();
 Object.defineProperties(window.HTMLElement.prototype, {
   scrollHeight: {
     configurable: true,
     get() {
-      return this.classList.contains("chat-scroller") ? height : 0;
+      return this.classList.contains("chat-scroller") ? pageHeight() : 0;
     },
   },
   clientHeight: {
     configurable: true,
     get() {
       return this.classList.contains("chat-scroller") ? viewportHeight : 0;
+    },
+  },
+  offsetHeight: {
+    configurable: true,
+    get() {
+      return this.clientHeight;
     },
   },
   scrollTop: {
@@ -77,11 +87,43 @@ Object.defineProperties(window.HTMLElement.prototype, {
     set(value) {
       tops.set(
         this,
-        this.classList.contains("chat-scroller") ? Math.max(0, Math.min(value, height - viewportHeight)) : value,
+        this.classList.contains("chat-scroller") ? Math.max(0, Math.min(value, pageHeight() - viewportHeight)) : value,
       );
     },
   },
 });
+const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
+window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+  const scroller = this.closest(".chat-scroller");
+  if (!scroller) return rect(0, 0);
+  if (scroller === this) return rect(0, viewportHeight);
+  const at = entriesOn().indexOf(this.closest("[data-chat-entry]"));
+  if (!lineHeight || at < 0) return rect(0, 0);
+  const top = at * lineHeight - scroller.scrollTop;
+  return rect(top, lineHeight);
+};
+/** The browser's turn: it lays the page out and says what changed size. */
+const layOut = () =>
+  act(async () => {
+    for (const observer of observers) observer.callback([]);
+  });
+// With messages of a known height, each frame ends as the browser's do: what changed height is said before it is drawn.
+const frame = globalThis.requestAnimationFrame;
+let heightThen = 0;
+Object.defineProperty(globalThis, "requestAnimationFrame", {
+  configurable: true,
+  value: (run: FrameRequestCallback) =>
+    frame((at) => {
+      run(at);
+      if (lineHeight && pageHeight() !== heightThen) for (const observer of observers) observer.callback([]);
+      heightThen = pageHeight();
+    }),
+});
+/** Until the messages on the page are as many as asked for, which come in a few at a time. */
+async function until(what) {
+  for (let i = 0; i < 300 && !what(); i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  assert.ok(what());
+}
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
   configFile: false,
@@ -176,6 +218,7 @@ beforeEach(() => {
   localStorage.clear();
   height = 1000;
   viewportHeight = 300;
+  lineHeight = 0;
   host = document.createElement("main");
   document.body.append(host);
   root = createRoot(host);
@@ -226,7 +269,7 @@ test("opening a large child bounds rendered history and earlier messages remain 
   );
   await render(alpha, childId);
   assert.ok(
-    host.querySelectorAll("[data-chat-entry]").length <= 20,
+    host.querySelectorAll("[data-chat-entry]").length < 40,
     "opening does not mount and parse the entire transcript",
   );
   assert.match(host.textContent, /Message 749/);
@@ -234,18 +277,31 @@ test("opening a large child bounds rendered history and earlier messages remain 
   const earlier = () =>
     [...host.querySelectorAll("button")].find((button) => button.textContent.includes("Load earlier"));
   assert.ok(earlier());
-  await scroll(scroller(), 40);
-  await act(async () => {
-    earlier().click();
-    height += 500;
-  });
-  assert.equal(scroller().scrollTop, 540, "prepending preserves the reading position");
-  assert.ok(host.querySelectorAll("[data-chat-entry]").length <= 40);
+  lineHeight = 100;
+  await layOut();
+  await scroll(scroller(), 540);
+  const reading = host.querySelector('[data-chat-entry="history-740"]');
+  const from = reading.getBoundingClientRect().top;
+  const opened = entriesOn().length;
+  await act(async () => earlier().click());
+  await until(() => entriesOn().length > opened);
+  assert.ok(entriesOn().length <= opened + 20, "a few at a time");
+  // Until enough are ready over the reader: none comes in while the rest is looked at.
+  for (let last = 0; last !== entriesOn().length;) {
+    last = entriesOn().length;
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+  }
+  await layOut();
+  assert.equal(reading.getBoundingClientRect().top, from, "prepending preserves the reading position");
   const count = host.querySelectorAll("[data-chat-entry]").length;
   await render(beta);
   await render(alpha, childId);
   assert.equal(host.querySelectorAll("[data-chat-entry]").length, count, "return preserves expanded history");
-  while (earlier()) await act(async () => earlier().click());
+  while (earlier()) {
+    const last = host.querySelectorAll("[data-chat-entry]").length;
+    await act(async () => earlier().click());
+    await until(() => host.querySelectorAll("[data-chat-entry]").length > last);
+  }
   assert.equal(host.querySelector('[data-chat-entry="history-0"] [data-message-body]')?.textContent, "Message 0");
   assert.match(host.textContent, /Message 749/);
 });
@@ -281,28 +337,30 @@ test("an earlier message from the same day keeps the reader in place though the 
     id,
     { ...message(id, ordinal), text: id, createdAt: at, startedAt: at, updatedAt: at },
   ];
-  const first = Array.from({ length: 6 }, (_, index) => day(`day1-${index}`, index, "2026-01-01T12:00:00Z"));
-  const second = Array.from({ length: 19 }, (_, index) => day(`day2-${index}`, 20 + index, "2026-01-03T12:00:00Z"));
-  const items = Object.fromEntries([...first, ...second]);
+  const items = Object.fromEntries(
+    Array.from({ length: 15 }, (_, index) => day(`day2-${index}`, 20 + index, "2026-01-03T12:00:00Z")),
+  );
   await act(async () =>
     useApp.setState({ threadData: { ...data, [childId]: { loaded: true, items, runs: {}, requests: {} } } }),
   );
   await render(alpha, childId);
+  lineHeight = 400;
+  await layOut();
+  await scroll(scroller(), 4_050);
   assert.equal(
     host.querySelector("[data-chat-entry]")?.getAttribute("data-chat-entry"),
     "date-day2-0",
     "the day divider is the first entry shown",
   );
-  await scroll(scroller(), 40);
   const [id, earlier] = day("day2-earlier", 10, "2026-01-03T12:00:00Z");
   await act(async () => {
     useApp.setState({
       threadData: { ...data, [childId]: { loaded: true, items: { ...items, [id]: earlier }, runs: {}, requests: {} } },
     });
-    height += 100;
   });
+  await layOut();
   assert.equal(host.querySelector("[data-chat-entry]")?.getAttribute("data-chat-entry"), "date-day2-earlier");
-  assert.equal(scroller().scrollTop, 140);
+  assert.equal(scroller().scrollTop, 4_450);
 });
 
 test("scrolling up loads earlier messages until one load fails, and the button tries again", async (t) => {
@@ -316,9 +374,14 @@ test("scrolling up loads earlier messages until one load fails, and the button t
       notify: () => void;
       constructor(callback: IntersectionObserverCallback) {
         this.notify = () =>
-          callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+          callback(
+            [{ isIntersecting: true, target: this.target } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
       }
-      observe() {
+      target: Element;
+      observe(target: Element) {
+        this.target = target;
         seen.add(this.notify);
       }
       unobserve() {}
@@ -362,11 +425,11 @@ test("scrolling up loads earlier messages until one load fails, and the button t
   const count = () => host.querySelectorAll("[data-chat-entry]").length;
   await render(alpha, childId);
   await reachTop();
-  assert.equal(count(), 20, "a chat at its latest message loads nothing by itself");
-  await scroll(scroller(), 40);
+  await until(() => count() > 20); // from what is already here
   await reachTop();
-  assert.ok(count() > 20, "mounted from what is already here");
-  assert.equal(requests.length, 0);
+  assert.equal(requests.length, 0, "a chat at its latest message asks for nothing by itself");
+  await scroll(scroller(), 40);
+  await until(() => count() > 30);
   await reachTop();
   await reachTop();
   await reachTop();
@@ -377,7 +440,7 @@ test("scrolling up loads earlier messages until one load fails, and the button t
   );
   await reachTop();
   assert.equal(requests.length, 2);
-  assert.match(host.textContent, /Message 90/);
+  await until(() => /Message 90/.test(host.textContent));
 });
 
 test("earlier messages that arrive after switching chats leave the new chat at its latest message", async () => {
@@ -416,7 +479,8 @@ test("earlier messages that arrive after switching chats leave the new chat at i
     );
     await new Promise((resolve) => setTimeout(resolve));
   });
-  assert.equal(host.querySelectorAll("[data-chat-entry]").length, 20);
+  assert.ok(host.querySelectorAll("[data-chat-entry]").length < 31, "the other chat's click opened none here");
+  assert.equal(scroller().scrollTop, height - viewportHeight);
 });
 
 test("a long chat shows the day of its latest messages before earlier ones are loaded", async () => {
@@ -515,6 +579,25 @@ test("return waits for the transcript and does not overwrite saved positions wit
   await scroll(scroller(), 0);
   await act(async () => useApp.setState({ threadData: data }));
   assert.deepEqual(position(), [400, 110, 70]);
+});
+
+test("a word that arrives as someone leaves the end doesn't put them back", async () => {
+  await render();
+  assert.equal(scroller().scrollTop, 700);
+  // Page Up, and the bot's next word before the next frame.
+  await act(async () => {
+    scroller().scrollTop = 400;
+    scroller().dispatchEvent(new window.Event("scroll"));
+    const thread = data[alpha.mainThreadId];
+    useApp.setState({
+      threadData: {
+        ...data,
+        [alpha.mainThreadId]: { ...thread, items: { ...thread.items, more: message("more", 2) } },
+      },
+    });
+    height = 1200;
+  });
+  assert.equal(scroller().scrollTop, 400);
 });
 
 test("new content follows the bottom only while the reader is following latest", async () => {
@@ -677,6 +760,7 @@ test("jump to a quoted message reveals its exact hidden origin and moves focus",
       jump.click();
       await Promise.resolve();
     });
+    await until(() => seen.length > 0);
     assert.deepEqual(seen, ["target-0"]);
     assert.equal(document.activeElement?.getAttribute("data-chat-entry"), "target-0");
     assert.match(host.textContent, /Original message reached/);

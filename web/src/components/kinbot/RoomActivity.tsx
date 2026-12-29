@@ -4,6 +4,7 @@
 // With nobody at work and nothing being written there is nothing to show: the sentence is only for screen readers.
 import { useEffect, useMemo, type ReactNode } from "react";
 import { SquareIcon } from "../../icons";
+import { roomThreadIds, useShells } from "../../lib/kinbot/threadParts";
 import { t } from "../../lib/i18n";
 import type { ComposerTone } from "../../lib/kinbot/useComposerLife";
 import { usePresence } from "../../lib/kinbot/presence";
@@ -34,7 +35,7 @@ export function RoomActivity({
   onTone?: (tone: ComposerTone) => void;
 }) {
   const summary = useApp((s) => s.rooms[room.id]);
-  const threads = useApp((s) => s.threads);
+  const threads = useShells(roomThreadIds(room.members, summary?.discussions));
   const bots = useApp((s) => s.bots);
   const now = useNow(5000);
   const rows = useMemo(

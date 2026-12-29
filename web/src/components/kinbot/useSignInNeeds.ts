@@ -6,6 +6,7 @@ import { oauthApi } from "../../lib/kinbot/phoneSignIn";
 import { groupSignIns, noticesOf, type SignInNeed } from "../../lib/kinbot/signInNeeds";
 import { botOfThread } from "../../lib/kinbot/sendAccess";
 import { environmentOfKey, machineLabel } from "../../lib/kinbot/signInNeedsStore";
+import { perThread, useEveryThread } from "../../lib/kinbot/threadParts";
 import { useApp } from "../../store";
 
 type Remote = { signedIn: { server: string; at: string }[]; refused: string[]; signedOut: string[] };
@@ -59,19 +60,24 @@ export function useKinbotSignIns(): { server: string; at: string }[] {
 
 const botOfNow = (threadId: string) => botOfThread(useApp.getState(), threadId);
 
+const noticeItems = perThread(({ items }) => Object.values(items).filter((item) => item.type === "system_notice"));
+
 /** The apps waiting on a sign-in, one entry each, however many chats asked. Empty when none. */
 export function useSignInNeeds(): SignInNeed[] {
-  const threadData = useApp((state) => state.threadData);
+  const notices = useEveryThread(noticeItems);
   const gateway = useSyncExternalStore(subscribe, () => remote);
   // A sign-in on this device (`markSignedIn`) tells `onMcpChange`, which reads the gateway again: `gateway` is then a new object.
   return useMemo(
     () =>
       groupSignIns({
-        notices: noticesOf(threadData as never, environmentOfKey),
+        notices: noticesOf(
+          Object.fromEntries(Object.entries(notices).map(([key, items]) => [key, { items: { ...items } }])),
+          environmentOfKey,
+        ),
         botOf: botOfNow,
         machineOf: machineLabel,
         ...gateway,
       }),
-    [threadData, gateway],
+    [notices, gateway],
   );
 }

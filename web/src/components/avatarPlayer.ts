@@ -11,10 +11,11 @@ import {
   paintsEyes,
   type AvatarState,
 } from "../lib/character";
+import { nextBeat } from "../lib/kinbot/beat";
 
 export const FOLLOW_MIN_SIZE = 48;
 const STILL_BELOW = 18;
-const FPS = (frames: number) => 1000 / frames;
+const FRAME_MS = 1000 / 60;
 /** A frame is asked for this long before it is due, so it lands on the screen refresh nearest to it. */
 const LEAD_MS = 4;
 /** With more faces than this acting something out at once, they all move at the slowest pace, together. */
@@ -22,8 +23,6 @@ const CROWD = 6;
 /** A sway that moves nothing by this many pixels can't be seen, and isn't worth a layer. */
 const SEEN_PX = 0.2;
 const VIEW_BOX = 251.4;
-/** How many steps a sway takes in one lap (foundations.css). */
-const STEPS = 32;
 
 type Point = { x: number; y: number };
 /** Something the eyes follow. It says when it moved; `read` is asked once a frame at most, before anything is written. */
@@ -241,14 +240,13 @@ export class AvatarPlayer {
     if (!this.moves()) return Infinity;
     if (this.woken) return 0;
     const rest = this.character.restsFor();
-    if (rest === 0) return this.drawnAt + this.interval();
+    if (rest === 0) return this.after(this.drawnAt);
     return focused ? this.drawnAt + rest * 1000 : Infinity;
   }
 
-  /** Due by now, or so soon that it had better share this frame than ask for one of its own. */
+  /** What is on the beat waits for it: a frame early would be a second drawing of the window. */
   isDue(ms: number) {
-    const early = this.character.restsFor() === 0 ? this.interval() / 2 : 0;
-    return this.dueAt() <= ms + LEAD_MS + early;
+    return this.dueAt() <= ms + (this.beats() ? 0.5 : LEAD_MS);
   }
 
   measure() {
@@ -262,7 +260,7 @@ export class AvatarPlayer {
     const gap = Math.max(ms - this.drawnAt, 0);
     const resting = this.character.restsFor() > 0;
     // The clock went on while it rested. A drawing that was moving resumes instead of jumping ahead.
-    const shown = Math.min(gap, resting ? FPS(60) : 90);
+    const shown = Math.min(gap, resting ? FRAME_MS : 90);
     if (resting) this.character.skip((gap - shown) / 1000);
     this.drawnAt = ms;
     this.character.step(shown / 1000);
@@ -312,13 +310,9 @@ export class AvatarPlayer {
     if (this.swaying !== name) {
       this.swaying = name;
       const lap = 1000 / move.speed;
-      const now = Number(document.timeline?.currentTime ?? performance.now());
-      // It starts where the engine's own clock is, give or take a step: every face takes its steps at the same moments,
-      // so a page of them is composed a few times a second and not once per face.
+      // It starts where the engine's own clock is; the beat it steps on is every face's (lib/kinbot/beat.ts).
       const at = (sway.time * 1000 + performance.now() - this.drawnAt) % lap;
-      const step = lap / STEPS;
-      const delay = at + ((((now - at) % step) + step) % step);
-      style.animation = name && `${name} ${lap.toFixed(1)}ms ${(-delay).toFixed(1)}ms infinite`;
+      style.animation = name && `${name} ${lap.toFixed(1)}ms ${(-at).toFixed(1)}ms infinite`;
       style.setProperty("--sway", String(move.amount));
     }
   }
@@ -354,13 +348,19 @@ export class AvatarPlayer {
     return reducedMotion || !!this.props.still || this.props.size < STILL_BELOW;
   }
 
-  /** The pace of a face that moves: smooth for a change of pose, calmer for one that acts something out for long. */
-  private interval() {
+  /** When the frame after the one drawn at `ms` is due. */
+  private after(ms: number) {
+    const beats = this.beats();
+    return beats ? nextBeat(ms, beats) : ms + FRAME_MS;
+  }
+
+  /** The pace of a face that moves, in beats: on every refresh for a large one changing its pose, else with all that moves. */
+  private beats(): number | null {
     const { size } = this.props;
-    if (this.character.loops()) {
-      if (crowded || !focused || size < 28) return FPS(12);
-      return FPS(size >= FOLLOW_MIN_SIZE ? 30 : 20);
-    }
-    return FPS(size >= FOLLOW_MIN_SIZE ? 60 : size >= 28 ? 30 : 12);
+    const large = size >= FOLLOW_MIN_SIZE;
+    if (this.character.loops()) return crowded || !focused || !large ? 1 : 0.5;
+    if (large && !this.character.sway()) return null;
+    // A blink, or the eyes on their way: a page has dozens of small faces, and one of them is always blinking.
+    return large ? 0.5 : 1;
   }
 }

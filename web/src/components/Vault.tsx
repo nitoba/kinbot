@@ -761,7 +761,7 @@ function RepeatedFields({
 }) {
   const label = kind === "website" ? t("words.website") : kind === "phone" ? t("words.telephone") : t("words.email");
   return (
-    <div className={`vault-repeated-fields vault-repeated-${kind}`}>
+    <div className={`vault-repeated-fields vault-repeated-${kind}`} data-removable={values.length > 1 ? "" : undefined}>
       {values.map((value, index) => (
         <div key={index} className="vault-repeated-row">
           <Field

@@ -92,7 +92,7 @@
       transparent
     );
     translate: -50% -50%;
-    animation: kin-ht-turn 9s steps(180) infinite;
+    animation: kin-ht-turn 9s linear infinite;
   }
   @keyframes kin-ht-turn {
     to {

@@ -1982,7 +1982,7 @@
   .kin-skills .kin-skill-installed .kin-skill-own > .kin-skill-text {
     flex: 1 1 calc(100% - 60px);
   }
-  .kin-skills .kin-skill-installed .kin-skill-own > .kin-skill-text + * {
+  .kin-skills .kin-skill-installed .kin-skill-own > .kin-skill-text + :is(button, .kin-skill-badge) {
     margin-left: 52px;
   }
 }

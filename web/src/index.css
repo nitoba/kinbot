@@ -1,3 +1,4 @@
+@layer theme, base, components, rows, utilities; /* `rows`: what a settings row says of its controls (finish.css) */
 @import "tailwindcss";
 @import "tw-shimmer"; /* Kinbot's loading utilities (shimmer, shimmer-bg); see foundations.css */
 @import "./theme.css"; /* Kinbot's theme utilities (bg-fill-1, text-warn-text, …) */
@@ -538,10 +539,12 @@ button {
     animation: fade-up 120ms ease-out;
   }
 }
+/* The light crosses and leaves the words alone for as long: at rest it costs nothing. */
 @keyframes shimmer {
   from {
     translate: 100% 0;
   }
+  50%,
   to {
     translate: -100% 0;
   }
@@ -557,10 +560,12 @@ button {
 }
 @supports (-webkit-mask-clip: text) or (mask-clip: text) {
   .shimmer-text {
-    /* Chrome paints the cut again for new words only when a background is clipped to them too (as in tw-shimmer). */
-    background: linear-gradient(transparent, transparent);
-    -webkit-background-clip: text;
-    background-clip: text;
+    /* The colour is a plain ground under the cut: words painted and then cut by themselves come out thinner. Chrome paints the
+     * cut again for new words only when a background is clipped to them too (as in tw-shimmer). */
+    background: linear-gradient(transparent, transparent), linear-gradient(var(--fg-muted), var(--fg-muted));
+    -webkit-background-clip: text, border-box;
+    background-clip: text, border-box;
+    color: transparent;
     -webkit-mask-image: linear-gradient(#000, #000);
     -webkit-mask-clip: text;
   }
@@ -570,7 +575,7 @@ button {
     inset: 0;
     background: linear-gradient(90deg, transparent 10%, var(--fg) 50%, transparent 90%);
     pointer-events: none;
-    animation: shimmer 1.1s linear infinite;
+    animation: shimmer 2.4s linear infinite;
   }
 }
 
@@ -2598,7 +2603,7 @@ button {
     right: 0;
     top: 14px;
   }
-  .vault-repeated-website:has(.vault-repeated-actions) label > span:first-child {
+  .vault-repeated-website[data-removable] label > span:first-child {
     padding-right: 70px;
   }
 }

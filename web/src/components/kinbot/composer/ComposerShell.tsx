@@ -104,13 +104,14 @@ export function ComposerIdeas({ first, ideas }: { first: string; ideas: readonly
 /** The browser that grows a field by itself does it in the page's own layout: nothing here reads or writes its height. */
 const GROWS_ITSELF = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content") === true;
 
-/** The field grows with what is written, up to a point; past it the first line fades under the top edge. */
+/** The field grows with what is written, up to a point; past it the first line fades under the top edge. The point is the
+ * stylesheet's `max-height` where it says one (it knows a phone), and `max` where it doesn't. */
 export function fitField(field: HTMLTextAreaElement | null, max: number) {
   if (!field) return;
   if (GROWS_ITSELF) {
     if (field.style.getPropertyValue("field-sizing")) return;
     field.style.setProperty("field-sizing", "content");
-    field.style.maxHeight = `${max}px`;
+    if (window.getComputedStyle(field).maxHeight === "none") field.style.maxHeight = `${max}px`;
     return;
   }
   const height = `${Math.min(wordsHeight(field), max)}px`;

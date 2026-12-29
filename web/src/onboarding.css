@@ -1217,17 +1217,17 @@ li[data-status="locked"] .kin-ob-step-title {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) .kin-ob-note {
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer[data-skips] .kin-ob-note {
   display: none;
 }
-.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) {
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer[data-skips] {
   flex-wrap: nowrap;
 }
-.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) .kin-ob-back {
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer[data-skips] .kin-ob-back {
   width: 48px;
   padding: 0;
 }
-.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) .kin-ob-back > span {
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer[data-skips] .kin-ob-back > span {
   position: absolute;
   width: 1px;
   height: 1px;

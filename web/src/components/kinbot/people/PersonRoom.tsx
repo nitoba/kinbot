@@ -376,7 +376,7 @@ function ReplyFiles({ files }: { files: RoomFileView[] }) {
       {files.map((file) => (
         <li key={file.id}>
           {file.type === "image" ? (
-            <a href={file.url} target="_blank" rel="noreferrer noopener" title={file.name}>
+            <a data-picture="" href={file.url} target="_blank" rel="noreferrer noopener" title={file.name}>
               <img src={file.url} alt={file.name} loading="lazy" />
             </a>
           ) : (

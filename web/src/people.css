@@ -825,7 +825,7 @@
   max-height: 180px;
   border-radius: 8px;
 }
-.people-reply-files li:has(img) a {
+.people-reply-files a[data-picture] {
   padding: 0;
   border: 0;
   background: none;

@@ -246,13 +246,14 @@
 .kin-cmp:not([data-up]) > :is(.kin-composer-status, .kin-room-activity) {
   left: 24px;
 }
-.kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
+.kin-cmp > .kin-cmp-peek[data-count="2"] ~ .kin-room-activity {
   left: 138px;
 }
-.kin-cmp:has(.kin-cmp-peek[data-count="3"]) > .kin-room-activity {
+.kin-cmp > .kin-cmp-peek[data-count="3"] ~ .kin-room-activity {
   left: 182px;
 }
-.kin-cmp:not(:has(.kin-cmp-peek)) > .kin-room-activity {
+/* With no face behind it. */
+.kin-cmp > .kin-cmp-aura + .kin-room-activity {
   left: 24px;
 }
 .kin-cmp > :is(.kin-composer-status, .kin-room-activity)[data-tone="working"] {
@@ -451,6 +452,8 @@
   min-width: 0;
   min-height: 78px;
   max-height: 200px;
+  /* The caret's line shows whole with the room under it, so the last line is the field's real end. */
+  scroll-padding-bottom: 12px;
   border: 0;
   background: transparent;
   outline: none;
@@ -864,7 +867,7 @@
 }
 .kin-cmp-wave > i {
   max-width: 8px;
-  height: 46px;
+  height: var(--bar, 46px);
   flex: 1 1 0;
   border-radius: 4px;
   background: linear-gradient(180deg, var(--cmp-light), var(--bot));
@@ -1076,14 +1079,14 @@
       display: none;
     }
   }
-  .kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
+  .kin-cmp > .kin-cmp-peek[data-count="2"] ~ .kin-room-activity {
     left: 116px;
   }
-  .kin-cmp:has(.kin-cmp-peek[data-count="3"]) > .kin-room-activity {
+  .kin-cmp > .kin-cmp-peek[data-count="3"] ~ .kin-room-activity {
     left: 152px;
   }
   /* The names one by one leave no room for what the bots are doing. */
-  .kin-cmp > .kin-room-activity:has(> .kin-cmp-whom > button) > :not(.kin-cmp-whom, .kin-stop) {
+  .kin-cmp > .kin-room-activity:has(> .kin-cmp-whom > button) > .kin-room-doing {
     display: none;
   }
   .kin-cmp-wave > i:nth-child(even) {
@@ -1221,11 +1224,11 @@
     animation: none;
   }
   .chat-composer[data-tone="working"] .kin-cmp-light > i {
-    /* Thirty times a second is plenty for a light going round, and half the work of every refresh. */
-    animation: kin-cmp-round 3.4s steps(102) infinite;
+    /* This, the glow and the faces step together (lib/kinbot/beat.ts): one drawing for all of them. */
+    animation: kin-cmp-round 4s linear infinite;
   }
   .chat-composer[data-tone="working"] .kin-cmp-aura {
-    animation: kin-cmp-aura 2.6s steps(20) infinite;
+    animation: kin-cmp-aura 3.2s ease-in-out infinite;
   }
   /* the bot */
   @starting-style {
@@ -1235,7 +1238,7 @@
     }
   }
   .chat-composer[data-tone="working"] .kin-cmp-peek-body > .kin-face {
-    animation: kin-peek-bob 1.5s steps(5) infinite;
+    animation: kin-peek-bob 1.6s ease-in-out infinite;
     animation-delay: calc(var(--i) * -0.4s);
   }
   /* the tab */
@@ -1327,23 +1330,10 @@
     scale: 1.1 1;
   }
 }
-/* A sine in steps of a third of a pixel, so the composer isn't composed again on every refresh for as long as a bot works. */
 @keyframes kin-peek-bob {
   0%,
   100% {
     translate: 0 3px;
-  }
-  12.5%,
-  87.5% {
-    translate: 0 2px;
-  }
-  25%,
-  75% {
-    translate: 0 -0.5px;
-  }
-  37.5%,
-  62.5% {
-    translate: 0 -3px;
   }
   50% {
     translate: 0 -4px;

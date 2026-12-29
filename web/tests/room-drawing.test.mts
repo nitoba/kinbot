@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 
-const drawn = { rows: [] as string[], topic: [] as string[], room: 0, did: 0, turns: [] as string[] };
+const drawn = { rows: [] as string[], topic: [] as string[], room: 0, did: 0, turns: [] as string[], details: 0 };
 (globalThis as any).drawn = drawn;
 const COUNTED: [string, string, string][] = [
   ["/RoomRow.tsx", "}) {\n  return (\n    <>\n      {newDay", "drawn.rows.push(row.id);"],
   ["/TopicRow.tsx", "}) {\n  return row.kind", "drawn.topic.push(row.id);"],
   ["/RoomView.tsx", "}) {\n  useLocalCalendar();", "drawn.room++;"],
   ["/WhatIDid.tsx", "}) {\n  const phone = usePhone();\n  const name = identity.name", "drawn.did++;"],
+  ["/Details.tsx", "threadId: string | null }) {\n  const threads", "drawn.details++;"],
   ["/WorkLog.tsx", "}) {\n  // The run's first message wears the head", "drawn.turns.push(entryId);"],
 ];
 const env = await moduleEnv(
@@ -18,6 +19,7 @@ const env = await moduleEnv(
   (path) => `export { RoomView } from ${path("components/RoomView.tsx")};
 export { DiscussionPanel } from ${path("components/kinbot/DiscussionPanel.tsx")};
 export { Chat } from ${path("components/Chat.tsx")};
+export { Details } from ${path("components/Details.tsx")};
 export { useApp, loadRoom } from ${path("store.ts")};
 export { t3 } from ${path("lib/t3.ts")};
 export { readRoomDraft } from ${path("lib/roomDrafts.ts")};
@@ -34,8 +36,18 @@ export { noteSeen } from ${path("lib/kinbot/roomUnread.ts")};`,
   },
 );
 const { h, act } = env;
-const { RoomView, Chat, DiscussionPanel, useApp, loadRoom, t3, readRoomDraft, forgetPersonalStorage, noteSeen } =
-  env.mod as any;
+const {
+  RoomView,
+  Chat,
+  Details,
+  DiscussionPanel,
+  useApp,
+  loadRoom,
+  t3,
+  readRoomDraft,
+  forgetPersonalStorage,
+  noteSeen,
+} = env.mod as any;
 after(() => env.close());
 
 const START = Date.parse("2026-06-01T10:00:00.000Z");
@@ -152,7 +164,7 @@ globalThis.fetch = (async (input: unknown) => {
 }) as typeof fetch;
 
 const wait = (ms = 5) => act(async () => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-const forget = () => Object.assign(drawn, { rows: [], topic: [], room: 0, did: 0, turns: [] });
+const forget = () => Object.assign(drawn, { rows: [], topic: [], room: 0, did: 0, turns: [], details: 0 });
 const field = () => document.querySelector("textarea")!;
 const button = (label: string) => env.buttonNamed(label)!;
 const shownRows = () => document.querySelectorAll('[data-message-body="markdown"], [data-message-body="plain"]').length;
@@ -256,11 +268,11 @@ test("a long room opens on its latest rows and reaches every older one", async (
   assert.equal(shownRows(), 20);
   assert.match(document.body.textContent!, /answer 39/);
   assert.equal(document.querySelectorAll("[data-new-since]").length, 0, "it is further up");
-  await env.click(button("Load earlier messages"));
-  assert.equal(shownRows(), 40);
-  await env.click(button("Load earlier messages"));
-  await env.click(button("Load earlier messages"));
-  assert.equal(shownRows(), 80);
+  for (const rows of [40, 60, 80]) {
+    await env.click(button("Load earlier messages"));
+    for (let i = 0; i < 200 && shownRows() < rows; i++) await wait(10);
+    assert.equal(shownRows(), rows);
+  }
   assert.equal(document.querySelectorAll("[data-new-since]").length, 1);
   assert.equal(!!button("Load earlier messages"), false);
 });
@@ -285,7 +297,7 @@ test("Review goes to a request that is above what is drawn", async () => {
     went.push(this.id);
   } as never;
   await env.click(document.querySelector(".room-needs-you"));
-  await wait();
+  for (let i = 0; i < 300 && !went.length; i++) await wait(10);
   assert.deepEqual(went, [card]);
   assert.equal(document.getElementById(card) !== null, true);
 });
@@ -327,3 +339,29 @@ test("in a bot's chat a streamed word draws the message being written, and no ot
   await env.typeInto(field(), "a message");
   assert.deepEqual(drawn.turns, []);
 });
+
+const said = () => document.querySelector(".details-status")!.textContent;
+test("the details beside a chat follow how its bot stands, and not its words", async () => {
+  const chat = roomOf("chat", 6, true);
+  const dev = { ...bot("dev"), mainThreadId: "chat-dev" };
+  const shell = { id: "chat-dev", title: "Dev", status: "running", lineage: { parentThreadId: null, rootThreadId: "chat-dev" } };
+  useApp.setState({
+    bots: { dev },
+    page: null,
+    selected: "dev",
+    selectedRoom: null,
+    detailsTab: "details",
+    tasks: [],
+    threads: { "chat-dev": shell },
+    threadData: threadsOf(chat),
+  });
+  await env.mount(h(Details, { bot: dev, threadId: "chat-dev" }));
+  await wait();
+  assert.ok(drawn.details > 0);
+  forget();
+  for (const text of ["one", "one two", "one two three"]) await stream("chat-dev", written(text));
+  assert.equal(drawn.details, 0);
+  const before = said();
+  await act(async () => useApp.setState({ threads: { "chat-dev": { ...shell, status: "failed" } } }));
+  assert.notEqual(said(), before);
+}); // prettier-ignore

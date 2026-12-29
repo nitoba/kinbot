@@ -1,9 +1,10 @@
 import { memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { PauseIcon, PlayIcon } from "../icons";
-import { FileCard as DocumentCard, FileGlyph, useFileSize, useWorkspaceAssetUrl } from "./FileCard";
+import { ImageIcon, PauseIcon, PlayIcon, VideoIcon } from "../icons";
+import { FileCard as DocumentCard, FileGlyph, useFileSize } from "./FileCard";
 import { useOpenImage, type ViewerImage } from "./ImageViewer";
-import { WorkspaceFileContext } from "./WorkspaceResource";
-import { workspaceLinkPath } from "../lib/workspaceLinks";
+import { firstFrame } from "./MessageMedia";
+import { WorkspaceFileContext, useFileAddress, useWorkspaceFile } from "../lib/workspaceFile";
+import { messageMediaPath } from "../lib/workspaceLinks";
 import {
   fileGlyphKind,
   fileTypeLabel,
@@ -34,7 +35,7 @@ export function waveBars(name: string, count = WAVE_BARS): number[] {
 }
 
 function AudioFileCard({ link }: { link: MessageFileLink }) {
-  const url = useWorkspaceAssetUrl(link.path);
+  const { url } = useFileAddress(link.path);
   const size = useFileSize(link.path, url);
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -131,15 +132,16 @@ function MediaTile({
   const workspace = useContext(WorkspaceFileContext);
   const name = linkName(file);
   const image = mediaFileKind(file.path) === "image";
-  const url = useWorkspaceAssetUrl(file.path);
+  const { url, failed, fail, retry } = useFileAddress(file.path);
+  const resource = useWorkspaceFile(file.path);
   const [duration, setDuration] = useState<number | null>(null);
   const viewerImage: ViewerImage | null =
-    image && workspace?.threadId
+    image && resource
       ? {
           key: `workspace:${file.path}`,
           alt: name,
           name,
-          resource: { _tag: "workspace-file", threadId: workspace.threadId, path: file.path },
+          resource,
         }
       : null;
   const { ref, open, viewer } = useOpenImage(viewerImage);
@@ -148,17 +150,27 @@ function MediaTile({
       <button
         type="button"
         ref={ref}
-        onClick={() => (onExpand ? onExpand() : image ? open() : workspace?.openFile(file.path))}
+        onClick={() => (onExpand ? onExpand() : failed ? retry() : image ? open() : workspace?.openFile(file.path))}
         aria-label={onExpand ? t("file.showMore", { count: overlay ?? 0 }) : t("file.open", { name })}
         title={onExpand ? undefined : name}
         className={`relative h-[102px] overflow-hidden rounded-[12px] bg-card ${image ? "w-[204px]" : "w-[136px]"}`}
       >
-        {image ? (
-          url && <img src={url} alt={name} draggable={false} className="h-full w-full object-cover" />
+        {failed ? (
+          // Its name and not the browser's broken picture; a press tries again.
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-[11.5px] leading-4 text-muted">
+            {image ? <ImageIcon size={18} aria-hidden="true" /> : <VideoIcon size={18} aria-hidden="true" />}
+            <span className="max-w-full truncate">{name}</span>
+            <span>{t("res.retry")}</span>
+          </span>
+        ) : image ? (
+          url && (
+            <img src={url} alt={name} draggable={false} className="h-full w-full object-cover" onError={() => fail()} />
+          )
         ) : (
           <>
             <video
-              src={url ?? undefined}
+              src={url ? firstFrame(url) : undefined}
+              onError={() => fail()}
               preload="metadata"
               muted
               playsInline
@@ -224,15 +236,22 @@ function StackCard({ link }: { link: MessageFileLink }) {
 }
 
 /** The file cards of one bot message: every workspace-file link it contains, in order, under the text. */
-export const MessageFileStack = memo(function MessageFileStack({ text }: { text: string }) {
+export const MessageFileStack = memo(function MessageFileStack({
+  text,
+  mediaOnly = false,
+}: {
+  text: string;
+  /** Only the pictures, videos and sounds: the other files stay links in the text. */
+  mediaOnly?: boolean;
+}) {
   const workspace = useContext(WorkspaceFileContext);
   const [expanded, setExpanded] = useState(false);
   const resolve = useCallback(
-    (href: string) => (workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null),
+    (href: string) => (workspace ? messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath) : null),
     [workspace],
   );
   const links = useMemo(() => messageFileLinks(text, resolve), [text, resolve]);
-  const files = links;
+  const files = mediaOnly ? links.filter((link) => mediaFileKind(link.path)) : links;
   if (!workspace) return null;
   const page = stackPage(files, expanded);
   if (!page.files.length) return null;

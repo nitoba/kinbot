@@ -12,6 +12,7 @@
 
 import { cacheStopped, forgetRecords, onRecordsDropped, readAsset, writeAsset } from "./threadCache";
 import { t } from "./i18n.ts";
+import { isSignedAsset } from "./workspaceLinks.ts";
 
 /** One stored picture. `bytes` duplicates the Blob's size so the index can budget without reading it. */
 export type StoredAsset = { v: 1; key: string; savedAt: number; bytes: number; mimeType: string; blob: Blob };
@@ -214,4 +215,4 @@ export function resetAssetCopies() {
 }
 
 /** A signed URL or a picture this device kept: both draw the same way. */
-export const isAssetSource = (url: string) => url.startsWith("/t3/") || url.startsWith("blob:");
+export const isAssetSource = (url: string) => isSignedAsset(url) || url.startsWith("blob:");

@@ -62,7 +62,8 @@ const bundle = await buildOnce({
       export { MessageImages } from ${JSON.stringify(src + "components/ImageViewer.tsx")};
       export { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from ${JSON.stringify(src + "components/WorkspaceResource.tsx")};
       export { ChatAttachmentList } from ${JSON.stringify(src + "components/ChatAttachments.tsx")};
-      export { useFileSize, useWorkspaceAssetUrl } from ${JSON.stringify(src + "components/FileCard.tsx")};
+      export { useFileSize } from ${JSON.stringify(src + "components/FileCard.tsx")};
+      export { useFileAddress } from ${JSON.stringify(src + "lib/workspaceFile.ts")};
       export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};`
           : undefined,
     },
@@ -84,7 +85,7 @@ const {
   WorkspaceResourceViewer,
   ChatAttachmentList,
   useFileSize,
-  useWorkspaceAssetUrl,
+  useFileAddress,
   t3,
 } = await import(pathToFileURL(filename).href);
 after(async () => {
@@ -436,7 +437,7 @@ test("changing the workspace file never probes its previous signed URL as the ne
       }),
   );
   function Sizer({ path }: { path: string }) {
-    const url = useWorkspaceAssetUrl(path);
+    const { url } = useFileAddress(path);
     return h("div", { "data-size": useFileSize(path, url) ?? "none" });
   }
 

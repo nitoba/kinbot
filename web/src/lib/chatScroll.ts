@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import type { Entry } from "./transcript";
-import { useStableCallback } from "./useStableCallback";
+import { latestLines, useLineWindow, type LineView } from "./kinbot/lineWindow";
 
 type Offset = { top: number; left: number };
 type ContentOffset = Offset & { entryId: string; path: number[]; tag: string };
@@ -8,11 +8,9 @@ type View = {
   top: number;
   followLatest: boolean;
   content: Map<string, ContentOffset>;
-  visibleCount: number;
-  entryCount: number;
+  /** The messages on the page: they are the same ones for someone who comes back to older ones. */
+  lines: LineView;
 };
-
-const HISTORY_BATCH = 20;
 
 // View state belongs to the conversation, including when Chat is unmounted.
 // Keep DOM nodes out of this cache so leaving a conversation releases its tree.
@@ -20,7 +18,7 @@ const views = new Map<string, View>();
 function viewFor(threadKey: string) {
   let view = views.get(threadKey);
   if (!view) {
-    view = { top: 0, followLatest: true, content: new Map(), visibleCount: HISTORY_BATCH, entryCount: 0 };
+    view = { top: 0, followLatest: true, content: new Map(), lines: latestLines() };
     views.set(threadKey, view);
   }
   return view;
@@ -54,7 +52,7 @@ export function useChatScroll({
   const view = useMemo(() => {
     const view = viewFor(threadKey);
     // Someone back at the latest message no longer needs the history they scrolled through.
-    if (view.followLatest) view.visibleCount = HISTORY_BATCH;
+    if (view.followLatest) view.lines = latestLines();
     return view;
   }, [threadKey]);
   const active = useRef<{
@@ -68,17 +66,14 @@ export function useChatScroll({
   } | null>(null);
   const written = useRef(new WeakMap<HTMLElement, Offset>());
   const [showJump, setShowJump] = useState(!view.followLatest);
-  const [, refreshHistory] = useState(0);
-  const shown = useRef<{ key: string; count: number; anchor?: string; anchorAt: number; last?: string } | null>(null);
-  // Keep the oldest displayed entry when new content arrives. Initial snapshots
-  // start at the latest batch; unrelated shell updates never expand history.
-  if (loaded) {
-    if (view.entryCount > view.visibleCount && entries.length > view.entryCount)
-      view.visibleCount += entries.length - view.entryCount;
-    view.entryCount = entries.length;
-  }
-  const hiddenCount = Math.max(0, entries.length - view.visibleCount);
-  const visibleEntries = useMemo(() => entries.slice(hiddenCount), [entries, hiddenCount]);
+  const { start, shown, drawn, line, moved, reach, leaving, loadEarlier } = useLineWindow({
+    view: view.lines,
+    lines: entries,
+    ready: loaded,
+    scroller,
+    atLatest: () => view.followLatest,
+    waits: () => !view.followLatest && active.current?.restoring === true,
+  });
 
   const write = (element: HTMLElement, top: number, left = element.scrollLeft) => {
     if (element.scrollTop === top && element.scrollLeft === left) return;
@@ -122,11 +117,7 @@ export function useChatScroll({
       anchoring: element?.style.overflowAnchor ?? "",
     };
     active.current = current;
-    const revealSearch = () => {
-      current.restoring = false;
-      current.view.followLatest = false;
-      setShowJump(true);
-    };
+    const revealSearch = () => leaveLatest();
     const kept = () => readPlace();
     element?.addEventListener("chat-search-reveal", revealSearch);
     element?.addEventListener("kin-place-kept", kept); // a new width, with the message being read put back (keepPlace.ts)
@@ -149,62 +140,30 @@ export function useChatScroll({
     };
   }, [threadKey, view, loaded]);
 
-  // Streaming text and status updates may change height without changing the
-  // number of entries. Readers away from the bottom keep their position.
+  // Streaming text and status updates may change height without changing the number of entries. Readers away from the bottom keep
+  // their position: earlier messages are put in over it (lineWindow.ts).
   useLayoutEffect(() => {
-    const before = shown.current,
-      current = active.current,
-      element = scroller.current;
-    // The first message, not a day divider: a divider takes its id from the day's first message, which an earlier one replaces.
-    const anchorAt = visibleEntries.findIndex((entry) => entry.kind !== "date"),
-      last = visibleEntries.at(-1)?.id;
-    shown.current = {
-      key: threadKey,
-      count: visibleEntries.length,
-      anchor: visibleEntries[anchorAt]?.id,
-      anchorAt,
-      last,
-    };
-    // Entries above the same first message and the same last one: earlier messages arrived, so move down by their height.
-    // An entry inserted lower down moves that first message no further from the top and must not move the reader.
-    const added = visibleEntries.length - (before?.count ?? 0);
-    if (
-      element &&
-      current &&
-      !view.followLatest &&
-      before?.key === threadKey &&
-      before.last === last &&
-      added > 0 &&
-      before.anchor !== undefined &&
-      visibleEntries[before.anchorAt + added]?.id === before.anchor
-    ) {
-      // Browsers that also hold the position themselves would move twice.
-      element.style.overflowAnchor = "none";
-      view.top = element.scrollTop + element.scrollHeight - current.height;
-      write(element, view.top);
-      element.style.overflowAnchor = current.anchoring;
-    }
     restore();
-  }, [entries, hiddenCount]);
+  }, [entries]);
 
-  const loadEarlier = () => {
-    const element = scroller.current;
-    if (!element || !hiddenCount) return;
-    readPlace();
+  const leaveLatest = () => {
+    if (active.current) {
+      active.current.restoring = false;
+      if (scroller.current) scroller.current.style.overflowAnchor = active.current.anchoring;
+    }
     view.followLatest = false;
     setShowJump(true);
-    view.visibleCount += HISTORY_BATCH;
-    refreshHistory((revision) => revision + 1);
+  };
+  const showEarlier = () => {
+    readPlace();
+    leaveLatest();
+    loadEarlier();
   };
 
   const revealEntry = (id: string) => {
-    const index = entries.findIndex((entry) => entry.id === id);
-    if (index < 0) return false;
-    view.followLatest = false;
-    if (active.current) active.current.restoring = false;
-    setShowJump(true);
-    view.visibleCount = Math.max(view.visibleCount, entries.length - index);
-    refreshHistory((revision) => revision + 1);
+    if (!entries.some((entry) => entry.id === id)) return false;
+    leaveLatest();
+    reach(id);
     return true;
   };
 
@@ -217,24 +176,12 @@ export function useChatScroll({
     current.view.top = element.scrollTop;
     current.view.followLatest = element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
     setShowJump(!current.view.followLatest);
+    moved();
   };
 
-  // Reading where the person is lays the page out. A turn of the wheel sends many events in a frame: the first is read, and once more
-  // before the frame is drawn if others came.
-  const reading = useRef<"no" | "read" | "again">("no");
-  const readAgain = useStableCallback(() => {
-    if (reading.current === "again") readPlace();
-    reading.current = "no";
-  });
+  // A wheel, a finger or a key ends the return to an earlier place. Where they went is read as the browser scrolls.
   const onUserScrollIntent = () => {
-    if (active.current) active.current.restoring = false;
-    if (reading.current !== "no") {
-      reading.current = "again";
-      return;
-    }
-    readPlace();
-    reading.current = "read";
-    requestAnimationFrame(readAgain);
+    if (active.current?.restoring) readPlace();
   };
 
   const onScrollCapture = (event: UIEvent<HTMLDivElement>) => {
@@ -255,7 +202,8 @@ export function useChatScroll({
         restore();
         return;
       }
-      onUserScrollIntent();
+      // Once a frame, and now: a word that arrives before the next frame must not put back someone who just left the end.
+      readPlace();
     } else {
       const offset = contentOffset(target, element);
       if (offset) current.view.content.set(JSON.stringify([offset.entryId, offset.path]), offset);
@@ -266,9 +214,12 @@ export function useChatScroll({
     showJump,
     onScrollCapture,
     onUserScrollIntent,
-    visibleEntries,
-    hiddenCount,
-    loadEarlier,
+    visibleEntries: shown,
+    drawn,
+    hiddenCount: start,
+    line,
+    loadEarlier: showEarlier,
     revealEntry,
+    leaving,
   };
 }

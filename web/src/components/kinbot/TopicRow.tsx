@@ -11,12 +11,11 @@ import type { RoomLongWork } from "../../lib/kinbot/roomWork";
 import { t } from "../../lib/i18n";
 import { Avatar } from "../Avatar";
 import { ApprovalCard, MessageTime, QuestionCard, SecretCard } from "../Cards";
-import { RichMarkdown } from "../RichMarkdown";
 import { UserMessageText } from "../UserMessageText";
 import { KeyMark, YouMark } from "./DiscussionParts";
-import { RoomBotLink } from "./RoomBotLink";
 import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { RoomReplyFiles } from "./RoomReplyFiles";
+import { RoomWords } from "./RoomWords";
 
 type Named = { slug: string; name: string };
 export type TopicTimelineRow =
@@ -127,11 +126,13 @@ export const TopicRow = memo(function TopicRow({
             <MessageTime at={row.line.at} />
           </span>
         </div>
-        <div data-message-body="markdown" className="md text-[13px] leading-[19px] break-words">
-          <RichMarkdown bots={[...members, ...row.people]} components={{ a: RoomBotLink }}>
-            {row.line.text}
-          </RichMarkdown>
-        </div>
+        <RoomWords
+          room={place}
+          member={row.line.member}
+          bots={[...members, ...row.people]}
+          text={row.line.text}
+          className="md text-[13px] leading-[19px] break-words"
+        />
         <RoomReplyFiles room={place} text={row.line.text} color={row.line.member.color} />
       </div>
     </div>

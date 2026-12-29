@@ -12,14 +12,13 @@ import { t } from "../../lib/i18n";
 import { openDialog } from "../../store";
 import { Avatar } from "../Avatar";
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "../Cards";
-import { RichMarkdown } from "../RichMarkdown";
 import { RoomReceipt, type RoomAsk } from "./AppReceipt";
 import { DiscussionCards } from "./DiscussionCard";
 import { JoinLine } from "./JoinLine";
-import { RoomBotLink } from "./RoomBotLink"; // "@Name" with its face, marked
 import { RoomHelpers } from "./RoomHelpers";
 import { RoomCutCard, RoomWorkCard } from "./RoomLongWork";
 import { RoomReplyFiles } from "./RoomReplyFiles";
+import { RoomWords } from "./RoomWords";
 import { NewSinceDivider, RoomUserMessage } from "./RoomUserMessage"; // a channel, not a 1:1 chat
 import { UiCardSlot } from "./UiCardSlot";
 import { RoomBlock } from "./WhatIDid";
@@ -193,15 +192,13 @@ export const RoomRow = memo(function RoomRow({
                   {row.reply.late ? t("words.late") : ""}
                 </span>
               </div>
-              <div
-                data-message-body="markdown"
+              <RoomWords
+                room={place}
+                member={row.reply.member}
+                bots={[...botNames, ...row.people]}
+                text={row.reply.text}
                 className="md bubble kin-room-msg fade-up w-fit text-[14px] leading-[22px] break-words"
-              >
-                {/* Plain text, as on the boards */}
-                <RichMarkdown bots={[...botNames, ...row.people]} components={{ a: RoomBotLink }}>
-                  {row.reply.text}
-                </RichMarkdown>
-              </div>
+              />
               <RoomReplyFiles room={place} text={row.reply.text} color={row.reply.member.color} />
             </div>
           </div>

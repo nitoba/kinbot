@@ -4,6 +4,7 @@ import type { EN_REST_FILES } from "../en/rest-files.mts";
 export const PT_REST_FILES: Record<keyof typeof EN_REST_FILES, string> = {
   "res.imageUnavailable": "Imagem indisponível",
   "res.imageFailed": "Não deu para carregar a imagem.",
+  "res.mediaFailed": "Não deu para carregar {name}.",
   "res.retry": "Tentar de novo",
   "res.imageLoading": "Carregando a imagem…",
   "res.openImageAlt": "Abrir a imagem: {alt}",

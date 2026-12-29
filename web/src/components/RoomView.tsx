@@ -63,7 +63,7 @@ import {
   type DiscussionSummary,
 } from "../lib/kinbot/roomDiscussions";
 import { RoomRow, type EventRow, type TimelineRow } from "./kinbot/RoomRow";
-import { useRoomThreads } from "../lib/kinbot/roomThreads";
+import { threadsRead, useRoomThreads } from "../lib/kinbot/roomThreads";
 import { useKept, useShells } from "../lib/kinbot/threadParts";
 import { useRoomWindow } from "../lib/kinbot/roomWindow";
 import "../mobile-chat.css";
@@ -389,8 +389,10 @@ export function RoomView({
   const folder = room?.folder;
   const place = useMemo(() => ({ id: roomId, folder }), [roomId, folder]);
 
-  const { scroller, shown, start, button, loadEarlier, onScroll, reveal } = useRoomWindow({
+  const { scroller, shown, drawn, start, line, loadEarlier, onScroll, reveal } = useRoomWindow({
+    id: roomId,
     rows: timeline,
+    ready: threadsRead(historyMembers, threadData),
     follow: `${answering.length}:${running}:${works.going.length}`,
   });
 
@@ -517,7 +519,6 @@ export function RoomView({
 
           {start > 0 && (
             <button
-              ref={button}
               type="button"
               className="kf-hit mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover"
               onClick={loadEarlier}
@@ -525,23 +526,26 @@ export function RoomView({
               {t("convo.loadEarlier")}
             </button>
           )}
-          {shown.map((row, index) => (
-            <RoomRow
-              key={row.id}
-              row={row}
-              // The first one drawn says its day, whatever is above it.
-              newDay={startsDay(row.at, shown[index - 1]?.at)}
-              since={start + index === dividerAt ? since : null}
-              place={place}
-              roomName={room.name}
-              notices={notices}
-              nameOf={nameOf}
-              botNames={botNames}
-              userName={userName}
-              ask={ask}
-              calendar={calendar}
-            />
-          ))}
+          {drawn(
+            shown.map((row, index) => (
+              <div key={row.id} ref={line} className="kin-line flex flex-col">
+                <RoomRow
+                  row={row}
+                  // The first one drawn says its day, whatever is above it.
+                  newDay={startsDay(row.at, shown[index - 1]?.at)}
+                  since={start + index === dividerAt ? since : null}
+                  place={place}
+                  roomName={room.name}
+                  notices={notices}
+                  nameOf={nameOf}
+                  botNames={botNames}
+                  userName={userName}
+                  ask={ask}
+                  calendar={calendar}
+                />
+              </div>
+            )),
+          )}
 
           <RoomReceiptEnd
             roomId={roomId}

@@ -22,9 +22,21 @@ const LEAVE_MS = 320;
 export const MAX_FACES = 3;
 /** Under this width, in the page's own pixels, the third face takes the room of the words beside them. */
 const NARROW = 290;
+/** Read as the window or the page's zoom changes and not as the composer is drawn: asking for the zoom styles the whole page. */
+let narrow = false;
 const onResize = (told: () => void) => {
-  window.addEventListener("resize", told);
-  return () => window.removeEventListener("resize", told);
+  const read = () => {
+    narrow = pageWindow().width < NARROW;
+    told();
+  };
+  read();
+  window.addEventListener("resize", read);
+  const zoomed = typeof ResizeObserver === "function" ? new ResizeObserver(read) : null;
+  zoomed?.observe(document.documentElement);
+  return () => {
+    window.removeEventListener("resize", read);
+    zoomed?.disconnect();
+  };
 };
 
 function Face({
@@ -70,7 +82,7 @@ export function ComposerBots({
   const { mounted, leaving } = usePresence(life.up && faces.length > 0, LEAVE_MS);
   const most = useSyncExternalStore(
     onResize,
-    () => (pageWindow().width < NARROW ? 2 : MAX_FACES),
+    () => (narrow ? 2 : MAX_FACES),
     () => MAX_FACES,
   );
   const box = useRef<HTMLDivElement>(null);

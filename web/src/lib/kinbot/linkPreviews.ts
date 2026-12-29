@@ -58,7 +58,11 @@ const previews = new Map<string, Promise<LinkPreview | null>>();
 export function loadPreview(url: string): Promise<LinkPreview | null> {
   let job = previews.get(url);
   if (!job) {
-    job = fetch(`/api/link-preview?url=${encodeURIComponent(url)}`, { headers: { accept: "application/json" } })
+    // Asked once the message is on the page: one with many links isn't late for it.
+    job = new Promise<void>((go) => setTimeout(go))
+      .then(() =>
+        fetch(`/api/link-preview?url=${encodeURIComponent(url)}`, { headers: { accept: "application/json" } }),
+      )
       .then((response) => (response.ok ? (response.json() as Promise<LinkPreview>) : null))
       .then((preview) => (preview && typeof preview.title === "string" ? preview : null))
       .catch(() => {

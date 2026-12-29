@@ -13,7 +13,8 @@ import { RowCard } from "./kinbot/Receipt";
 import { IconTile } from "./kinbot/RichCard";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { loadMachines, toast, useApp } from "../store";
-import type { Bot, Machine, TurnItem } from "../lib/types";
+import type { Bot, Machine } from "../lib/types";
+import { perThread, useEveryThread } from "../lib/kinbot/threadParts";
 import {
   asInput,
   botsOnMachine,
@@ -93,18 +94,19 @@ export function useMcpMachines(): Machine[] {
   );
 }
 
+const signInsOf = perThread((data) => Object.values(data.items).filter((item) => !!item.mcpSignIn));
+
 /** Sign-in notices in the given threads' loaded items, newest per server, minus the ones signed in since. */
 export function useSignInNotices(threadIds: (string | null)[]) {
-  const threadData = useApp((s) => s.threadData);
+  const asked = useEveryThread(signInsOf);
   const [signedIn, setSignedIn] = useState(0);
   useEffect(() => onMcpChange(() => setSignedIn((n) => n + 1)), []);
   const key = threadIds.join("\n");
   const notices = useMemo(
-    () =>
-      threadIds.flatMap((id) => (id ? signInNotices(Object.values(threadData[id]?.items ?? {}) as TurnItem[]) : [])),
+    () => threadIds.flatMap((id) => (id ? signInNotices(asked[id] ?? []) : [])),
     // `key` stands for the ids; `signedIn` re-reads after a sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [threadData, key, signedIn],
+    [asked, key, signedIn],
   );
   return { notices };
 }

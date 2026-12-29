@@ -63,9 +63,25 @@ function drain() {
   }
 }
 
+/** The colours of the code seen last, so a conversation gone back to has them at once. */
+const seen = new Map<string, CodeToken[]>();
+const SEEN = 200;
+const keyOf = (source: string, tag: string) => `${codeLanguage(tag)}\n${source}`;
+export const highlighted = (source: string, tag: string): CodeToken[] | null => seen.get(keyOf(source, tag)) ?? null;
+let latest = "";
+function remember(key: string, tokens: CodeToken[]) {
+  if (key.startsWith(latest)) seen.delete(latest); // still being written: only its last words are worth keeping
+  latest = key;
+  seen.delete(key);
+  seen.set(key, tokens);
+  if (seen.size > SEEN) seen.delete(seen.keys().next().value!);
+}
+
 /** Plain source renders first; no grammar or regex engine runs on the UI thread. */
 export function highlightCode(source: string, tag: string, signal?: AbortSignal): Promise<CodeToken[] | null> {
   const language = codeLanguage(tag);
+  const known = highlighted(source, tag);
+  if (known) return Promise.resolve(known);
   if (!language || !boundedCode(source) || signal?.aborted || queue.length >= 32) return Promise.resolve(null);
   return new Promise((resolve) => {
     const job: Job = {
@@ -73,6 +89,7 @@ export function highlightCode(source: string, tag: string, signal?: AbortSignal)
       cancelled: false,
       settle(tokens) {
         signal?.removeEventListener("abort", cancel);
+        if (tokens) remember(keyOf(source, tag), tokens);
         resolve(tokens);
       },
     };

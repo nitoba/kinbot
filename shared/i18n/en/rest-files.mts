@@ -2,6 +2,7 @@
 export const EN_REST_FILES = {
   "res.imageUnavailable": "Image unavailable",
   "res.imageFailed": "Couldn't load image.",
+  "res.mediaFailed": "Couldn't load {name}.",
   "res.retry": "Retry",
   "res.imageLoading": "Loading image…",
   "res.openImageAlt": "Open image: {alt}",

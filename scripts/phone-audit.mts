@@ -285,6 +285,7 @@ export async function auditPhone({
         continue;
       if (mode !== first || modes.length > 1) await wear(mode);
       let at = await chrome.run(call(scrollOn, true));
+      await wait(40); // what was far from the screen is laid out in the next frame
       for (let step = 0; step < 14; step++) {
         if (out && mode === first)
           await shot(

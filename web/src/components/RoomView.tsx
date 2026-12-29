@@ -1,12 +1,9 @@
 import { usePauses, watchPauses } from "../lib/kinbot/pauseStore";
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { personNames } from "../lib/kinbot/youMention";
-import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" with its face, marked
-import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
-import { startsDay, useLocalCalendar } from "../lib/messageTime";
-import { RichMarkdown } from "./RichMarkdown";
+import { localCalendarKey, startsDay, useLocalCalendar } from "../lib/messageTime";
 import { RoomMembers } from "./RoomMembers";
 import { IconButton, Pill, Spinner } from "./ui";
 import { PendingAttachments } from "./ChatAttachments"; // ChatAttachmentList moved to RoomUserMessage
@@ -15,7 +12,6 @@ import { usePendingAttachments } from "../lib/pendingAttachments";
 import {
   ensureRoom,
   loadRoom,
-  openDialog,
   resetRoom,
   sendRoomMessage,
   stopRoom,
@@ -27,17 +23,13 @@ import {
 import { activeMentionQuery, mentionCaret, mentionEdit, type MentionBot } from "../lib/mentionMenu";
 import { replaceText } from "../lib/chatBehavior";
 import { botTextColor } from "../lib/character";
-import { roomCards, type RoomCard } from "../lib/roomCards";
-import { roomUiCards, type RoomUiCard } from "../lib/roomUiCards";
-import { UiCardSlot } from "./kinbot/UiCardSlot";
-import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../lib/roomDrafts";
+import { roomCards } from "../lib/roomCards";
+import { roomUiCards } from "../lib/roomUiCards";
+import { clearRoomDraft, flushRoomDraft, readRoomDraft, saveRoomDraft } from "../lib/roomDrafts";
 import { useMobileChat } from "../lib/useMobileChat";
-import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../lib/roomDelegation";
-import { RoomHelpers } from "./kinbot/RoomHelpers";
+import { delegatedRows, roomLines, type RoomLine } from "../lib/roomDelegation";
 import { mentionsInText } from "../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn } from "../lib/rooms";
-import { DiscussionCards } from "./kinbot/DiscussionCard"; // discussions
-import { JoinLine } from "./kinbot/JoinLine";
 import { RoomActivity } from "./kinbot/RoomActivity";
 import { RoomMentionMenu } from "./kinbot/RoomMentionMenu";
 import { ComposerTools } from "./kinbot/ComposerTools"; // The @ and / buttons
@@ -55,15 +47,12 @@ import { answering as whoAnswers, isAtWork } from "../lib/kinbot/roomAnswering";
 import { botTokens } from "../lib/kinbot/botTokens";
 import { noteSent } from "../lib/kinbot/justSent";
 import { RoomChannelHeader } from "./kinbot/RoomChannelHeader"; // The channel header
-import { cutTurns, heldLine, workRows, type RoomLongWork } from "../lib/kinbot/roomWork";
-import { RoomCutCard, RoomWorkCard } from "./kinbot/RoomLongWork";
-import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // a channel, not a 1:1 chat
+import { cutTurns, heldLine, workRows } from "../lib/kinbot/roomWork";
+import { RoomWorkCard } from "./kinbot/RoomLongWork";
 import { useRoomVisit } from "./kinbot/useRoomVisit";
 import { newSinceIndex } from "../lib/kinbot/roomUnread";
 import { RoomWelcome } from "./kinbot/RoomWelcome";
-import { RoomReceipt, RoomReceiptEnd, type RoomAsk } from "./kinbot/AppReceipt";
-import { RoomBlock } from "./kinbot/WhatIDid";
-import { RoomReplyFiles } from "./kinbot/RoomReplyFiles";
+import { RoomReceiptEnd, type RoomAsk } from "./kinbot/AppReceipt";
 import { fillRoomComposer, useComposerFill } from "../lib/kinbot/composerFill";
 import {
   needsYouCount,
@@ -72,8 +61,11 @@ import {
   sectionedSuggestions,
   visibleJoins,
   type DiscussionSummary,
-  type JoinSummary,
 } from "../lib/kinbot/roomDiscussions";
+import { RoomRow, type EventRow, type TimelineRow } from "./kinbot/RoomRow";
+import { useRoomThreads } from "../lib/kinbot/roomThreads";
+import { useKept, useShells } from "../lib/kinbot/threadParts";
+import { useRoomWindow } from "../lib/kinbot/roomWindow";
 import "../mobile-chat.css";
 import { RoomReserve } from "./kinbot/ReserveCard"; // (#423) who is on the reserve model
 import { useReserve } from "../lib/kinbot/reserve";
@@ -85,20 +77,18 @@ import { RoomOffers } from "./kinbot/SkillOfferCard";
 import { CallRequests } from "./kinbot/CallApprovalCard";
 import { openBotApps } from "../store";
 
-type Reply = RoomLine;
-type EventRow = { kind: "event"; id: string; at: string; text: string; tone?: "danger" | "warn" };
-type TimelineRow =
-  | { kind: "user"; id: string; at: string; turn: RoomTurn }
-  | { kind: "reply"; id: string; at: string; reply: Reply }
-  | { kind: "pass"; id: string; at: string; reply: Reply }
-  | { kind: "delegated"; id: string; at: string; row: DelegatedRow }
-  | EventRow
-  | { kind: "work"; id: string; at: string; work: RoomLongWork }
-  | { kind: "cut"; id: string; at: string; turn: RoomTurn }
-  | { kind: "discussion"; id: string; at: string; discussion: DiscussionSummary }
-  | { kind: "join"; id: string; at: string; join: JoinSummary }
-  | RoomUiCard
-  | RoomCard;
+const NO_TURNS: RoomTurn[] = [];
+const NONE: DiscussionSummary[] = [];
+
+/** This bot's last answer before this one: what it did in apps goes under its first answer after it. */
+function answerBefore(replies: readonly RoomLine[], reply: RoomLine) {
+  const { slug } = reply.member;
+  const at = replies.reduce(
+    (last, one) => (one.member.slug === slug && one.at < reply.at && one.at > last ? one.at : last),
+    "",
+  );
+  return at ? [{ slug, at }] : [];
+}
 
 /**
  * One room timeline: the user's turns from the room index and each member's replies from its own
@@ -115,6 +105,7 @@ export function RoomView({
   topicBeside?: boolean;
 }) {
   useLocalCalendar();
+  const calendar = localCalendarKey();
   const room = useApp((s) => (s.roomView?.id === roomId ? s.roomView : null));
   const offline = useApp((s) => s.offline);
   // A live room index can still show replies painted from a member's saved copy: that is a copy too.
@@ -131,11 +122,7 @@ export function RoomView({
   // The gateway said the room is gone; its copy is not a way back in.
   const gone = useApp((s) => s.selectedRoom === roomId && s.roomGone);
   const error = useApp((s) => (s.selectedRoom === roomId ? s.roomError : null));
-  const threadData = useApp((s) => s.threadData);
-  const threads = useApp((s) => s.threads);
   const bots = useApp((s) => s.bots);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const [stopping, setStopping] = useState(false);
   const [actionError, setActionError] = useState("");
   const [membersOpen, setMembersOpen] = useState(false);
@@ -154,7 +141,14 @@ export function RoomView({
   );
 
   /** Current members plus the ones that left: their threads still hold the room's history. */
-  const historyMembers = useMemo(() => (room ? [...room.members, ...(room.formerMembers ?? [])] : []), [room]);
+  // When one last answered is not something its rows show: they are not drawn again for it.
+  const historyMembers = useKept(
+    useMemo(
+      () =>
+        room ? [...room.members, ...(room.formerMembers ?? [])].map((member) => ({ ...member, lastTurnAt: null })) : [],
+      [room],
+    ),
+  );
 
   // The same subscription Chat uses: watchThread feeds threadData for every member thread.
   const threadKey = historyMembers.flatMap((member) => (member.threadId ? [member.threadId] : [])).join("|");
@@ -165,15 +159,17 @@ export function RoomView({
     };
   }, [threadKey]);
 
+  // Nothing below is worked out again while the members only write: `threadData` changes with what the room shows.
+  const threadData = useRoomThreads(historyMembers.flatMap((member) => member.threadId ?? []));
   /** Runs the room actually recorded; a message sent directly in a member's thread stays out. */
-
-  const replies = useMemo<Reply[]>(
-    () => roomLines(historyMembers, room?.turns ?? [], threadData),
-    [historyMembers, room?.turns, threadData],
+  const replies = useKept(
+    useMemo(() => roomLines(historyMembers, room?.turns ?? [], threadData), [historyMembers, room?.turns, threadData]),
   );
-  const delegated = useMemo(
-    () => delegatedRows(historyMembers, room?.turns ?? [], threadData),
-    [historyMembers, room?.turns, threadData],
+  const delegated = useKept(
+    useMemo(
+      () => delegatedRows(historyMembers, room?.turns ?? [], threadData),
+      [historyMembers, room?.turns, threadData],
+    ),
   );
   const knownRuns = useMemo(
     () =>
@@ -183,11 +179,25 @@ export function RoomView({
       ]),
     [room?.turns, delegated],
   );
-  const allCards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  // Those that left ask for nothing any more; the drawn cards need the turns that answered them.
+  const present = useMemo(
+    () =>
+      room && {
+        members: historyMembers.slice(0, room.members.length),
+        turns: room.turns,
+      },
+    [room, historyMembers],
+  );
+  const allCards = useKept(
+    useMemo(() => roomCards(present, threadData, bots, knownRuns), [present, threadData, bots, knownRuns]),
+  );
   // (#227) A bot's question rises from behind the composer; approvals and secrets stay in the room's line
   const cards = useMemo(() => allCards.filter((card) => card.entry.kind !== "question"), [allCards]);
   // (#204) What the members drew with ui_show: in the timeline in the order they were drawn, answered or not
-  const uiCards = useMemo(() => roomUiCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  const uiCards = useMemo(
+    () => roomUiCards(present, threadData, bots, knownRuns),
+    [present, threadData, bots, knownRuns],
+  );
   const userName = useApp((s) => s.settings?.userName ?? "");
   // The channel's discussions hang under the reply they came from, and a bot an @ added gets its line
   const listed = useApp((s) => s.rooms[roomId]);
@@ -283,30 +293,48 @@ export function RoomView({
     return rows;
   }, [room?.turns, cuts, nameOf, historyMembers, reserve]);
 
-  const timeline = useMemo<TimelineRow[]>(() => {
-    const rows: TimelineRow[] = [
-      ...(room?.turns ?? []).map((turn) => ({ kind: "user" as const, id: `turn:${turn.id}`, at: turn.at, turn })),
-      ...events,
-      ...replies.map((reply) =>
-        reply.pass
-          ? { kind: "pass" as const, id: `pass:${reply.id}`, at: reply.at, reply }
-          : { kind: "reply" as const, id: `reply:${reply.id}`, at: reply.at, reply },
-      ),
-      ...delegated.map((row) => ({ kind: "delegated" as const, id: row.id, at: row.at, row })),
-      ...cards,
-      ...uiCards,
-      ...works.over.map((work) => ({ kind: "work" as const, id: `work:${work.id}`, at: work.endedAt!, work })),
-      ...cuts.map((turn) => ({ kind: "cut" as const, id: `cut:${turn.id}`, at: turn.cut!.at, turn })),
-      ...placed.loose.map((discussion) => ({
-        kind: "discussion" as const,
-        id: `discussion:${discussion.id}`,
-        at: discussion.openedAt,
-        discussion,
-      })),
-      ...joinRows.map((join) => ({ kind: "join" as const, id: `join:${join.id}`, at: join.at, join })),
-    ];
-    return rows.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-  }, [room?.turns, events, replies, delegated, cards, uiCards, works, cuts, placed.loose, joinRows]);
+  const turns = room?.turns ?? NO_TURNS;
+  const timeline = useKept(
+    useMemo<TimelineRow[]>(() => {
+      const answeredRuns = new Set(replies.map((reply) => reply.runId));
+      const rows: TimelineRow[] = [
+        ...turns.map((turn) => ({ kind: "user" as const, id: `turn:${turn.id}`, at: turn.at, turn })),
+        ...events,
+        ...replies.map((reply) =>
+          reply.pass
+            ? { kind: "pass" as const, id: `pass:${reply.id}`, at: reply.at, reply }
+            : {
+                kind: "reply" as const,
+                id: `reply:${reply.id}`,
+                at: reply.at,
+                reply,
+                earlier: answerBefore(replies, reply),
+                people: personNames(turns, reply.runId, userName),
+                discussions: placed.byRun.get(reply.runId) ?? NONE,
+              },
+        ),
+        ...delegated.map((row) => ({
+          kind: "delegated" as const,
+          id: row.id,
+          at: row.at,
+          row,
+          answered: answeredRuns.has(row.runId),
+        })),
+        ...cards,
+        ...uiCards,
+        ...works.over.map((work) => ({ kind: "work" as const, id: `work:${work.id}`, at: work.endedAt!, work })),
+        ...cuts.map((turn) => ({ kind: "cut" as const, id: `cut:${turn.id}`, at: turn.cut!.at, turn })),
+        ...placed.loose.map((discussion) => ({
+          kind: "discussion" as const,
+          id: `discussion:${discussion.id}`,
+          at: discussion.openedAt,
+          discussion,
+        })),
+        ...joinRows.map((join) => ({ kind: "join" as const, id: `join:${join.id}`, at: join.at, join })),
+      ];
+      return rows.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+    }, [turns, events, replies, delegated, cards, uiCards, works, cuts, placed, joinRows, userName]),
+  );
 
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]);
   /** Whose answer came when: what a bot did in apps goes under its first answer after it. */
@@ -330,6 +358,7 @@ export function RoomView({
   // A bot that came back by itself answers beside the message the room is on.
   const latestTurn = room?.turns.findLast((turn) => turn.status === "running") ?? room?.turns.at(-1);
   const running = (room?.turns ?? []).some((turn) => turn.status === "running");
+  const shells = useShells(historyMembers.map((member) => member.threadId));
   const answering = useMemo(() => {
     if (!room || latestTurn?.status !== "running") return [];
     const fromRuns = (latestTurn.runs ?? []).flatMap((run) => {
@@ -341,7 +370,7 @@ export function RoomView({
     // Before the dispatch is recorded, use the member thread's live status.
     return room.members.filter((member) => {
       if (!member.threadId) return false;
-      const shell = threads[member.threadId];
+      const shell = shells[member.threadId];
       if (
         shell?.activeRunId &&
         latestTurn.runs.some(
@@ -353,15 +382,17 @@ export function RoomView({
         shell?.activityRunStatus ?? shell?.status ?? "",
       );
     });
-  }, [room, latestTurn, threads]);
+  }, [room, latestTurn, shells]);
+  const needsYou = useApp((s) => needsYouCount(listed?.discussions ?? [], s.threads));
 
-  const botNames = useMemo(() => Object.values(bots).map((bot) => ({ slug: bot.slug, name: bot.name })), [bots]);
+  const botNames = useKept(Object.values(bots).map((bot) => ({ slug: bot.slug, name: bot.name })));
+  const folder = room?.folder;
+  const place = useMemo(() => ({ id: roomId, folder }), [roomId, folder]);
 
-  useEffect(() => {
-    if (!stick.current) return;
-    const element = scroller.current;
-    if (element) element.scrollTop = element.scrollHeight;
-  }, [timeline.length, answering.length, running, works.going.length]);
+  const { scroller, shown, start, button, loadEarlier, onScroll, reveal } = useRoomWindow({
+    rows: timeline,
+    follow: `${answering.length}:${running}:${works.going.length}`,
+  });
 
   const halt = async () => {
     if (!room || stopping) return;
@@ -443,7 +474,7 @@ export function RoomView({
       <RoomChannelHeader
         room={room}
         note={offline ? (stale ? t("words.offlineSaved") : t("words.offline")) : stale ? t("words.savedCopy") : null}
-        needsYou={needsYouCount(listed?.discussions ?? [], threads)}
+        needsYou={needsYou}
         topicBeside={topicBeside}
         onBack={onBack}
         onMembers={() => setMembersOpen(true)}
@@ -452,10 +483,7 @@ export function RoomView({
 
       <div
         ref={scroller}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 90;
-        }}
+        onScroll={onScroll}
         data-keep-place=""
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
       >
@@ -487,167 +515,32 @@ export function RoomView({
             </div>
           )}
 
-          {timeline.map((row, index) => (
-            <Fragment key={row.id}>
-              {startsDay(row.at, timeline[index - 1]?.at) && <DateSep at={row.at} />}
-              {since && index === dividerAt && <NewSinceDivider since={since} />}
-              {row.kind === "user" ? (
-                <RoomUserMessage turn={row.turn} roomId={roomId} /> /* left-aligned, with an avatar and a header */
-              ) : row.kind === "event" ? (
-                <p
-                  role="status"
-                  className={`room-event ${row.tone === "danger" ? "room-event-danger" : row.tone === "warn" ? "room-event-warn" : ""}`}
-                >
-                  {row.text}
-                </p>
-              ) : row.kind === "work" ? (
-                <div className="kin-work-place">
-                  <RoomWorkCard roomId={roomId} work={row.work} name={nameOf(row.work.slug)} notices={notices} />
-                </div>
-              ) : row.kind === "cut" ? (
-                <div className="kin-work-place">
-                  <RoomCutCard
-                    roomId={roomId}
-                    turn={row.turn}
-                    nameOf={nameOf}
-                    onLimit={() => openDialog({ kind: "room", id: roomId })}
-                  />
-                </div>
-              ) : row.kind === "join" ? (
-                <JoinLine roomId={roomId} roomName={room.name} join={row.join} />
-              ) : row.kind === "discussion" ? (
-                <DiscussionCards roomId={roomId} discussions={[row.discussion]} />
-              ) : row.kind === "pass" ? (
-                <p className="fade-up mt-1.5 pl-[42px] text-[11.5px] text-faint">
-                  {t("roomView.passed", { name: row.reply.member.name })}
-                </p>
-              ) : row.kind === "ui" ? (
-                <div id={`room-card:${row.id}`} className="kin-said fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
-                  <Avatar
-                    shape={row.member.shape}
-                    color={row.member.color}
-                    picture={row.member.avatarImage}
-                    size={32}
-                  />
-                  <div className="min-w-0 w-full max-w-[85%]">
-                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                      <span className="text-[13px] font-medium" style={{ color: botTextColor(row.member.color) }}>
-                        {row.member.name}
-                      </span>
-                      <span className="text-[11px] text-faint">
-                        <MessageTime at={row.at} />
-                      </span>
-                    </div>
-                    <UiCardSlot
-                      entry={row.entry}
-                      threadId={row.threadId}
-                      room={{ roomId, botSlug: row.member.slug, userName }}
-                    />
-                  </div>
-                </div>
-              ) : row.kind === "card" ? (
-                <div id={`room-card:${row.id}`} className="kin-said fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
-                  <Avatar
-                    shape={row.member.shape}
-                    color={row.member.color}
-                    picture={row.member.avatarImage}
-                    size={32}
-                  />
-                  <div className="min-w-0 w-full max-w-[85%]">
-                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                      <span className="text-[13px] font-medium" style={{ color: botTextColor(row.member.color) }}>
-                        {row.member.name}
-                      </span>
-                      <span className="text-[11px] text-faint">
-                        <MessageTime at={row.at} /> {t("roomView.needsYou")}
-                      </span>
-                    </div>
-                    {row.entry.kind === "approval" ? (
-                      <ApprovalCard entry={row.entry} threadId={row.threadId} />
-                    ) : row.entry.kind === "question" ? (
-                      <QuestionCard entry={row.entry} threadId={row.threadId} transcript />
-                    ) : (
-                      <SecretCard entry={row.entry} threadId={row.threadId} />
-                    )}
-                  </div>
-                </div>
-              ) : row.kind === "delegated" ? (
-                <div className="kin-said fade-up mt-2 flex items-start gap-2.5">
-                  <Avatar
-                    shape={row.row.member.shape}
-                    color={row.row.member.color}
-                    picture={row.row.member.avatarImage}
-                    size={32}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                      <span className="text-[13px] font-medium" style={{ color: botTextColor(row.row.member.color) }}>
-                        {row.row.member.name}
-                      </span>
-                      <span className="text-[11px] text-faint">
-                        <MessageTime at={row.at} />
-                        {row.row.late ? t("words.late") : ""}
-                      </span>
-                    </div>
-                    <RoomHelpers row={row.row} answered={replies.some((reply) => reply.runId === row.row.runId)} />
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* The reply, then its discussion cards at the row's level like every card */}
-                  <div className="kin-said fade-up mt-3 flex items-start gap-2.5">
-                    <Avatar
-                      shape={row.reply.member.shape}
-                      color={row.reply.member.color}
-                      picture={row.reply.member.avatarImage}
-                      size={32}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                        <span
-                          className="text-[13px] font-medium"
-                          style={{ color: botTextColor(row.reply.member.color) }}
-                        >
-                          {row.reply.member.name}
-                        </span>
-                        {row.reply.member.removed && (
-                          <span className="text-[11px] text-faint">{t("roomView.leftRoom")}</span>
-                        )}
-                        <span className="text-[11px] text-faint">
-                          <MessageTime at={row.reply.at} />
-                          {row.reply.late ? t("words.late") : ""}
-                        </span>
-                      </div>
-                      <div
-                        data-message-body="markdown"
-                        className="md bubble kin-room-msg fade-up w-fit text-[14px] leading-[22px] break-words"
-                      >
-                        {/* Plain text, as on the boards */}
-                        <RichMarkdown
-                          bots={[...botNames, ...personNames(room.turns, row.reply.runId, userName)]}
-                          components={{ a: RoomBotLink }}
-                        >
-                          {row.reply.text}
-                        </RichMarkdown>
-                      </div>
-                      <RoomReplyFiles room={room} text={row.reply.text} color={row.reply.member.color} />
-                    </div>
-                  </div>
-                  <RoomReceipt
-                    roomId={roomId}
-                    member={row.reply.member}
-                    at={row.reply.at}
-                    replies={answered}
-                    ask={ask}
-                  />
-                  <RoomBlock member={row.reply.member} runId={row.reply.runId} />
-                  {/* (#64) What this bot did, one block per bot */}
-                  {placed.byRun.has(row.reply.runId) && (
-                    <DiscussionCards roomId={roomId} discussions={placed.byRun.get(row.reply.runId)!} />
-                  )}
-                </>
-              )}
-            </Fragment>
+          {start > 0 && (
+            <button
+              ref={button}
+              type="button"
+              className="kf-hit mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover"
+              onClick={loadEarlier}
+            >
+              {t("convo.loadEarlier")}
+            </button>
+          )}
+          {shown.map((row, index) => (
+            <RoomRow
+              key={row.id}
+              row={row}
+              // The first one drawn says its day, whatever is above it.
+              newDay={startsDay(row.at, shown[index - 1]?.at)}
+              since={start + index === dividerAt ? since : null}
+              place={place}
+              roomName={room.name}
+              notices={notices}
+              nameOf={nameOf}
+              botNames={botNames}
+              userName={userName}
+              ask={ask}
+              calendar={calendar}
+            />
           ))}
 
           <RoomReceiptEnd
@@ -694,7 +587,9 @@ export function RoomView({
           type="button"
           onClick={() => {
             const first = cards[0];
-            document.getElementById(`room-card:${first.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+            reveal(first.id, () =>
+              document.getElementById(`room-card:${first.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }),
+            );
           }}
           className="room-needs-you shrink-0"
         >
@@ -794,7 +689,7 @@ function RoomComposer({
   );
 
   // a bot that is not in the room can be @-mentioned too; sending adds it (and says so, with Undo)
-  const allBots = useApp((s) => s.bots);
+  const allBots = useKept(useApp((s) => s.bots));
   const outside = useMemo(
     () =>
       outsideBots(
@@ -875,7 +770,7 @@ function RoomComposer({
         mimeType: attachment.mimeType,
         sizeBytes: attachment.sizeBytes,
       }));
-    writeRoomDraft(roomId, {
+    saveRoomDraft(roomId, {
       text,
       attachments: attachments.ready.map(({ type, id, name, mimeType, sizeBytes }) => ({
         type,
@@ -887,6 +782,7 @@ function RoomComposer({
       uploading,
     });
   }, [roomId, text, attachments.items, attachments.ready]);
+  useEffect(() => () => flushRoomDraft(roomId), [roomId]);
 
   // A draft that came back from disk may contain files whose upload died with the page. They
   // cannot be resumed, so the composer says so instead of dropping them silently.
@@ -1011,18 +907,18 @@ function RoomComposer({
   const questionUp = dock.mode === "open" || !!dock.offer;
   const dictating = dictation.listening || dictation.transcribing;
   const hasDraft = !!text.trim() || attachments.items.length > 0;
-  const threads = useApp((s) => s.threads);
+  const shells = useShells(members.map((member) => member.threadId));
   const faces = useMemo(
     () =>
       whoAnswers({
         members,
         named: addressed.map((item) => item.key),
-        working: members.filter((member) => isAtWork(member.threadId ? threads[member.threadId] : undefined)),
+        working: members.filter((member) => isAtWork(member.threadId ? shells[member.threadId] : undefined)),
         responder: defaultResponder,
         lead,
         outside: pickedOutside,
       }),
-    [members, addressed, threads, defaultResponder, lead, pickedOutside],
+    [members, addressed, shells, defaultResponder, lead, pickedOutside],
   );
   const life = useComposerLife({
     field: ta,
@@ -1236,6 +1132,7 @@ function RoomComposer({
             onBlur={() => {
               setFocused(false);
               setMention(null);
+              flushRoomDraft(roomId);
             }}
             onChange={(event) => {
               dock.typed();

@@ -1626,7 +1626,7 @@ button {
   flex-wrap: wrap;
   gap: 0 6px;
 }
-.usage-notes p > * + *::before {
+.usage-notes p > :where(:not(:first-child))::before {
   content: "·";
   display: inline-block;
   margin-right: 6px;
@@ -1635,7 +1635,7 @@ button {
 }
 /* A phone puts each on its own line: no dot starts one. */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .usage-notes p > * + *::before {
+  .usage-notes p > :where(:not(:first-child))::before {
     content: none;
   }
 }

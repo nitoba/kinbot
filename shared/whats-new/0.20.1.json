@@ -16,8 +16,12 @@
   ],
   "fixes": [
     {
-      "en": "A long room opens at its latest messages and brings the older ones as you scroll up.",
-      "pt-BR": "Uma sala longa abre nas últimas mensagens e traz as antigas conforme você sobe."
+      "en": "A long conversation opens at its latest messages and has the older ones ready before you reach them.",
+      "pt-BR": "Uma conversa longa abre nas últimas mensagens e deixa as antigas prontas antes de você chegar nelas."
+    },
+    {
+      "en": "Pictures, videos and sounds a bot sends show up in rooms, discussions and chats.",
+      "pt-BR": "Imagens, vídeos e sons que um bot envia aparecem nas salas, nos tópicos e nas conversas."
     }
   ]
 }

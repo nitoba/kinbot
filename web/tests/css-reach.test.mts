@@ -65,21 +65,16 @@ test("the check knows a rule that reaches the whole page from one that doesn't",
     assert.ok(!reaches(fine), fine);
 });
 
-/** Being rewritten in the change that makes long conversations scroll lightly; take a file off as its rules go. */
-const WAITING = new Set(["components/projects.css", "details.css", "home.css", "pages.css", "whats-new.css"]);
-
 /** What a dialog's field holds: its label and hint never come or go while a conversation is on the page. */
 const SMALL = new Set([".dlg-field > :is(.dlg-label, .dlg-hint) + :not(.dlg-hint, .dlg-label)"]);
 
 test("no rule ends in anything after a :has() or a sibling", () => {
   const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".css"));
   assert.ok(files.length > 50);
-  const found = files
-    .filter((file) => !WAITING.has(file))
-    .flatMap((file) =>
-      selectors(readFileSync(path.join(root, file), "utf8"))
-        .filter((selector) => !SMALL.has(selector) && reaches(selector))
-        .map((selector) => `${file}: ${selector}`),
-    );
+  const found = files.flatMap((file) =>
+    selectors(readFileSync(path.join(root, file), "utf8"))
+      .filter((selector) => !SMALL.has(selector) && reaches(selector))
+      .map((selector) => `${file}: ${selector}`),
+  );
   assert.deepEqual(found, []);
 });

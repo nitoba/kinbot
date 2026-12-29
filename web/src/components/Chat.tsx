@@ -67,8 +67,9 @@ import {
 import { McpSignInCard } from "./McpServers";
 import { BrowserCard } from "./kinbot/BrowserCard"; // T3's browser, live in the conversation (#119)
 import { DevServerPill, runningServers, useDevServers } from "./DevServers";
-import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
-import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { MessageMedia } from "./MessageMedia";
+import { WorkspaceFileContext, WorkspaceResourceViewer } from "./WorkspaceResource";
+import { messageMediaPath, workspaceFilePath } from "../lib/workspaceLinks";
 import {
   fileGlyphKind,
   fileTypeLabel,
@@ -1378,13 +1379,13 @@ export function BotBubble({
   const parts = splitBubbles(text).filter(
     (part) =>
       !workspace ||
-      !soloMarkdownLink(part, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)),
+      !soloMarkdownLink(part, (href) => messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath)),
   );
   const stackPaths = useMemo(
     () =>
       workspace
         ? new Set(
-            messageFileLinks(text, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)).map(
+            messageFileLinks(text, (href) => messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath)).map(
               (link) => link.path,
             ),
           )
@@ -1429,7 +1430,7 @@ export function BotBubble({
 }
 
 // One object for every message, so a streaming chunk does not hand each block a new renderer map.
-const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage };
+const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: MessageMedia };
 
 const MessageContent = memo(function MessageContent({
   text,
@@ -1448,7 +1449,7 @@ const MessageContent = memo(function MessageContent({
     () => (url: string) =>
       parseThreadLink(url) ||
       url.startsWith("bot:") ||
-      (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath))
+      (workspace && messageMediaPath(url, workspace.workspaceRoot, workspace.fromPath))
         ? url
         : defaultUrlTransform(url),
     [workspace],
@@ -1477,7 +1478,7 @@ function MessageParagraph({ node, children }: ComponentPropsWithoutRef<"p"> & Ex
   const stackPaths = useContext(FileStackContext);
   const solo =
     workspace && node
-      ? soloFileLinkParagraph(node, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath))
+      ? soloFileLinkParagraph(node, (href) => messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath))
       : null;
   if (!solo || !workspace) return <p>{children}</p>;
   // Only links the stack found are left to it; a reference-style link, say, keeps its card here.
@@ -1564,7 +1565,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   if (href?.startsWith("bot:")) return <>{children}</>;
   const boardItem = href && projectsOn ? parseItemLink(href) : null;
   if (boardItem) return <BoardItemChip id={boardItem}>{children}</BoardItemChip>;
-  const path = href && workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
+  const path = href && workspace ? messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
   if (path && workspace)
     return (
       <button className="text-left underline" onClick={() => workspace.openFile(path)}>
@@ -1645,7 +1646,8 @@ function FileViewer({
   onOpenFile: (path: string) => void;
   onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>;
 }) {
-  const validated = workspaceFilePath(path);
+  // A picture, video or sound outside the bot's folder has its whole path.
+  const validated = workspaceFilePath(path) ?? messageMediaPath(path, bot.workspaceRoot);
   const ask =
     validated && onAsk ? (text: string) => onAsk(validated.split("/").at(-1) ?? validated, text, validated) : undefined;
   return (

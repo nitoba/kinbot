@@ -886,7 +886,7 @@ test("reduced-motion T3 stays still and switching editions cleans up the skin an
   const props = { shape: "t3", fill: "#1084fe", state: "idle", size: 184 };
   const player = new AvatarPlayer(svg, props);
   try {
-    assert.equal(player.wantsFrames(), false);
+    assert.equal(player.dueAt(), Infinity);
     assert.ok(svg.querySelector('[data-avatar-skin="t3"]'));
     const before = svg.outerHTML;
     player.refresh();
@@ -897,7 +897,7 @@ test("reduced-motion T3 stays still and switching editions cleans up the skin an
     player.update({ ...props, state: "sleeping" });
     assert.equal(svg.querySelectorAll('[data-avatar-skin="t3"]').length, 1);
     assert.equal(svg.querySelectorAll("mask").length, 0);
-    assert.equal(player.wantsFrames(), false);
+    assert.equal(player.dueAt(), Infinity);
   } finally {
     player.destroy();
   }
@@ -913,7 +913,10 @@ const t3Scene = (state = "idle", size = 184) => {
     svg,
     character,
     advance(seconds) {
-      for (let i = 0; i < seconds * 60; i++) character.step(1 / 60);
+      for (let i = 0; i < seconds * 60; i++) {
+        character.measure();
+        character.step(1 / 60);
+      }
     },
     opacity: (name) => Number(svg.querySelector(name).getAttribute("opacity")),
   };

@@ -1221,10 +1221,11 @@
     animation: none;
   }
   .chat-composer[data-tone="working"] .kin-cmp-light > i {
-    animation: kin-cmp-round 3.4s linear infinite;
+    /* Thirty times a second is plenty for a light going round, and half the work of every refresh. */
+    animation: kin-cmp-round 3.4s steps(102) infinite;
   }
   .chat-composer[data-tone="working"] .kin-cmp-aura {
-    animation: kin-cmp-aura 2.6s ease-in-out infinite;
+    animation: kin-cmp-aura 2.6s steps(20) infinite;
   }
   /* the bot */
   @starting-style {
@@ -1234,7 +1235,7 @@
     }
   }
   .chat-composer[data-tone="working"] .kin-cmp-peek-body > .kin-face {
-    animation: kin-peek-bob 1.5s ease-in-out infinite;
+    animation: kin-peek-bob 1.5s steps(5) infinite;
     animation-delay: calc(var(--i) * -0.4s);
   }
   /* the tab */
@@ -1326,10 +1327,23 @@
     scale: 1.1 1;
   }
 }
+/* A sine in steps of a third of a pixel, so the composer isn't composed again on every refresh for as long as a bot works. */
 @keyframes kin-peek-bob {
   0%,
   100% {
     translate: 0 3px;
+  }
+  12.5%,
+  87.5% {
+    translate: 0 2px;
+  }
+  25%,
+  75% {
+    translate: 0 -0.5px;
+  }
+  37.5%,
+  62.5% {
+    translate: 0 -3px;
   }
   50% {
     translate: 0 -4px;

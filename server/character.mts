@@ -129,6 +129,18 @@ const FOLDS: Record<string, number> = {
   "powering-down": 1,
 };
 const FOLD_SCALE = 0.17;
+/** States that act something out for as long as they last: only drawing frame after frame shows them. */
+const LOOPS = new Set([...Object.keys(FOLDS), "searching", "celebrate", "humming"]);
+/** The part of a pose that only moves the whole figure, so whoever shows the drawing can move it instead. */
+export type Sway = Pick<Pose, "breathe" | "bob" | "bobSpeed" | "rock" | "rockSpeed"> & {
+  /** The engine's clock in seconds, so a sway picks up where the drawn one was. */
+  time: number;
+};
+export const BREATH = { depth: 0.011, speed: 0.28 };
+/** How close, in the drawing's units, counts as arrived (the box is 251 wide; ratios are finer). */
+const NEAR = 0.2;
+const NEAR_RATIO = 0.005;
+const RATIOS = new Set<NumberKey>(["squash", "breathe", "left", "right", "spin", "bobSpeed", "rockSpeed"]);
 const pose = (state: string): Pose => ({ ...LIFE, ...(POSES[state] ?? POSES.idle) });
 
 function eyePath(cx: number, cy: number, length: number, width: number, tilt: number, bend: number, round: number) {
@@ -204,6 +216,9 @@ export class Character {
   declare to: string;
   declare morph: number;
   declare frozen: boolean;
+  /** The pose has arrived and holds: the drawing keeps still and its sway is left to `sway()`. */
+  declare held: boolean;
+  declare gazeAt: Point;
   declare current: Pose;
   declare rect: DOMRect | null;
   declare rectAge: number;
@@ -249,6 +264,8 @@ export class Character {
     this.to = shape;
     this.morph = 1;
     this.frozen = false;
+    this.held = !LOOPS.has(state);
+    this.gazeAt = { x: 0, y: 0 };
     this.current = pose(state);
     this.rect = null;
     this.rectAge = 1;
@@ -317,13 +334,58 @@ export class Character {
     this.from = this.to;
     this.to = shape;
     this.morph = 0;
+    this.held = false;
   }
   setState(state: string) {
     if (state !== this.state) {
       this.state = state;
       this.stateTime = 0;
       this.spinAngle = 0;
+      this.held = false;
     }
+  }
+  /** Seconds until the drawing next has something to show: 0 while it moves, Infinity when nothing is coming. */
+  restsFor() {
+    if (this.frozen) return Infinity;
+    if (!this.held || this.blink > 0 || !this.gazeArrived()) return 0;
+    return pose(this.state).blink ? Math.max(this.blinkIn, 0.001) : Infinity;
+  }
+  /** Whether the state acts something out for as long as it lasts. */
+  loops() {
+    return LOOPS.has(this.state);
+  }
+  /** What moves the whole figure while the pose holds, or null while the drawing itself does it. */
+  sway(): Sway | null {
+    if (this.frozen || !this.held) return null;
+    const { breathe, bob, bobSpeed, rock, rockSpeed } = this.current;
+    return { breathe, bob, bobSpeed, rock, rockSpeed, time: this.time };
+  }
+  /** Lets time go by without drawing, for a face that was resting. */
+  skip(seconds: number) {
+    this.time += seconds;
+    this.stateTime += seconds;
+    this.rectAge += seconds;
+    this.blinkIn -= seconds;
+    // Out of sight for long: it doesn't owe a blink the moment it is back, and faces don't blink as one.
+    if (this.blinkIn < -0.5) this.blinkIn = 0.3 + this.random() * 3;
+  }
+  /** Reads where the face is on the page, if it looks at something. Apart from `step` so that a page with many faces
+   * reads them all before it writes any. */
+  measure() {
+    if (!this.gazeTarget || this.rectAge <= 0.25) return;
+    this.rect = this.svg.getBoundingClientRect?.() ?? null;
+    this.rectAge = 0;
+  }
+  private gazeArrived() {
+    return Math.abs(this.gazeAt.x - this.gaze.x) < NEAR && Math.abs(this.gazeAt.y - this.gaze.y) < NEAR;
+  }
+  private poseArrived(target: Pose) {
+    if (this.morph < 1 || this.overlay.x > NEAR_RATIO || Math.abs(this.spinAngle ?? 0) > 1) return false;
+    return (Object.keys(target) as NumberKey[]).every(
+      (key) =>
+        typeof target[key] !== "number" ||
+        Math.abs(target[key] - this.current[key]) < (RATIOS.has(key) ? NEAR_RATIO : NEAR),
+    );
   }
   holdFrame() {
     this.frozen = true;
@@ -354,16 +416,20 @@ export class Character {
     }
     this.blink = Math.max(0, this.blink - dt);
     this.rectAge += dt;
-    if (this.gazeTarget && this.rectAge > 0.25) {
-      this.rect = this.svg.getBoundingClientRect?.() ?? null;
-      this.rectAge = 0;
-    }
     const rect = this.rect,
       point = this.gazeTarget;
     const gx = point && rect?.width ? clamp((point.x - rect.left) / rect.width - 0.5, -0.6, 0.6) : 0;
     const gy = point && rect?.height ? clamp((point.y - rect.top) / rect.height - 0.5, -0.6, 0.6) : 0;
-    this.gaze.x = approach(this.gaze.x, gx * 34, 9, dt);
-    this.gaze.y = approach(this.gaze.y, gy * 24, 9, dt);
+    if (!target.spin) this.spinAngle = approach(this.spinAngle ?? 0, 0, 13, dt);
+    this.gazeAt = { x: gx * 34, y: gy * 24 };
+    this.gaze.x = approach(this.gaze.x, this.gazeAt.x, 9, dt);
+    this.gaze.y = approach(this.gaze.y, this.gazeAt.y, 9, dt);
+    if (!this.held && !LOOPS.has(this.state) && this.poseArrived(target)) {
+      this.held = true;
+      this.current = target;
+      this.overlay.x = 0;
+      this.spinAngle = 0;
+    }
     this.paint(dt);
   }
 
@@ -393,9 +459,10 @@ export class Character {
       t = this.time,
       fold = this.overlay.x,
       open = 1 - fold;
-    const breath = this.frozen ? 0 : wave(t, 0.28) * 0.011 * p.breathe;
+    const quiet = this.frozen || this.held;
+    const breath = quiet ? 0 : wave(t, BREATH.speed) * BREATH.depth * p.breathe;
     const squash = p.squash + breath,
-      bob = this.frozen ? 0 : wave(t, p.bobSpeed) * p.bob;
+      bob = quiet ? 0 : wave(t, p.bobSpeed) * p.bob;
     const drop =
       this.state === "alerting"
         ? fold * 62
@@ -409,7 +476,7 @@ export class Character {
     const path = this.bodyPath(scale, 1 - squash, 1 + squash, bob * open + drop);
     set(this.body, "d", path);
     set(this.clipBody, "d", path);
-    const rock = this.frozen ? 0 : wave(t, p.rockSpeed) * p.rock;
+    const rock = quiet ? 0 : wave(t, p.rockSpeed) * p.rock;
     this.spinAngle = (this.spinAngle ?? 0) + (this.frozen ? 0 : p.spin * 360 * dt);
     set(this.figure, "transform", `rotate(${fixed((rock + this.spinAngle) * open)} ${fixed(CENTER)} ${fixed(CENTER)})`);
     const blink = this.blink > 0 ? Math.abs(this.blink / 0.07 - 1) * 0.92 + 0.08 : 1;

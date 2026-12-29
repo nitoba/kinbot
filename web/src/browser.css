@@ -192,7 +192,15 @@
   background: var(--danger-bg);
 }
 .kin-bv-pill[data-tone="live"] i {
-  box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
+  position: relative;
+}
+.kin-bv-pill[data-tone="live"] i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
 }
 
 /* ---- toolbar ---- */
@@ -1035,7 +1043,7 @@
   .kin-bv-full > .kin-browser {
     animation: kin-bv-place 260ms var(--ease-kin) both;
   }
-  .kin-bv-pill[data-tone="live"] i {
+  .kin-bv-pill[data-tone="live"] i::after {
     animation: kin-bv-live 1.8s ease-out infinite;
   }
 }
@@ -1064,11 +1072,12 @@
 }
 @keyframes kin-bv-live {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+    opacity: 0.55;
   }
   70%,
   100% {
-    box-shadow: 0 0 0 6px transparent;
+    opacity: 0;
+    scale: 2.7;
   }
 }
 .kin-browser[data-control] .kin-cursor {

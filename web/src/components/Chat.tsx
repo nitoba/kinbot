@@ -140,6 +140,7 @@ import { MemoryChips } from "./kinbot/MemoryChips";
 import { HelperTeam } from "./kinbot/HelperTeam";
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
 import { sameEntry } from "../lib/sameEntry";
+import { useKept } from "../lib/kinbot/threadParts";
 import { useStableCallback } from "../lib/useStableCallback";
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
@@ -232,7 +233,9 @@ export function Chat({
   const offline = useApp((s) => s.offline);
   const shell = useApp((s) => (threadId ? s.threads[threadId] : undefined));
   const threads = useApp((s) => s.threads);
-  const identity = threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot; // a chat of the bot speaks as the bot, not as a subagent
+  const identity = useKept(
+    threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot,
+  ); // a chat of the bot speaks as the bot, not as a subagent
   const isChild = !!threadId && threadId !== bot.mainThreadId && threadId !== botMainThreadKey(bot);
   const tasks = useApp((s) => s.tasks);
   const bots = useApp((s) => s.bots);

@@ -3,6 +3,7 @@
 // the last entry on screen that belongs to the turn, so it reads after the answer's last line and never in the middle of
 // another turn. A turn still going has no block yet: the work log's rows show it.
 import type { Run, TurnItem } from "../types.ts";
+import { sameList } from "../sameParts.ts";
 import { runIsActive } from "./workLog.ts";
 import { collectEvidence, hasEvidence, type Evidence } from "./whatIDid.ts";
 
@@ -51,6 +52,35 @@ export function evidenceByRun(
     if (!list) continue;
     const evidence = collectEvidence(list, run.id, options);
     if (hasEvidence(evidence)) out.set(run.id, { evidence, answer: finalAnswer(list) });
+  }
+  return out;
+}
+
+const kept = new WeakMap<
+  Run,
+  { root: string; nameOf: unknown; items: readonly TurnItem[]; turn: TurnEvidence | undefined }
+>();
+/** `evidenceByRun`, each turn's read once while its run and its items are the same objects: a word written now redoes no other turn. */
+export function keptEvidence(
+  runs: readonly Run[],
+  grouped: ReadonlyMap<string, readonly TurnItem[]>,
+  options: Parameters<typeof evidenceByRun>[2],
+): Map<string, TurnEvidence> {
+  const out = new Map<string, TurnEvidence>();
+  for (const run of runs) {
+    const items = grouped.get(run.id);
+    if (!items || runIsActive(run)) continue;
+    let known = kept.get(run);
+    if (
+      !known ||
+      known.root !== options.workspaceRoot ||
+      known.nameOf !== options.nameOfThread ||
+      !sameList(known.items, items)
+    ) {
+      const turn = evidenceByRun([run], new Map([[run.id, items]]), options).get(run.id);
+      kept.set(run, (known = { root: options.workspaceRoot, nameOf: options.nameOfThread, items, turn }));
+    }
+    if (known.turn) out.set(run.id, known.turn);
   }
   return out;
 }

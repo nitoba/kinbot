@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import type { Entry } from "./transcript";
+import { useStableCallback } from "./useStableCallback";
 
 type Offset = { top: number; left: number };
 type ContentOffset = Offset & { entryId: string; path: number[]; tag: string };
@@ -126,7 +127,7 @@ export function useChatScroll({
       current.view.followLatest = false;
       setShowJump(true);
     };
-    const kept = () => onUserScrollIntent();
+    const kept = () => readPlace();
     element?.addEventListener("chat-search-reveal", revealSearch);
     element?.addEventListener("kin-place-kept", kept); // a new width, with the message being read put back (keepPlace.ts)
     // Browser anchoring must not fight restoration while images/layout settle.
@@ -189,7 +190,7 @@ export function useChatScroll({
   const loadEarlier = () => {
     const element = scroller.current;
     if (!element || !hiddenCount) return;
-    onUserScrollIntent();
+    readPlace();
     view.followLatest = false;
     setShowJump(true);
     view.visibleCount += HISTORY_BATCH;
@@ -207,7 +208,7 @@ export function useChatScroll({
     return true;
   };
 
-  const onUserScrollIntent = () => {
+  const readPlace = () => {
     const current = active.current;
     const element = scroller.current;
     if (!current?.loaded || current.key !== threadKey || !element) return;
@@ -216,6 +217,24 @@ export function useChatScroll({
     current.view.top = element.scrollTop;
     current.view.followLatest = element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
     setShowJump(!current.view.followLatest);
+  };
+
+  // Reading where the person is lays the page out. A turn of the wheel sends many events in a frame: the first is read, and once more
+  // before the frame is drawn if others came.
+  const reading = useRef<"no" | "read" | "again">("no");
+  const readAgain = useStableCallback(() => {
+    if (reading.current === "again") readPlace();
+    reading.current = "no";
+  });
+  const onUserScrollIntent = () => {
+    if (active.current) active.current.restoring = false;
+    if (reading.current !== "no") {
+      reading.current = "again";
+      return;
+    }
+    readPlace();
+    reading.current = "read";
+    requestAnimationFrame(readAgain);
   };
 
   const onScrollCapture = (event: UIEvent<HTMLDivElement>) => {

@@ -539,20 +539,36 @@ button {
   }
 }
 @keyframes shimmer {
-  0% {
-    background-position: -200% 0;
+  from {
+    translate: 100% 0;
   }
-  100% {
-    background-position: 200% 0;
+  to {
+    translate: -100% 0;
   }
 }
+/* Muted words with a light crossing them. The element is cut to its letters and the light is a layer that slides under
+ * the cut, so only a transform moves and the words are painted once. */
 .shimmer-text {
-  background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 2.2s linear infinite;
+  position: relative;
+  color: var(--fg-muted);
+}
+@supports (-webkit-mask-clip: text) or (mask-clip: text) {
+  .shimmer-text {
+    /* Chrome paints the cut again for new words only when a background is clipped to them too (as in tw-shimmer). */
+    background: linear-gradient(transparent, transparent);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-mask-image: linear-gradient(#000, #000);
+    -webkit-mask-clip: text;
+  }
+  .shimmer-text::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 10%, var(--fg) 50%, transparent 90%);
+    pointer-events: none;
+    animation: shimmer 1.1s linear infinite;
+  }
 }
 
 /* Stacked bubbles join with tighter corners, like iMessage. */

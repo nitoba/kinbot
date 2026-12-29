@@ -267,7 +267,8 @@ export function BotCards({
         )}
       >
         {bots.map((card) => (
-          <li key={card.bot.slug}>
+          // The colour is on the item too: the glow of a working bot is drawn behind its card, which clips.
+          <li key={card.bot.slug} style={botTokens(card.bot.color)}>
             <button
               type="button"
               data-bot={card.bot.slug}

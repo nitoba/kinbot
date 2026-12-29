@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import clsx from "clsx";
 import { WandSparklesIcon } from "../icons";
 import type { BotRole } from "../lib/botRoles";
-import { AvatarPlayer } from "./avatarPlayer";
+import { AvatarPlayer, type GazeSource } from "./avatarPlayer";
 import { roleName } from "../lib/kinbot/avatarWords";
 import { ObjectAvatar } from "./ObjectAvatar";
 import { isObjectShape, objectDefinition, safeDefinition } from "../lib/objectAvatars";
@@ -58,6 +58,7 @@ export function Avatar({
   picture?: string | null;
   /** A look that isn't saved on a Bot yet, such as an import being previewed. */
   definition?: unknown;
+  /** One held pose: no blink, no breathing, no eyes on the pointer. */
   still?: boolean;
   /** The status badge. `true` derives it from `state`; a kind or null says it. Left out, the face wears none. */
   badge?: boolean | FaceBadgeKind | null;
@@ -69,8 +70,8 @@ export function Avatar({
   badgeLabel?: string;
   /** The halo and inner shading (faces of 24 px and up). */
   glow?: boolean;
-  /** Where the face looks, instead of at the pointer. Read on every frame, so it has to be cheap. */
-  gaze?: () => { x: number; y: number } | null;
+  /** Where the face looks, instead of at the pointer. */
+  gaze?: GazeSource;
 }) {
   const photo = usePicture(address);
   const picture = photo.src; // null while it can't be shown: the face is drawn instead
@@ -82,7 +83,7 @@ export function Avatar({
   const pose = engineState(state); // Waiting glances, failed sits sad
   const ready = useFaceReady(); // What the page shows before T3's snapshot is not a change
   const shaking = useShake(state, ready); // One shake as a face fails
-  const props = { shape: engineShape, fill: botColor(color), size, state: pose, gaze };
+  const props = { shape: engineShape, fill: botColor(color), size, state: pose, gaze, still };
   const wearing = badge === true ? badgeForState(state) : badge || null;
   const star = Math.max(12, size * 0.32); // The role mark's size, to lift it when a badge owns the corner
   const raised = !!wearing && badgeDiameter(size) > 0;
@@ -100,8 +101,8 @@ export function Avatar({
   }, [picture, !object]);
 
   useLayoutEffect(() => {
-    player.current?.update({ shape: engineShape, fill: botColor(color), size, state: pose, gaze });
-  }, [engineShape, color, size, pose, picture, gaze]);
+    player.current?.update({ shape: engineShape, fill: botColor(color), size, state: pose, gaze, still });
+  }, [engineShape, color, size, pose, picture, gaze, still]);
 
   return (
     <span

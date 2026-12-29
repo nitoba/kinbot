@@ -1,8 +1,17 @@
 // What the composer acts out (docs/design/motion/composer.html): whether someone is writing in it, a file is over it, a
 // message has just left. The bot behind it, its light and the conversation around it follow these. It decides nothing about
 // what is written or sent.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
-import { caretPoint } from "./caret";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type RefObject,
+} from "react";
+import { caretGaze } from "./caret";
 
 /** How long the bot stays up after a message leaves, for its hop, before the run brings it back. */
 const HOP_MS = 1500;
@@ -122,10 +131,7 @@ export function useComposerLife({
   }, [up]);
 
   // The eyes follow the caret while someone writes; otherwise they are the pointer's, as any face's.
-  const gaze = useCallback(() => {
-    const el = field.current;
-    return el && document.activeElement === el ? caretPoint(el) : null;
-  }, [field]);
+  const gaze = useMemo(() => caretGaze(() => field.current), [field]);
 
   return {
     root,

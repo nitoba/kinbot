@@ -2514,7 +2514,8 @@ button.kin-draw-card:hover {
     animation: kin-badge-out var(--motion-out) ease-in forwards;
   }
   .kin-face-badge[data-kind="working"] .kin-working-dots circle {
-    animation: kin-badge-dot 1.2s ease-in-out infinite;
+    /* In steps, as every sway of a face: a badge at work must not have the whole page composed on every refresh. */
+    animation: kin-badge-dot 1.2s steps(8) infinite;
   }
   /* A main bot's star slides up while a badge owns the corner, and back down (quicker) when it leaves. */
   .kin-face-role {
@@ -2616,6 +2617,56 @@ button.kin-draw-card:hover {
 @keyframes kin-lit {
   from {
     opacity: 0;
+  }
+}
+
+/* ---- Faces: breathing and swaying at rest. ----
+ * A face that holds a pose is a still drawing, and these move it whole: avatarPlayer.ts puts them on the drawing and says
+ * how much (--sway) and how fast. `transform` and nothing else: Chrome moves an <svg> off the main thread for no other.
+ * In steps far smaller than a pixel, so the screen is composed a few times a second and not on every refresh. */
+@keyframes kin-face-breathe {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: steps(8);
+  }
+  25% {
+    transform: scale(calc(1 - var(--sway)), calc(1 + var(--sway)));
+    animation-timing-function: steps(16);
+  }
+  75% {
+    transform: scale(calc(1 + var(--sway)), calc(1 - var(--sway)));
+    animation-timing-function: steps(8);
+  }
+}
+@keyframes kin-face-bob {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.39, 0.575, 0.565, 1);
+  }
+  25% {
+    transform: translateY(var(--sway));
+    animation-timing-function: cubic-bezier(0.445, 0.05, 0.55, 0.95);
+  }
+  75% {
+    transform: translateY(calc(var(--sway) * -1));
+    animation-timing-function: cubic-bezier(0.47, 0, 0.745, 0.715);
+  }
+}
+@keyframes kin-face-rock {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: steps(8);
+  }
+  25% {
+    transform: rotate(var(--sway));
+    animation-timing-function: steps(16);
+  }
+  75% {
+    transform: rotate(calc(var(--sway) * -1));
+    animation-timing-function: steps(8);
   }
 }
 

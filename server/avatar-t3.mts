@@ -122,6 +122,16 @@ const WEATHER: Record<string, Partial<Weather>> = {
 // Comet paths for the full-face busy states; folded states have the engine's glyphs.
 const ROUTES: Record<string, string | undefined> = { working: "sweep", searching: "sweep" };
 
+/** A sky that keeps moving for as long as the state lasts. The others drift to a stop once the weather has settled. */
+const keepsMoving = (weather: Weather) =>
+  weather.shower > 0 ||
+  weather.chorus > 0 ||
+  weather.beacon > 0 ||
+  weather.aurora > 0 ||
+  weather.ember > 0 ||
+  weather.storm > 0.75 ||
+  weather.billow > 1.5;
+
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -443,8 +453,10 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
   let motion = { ...CALM };
   let pointer: Point | null = null;
   let gaze = { x: 0, y: 0 };
+  let gazeAt = { x: 0, y: 0 };
   let rect: DOMRect | null = null;
   let rectAge = 1;
+  let shooting = false;
   let detailed = true;
   let compact = false;
   let scenic = true;
@@ -502,6 +514,7 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
         clamp((0.72 + 0.28 * Math.sin(time * field.frequency + field.phase)) * motion.sparkle, 0, 1).toFixed(3),
       );
     }
+    shooting = false;
     const boost = compact ? 1.7 : 1;
     for (const sparkle of sparkles) {
       const glint = (Math.sin(time * 1.1 + sparkle.phase) + 1) / 2;
@@ -518,6 +531,7 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
       const active = detailed && !frozen && elapsed >= 0 && elapsed < 1.1;
       meteors[i].setAttribute("opacity", active ? (Math.sin((elapsed / 1.1) * Math.PI) ** 2 * 0.9).toFixed(3) : "0");
       if (active) {
+        shooting = true;
         const u = elapsed / 1.1;
         meteors[i].setAttribute(
           "transform",
@@ -681,16 +695,37 @@ export function decorateT3Avatar(svg: SVGSVGElement, { body, eyes }: CharacterPa
       time += dt * motion.speed;
       stateTime += dt;
       rectAge += dt;
-      if ((pointer || cometAlpha > 0.4) && rectAge > 0.2) {
-        rect = svg.getBoundingClientRect();
-        rectAge = 0;
-      }
       const x = pointer && rect?.width ? clamp((pointer.x - rect.left) / rect.width - 0.5, -0.65, 0.65) : 0;
       const y = pointer && rect?.height ? clamp((pointer.y - rect.top) / rect.height - 0.5, -0.65, 0.65) : 0;
+      gazeAt = { x, y };
       const follow = 1 - Math.exp(-dt * 5);
       gaze.x += (x - gaze.x) * follow;
       gaze.y += (y - gaze.y) * follow;
       paint(dt);
+    },
+    /** Reads where the face is on the page, before any face is written (see Character.measure). */
+    measure() {
+      if ((!pointer && cometAlpha <= 0.4) || rectAge <= 0.2) return;
+      rect = svg.getBoundingClientRect();
+      rectAge = 0;
+    },
+    /** Whether the state keeps this sky moving for as long as it lasts. */
+    loops: () => !!route || keepsMoving(target),
+    /** Whether the sky still has something to show; once it doesn't, it holds still until the face moves again. */
+    moving() {
+      if (frozen) return false;
+      if (route || shooting || cometAlpha > 0.02 || keepsMoving(target)) return true;
+      if (Math.abs(gazeAt.x - gaze.x) > 0.01 || Math.abs(gazeAt.y - gaze.y) > 0.01) return true;
+      if (
+        (Object.keys(motion) as (keyof Weather)[]).some(
+          (key) => Math.abs(target[key] - motion[key]) > (key === "tide" || key === "part" ? 0.2 : 0.02),
+        )
+      )
+        return true;
+      return detailed && puffs.some((puff) => Math.abs(puff.vx) > 0.6 || Math.abs(puff.vy) > 0.6);
+    },
+    skip(seconds: number) {
+      rectAge += seconds;
     },
     holdFrame() {
       frozen = true;

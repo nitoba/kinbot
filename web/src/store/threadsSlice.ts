@@ -61,7 +61,7 @@ import {
 } from "./botsSlice";
 import { linkedOnly } from "./authSlice";
 import { select, toast } from "./uiSlice";
-import { createTurnItemBatcher } from "./turnItemBatch";
+import { createTurnItemBatcher, roomBeat } from "./turnItemBatch";
 import { withTicket } from "../lib/pageKey";
 
 export { t3http, environmentT3, environmentHttp, threadClient, threadKey, threadTarget };
@@ -575,12 +575,26 @@ function patchThread(threadId: string, fn: (d: ThreadData) => ThreadData) {
 }
 
 /** Streamed items land once per animation frame, however many chunks arrived since the last one. */
-const turnItems = createTurnItemBatcher((threadId, items) => {
+const applyItems = (threadId: string, items: TurnItem[]) =>
   patchThread(threadId, (d) => ({
     ...d,
     items: { ...d.items, ...Object.fromEntries(items.map((item) => [item.id, item])) },
   }));
-});
+const framed = createTurnItemBatcher(applyItems);
+/** A room's threads land less often: anything that isn't a word (a run that ends, a request) still applies what waits first. */
+const paced = createTurnItemBatcher(applyItems, typeof requestAnimationFrame === "function" ? roomBeat : null);
+const turnItems = {
+  queue: (threadId: string, item: TurnItem) =>
+    (storeShared.roomThreads.has(threadId) ? paced : framed).queue(threadId, item),
+  flush: (threadId?: string) => {
+    framed.flush(threadId);
+    paced.flush(threadId);
+  },
+  drop: (threadId: string) => {
+    framed.drop(threadId);
+    paced.drop(threadId);
+  },
+};
 /** Applies the items that wait for a frame, for what must read the thread as the events left it. */
 export const flushTurnItems = (threadId?: string) => turnItems.flush(threadId);
 

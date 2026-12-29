@@ -1,3 +1,4 @@
+import { keepParts } from "../lib/sameParts";
 import { create } from "zustand";
 import { columnWidth } from "../lib/layout";
 import { writeBoot, type CachedBoot } from "../lib/threadCache";
@@ -333,16 +334,20 @@ export const storeShared = {
 /** What the next launch needs when the gateway cannot be reached. Best effort: a full quota changes nothing here. */
 /** (#306) Every bot, and the current organization's: write the bots through this, never `bots` alone. */
 export function botsState(list: Bot[]) {
-  const allBots = Object.fromEntries(list.map((bot) => [bot.slug, bot]));
-  return { allBots, bots: scopedBots(allBots) };
+  // Lists are read again and again: a bot that says the same stays the object every message on screen already has.
+  const { allBots: known, bots } = useApp.getState();
+  const allBots = keepParts(known, Object.fromEntries(list.map((bot) => [bot.slug, bot])));
+  return { allBots, bots: keepParts(bots, scopedBots(allBots)) };
 }
 /** (#306) Every room, and the current organization's. */
 export function roomsState(list: RoomSummary[]) {
   return roomsRecord(Object.fromEntries(list.map((room) => [room.id, room])));
 }
 /** (#306) `allRooms` is the record; `rooms` is always its current organization's part. */
-export function roomsRecord(allRooms: Record<string, RoomSummary>) {
-  return { allRooms, rooms: scopedRooms(allRooms) };
+export function roomsRecord(next: Record<string, RoomSummary>) {
+  const { allRooms: known, rooms } = useApp.getState();
+  const allRooms = keepParts(known, next);
+  return { allRooms, rooms: keepParts(rooms, scopedRooms(allRooms)) };
 }
 /** (#306) One room's summary changed (only one this tab already lists). */
 export function patchRoom(s: State, id: string, patch: (summary: RoomSummary) => RoomSummary) {

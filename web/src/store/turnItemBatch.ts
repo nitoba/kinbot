@@ -29,6 +29,13 @@ export const nextFrame: FrameScheduler = (run) => {
   };
 };
 
+/** Several bots writing in a room: their words land together, a few times a second, instead of redoing the room on every frame. */
+const ROOM_BEAT_MS = 140;
+export const roomBeat: FrameScheduler = (run) => {
+  const timer = setTimeout(run, ROOM_BEAT_MS);
+  return () => clearTimeout(timer);
+};
+
 export type TurnItemBatcher = {
   queue(threadId: string, item: TurnItem): void;
   /** Applies what waits for a thread, or for every thread, now. */

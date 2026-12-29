@@ -910,6 +910,7 @@ test("in a room, a member's helpers are the same cards, read from the member's o
     threadId: "main",
     runId: "run-1",
     member: { slug: "atlas" },
+    chain: { runIds: ["run-1"] },
     tasks: [task("a"), task("b")],
   };
   await act(async () => root.render(h(RoomHelpers, { row, answered: false })));

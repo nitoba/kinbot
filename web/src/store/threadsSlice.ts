@@ -617,6 +617,7 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
   const target = threadTarget(threadId);
   const stream = (streamGenerations.get(threadId) ?? 0) + 1;
   streamGenerations.set(threadId, stream);
+  turnItems.flush(threadId); // what waits belongs to the pace the thread had, and must not land over newer words
   if (bounded) storeShared.roomThreads.delete(threadId);
   else storeShared.roomThreads.add(threadId);
   if (target.environmentId) storeShared.familyThreadIds.add(threadId);

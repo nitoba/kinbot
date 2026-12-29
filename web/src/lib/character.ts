@@ -111,7 +111,7 @@ interface Character {
 
 export function createCharacter(
   svg: SVGSVGElement,
-  props: { shape: string; state: AvatarState; fill: string; size: number },
+  props: { shape: string; state: AvatarState; fill: string; size: number; drawsSway?: boolean },
 ): Character {
   const t3 = props.shape === "t3";
   const character: Character = new Engine(svg, {
@@ -120,6 +120,7 @@ export function createCharacter(
     inkFlat: t3 ? COLORS.purple : props.fill,
     eyeColor: t3 ? "#ffffff" : EYE_BG,
     sizePx: props.size,
+    drawsSway: props.drawsSway,
   });
   if (t3) {
     const skin = decorateT3Avatar(svg, character.parts());

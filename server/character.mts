@@ -197,6 +197,7 @@ export interface CharacterOptions {
   paused?: string;
   badgeColor?: string;
   random?: () => number;
+  drawsSway?: boolean;
 }
 
 export class Character {
@@ -218,6 +219,8 @@ export class Character {
   declare frozen: boolean;
   /** The pose has arrived and holds: the drawing keeps still and its sway is left to `sway()`. */
   declare held: boolean;
+  /** Whoever draws only calls `step`: the sway stays in the drawing even when the pose holds (the landing page). */
+  declare drawsSway: boolean;
   declare gazeAt: Point;
   declare current: Pose;
   declare rect: DOMRect | null;
@@ -245,11 +248,13 @@ export class Character {
       paused,
       badgeColor,
       random = Math.random,
+      drawsSway = false,
     }: CharacterOptions = {},
   ) {
     svg.replaceChildren?.();
     this.svg = svg;
     this.random = random;
+    this.drawsSway = drawsSway;
     this.document = svg.ownerDocument;
     this.state = state;
     this.ink = inkFlat;
@@ -459,7 +464,7 @@ export class Character {
       t = this.time,
       fold = this.overlay.x,
       open = 1 - fold;
-    const quiet = this.frozen || this.held;
+    const quiet = this.frozen || (this.held && !this.drawsSway);
     const breath = quiet ? 0 : wave(t, BREATH.speed) * BREATH.depth * p.breathe;
     const squash = p.squash + breath,
       bob = quiet ? 0 : wave(t, p.bobSpeed) * p.bob;

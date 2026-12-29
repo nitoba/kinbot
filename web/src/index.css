@@ -550,6 +550,9 @@ button {
  * the cut, so only a transform moves and the words are painted once. */
 .shimmer-text {
   position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: clip; /* the light starts and ends beside the words: what holds them must not scroll to it */
   color: var(--fg-muted);
 }
 @supports (-webkit-mask-clip: text) or (mask-clip: text) {

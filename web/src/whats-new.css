@@ -183,7 +183,7 @@
   align-items: flex-end;
   gap: 0;
 }
-.wn-crew > * + * {
+.wn-crew > :where(:not(:first-child)) {
   margin-inline-start: -10px;
 }
 .wn-crew > [data-avatar-state="happy"] {

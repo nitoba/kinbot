@@ -453,9 +453,13 @@
     scale var(--motion-fast) ease-out;
 }
 /* What takes the whole page (a chat with nothing in it, one that didn't load) sits in its middle, a little above it. */
-.chat-scroller:has(.kin-chat-state) > .chat-messages {
-  min-height: 100%;
-  justify-content: center;
+.chat-scroller:has(> .chat-messages > .kin-chat-state) {
+  --lines-min: 100%;
+  --lines-place: center;
+}
+.chat-scroller > .chat-messages {
+  min-height: var(--lines-min, auto);
+  justify-content: var(--lines-place, normal);
 }
 .kin-chat-state {
   width: 100%;

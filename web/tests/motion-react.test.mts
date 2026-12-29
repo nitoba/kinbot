@@ -15,12 +15,13 @@ const env = await moduleEnv<{
   modalPanels: () => Element[];
   GHOST_MS: number;
   enterOnce: (element: HTMLElement | null) => void;
+  withoutEntrance: (draw: () => void) => void;
   hasOpenOverlay: () => boolean;
 }>(
   "motion",
   (path) => `export { useSidebarMotion } from ${path("lib/kinbot/sidebarMotion.ts")};
              export { installOverlayExit, modalPanels, hasOpenOverlay, GHOST_MS } from ${path("lib/kinbot/overlayExit.ts")};
-             export { enterOnce } from ${path("lib/kinbot/enter.ts")};
+             export { enterOnce, withoutEntrance } from ${path("lib/kinbot/enter.ts")};
              export { Pill, Modal, Menu } from ${path("components/ui.tsx")};`,
 );
 const { h, mod } = env;
@@ -182,6 +183,19 @@ test("a row fades up once when it appears, not again when the list reorders, and
     assert.deepEqual(animated, ["a", "b"], "a row that only moved does not arrive again");
     await env.render(rows(["c", "b", "a"]));
     assert.deepEqual(animated, ["a", "b", "c"], "a new row does");
+
+    // The stylesheet is asked once, and what comes from a conversation's history is just there.
+    const asked = globalThis.getComputedStyle;
+    let asks = 0;
+    globalThis.getComputedStyle = ((element: Element) => (asks++, asked(element))) as typeof getComputedStyle;
+    document.documentElement.style.setProperty("--motion-in", "180ms");
+    const arrive = (...ids: string[]) =>
+      ids.forEach((id) => mod.enterOnce(Object.assign(document.createElement("li"), { id })));
+    arrive("x", "y", "z");
+    mod.withoutEntrance(() => arrive("old"));
+    globalThis.getComputedStyle = asked;
+    assert.equal(asks, 1);
+    assert.deepEqual(animated.splice(3), ["x", "y", "z"]);
 
     const media = env.window.matchMedia;
     env.window.matchMedia = (() => ({ matches: true })) as unknown as typeof env.window.matchMedia;

@@ -12,7 +12,7 @@ import {
 import type { ExtraProps } from "streamdown";
 import { CheckIcon, CopyIcon } from "../icons";
 import { copyText } from "../lib/t3";
-import { highlightCode, type CodeToken } from "../lib/highlightCode";
+import { highlightCode, highlighted, type CodeToken } from "../lib/highlightCode";
 import "./MarkdownCodeBlock.css";
 import { Spinner } from "./kinbot/Shimmer"; // Shimmer instead of spinners
 import { t } from "../lib/i18n";
@@ -45,16 +45,17 @@ export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) 
   const pending = useRef<symbol | null>(null);
   const reset = useRef<number | null>(null);
   const [state, setState] = useState<CopyState>("idle");
-  const [highlighted, setHighlighted] = useState<{ source: string; language: string; tokens: CodeToken[] } | null>(
-    null,
-  );
+  const [coloured, setColoured] = useState<{ source: string; language: string; tokens: CodeToken[] } | null>(() => {
+    const tokens = source === undefined ? null : highlighted(source, language);
+    return tokens && { source: source!, language, tokens };
+  });
   useEffect(() => {
     let current = true;
     const controller = new AbortController();
-    if (source !== undefined && hasCode) {
+    if (source !== undefined && hasCode && !(coloured?.source === source && coloured.language === language)) {
       void highlightCode(source, language, controller.signal)
         .then((tokens) => {
-          if (current && tokens) setHighlighted({ source, language, tokens });
+          if (current && tokens) setColoured({ source, language, tokens });
         })
         .catch(() => {
           /* Highlighting must never prevent reading or copying. */
@@ -66,8 +67,7 @@ export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) 
     };
   }, [source, language, hasCode]);
   // A replacement renders plain immediately, even before its effect runs.
-  const tokens =
-    highlighted && highlighted.source === source && highlighted.language === language ? highlighted.tokens : null;
+  const tokens = coloured && coloured.source === source && coloured.language === language ? coloured.tokens : null;
   const codeChildren = Children.map(children, (child) => {
     if (!tokens || !isValidElement<ComponentPropsWithoutRef<"code">>(child) || child.type !== "code") return child;
     return cloneElement(

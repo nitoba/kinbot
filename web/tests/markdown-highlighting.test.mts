@@ -57,6 +57,7 @@ const bundle = await buildOnce({
       load(id) {
         if (id === "\0controlled-highlighting")
           return `
+        export const highlighted = () => null;
         export const highlightCode = (source, tag, signal) => globalThis.highlightRequest(source, tag, globalThis.actualHighlightCode, signal);`;
         if (id === "\0markdown-highlighting-tests")
           return `
@@ -372,4 +373,17 @@ test("ungated production worker colors current shell code while preserving focus
   await copy();
   assert.deepEqual(copies, [source.slice(0, -1)]);
   assertStable(original, source);
+});
+
+test("code seen before has its colours at once, and code being written leaves only its last version", async () => {
+  const { highlightCode, highlighted } = actualHighlighter;
+  const written = ["const a", "const a = 1;", "const a = 1;\nconst b = 2;"];
+  assert.equal(highlighted(written[0], "js"), null);
+  for (const source of written) assert.ok(await highlightCode(source, "js"));
+  assert.deepEqual(
+    written.map((source) => !!highlighted(source, "js")),
+    [false, false, true],
+  );
+  assert.equal(highlighted(written[2], "js").map(({ text }) => text).join(""), written[2]); // prettier-ignore
+  assert.equal(highlighted(written[2], "python"), null);
 });

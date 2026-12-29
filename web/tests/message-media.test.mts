@@ -90,8 +90,7 @@ test("a video or a sound written as a picture plays, and a picture is a picture"
 
 test("one left outside the bot's folder is asked of T3 by its whole path", async () => {
   await media("/tmp/out/shot.png");
-  assert.equal(signed.at(-1)!._tag, "media-file");
-  assert.equal(signed.at(-1)!.path, "/tmp/out/shot.png");
+  assert.deepEqual(signed.at(-1), { _tag: "media-file", threadId: "main", path: "/tmp/out/shot.png" });
   nothingBroken();
   await media("/tmp/out/clip.mp4");
   assert.equal(signed.at(-1)!.path, "/tmp/out/clip.mp4");

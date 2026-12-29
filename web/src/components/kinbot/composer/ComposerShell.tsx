@@ -134,20 +134,23 @@ let measure: HTMLTextAreaElement | null = null;
 
 /** How tall the words are, read off a copy outside the page's flow: shrinking the field itself to measure it lays the conversation out twice. */
 function wordsHeight(field: HTMLTextAreaElement): number {
-  if (!measure?.isConnected) {
+  if (!measure) {
     measure = document.createElement("textarea");
     measure.tabIndex = -1;
     measure.setAttribute("aria-hidden", "true");
     measure.style.cssText =
       "position:fixed;top:0;left:-9999px;height:0;visibility:hidden;overflow:hidden;contain:strict";
-    document.body.append(measure);
   }
-  const look = getComputedStyle(field);
+  const look = window.getComputedStyle(field);
   for (const name of COPIED) measure.style.setProperty(name, look.getPropertyValue(name));
   measure.style.width = `${field.offsetWidth}px`;
   measure.placeholder = field.placeholder;
   measure.value = field.value;
-  return measure.scrollHeight;
+  // On the page only while it is read: nothing else should find a second field there.
+  document.body.append(measure);
+  const height = measure.scrollHeight;
+  measure.remove();
+  return height;
 }
 
 export function fadeField(field: HTMLTextAreaElement) {

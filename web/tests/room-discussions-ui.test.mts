@@ -974,6 +974,7 @@ test("the header reads '# infra · channel' on the left, with the members' faces
   assert.equal(useApp.getState().dialog, "search", "it opens ⌘K");
 });
 
+const line = (element) => element.closest(".items-start").parentElement;
 test("in a room everyone sits on the left: You has an avatar and a name and time header, nobody is right-aligned", async () => {
   await mount();
   await withReply();
@@ -988,8 +989,10 @@ test("in a room everyone sits on the left: You has an avatar and a name and time
   assert.ok(!timeline.querySelector(".items-end"), "no right-aligned bubble anywhere in the channel");
   assert.ok(find("[data-message-body=markdown]"), "the bot's reply is there too");
   assert.ok(
-    mine.parentElement === find("[data-message-body=markdown]").closest(".items-start").parentElement,
-    "you and the bot are rows of the same column",
+    line(mine) !== line(find("[data-message-body=markdown]")) &&
+      timeline.contains(line(mine)) &&
+      line(mine).className === line(find("[data-message-body=markdown]")).className,
+    "you and the bot are lines of the same column",
   );
 });
 

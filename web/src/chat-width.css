@@ -69,13 +69,21 @@ html[data-chat-width]:not([data-sides="left"]) .kin-said[data-yours] .kin-said-w
 }
 
 /* Everyone's messages on the right: a card that no longer fills its column goes to that side too, under its words. */
-html[data-sides="right"]:is([data-chat-width], :has(.kin-shell[data-focus]))
+html[data-sides="right"][data-chat-width][data-chat-width]
+  :is(.chat-view, .kin-disc-panel)
+  :is(.rich-card, .uic-drawing, .uic-failed, .page-card),
+html[data-sides="right"]
+  .kin-shell[data-focus]
   :is(.chat-view, .kin-disc-panel)
   :is(.rich-card, .uic-drawing, .uic-failed, .page-card) {
   margin-left: auto;
 }
 @media (min-width: 761px) {
-  html[data-sides="right"]:is([data-chat-width], :has(.kin-shell[data-focus]))
+  html[data-sides="right"][data-chat-width][data-chat-width]
+    .kin-conv
+    :is(.kin-ask, .kin-ht, .uic-card, .uic-drawing, .uic-failed, .kin-bv-cardwrap),
+  html[data-sides="right"]
+    .kin-shell[data-focus]
     .kin-conv
     :is(.kin-ask, .kin-ht, .uic-card, .uic-drawing, .uic-failed, .kin-bv-cardwrap) {
     margin-right: 46px;

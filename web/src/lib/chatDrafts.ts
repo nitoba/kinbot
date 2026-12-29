@@ -3,6 +3,7 @@ import { T3RpcError, uuid } from "./t3";
 import { parseReply, readReplyQuote, withReply, type ReplyQuote } from "./reply";
 import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type ChatRef } from "./kinbot/chatRefs";
 import { nameNewChat } from "./kinbot/chatActions";
+import { dropDrafts, flushDrafts, saveDraftSoon } from "./draftSaver.ts";
 import { typedFile } from "./pendingAttachments";
 import type { Bot } from "./types";
 import { t } from "./i18n.ts";
@@ -165,9 +166,21 @@ class ChatDraft {
     };
   };
 
-  private update(patch: Partial<DraftSnapshot>, edited = false) {
+  private update(patch: Partial<DraftSnapshot>, edited = false, typing = false) {
     if (edited) this.revision++;
     this.snapshot = { ...this.snapshot, ...patch };
+    if (typing) saveDraftSoon(this.metadataKey, this.save);
+    else {
+      dropDrafts(this.metadataKey);
+      this.save();
+    }
+    this.listeners.forEach((listener) => listener());
+  }
+
+  /** Writes the words now, if the last ones still wait to be. */
+  flush = () => flushDrafts(this.metadataKey);
+
+  private save = () => {
     try {
       // Keep the original text keys, including their exact whitespace.
       localStorage.setItem(this.textKey, this.snapshot.text);
@@ -188,12 +201,11 @@ class ChatDraft {
     } catch {
       /* Quota/private-mode failures must not destroy the in-memory draft. */
     }
-    this.listeners.forEach((listener) => listener());
-  }
+  };
 
   setText = (text: string) => {
     this.retryMessageId = null;
-    this.update({ text }, true);
+    this.update({ text }, true, true);
   };
 
   setReply = (replyTo: ReplyQuote | null) => {

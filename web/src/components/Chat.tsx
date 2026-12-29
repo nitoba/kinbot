@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -66,8 +67,9 @@ import {
 import { McpSignInCard } from "./McpServers";
 import { BrowserCard } from "./kinbot/BrowserCard"; // T3's browser, live in the conversation (#119)
 import { DevServerPill, runningServers, useDevServers } from "./DevServers";
-import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
-import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { MessageMedia } from "./MessageMedia";
+import { WorkspaceFileContext, WorkspaceResourceViewer } from "./WorkspaceResource";
+import { messageMediaPath, workspaceFilePath } from "../lib/workspaceLinks";
 import {
   fileGlyphKind,
   fileTypeLabel,
@@ -140,6 +142,7 @@ import { MemoryChips } from "./kinbot/MemoryChips";
 import { HelperTeam } from "./kinbot/HelperTeam";
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
 import { sameEntry } from "../lib/sameEntry";
+import { useKept } from "../lib/kinbot/threadParts";
 import { useStableCallback } from "../lib/useStableCallback";
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
@@ -232,7 +235,9 @@ export function Chat({
   const offline = useApp((s) => s.offline);
   const shell = useApp((s) => (threadId ? s.threads[threadId] : undefined));
   const threads = useApp((s) => s.threads);
-  const identity = threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot; // a chat of the bot speaks as the bot, not as a subagent
+  const identity = useKept(
+    threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot,
+  ); // a chat of the bot speaks as the bot, not as a subagent
   const isChild = !!threadId && threadId !== bot.mainThreadId && threadId !== botMainThreadKey(bot);
   const tasks = useApp((s) => s.tasks);
   const bots = useApp((s) => s.bots);
@@ -449,9 +454,12 @@ export function Chat({
     onScrollCapture,
     onUserScrollIntent,
     visibleEntries,
+    drawn,
     hiddenCount,
+    line,
     loadEarlier,
     revealEntry,
+    leaving,
   } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
   // (#66) The chips sit under the last answer of each of the last few runs, so a long chat doesn't ask once for every turn it has had.
@@ -460,6 +468,8 @@ export function Chat({
     for (const entry of entries) if (entry.kind === "bot" && entry.runId) last.set(entry.runId, entry.id);
     return new Set([...last.values()].slice(-4));
   }, [entries]);
+  // All of them, on the page or not: what each message shows of the work stays the same as older ones come in over it.
+  const entryIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
   // (#119) Until the run writes, its Browser card sits under the live steps, as the board draws it.
   const liveBrowser =
     working && !embedded && !frame.runHasMessage
@@ -488,15 +498,15 @@ export function Chat({
       })
       .finally(() => setOlderLoading(false));
   };
-  // Scrolling up loads earlier messages before the top is reached. After a failed load, the button is there to try again.
+  // Scrolling up asks for earlier messages before the ones here run out. After a failed load, the button is there to try again.
   const earlierButton = useRef<HTMLButtonElement>(null);
   const loadAhead = useEffectEvent((seen: IntersectionObserverEntry[]) => {
-    if (seen.at(-1)?.isIntersecting) showEarlier();
+    if (seen.at(-1)?.isIntersecting && hiddenCount === 0) showEarlier();
   });
   const hasEarlier = hiddenCount > 0 || (!!data?.hasMoreHistory && !offline && !data.stale);
   useEffect(() => {
     if (!hasEarlier || !earlierButton.current || !showJump || olderLoading || stuckThread === threadId) return;
-    const observer = new IntersectionObserver(loadAhead, { root: scroller.current, rootMargin: "2000px 0px 0px" });
+    const observer = new IntersectionObserver(loadAhead, { root: scroller.current, rootMargin: "800% 0px 0px" });
     observer.observe(earlierButton.current);
     return () => observer.disconnect();
   }, [hasEarlier, showJump, olderLoading, stuckThread, threadId, visibleEntries]);
@@ -564,6 +574,7 @@ export function Chat({
       revealEntry(jumpTarget);
       return;
     }
+    leaving();
     element.scrollIntoView({ block: "center" });
     element.focus({ preventScroll: true });
     element.classList.remove("chat-jump-highlight");
@@ -693,7 +704,7 @@ export function Chat({
         )}
         {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
 
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="kin-lines-place relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scroller}
             data-keep-place=""
@@ -762,47 +773,46 @@ export function Chat({
                   </button>
                 )}
                 {openDay?.kind === "date" && <DateSep at={openDay.at} />}
-                <WorkLogProvider
-                  items={items}
-                  runs={runs}
-                  entryIds={visibleEntries.map((e) => e.id)}
-                  workspaceRoot={bot.workspaceRoot}
-                >
+                <WorkLogProvider items={items} runs={runs} entryIds={entryIds} workspaceRoot={bot.workspaceRoot}>
                   {/* The steps and run times the bot's message heads read */}
-                  {visibleEntries.map((e, i) =>
-                    e === liveBrowser ? null : (
-                      <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
-                        <EntryView
-                          calendar={calendar}
-                          entry={e}
-                          prev={visibleEntries[i - 1]}
-                          bot={bot}
-                          identity={identity}
-                          threadId={threadId!}
-                          onOpenFile={setOpenFile}
-                          onReply={archived ? undefined : reply}
-                          putAway={putAway}
-                          onCite={archived ? undefined : cite}
-                          onJump={jumpToQuote}
-                          accent={settings?.accent ?? "bot"}
-                          onAsk={archived ? undefined : askAboutFile}
-                        />
-                        <RunSteps entryId={e.id} color={identity.color} />
-                        {/* The run's steps recorded after this entry */}
-                        <ChatReceipt
-                          entryId={e.id}
-                          bot={bot}
-                          identity={identity}
-                          threadId={threadId!}
-                          readOnly={archived}
-                        />
-                        <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
-                        {/* (#64) What the turn did, checked */}
-                        {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
-                          <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
-                        )}
-                        {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
-                      </div>
+                  {drawn(
+                    visibleEntries.map((e, i) =>
+                      e === liveBrowser ? (
+                        <Fragment key={e.id} />
+                      ) : (
+                        <div key={e.id} ref={line} className="chat-entry kin-line" data-chat-entry={e.id} tabIndex={-1}>
+                          <EntryView
+                            calendar={calendar}
+                            entry={e}
+                            prev={visibleEntries[i - 1]}
+                            bot={bot}
+                            identity={identity}
+                            threadId={threadId!}
+                            onOpenFile={setOpenFile}
+                            onReply={archived ? undefined : reply}
+                            putAway={putAway}
+                            onCite={archived ? undefined : cite}
+                            onJump={jumpToQuote}
+                            accent={settings?.accent ?? "bot"}
+                            onAsk={archived ? undefined : askAboutFile}
+                          />
+                          <RunSteps entryId={e.id} color={identity.color} />
+                          {/* The run's steps recorded after this entry */}
+                          <ChatReceipt
+                            entryId={e.id}
+                            bot={bot}
+                            identity={identity}
+                            threadId={threadId!}
+                            readOnly={archived}
+                          />
+                          <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
+                          {/* (#64) What the turn did, checked */}
+                          {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
+                            <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
+                          )}
+                          {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
+                        </div>
+                      ),
                     ),
                   )}
                   {threadId && !embedded && (
@@ -1369,13 +1379,13 @@ export function BotBubble({
   const parts = splitBubbles(text).filter(
     (part) =>
       !workspace ||
-      !soloMarkdownLink(part, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)),
+      !soloMarkdownLink(part, (href) => messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath)),
   );
   const stackPaths = useMemo(
     () =>
       workspace
         ? new Set(
-            messageFileLinks(text, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)).map(
+            messageFileLinks(text, (href) => messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath)).map(
               (link) => link.path,
             ),
           )
@@ -1420,7 +1430,7 @@ export function BotBubble({
 }
 
 // One object for every message, so a streaming chunk does not hand each block a new renderer map.
-const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage };
+const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: MessageMedia };
 
 const MessageContent = memo(function MessageContent({
   text,
@@ -1439,7 +1449,7 @@ const MessageContent = memo(function MessageContent({
     () => (url: string) =>
       parseThreadLink(url) ||
       url.startsWith("bot:") ||
-      (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath))
+      (workspace && messageMediaPath(url, workspace.workspaceRoot, workspace.fromPath))
         ? url
         : defaultUrlTransform(url),
     [workspace],
@@ -1468,7 +1478,7 @@ function MessageParagraph({ node, children }: ComponentPropsWithoutRef<"p"> & Ex
   const stackPaths = useContext(FileStackContext);
   const solo =
     workspace && node
-      ? soloFileLinkParagraph(node, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath))
+      ? soloFileLinkParagraph(node, (href) => messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath))
       : null;
   if (!solo || !workspace) return <p>{children}</p>;
   // Only links the stack found are left to it; a reference-style link, say, keeps its card here.
@@ -1555,7 +1565,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   if (href?.startsWith("bot:")) return <>{children}</>;
   const boardItem = href && projectsOn ? parseItemLink(href) : null;
   if (boardItem) return <BoardItemChip id={boardItem}>{children}</BoardItemChip>;
-  const path = href && workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
+  const path = href && workspace ? messageMediaPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
   if (path && workspace)
     return (
       <button className="text-left underline" onClick={() => workspace.openFile(path)}>
@@ -1636,7 +1646,8 @@ function FileViewer({
   onOpenFile: (path: string) => void;
   onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>;
 }) {
-  const validated = workspaceFilePath(path);
+  // A picture, video or sound outside the bot's folder has its whole path.
+  const validated = workspaceFilePath(path) ?? messageMediaPath(path, bot.workspaceRoot);
   const ask =
     validated && onAsk ? (text: string) => onAsk(validated.split("/").at(-1) ?? validated, text, validated) : undefined;
   return (

@@ -56,7 +56,7 @@ export type FooterProps = {
 export function StepFooter({ back, secondary, note, primary }: FooterProps) {
   const step = useStep();
   return (
-    <footer className="kin-ob-footer">
+    <footer className="kin-ob-footer" data-skips={secondary ? "" : undefined}>
       {back && stepBefore(step.state, step.live) && (
         <Pill variant="soft" className="kin-ob-back" onClick={step.back}>
           <ArrowLeftIcon size={14} aria-hidden="true" />

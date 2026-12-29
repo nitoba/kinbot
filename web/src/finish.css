@@ -441,8 +441,8 @@
       > .kf-row-main {
       flex-basis: 100%;
     }
-    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end > * {
-      flex: 1 1 auto;
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end {
+      --kf-end-fills: 1 1 auto;
     }
     .kf-row-status {
       top: auto;
@@ -503,8 +503,8 @@
       > .kf-row-main {
       flex-basis: 100%;
     }
-    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end > * {
-      flex: 1 1 auto;
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end {
+      --kf-end-fills: 1 1 auto;
     }
     .kf-row-status {
       top: auto;
@@ -540,7 +540,7 @@
         .people-invite,
         .dash-scroll,
         .rsv-room,
-        .chat-view:has(.kin-room-head) .chat-scroller,
+        .kin-room-channel .chat-scroller,
         .mobile-home > .bot-list,
         [data-bot-modal] :is(.dialog-body, .scroll-thin, .overflow-y-auto):not(.kin-modal, textarea, pre)
       ) {
@@ -1393,6 +1393,15 @@
   }
   .kf-tape > i[data-lit]::after {
     opacity: 1;
+  }
+}
+
+/* In a narrow row that holds a list or a field, whatever is at its end fills the line. The row says it in a property its end
+ * passes on: with `:has(…) > .kf-row-end > *` the browser styled the whole page again for each key typed anywhere. In every
+ * other row this rule steps aside. */
+@layer rows {
+  .kf-row-end > * {
+    flex: var(--kf-end-fills, revert-layer);
   }
 }
 

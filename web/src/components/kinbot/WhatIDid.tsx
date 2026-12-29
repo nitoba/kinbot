@@ -16,7 +16,8 @@ import {
   ThumbsDownIcon,
   WifiOffIcon,
 } from "../../icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { checkFiles, lastChecks, unreachable, type FileChecks } from "../../lib/kinbot/evidenceApi";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { isBotChat } from "../../lib/kinbot/chats";
@@ -28,7 +29,8 @@ import { buildBlock, pathsToCheck, type EvidenceRow, type Tone, type WhatIDidBlo
 import { queuedWork, useRuntimeWork } from "../../lib/runtimeApi";
 import { sendMessage, threadClient, threadTarget, toast, useApp } from "../../store";
 import type { Bot, Run, TurnItem } from "../../lib/types";
-import { evidenceByRun, itemsByRun, latestTurn, type TurnEvidence } from "../../lib/kinbot/whatIDidPlace";
+import type { TurnEvidence } from "../../lib/kinbot/whatIDidPlace";
+import { runEvidence } from "../../lib/kinbot/roomThreads";
 import { markOpened, openedBefore } from "../../lib/kinbot/whatIDidOpened";
 import { Modal } from "../ui";
 import { EvidenceRowView, RedoForm, clock, redoAnchor, scrollToTurn, turnAnchor } from "./WhatIDidParts";
@@ -74,7 +76,7 @@ export function WhatIDid({
       runId={runId}
       turn={turn}
       run={log.runs[runId]}
-      items={log.items}
+      readItems={log.readItems}
       redone={log.redone.get(runId)}
       latest={log.latest === runId}
       bot={bot}
@@ -84,7 +86,14 @@ export function WhatIDid({
   );
 }
 
-/** In a room: the block under a member's reply, built from that member's own thread. Nothing while the thread isn't loaded. */
+const NO_ITEMS: readonly TurnItem[] = [];
+/** In a room the block sends nothing: what it is built from is already read. */
+const noItems = () => NO_ITEMS;
+
+/**
+ * In a room: the block under a member's reply, one per bot and reply, from that member's own thread and read-only (a redo in a room is
+ * a room message). Nothing while the thread isn't loaded, and nothing is drawn again while the thread only streams.
+ */
 export function RoomBlock({
   member,
   runId,
@@ -92,47 +101,25 @@ export function RoomBlock({
   member: { slug: string; threadId?: string | null };
   runId: string | null | undefined;
 }) {
+  const threadId = member.threadId ?? "";
   const bot = useApp((state) => state.bots[member.slug]);
-  const data = useApp((state) => (member.threadId ? state.threadData[member.threadId] : undefined));
-  const items = useMemo(() => (data ? Object.values(data.items) : []), [data]);
-  const runs = useMemo(() => (data ? Object.values(data.runs) : []), [data]);
-  if (!bot || !member.threadId || !runId || !data?.loaded) return null;
-  return <RoomWhatIDid bot={bot} threadId={member.threadId} runId={runId} items={items} runs={runs} />;
-}
-
-/** A room's block: one per bot and reply, from the member's own thread, read-only (a redo in a room is a room message). */
-export function RoomWhatIDid({
-  bot,
-  threadId,
-  runId,
-  items,
-  runs,
-}: {
-  bot: Bot;
-  threadId: string;
-  runId: string;
-  items: readonly TurnItem[];
-  runs: readonly Run[];
-}) {
-  const run = runs.find((entry) => entry.id === runId);
-  const grouped = useMemo(() => itemsByRun(items), [items]);
-  const turn = useMemo(
-    () => (run ? evidenceByRun([run], grouped, { workspaceRoot: bot.workspaceRoot }).get(runId) : undefined),
-    [run, grouped, runId, bot.workspaceRoot],
+  const root = bot?.workspaceRoot;
+  const { turn, latest, run } = useApp(
+    useShallow((state) => {
+      const data = state.threadData[threadId];
+      if (root === undefined || !runId || !data?.loaded) return { turn: undefined, latest: false, run: undefined };
+      return { ...runEvidence(data, runId, root), run: data.runs[runId] };
+    }),
   );
-  // The latest of this member's turns that did something: older replies in the room never open by themselves.
-  const latest = useMemo(
-    () => latestTurn(evidenceByRun(runs, grouped, { workspaceRoot: bot.workspaceRoot }), grouped) === runId,
-    [runs, grouped, bot.workspaceRoot, runId],
-  );
-  if (!turn) return null;
+  if (!bot || !runId || !turn) return null;
   return (
     <TurnBlock
       runId={runId}
       turn={turn}
       run={run}
-      items={items}
+      readItems={noItems}
       redone={undefined}
+      // The latest of this member's turns that did something: older replies in the room never open by themselves.
       latest={latest}
       bot={bot}
       identity={bot}
@@ -167,11 +154,11 @@ function useFileChecks(slug: string, paths: readonly string[], bases: readonly s
   return state;
 }
 
-function TurnBlock({
+const TurnBlock = memo(function TurnBlock({
   runId,
   turn,
   run,
-  items,
+  readItems,
   redone,
   latest,
   bot,
@@ -182,7 +169,8 @@ function TurnBlock({
   runId: string;
   turn: TurnEvidence;
   run: Run | undefined;
-  items: readonly TurnItem[];
+  /** The conversation as it is when Redo is pressed. */
+  readItems: () => readonly TurnItem[];
   redone: { runId: string | null; itemId: string; at: string } | undefined;
   /** The conversation's last turn that did something: only its block may open by itself. */
   latest: boolean;
@@ -258,7 +246,7 @@ function TurnBlock({
         threadId,
         {
           ref: { runId, at: run?.startedAt ?? run?.requestedAt ?? new Date().toISOString() },
-          task: taskOf(run ?? { id: runId }, items),
+          task: taskOf(run ?? { id: runId }, readItems()),
           note,
           flagged: block.flagged,
         },
@@ -360,7 +348,7 @@ function TurnBlock({
       </div>
     </ChangeBot.Provider>
   );
-}
+});
 
 /** The row that always shows: the icon, "What I did", the count in words, the badge. */
 function Header({

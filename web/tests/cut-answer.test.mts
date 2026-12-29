@@ -191,7 +191,14 @@ test("an address may break before its @ and dots, with nothing hidden in it", as
 });
 
 test("a paused bot is asleep behind the composer too, and awake while it still finishes", async () => {
-  const life = { up: true, hops: 0, hopping: false, dropping: false, tab: null, gaze: () => null };
+  const life = {
+    up: true,
+    hops: 0,
+    hopping: false,
+    dropping: false,
+    tab: null,
+    gaze: { read: () => null, subscribe: () => () => {} },
+  };
   const faces = [{ slug: "atlas", shape: "sphere", color: "teal" }];
   const state = async () => {
     await env.mount(h(m.ComposerBots, { faces, life, dictating: false, working: false }));

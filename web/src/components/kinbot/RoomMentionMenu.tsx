@@ -8,6 +8,7 @@ import { useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
 import { activityRows, memberStatus, type RoomMentionBot } from "../../lib/kinbot/roomDiscussions";
 import type { MemberView } from "../../lib/rooms";
+import { roomThreadIds, useShells } from "../../lib/kinbot/threadParts";
 import { t } from "../../lib/i18n";
 
 export type MentionSections = { inRoom: RoomMentionBot[]; outside: RoomMentionBot[]; all: RoomMentionBot[] };
@@ -32,7 +33,7 @@ export function RoomMentionMenu({
   onHover: (index: number) => void;
 }) {
   const discussions = useApp((s) => s.rooms[roomId]?.discussions);
-  const threads = useApp((s) => s.threads);
+  const threads = useShells(roomThreadIds(members, discussions));
   const rows = useMemo(
     () => activityRows({ members, discussions: discussions ?? [], shells: threads }),
     [members, discussions, threads],

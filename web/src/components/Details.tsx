@@ -152,7 +152,11 @@ const DETAILS_TABS = [
 
 export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }) {
   const threads = useApp((s) => s.threads);
-  useApp((s) => s.threadData);
+  // What it says of the conversations, and not the conversations: they change with every word a bot writes.
+  const status = useApp((s) =>
+    threadId && s.threads[threadId] ? subagentStatus(botThreadStatus(bot, threadId, s)) : "",
+  );
+  const working = useApp((s) => botStatus(bot, s) === "working");
   const width = useApp((s) => s.detailsWidth);
   const archived = useApp((s) => s.bots[bot.slug]?.mainThreadId !== bot.mainThreadId);
   // One of the bot's own chats is the bot; a helper's conversation wears the helper's face.
@@ -348,7 +352,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
               {role && <span className="details-role">{roleName(bot)}</span>}
               {threadId && threads[threadId] && (
                 <span>
-                  {subagentStatus(botThreadStatus(bot, threadId))}
+                  {status}
                   {!mainSettledByBeta && threads[threadId]?.settledOverride === "settled" ? " · Settled" : ""}
                 </span>
               )}
@@ -449,7 +453,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                     <ProfileAction
                       icon={<MonitorIcon size={19} />}
                       label={tr("words.computer")}
-                      detail={botStatus(bot) === "working" ? tr("words.workingState") : tr("words.idle")}
+                      detail={working ? tr("words.workingState") : tr("words.idle")}
                       onClick={() => useApp.setState({ detailsTab: "computer" })}
                     />
                   </div>

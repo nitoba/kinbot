@@ -246,13 +246,14 @@
 .kin-cmp:not([data-up]) > :is(.kin-composer-status, .kin-room-activity) {
   left: 24px;
 }
-.kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
+.kin-cmp > .kin-cmp-peek[data-count="2"] ~ .kin-room-activity {
   left: 138px;
 }
-.kin-cmp:has(.kin-cmp-peek[data-count="3"]) > .kin-room-activity {
+.kin-cmp > .kin-cmp-peek[data-count="3"] ~ .kin-room-activity {
   left: 182px;
 }
-.kin-cmp:not(:has(.kin-cmp-peek)) > .kin-room-activity {
+/* With no face behind it. */
+.kin-cmp > .kin-cmp-aura + .kin-room-activity {
   left: 24px;
 }
 .kin-cmp > :is(.kin-composer-status, .kin-room-activity)[data-tone="working"] {
@@ -451,6 +452,8 @@
   min-width: 0;
   min-height: 78px;
   max-height: 200px;
+  /* The caret's line shows whole with the room under it, so the last line is the field's real end. */
+  scroll-padding-bottom: 12px;
   border: 0;
   background: transparent;
   outline: none;
@@ -864,7 +867,7 @@
 }
 .kin-cmp-wave > i {
   max-width: 8px;
-  height: 46px;
+  height: var(--bar, 46px);
   flex: 1 1 0;
   border-radius: 4px;
   background: linear-gradient(180deg, var(--cmp-light), var(--bot));
@@ -1022,8 +1025,19 @@
 
 /* ---- The conversation around it: room for what rises, always the same, so nothing moves when it does; and what floats over
  * the composer rides over the bot. ---- */
-.chat-view:has(> .contents > .chat-composer, > .chat-composer) .chat-messages {
-  padding-bottom: 66px;
+/* What the view holds is said by a property its parts inherit, and is looked for only where it can be. A `:has()` with something after
+ * it (`.chat-view:has(…) .part`) makes the browser style every message again whenever anything in the conversation is added, removed
+ * or pointed at, and one that looks in the whole view (`:has(.part)`) goes over all of them (line-window.test.mts). */
+.chat-view:has(> .contents > .chat-composer, > .chat-composer) {
+  --lines-end: 66px;
+}
+.chat-view .chat-messages {
+  padding-bottom: var(--lines-end, 16px);
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .chat-view .chat-messages {
+    padding-bottom: var(--lines-end, 24px);
+  }
 }
 /* A tab with more lines than that room takes the rest of it (ComposerStatus.tsx): it never lies on the last buttons. */
 .chat-view .chat-messages::after {
@@ -1036,8 +1050,11 @@
   transition: translate 420ms var(--ease-kin);
 }
 /* A menu or a list opened over the composer lies over "Go to the latest" too: it took the touch of the line under it. */
-.chat-view:has(.chat-composer :is([role="menu"], [role="listbox"], .pop-in.scroll-thin)) .kin-jump {
-  visibility: hidden;
+.kin-lines-place:has(~ .chat-composer :is([role="menu"], [role="listbox"], .pop-in.scroll-thin)) {
+  --jump: hidden;
+}
+.chat-view .kin-jump {
+  visibility: var(--jump, visible);
 }
 .chat-view[data-composer-up] :is(.kin-jump, .kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
   translate: 0 calc(-1 * var(--cmp-rise));
@@ -1076,14 +1093,14 @@
       display: none;
     }
   }
-  .kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
+  .kin-cmp > .kin-cmp-peek[data-count="2"] ~ .kin-room-activity {
     left: 116px;
   }
-  .kin-cmp:has(.kin-cmp-peek[data-count="3"]) > .kin-room-activity {
+  .kin-cmp > .kin-cmp-peek[data-count="3"] ~ .kin-room-activity {
     left: 152px;
   }
   /* The names one by one leave no room for what the bots are doing. */
-  .kin-cmp > .kin-room-activity:has(> .kin-cmp-whom > button) > :not(.kin-cmp-whom, .kin-stop) {
+  .kin-cmp > .kin-room-activity:has(> .kin-cmp-whom > button) > .kin-room-doing {
     display: none;
   }
   .kin-cmp-wave > i:nth-child(even) {
@@ -1221,10 +1238,11 @@
     animation: none;
   }
   .chat-composer[data-tone="working"] .kin-cmp-light > i {
-    animation: kin-cmp-round 3.4s linear infinite;
+    /* This, the glow and the faces step together (lib/kinbot/beat.ts): one drawing for all of them. */
+    animation: kin-cmp-round 4s linear infinite;
   }
   .chat-composer[data-tone="working"] .kin-cmp-aura {
-    animation: kin-cmp-aura 2.6s ease-in-out infinite;
+    animation: kin-cmp-aura 3.2s ease-in-out infinite;
   }
   /* the bot */
   @starting-style {
@@ -1234,7 +1252,7 @@
     }
   }
   .chat-composer[data-tone="working"] .kin-cmp-peek-body > .kin-face {
-    animation: kin-peek-bob 1.5s ease-in-out infinite;
+    animation: kin-peek-bob 1.6s ease-in-out infinite;
     animation-delay: calc(var(--i) * -0.4s);
   }
   /* the tab */
@@ -1401,7 +1419,7 @@
 
 /* A notice over a conversation stands above the composer, not on its buttons. */
 @media (max-width: 760px) {
-  body:has(.chat-composer) .kf-toast {
+  .kf-toast[data-over-composer] {
     bottom: calc(150px + env(safe-area-inset-bottom));
   }
 }

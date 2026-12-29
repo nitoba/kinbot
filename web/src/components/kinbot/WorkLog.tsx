@@ -4,7 +4,7 @@
 // no message subscribes to the thread on its own. The data is lib/kinbot/workLog.ts's; this draws it.
 import { clsx } from "clsx";
 import { ChevronRightIcon, CircleCheckIcon } from "../../icons";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { t } from "../../lib/i18n";
@@ -34,7 +34,9 @@ import { ShimmerText } from "./Shimmer";
 import { ApprovalCards, StepTimeline } from "./ToolCalls";
 import { useNow } from "../../lib/kinbot/useNow";
 import { personRedo, redosByRun } from "../../lib/kinbot/redo";
-import { blockAnchors, evidenceByRun, itemsByRun, latestTurn, type TurnEvidence } from "../../lib/kinbot/whatIDidPlace";
+import { blockAnchors, itemsByRun, keptEvidence, latestTurn, type TurnEvidence } from "../../lib/kinbot/whatIDidPlace";
+import { useKept } from "../../lib/kinbot/threadParts";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useApp } from "../../store";
 
 /** What a redo's turn says about the turn it redoes, for its head ("redo of 10:43"). */
@@ -46,8 +48,8 @@ type WorkLog = {
   /** The steps that follow an entry on screen, by the entry's id. */
   places: Map<string, WorkStep[]>;
   runs: Record<string, Run>;
-  /** (#64) The conversation's items, for what "What I did" is built from and what Redo sends. */
-  items: readonly TurnItem[];
+  /** (#64) The conversation's items as they are now, for what Redo sends. */
+  readItems: () => readonly TurnItem[];
   /** The turns that ended and did something, by run. */
   turns: Map<string, TurnEvidence>;
   /** The entry each "What I did" block goes after (entry id → run id). */
@@ -74,25 +76,28 @@ export function WorkLogProvider({
 }: {
   items: readonly TurnItem[];
   runs: readonly Run[];
-  /** The entries on screen, in order: a step goes after the one recorded before it. */
+  /** The conversation's entries, in order: a step goes after the one recorded before it. */
   entryIds?: readonly string[];
   /** The bot's folder, for the paths "What I did" shows (#64). */
   workspaceRoot?: string;
   children: ReactNode;
 }) {
-  const steps = useMemo(() => stepsByRun(items), [items]);
-  const heads = useMemo(() => headsByRun(items), [items]);
+  // A streamed word makes `items` new: what each message reads below stays the same object unless its own turn changed.
+  const steps = useKept(useMemo(() => stepsByRun(items), [items]));
+  const heads = useKept(useMemo(() => headsByRun(items), [items]));
   const ordinals = useMemo(() => new Map(items.map((item) => [item.id, item.ordinal])), [items]);
   // Keyed by the ids, not the array: Chat builds a new one on every render.
   const entryKey = entryIds.join("\n");
-  const places = useMemo(
-    () =>
-      stepPlaces(
-        (entryKey ? entryKey.split("\n") : []).map((id) => ({ id, ordinal: ordinals.get(id) })),
-        steps,
-        heads,
-      ),
-    [entryKey, ordinals, steps, heads],
+  const places = useKept(
+    useMemo(
+      () =>
+        stepPlaces(
+          (entryKey ? entryKey.split("\n") : []).map((id) => ({ id, ordinal: ordinals.get(id) })),
+          steps,
+          heads,
+        ),
+      [entryKey, ordinals, steps, heads],
+    ),
   );
   // The ids of the entries on screen: an approval among them has its card in the transcript, so a call waiting on it says "See below".
   const cards = useMemo(() => new Set(entryKey ? entryKey.split("\n") : []), [entryKey]);
@@ -107,7 +112,7 @@ export function WorkLogProvider({
   }, [bots]);
   const grouped = useMemo(() => itemsByRun(items), [items]);
   const turns = useMemo(
-    () => evidenceByRun(runs, grouped, { workspaceRoot, nameOfThread }),
+    () => keptEvidence(runs, grouped, { workspaceRoot, nameOfThread }),
     [runs, grouped, workspaceRoot, nameOfThread],
   );
   const entries = useMemo(() => {
@@ -118,8 +123,8 @@ export function WorkLogProvider({
     });
   }, [items, entryKey]);
   const blocks = useMemo(() => blockAnchors(turns, grouped, entries), [turns, grouped, entries]);
-  const redone = useMemo(() => redosByRun(items), [items]);
-  const redoOf = useMemo(() => {
+  const redone = useKept(useMemo(() => redosByRun(items), [items]));
+  const redos = useMemo(() => {
     const out = new Map<string, RedoLink>();
     for (const item of items) {
       // Only the person's own redo: another bot's message that starts with the block is not one.
@@ -129,10 +134,12 @@ export function WorkLogProvider({
     }
     return out;
   }, [items]);
+  const redoOf = useKept(redos);
+  const readItems = useStableCallback(() => items);
   const latest = useMemo(() => latestTurn(turns, grouped), [turns, grouped]);
   const value = useMemo(
-    () => ({ steps, heads, places, runs: byId, items, turns, blocks, redone, redoOf, latest, grouped, entries }),
-    [steps, heads, places, byId, items, turns, blocks, redone, redoOf, latest, grouped, entries],
+    () => ({ steps, heads, places, runs: byId, readItems, turns, blocks, redone, redoOf, latest, grouped, entries }),
+    [steps, heads, places, byId, readItems, turns, blocks, redone, redoOf, latest, grouped, entries],
   );
   return (
     <WorkLogContext value={value}>
@@ -179,9 +186,46 @@ export function BotTurn({
   children: ReactNode;
 }) {
   const log = useContext(WorkLogContext);
-  const run = runId ? log?.runs[runId] : undefined;
-  const all = (runId && log?.steps.get(runId)) || NO_STEPS;
-  const first = runId ? log?.heads.get(runId) : undefined;
+  // The log is new on every streamed word; what this message reads of it isn't, and only that draws it again.
+  return (
+    <TurnView
+      bot={bot}
+      identity={identity}
+      threadId={threadId}
+      entryId={entryId}
+      runId={runId}
+      at={at}
+      tight={tight}
+      run={runId ? log?.runs[runId] : undefined}
+      all={(runId && log?.steps.get(runId)) || NO_STEPS}
+      first={runId ? log?.heads.get(runId) : undefined}
+      redo={(runId && log?.redoOf.get(runId)) || null}
+    >
+      {children}
+    </TurnView>
+  );
+}
+
+const TurnView = memo(function TurnView({
+  bot,
+  identity,
+  threadId,
+  entryId,
+  runId,
+  at,
+  tight,
+  run,
+  all,
+  first,
+  redo,
+  children,
+}: Parameters<typeof BotTurn>[0] & {
+  run: Run | undefined;
+  /** The run's steps, and the message that wears its head. */
+  all: WorkStep[];
+  first: RunFirst | undefined;
+  redo: RedoLink | null;
+}) {
   // The run's first message wears the head (a message the items don't list does too, as it always did).
   const head = !first || first.id === entryId;
   const before = stepRows(head && first ? all.filter((step) => step.ordinal < first.ordinal) : head ? all : NO_STEPS);
@@ -198,7 +242,7 @@ export function BotTurn({
           runId={runId}
           at={at}
           steps={fold ? all : null}
-          redo={(runId && log?.redoOf.get(runId)) || null}
+          redo={redo}
         />
       )}
       <div
@@ -211,23 +255,33 @@ export function BotTurn({
       </div>
     </div>
   );
-}
+});
 
 /** The steps recorded after this entry and before the next, of a run that has written: they sit right under it. */
 export function RunSteps({ entryId, color }: { entryId: string; color?: string }) {
   const log = useContext(WorkLogContext);
   const phone = usePhone();
-  const placed = log?.places.get(entryId);
-  if (!placed) return null;
+  const placed = log?.places.get(entryId) ?? NO_STEPS;
   // On a phone a finished run's steps are in the fold under its head.
-  const shown = stepRows(phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed);
-  if (shown.length === 0) return null;
+  const shown = useKept(stepRows(phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed));
+  return shown.length > 0 ? <PlacedSteps steps={shown} indent={!phone} color={color} /> : null;
+}
+
+const PlacedSteps = memo(function PlacedSteps({
+  steps,
+  indent,
+  color,
+}: {
+  steps: WorkStep[];
+  indent: boolean;
+  color?: string;
+}) {
   return (
-    <div className={clsx("kin-turn", !phone && "pl-[46px]")} style={botTokens(color)}>
-      <StepTimeline steps={shown} />
+    <div className={clsx("kin-turn", indent && "pl-[46px]")} style={botTokens(color)}>
+      <StepTimeline steps={steps} />
     </div>
   );
-}
+});
 
 /** The head of a run: the face, the name in the bot's colour, the time and "worked for"; on a phone, the folded steps. */
 function RunHead({

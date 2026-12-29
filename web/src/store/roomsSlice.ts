@@ -1,3 +1,4 @@
+import { keepParts } from "../lib/sameParts";
 import { forgetRoomAside } from "../lib/kinbot/composerField";
 import { revokeAssetHandles } from "../lib/assetCopies";
 import { clearRoomDraft } from "../lib/roomDrafts";
@@ -190,7 +191,7 @@ export async function loadRoom(id: string, quiet = false) {
   const request = ++roomRequests;
   const superseded = () => (appliedRoomRequest.get(id) ?? 0) > request;
   try {
-    const room = await fetchRoom(id, deadline(GATEWAY_PATIENCE_MS));
+    let room = await fetchRoom(id, deadline(GATEWAY_PATIENCE_MS));
     if (get().selectedRoom !== id || superseded()) return;
     // An answer that left before the room was found deleted is older than the deletion.
     if (storeShared.deletedRooms.has(id) || get().roomGone || (await deletedRecords([`room:${id}`])).size) return;
@@ -204,6 +205,7 @@ export async function loadRoom(id: string, quiet = false) {
       if (!quiet && get().roomError) set({ roomError: null });
       return;
     }
+    room = keepParts(previous, room); // the turns that say the same stay the objects on screen
     set((s) => ({
       roomView: room,
       roomStale: false,

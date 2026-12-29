@@ -1,3 +1,4 @@
+import { nextBeat } from "../lib/kinbot/beat.ts";
 import type { TurnItem } from "../lib/types";
 
 /**
@@ -27,6 +28,16 @@ export const nextFrame: FrameScheduler = (run) => {
     done = true;
     cancel();
   };
+};
+
+/** Several bots writing in a room: their words land together, a few times a second, instead of redoing the room on every frame.
+ * A moment before a beat, so they are drawn with what moves on it. */
+const ROOM_BEATS = 2;
+const TO_DRAW_MS = 12;
+export const roomBeat: FrameScheduler = (run) => {
+  const now = performance.now() + TO_DRAW_MS;
+  const timer = setTimeout(run, nextBeat(now, ROOM_BEATS) - now);
+  return () => clearTimeout(timer);
 };
 
 export type TurnItemBatcher = {

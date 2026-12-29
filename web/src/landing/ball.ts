@@ -48,6 +48,7 @@ function mount(element: HTMLElement) {
     state,
     fill: COLORS[color] ?? color,
     size: element.clientWidth || 24,
+    drawsSway: true,
   });
   if (still) character.holdFrame();
   element.classList.add("is-live");
@@ -115,8 +116,10 @@ if (!still) {
         faces.splice(i, 1);
         continue;
       }
-      if (face.visible) face.character.step(seconds);
     }
+    const seenFaces = faces.filter((face) => face.visible);
+    for (const { character } of seenFaces) character.measure();
+    for (const { character } of seenFaces) character.step(seconds);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

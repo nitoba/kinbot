@@ -17,9 +17,9 @@ export function workspaceFilePath(path: string): string | null {
   return parts?.length ? parts.join("/") : null;
 }
 
-/** Resolve local references without ever treating an HTTP URL as a workspace file. */
-export function workspaceLinkPath(href: string, workspaceRoot: string, fromPath?: string): string | null {
-  if (!workspaceRoot.startsWith("/") || workspaceRoot === "/" || /[\\\x00-\x1f\x7f]/.test(href)) return null;
+/** The path a reference to this computer says, decoded: null for a web address and for one that hides what it is. */
+function localSource(href: string): string | null {
+  if (/[\\\x00-\x1f\x7f]/.test(href)) return null;
   let source = href;
   if (/^file:/i.test(source)) {
     try {
@@ -40,11 +40,24 @@ export function workspaceLinkPath(href: string, workspaceRoot: string, fromPath?
   }
   if (/[\\\x00-\x1f\x7f?#]/.test(source) || /%[\da-f]{2}/i.test(source)) return null;
   if (/^[a-z][a-z\d+.-]*:/i.test(source) || source.startsWith("//")) return null;
-  const root = normalizePath(workspaceRoot);
-  if (!root?.length) return null;
+  return source;
+}
+
+/** `/home` is a link to `/var/home` on some systems: a bot writes either one for the same file. */
+const wholePath = (path: string) => {
+  const parts = normalizePath(path);
+  return parts?.[0] === "var" && parts[1] === "home" ? parts.slice(1) : parts;
+};
+
+/** Resolve local references without ever treating an HTTP URL as a workspace file. */
+export function workspaceLinkPath(href: string, workspaceRoot: string, fromPath?: string): string | null {
+  if (!workspaceRoot.startsWith("/") || workspaceRoot === "/") return null;
+  const source = localSource(href);
+  const root = wholePath(workspaceRoot);
+  if (!source || !root?.length) return null;
   let parts: string[] | null;
   if (source.startsWith("/")) {
-    const absolute = normalizePath(source);
+    const absolute = wholePath(source);
     if (!absolute || !root.every((part, index) => part === absolute[index])) return null;
     parts = absolute.slice(root.length);
   } else {
@@ -61,6 +74,21 @@ export function workspaceLinkPath(href: string, workspaceRoot: string, fromPath?
   }
   return parts?.length ? parts.join("/") : null;
 }
+
+/**
+ * The picture, video or sound a message shows: one of the bot's own files, or the whole path of one it left elsewhere on its computer
+ * (`/tmp`, a project). T3 says whether there is one there and that it is of these kinds.
+ */
+export function messageMediaPath(href: string, workspaceRoot: string, fromPath?: string): string | null {
+  const own = workspaceLinkPath(href, workspaceRoot, fromPath);
+  if (own) return own;
+  const source = workspaceRoot.startsWith("/") ? localSource(href) : null;
+  // The app's own addresses are no files.
+  if (!source?.startsWith("/") || /^\/(api|t3)\//.test(source) || !isMedia(source)) return null;
+  const parts = normalizePath(source);
+  return parts?.length ? `/${parts.join("/")}` : null;
+}
+const isMedia = (path: string) => ["image", "video", "audio"].includes(workspaceFileKind(path));
 
 export function workspaceFileKind(
   path: string,

@@ -20,7 +20,8 @@ import { DateSep } from "../../Cards";
 import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
-import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
+import { fitField } from "../composer/ComposerShell";
+import { clearRoomDraft, readRoomDraft, flushRoomDraft, saveRoomDraft } from "../../../lib/roomDrafts";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
 import { permissionsOf } from "../../../lib/kinbot/people/model";
 import { useMembership } from "../../../lib/kinbot/people/personStore";
@@ -580,13 +581,11 @@ function PrivateComposer({
   const field = useRef<HTMLTextAreaElement>(null);
   const offline = useApp((state) => state.offline);
   useEffect(() => {
-    writeRoomDraft(chat.id, { text, attachments: [], uploading: [] });
+    saveRoomDraft(chat.id, { text, attachments: [], uploading: [] });
   }, [chat.id, text]);
+  useEffect(() => () => flushRoomDraft(chat.id), [chat.id]);
   useLayoutEffect(() => {
-    const box = field.current;
-    if (!box) return;
-    box.style.height = "auto";
-    box.style.height = `${Math.min(box.scrollHeight, 180)}px`;
+    fitField(field.current, 180);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- measured again whenever the words change
   }, [text]);
 
@@ -636,6 +635,7 @@ function PrivateComposer({
           placeholder={t("private.composer", { bot: botName })}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKey}
+          onBlur={() => flushRoomDraft(chat.id)}
         />
         {running && (
           <IconButton

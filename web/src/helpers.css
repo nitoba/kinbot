@@ -5,12 +5,6 @@
  * Everything that moves is here and stops under reduced motion; `data-awake="false"` (off screen or a hidden tab) pauses it.
  * Layers: the rules sit in Tailwind's `components` layer, so a utility on an element still wins over them. */
 
-@property --kin-turn {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 @layer components {
   /* ---- The card ---- */
   .kin-ht {
@@ -64,22 +58,15 @@
     list-style: none;
   }
 
-  /* The team's own border takes a slow lap of light while it works (9 s); not once it is a receipt or read only. */
-  .kin-ht[data-phase="live"]:not([data-readonly])::before {
-    content: "";
+  /* The team's own border takes a slow lap of light while it works (9 s); not once it is a receipt or read only. A square
+   * of light turns behind a ring cut out of it, as in the composer, so only a transform moves. */
+  .kin-ht-lap {
     position: absolute;
+    overflow: hidden;
     inset: 0;
     z-index: 5;
     border-radius: inherit;
     padding: 1.5px;
-    background: conic-gradient(
-      from var(--kin-turn),
-      transparent 0 48%,
-      color-mix(in srgb, var(--hl) 25%, transparent) 66%,
-      color-mix(in srgb, var(--hl) 50%, transparent) 76%,
-      color-mix(in srgb, var(--hl) 25%, transparent) 86%,
-      transparent
-    );
     -webkit-mask:
       linear-gradient(#000 0 0) content-box,
       linear-gradient(#000 0 0);
@@ -90,11 +77,26 @@
     mask-composite: exclude;
     opacity: 0.55;
     pointer-events: none;
+  }
+  .kin-ht-lap > i {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 1100px;
+    aspect-ratio: 1;
+    background: conic-gradient(
+      transparent 0 48%,
+      color-mix(in srgb, var(--hl) 25%, transparent) 66%,
+      color-mix(in srgb, var(--hl) 50%, transparent) 76%,
+      color-mix(in srgb, var(--hl) 25%, transparent) 86%,
+      transparent
+    );
+    translate: -50% -50%;
     animation: kin-ht-turn 9s linear infinite;
   }
   @keyframes kin-ht-turn {
     to {
-      --kin-turn: 360deg;
+      transform: rotate(360deg);
     }
   }
 
@@ -320,6 +322,15 @@
   .kin-hc[data-tone="warn"] {
     --hl: var(--warn);
     border-color: var(--warn);
+  }
+  /* Its glow comes and goes: the shadow is painted once and only its opacity moves. */
+  .kin-hc[data-tone="warn"]::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    box-shadow: 0 0 18px color-mix(in srgb, var(--warn) 14%, transparent);
+    pointer-events: none;
     animation: kin-hc-breathe 2.2s ease-in-out infinite alternate;
   }
   .kin-hc[data-tone="warn"]::before {
@@ -339,10 +350,7 @@
   }
   @keyframes kin-hc-breathe {
     from {
-      box-shadow: 0 0 0 0 transparent;
-    }
-    to {
-      box-shadow: 0 0 18px color-mix(in srgb, var(--warn) 14%, transparent);
+      opacity: 0;
     }
   }
   .kin-hc[data-openable]:hover {
@@ -543,19 +551,31 @@
   .kin-hc[data-tone="danger"] .kin-hc-word {
     color: var(--danger-text);
   }
-  .kin-hc-word[data-shimmer] {
-    background: linear-gradient(100deg, var(--fg-muted) 35%, var(--fg) 50%, var(--fg-muted) 65%) 0 / 250% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: kin-hc-sweep 1.8s linear infinite;
+  /* The words are cut to their letters and a light slides under the cut (as .shimmer-text in index.css). */
+  @supports (-webkit-mask-clip: text) or (mask-clip: text) {
+    .kin-hc-word[data-shimmer] {
+      position: relative;
+      background: linear-gradient(transparent, transparent);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-mask-image: linear-gradient(#000, #000);
+      -webkit-mask-clip: text;
+    }
+    .kin-hc-word[data-shimmer]::before {
+      content: "";
+      position: absolute;
+      inset: 0 25% 0 0;
+      background: linear-gradient(100deg, transparent, var(--fg) 50%, transparent);
+      pointer-events: none;
+      animation: kin-hc-sweep 1.8s linear infinite;
+    }
   }
   @keyframes kin-hc-sweep {
     from {
-      background-position: 130% 0;
+      translate: -143% 0;
     }
     to {
-      background-position: -60% 0;
+      translate: 237% 0;
     }
   }
   .kin-hc-try {
@@ -1012,7 +1032,8 @@
   /* ---- Off screen or in a hidden tab: everything waits ---- */
   .kin-ht[data-awake="false"],
   .kin-ht[data-awake="false"] *,
-  .kin-ht[data-awake="false"]::before {
+  .kin-ht[data-awake="false"] *::before,
+  .kin-ht[data-awake="false"] *::after {
     animation-play-state: paused !important;
   }
 
@@ -1082,11 +1103,11 @@
 
   /* ---- Reduced motion: nothing moves. States still read: a segment is tinted, the face is drawn in its pose. ---- */
   @media (prefers-reduced-motion: reduce) {
-    .kin-ht::before,
     .kin-ht-bar i::after,
     .kin-ht-trunk,
     .kin-hc,
-    .kin-hc-word[data-shimmer],
+    .kin-hc::after,
+    .kin-hc-word[data-shimmer]::before,
     .kin-hc-text u,
     .kin-ht-slot-face,
     .kin-ht-skel i,
@@ -1094,15 +1115,14 @@
     .kin-ht[data-phase="joining"] .kin-hc[data-kind="done"] {
       animation: none;
     }
-    .kin-ht[data-phase="live"]:not([data-readonly])::before {
+    .kin-ht-lap {
       display: none;
     }
     .kin-ht-bar i[data-fill="moving"]::after {
       display: none;
     }
-    .kin-hc-word[data-shimmer] {
-      background: none;
-      color: var(--fg-muted);
+    .kin-hc-word[data-shimmer]::before {
+      display: none;
     }
     .kin-ht-slot-face {
       opacity: 1;

@@ -40,6 +40,7 @@ import { Card, Tile } from "./finish";
 import { RoomFolderBar } from "./RoomFolder";
 import { NewDiscussion } from "./NewDiscussion";
 import { useNow } from "./useNeedsYou";
+import { roomThreadIds, useShells } from "../../lib/kinbot/threadParts";
 import { t } from "../../lib/i18n";
 
 /** The light over a room's column is its bots' colours, side by side. */
@@ -51,7 +52,7 @@ function roomLight(members: readonly { color: string }[]) {
 /** `onBack`: on a phone the panel is where the room opens, so its way back leaves the room; without it, it closes the panel. */
 export function RoomPanel({ room, onBack }: { room: RoomView; onBack?: () => void }) {
   const summary = useApp((s) => s.rooms[room.id]);
-  const threads = useApp((s) => s.threads);
+  const threads = useShells(roomThreadIds(room.members, summary?.discussions));
   const paused = usePauses((s) => s.notices);
   const open = useOpenDiscussion(room.id);
   const now = useNow();

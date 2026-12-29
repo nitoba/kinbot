@@ -20,7 +20,9 @@ import { olderParents, roomNames, rowFacts } from "../lib/kinbot/workBoard";
 import { reportHistoryLeft, useWorkHistory } from "./kinbot/workHistory";
 import { getTriggerDisplayModelName } from "../lib/modelTraits";
 import { loadThreadFamily, useApp, watchThread } from "../store";
+import type { ThreadData } from "../store/context";
 import { scopedShell } from "../store/threadsSlice";
+import { useEveryThread, useKept } from "../lib/kinbot/threadParts";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
 import { t } from "../lib/i18n.ts";
 
@@ -117,10 +119,13 @@ export function useWorkRows() {
   return useContext(WorkRows);
 }
 
+/** The helpers a loaded conversation called: all the overview reads of it, so its words never redo the list. */
+const liveSubagents = (data: ThreadData) => (data.stale ? null : (data.subagents ?? null));
+
 export function useWorkOverview(open: boolean): WorkRow[] {
   const bots = useApp((s) => s.bots);
   const local = useApp((s) => s.threads);
-  const data = useApp((s) => s.threadData);
+  const helpers = useEveryThread(liveSubagents);
   const tasks = useApp((s) => s.tasks);
   const records = useApp((s) => s.routineAlerts);
   const connection = useApp((s) => s.connection);
@@ -147,10 +152,10 @@ export function useWorkOverview(open: boolean): WorkRow[] {
   const { agents, delegates } = useMemo(() => {
     const agents = new Map<string, Subagent>();
     const delegates = new Map<string, string>();
-    for (const [parent, projection] of Object.entries(data)) {
-      if (projection.stale) continue;
+    for (const [parent, called] of Object.entries(helpers)) {
+      if (!called) continue;
       const { environmentId } = threadTarget(parent);
-      for (const agent of Object.values(projection.subagents ?? {})) {
+      for (const agent of Object.values(called)) {
         const id = agent.remoteChild
           ? environmentKey(agent.remoteChild.environmentId, agent.remoteChild.threadId)
           : agent.childThreadId
@@ -163,7 +168,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
       }
     }
     return { agents, delegates };
-  }, [data, environmentKey]);
+  }, [helpers, environmentKey]);
 
   const activeDelegates = useMemo(
     () => [...delegates.keys()].filter((id) => workState(undefined, agents.get(id))?.group === "working"),
@@ -369,5 +374,6 @@ export function useWorkOverview(open: boolean): WorkRow[] {
       }); // The kind the other machine's projection gave
     } else rows.push({ ...common, ...state });
   }
-  return rows.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.id.localeCompare(b.id));
+  // Every page and count reads these: the same rows are the same list.
+  return useKept(rows.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.id.localeCompare(b.id)));
 }

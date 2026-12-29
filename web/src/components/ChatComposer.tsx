@@ -84,6 +84,7 @@ export function ChatComposer({
     fresh,
     refs,
   } = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
+  useEffect(() => draft.flush, [draft]); // what was typed last is kept when the person leaves right after it
   const { setText, addFiles, setReply, setFresh, addRef, removeRef } = draft;
   const specialSend = useWorkCommand(`${threadId}:${text}:${atts.map((item) => item.attachment.id).join(",")}`);
   const submitGoal = async () => {
@@ -535,6 +536,7 @@ export function ChatComposer({
             onFocus={(e) => focus.onFocus(e.currentTarget)}
             onBlur={(e) => {
               focus.onBlur(e.currentTarget);
+              draft.flush();
               setMention(null);
             }}
             value={text}

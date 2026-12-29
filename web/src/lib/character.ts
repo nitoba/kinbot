@@ -10,9 +10,10 @@ import {
 } from "../../../shared/avatar-color.mts";
 import { cutoutEyes } from "../../../server/avatar-eyes.mts";
 import { decorateT3Avatar } from "../../../server/avatar-t3.mts";
-import { Character as Engine } from "../../../server/character.mts";
+import { BREATH, Character as Engine, type Sway } from "../../../server/character.mts";
 import { addFaceShade } from "./kinbot/faceShade"; // Inner shading
 
+export { BREATH };
 export type AppAvatarState = "idle" | "working" | "thinking" | "waiting" | "sleeping" | "happy" | "failed";
 export type AvatarState = keyof typeof config.states;
 export const SHAPE_NAMES = config.shapes;
@@ -97,7 +98,12 @@ interface Character {
   setInk(color: string): void;
   setSize(size: number): void;
   setGazeTarget(point: { x: number; y: number } | null): void;
+  measure(): void;
   step(seconds: number): void;
+  skip(seconds: number): void;
+  restsFor(): number;
+  loops(): boolean;
+  sway(): Sway | null;
   holdFrame(): void;
   parts(): { body: SVGPathElement; eyes: SVGPathElement[] };
   destroy(): void;
@@ -105,7 +111,7 @@ interface Character {
 
 export function createCharacter(
   svg: SVGSVGElement,
-  props: { shape: string; state: AvatarState; fill: string; size: number },
+  props: { shape: string; state: AvatarState; fill: string; size: number; drawsSway?: boolean },
 ): Character {
   const t3 = props.shape === "t3";
   const character: Character = new Engine(svg, {
@@ -114,6 +120,7 @@ export function createCharacter(
     inkFlat: t3 ? COLORS.purple : props.fill,
     eyeColor: t3 ? "#ffffff" : EYE_BG,
     sizePx: props.size,
+    drawsSway: props.drawsSway,
   });
   if (t3) {
     const skin = decorateT3Avatar(svg, character.parts());
@@ -135,8 +142,19 @@ export function createCharacter(
       setGazeTarget(point) {
         skin.setGazeTarget(point);
       },
-      step(seconds) {
+      measure() {
+        skin.measure();
         character.setGazeTarget(skin.eyeTarget());
+        character.measure();
+      },
+      skip(seconds) {
+        character.skip(seconds);
+        skin.skip(seconds);
+      },
+      restsFor: () => (skin.moving() ? 0 : character.restsFor()),
+      loops: () => skin.loops() || character.loops(),
+      sway: () => character.sway(),
+      step(seconds) {
         character.step(seconds);
         skin.setFold(character.overlay.x);
         skin.step(seconds);

@@ -40,6 +40,8 @@ export async function moduleEnv<Exports>(
   /** The module the test imports: `export … from ${JSON.stringify(src + "…")}` lines. */
   exportsSource: (path: (file: string) => string) => string,
   size = { width: 1440, height: 900 },
+  /** Changes a source file before it is bundled, to count what it draws. */
+  change?: (code: string, file: string) => string,
 ) {
   const channels: MessageChannel[] = [];
   globalThis.MessageChannel = class extends MessageChannel {
@@ -73,6 +75,14 @@ export async function moduleEnv<Exports>(
                export { createRoot } from "react-dom/client";
                ${exportsSource(modulePath)}`
             : undefined,
+      },
+      {
+        name: `${name}-change`,
+        enforce: "pre",
+        transform: (code: string, id: string) => {
+          const changed = change?.(code, id.replaceAll("\\", "/")) ?? code;
+          return changed === code ? undefined : { code: changed, map: null };
+        },
       },
     ],
     ssr: { noExternal: true },

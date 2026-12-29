@@ -203,7 +203,7 @@
 }
 
 /* Folded, it leaves no gap behind: what follows moves up over the one it has. */
-.acc-hint:not([data-open]) + * {
+.acc-hint:not([data-open]) + .acc-chips {
   margin-top: calc(var(--acc-gap, 13px) * -1);
 }
 

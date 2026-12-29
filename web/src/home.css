@@ -50,7 +50,7 @@
   position: relative;
   display: inline-flex;
 }
-.home-crew > * + * {
+.home-crew > :where(:not(:first-child)) {
   margin-left: -8px;
 }
 
@@ -477,8 +477,19 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   /* A bot at work breathes: its glow rises and falls, slowly. */
-  .home-bot[data-state="working"] {
-    animation: home-glow 2.6s ease-in-out infinite alternate;
+  .home-bots li:has(> .home-bot[data-state="working"]) {
+    position: relative;
+    isolation: isolate;
+  }
+  .home-bots li:has(> .home-bot[data-state="working"])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 22px;
+    box-shadow: 0 4px 26px -10px color-mix(in srgb, var(--bot, var(--fg)) 55%, transparent);
+    pointer-events: none;
+    animation: home-glow 2.6s steps(26) infinite alternate;
   }
 }
 @media (max-width: 760px) {
@@ -489,10 +500,7 @@
 }
 @keyframes home-glow {
   from {
-    box-shadow: 0 0 0 0 transparent;
-  }
-  to {
-    box-shadow: 0 4px 26px -10px color-mix(in srgb, var(--bot, var(--fg)) 55%, transparent);
+    opacity: 0;
   }
 }
 
@@ -573,7 +581,14 @@
   .home-tl-dot[data-status="running"] {
     animation: home-pulse 1.8s ease-in-out infinite;
   }
-  .home-tl-now-pill {
+  .home-tl-now-pill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--fg);
+    pointer-events: none;
     animation: home-now 2.6s ease-out infinite;
   }
 }
@@ -584,11 +599,12 @@
 }
 @keyframes home-now {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--fg) 34%, transparent);
+    opacity: 0.34;
   }
   60%,
   to {
-    box-shadow: 0 0 0 9px transparent;
+    opacity: 0;
+    scale: 1.4 1.75;
   }
 }
 .home-tl-time {
@@ -644,6 +660,7 @@
 }
 /* The marker has a place of its own on the line, between what is behind and what is ahead: it covers nothing. */
 .home-tl-now {
+  isolation: isolate;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -658,6 +675,7 @@
   padding-right: 0;
 }
 .home-tl-now-pill {
+  position: relative;
   padding: 3px 9px;
   border-radius: 999px;
   background: var(--fg);

@@ -4,6 +4,7 @@
 // With nobody at work and nothing being written there is nothing to show: the sentence is only for screen readers.
 import { useEffect, useMemo, type ReactNode } from "react";
 import { SquareIcon } from "../../icons";
+import { roomThreadIds, useShells } from "../../lib/kinbot/threadParts";
 import { t } from "../../lib/i18n";
 import type { ComposerTone } from "../../lib/kinbot/useComposerLife";
 import { usePresence } from "../../lib/kinbot/presence";
@@ -34,7 +35,7 @@ export function RoomActivity({
   onTone?: (tone: ComposerTone) => void;
 }) {
   const summary = useApp((s) => s.rooms[room.id]);
-  const threads = useApp((s) => s.threads);
+  const threads = useShells(roomThreadIds(room.members, summary?.discussions));
   const bots = useApp((s) => s.bots);
   const now = useNow(5000);
   const rows = useMemo(
@@ -83,7 +84,7 @@ export function RoomActivity({
       role="status"
     >
       {onRouter && (
-        <span data-router-faces="" aria-hidden="true" className="kin-router-faces">
+        <span data-router-faces="" aria-hidden="true" className="kin-room-doing kin-router-faces">
           {room.members.map((member) => {
             const face = faceOf(member.slug);
             const working = rows.some((row) => row.slug === member.slug);
@@ -106,7 +107,7 @@ export function RoomActivity({
         </span>
       )}
       {rows.length >= 2 ? (
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <ul className="kin-room-doing m-0 flex list-none flex-col gap-1.5 p-0">
           {rows.map((row) => {
             const face = faceOf(row.slug);
             return (
@@ -131,7 +132,7 @@ export function RoomActivity({
       ) : toWhom && !atWork ? (
         <span className="kin-cmp-whom">{toWhom}</span>
       ) : (
-        <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
+        <span className="kin-room-doing min-w-0 flex-1 truncate text-[12px] text-muted">
           {presenceLine(
             room.members.map((member) => ({ slug: member.slug, name: member.name })),
             rows,

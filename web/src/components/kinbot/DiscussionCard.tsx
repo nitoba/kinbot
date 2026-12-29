@@ -2,7 +2,7 @@
 // A discussion that waits for the user shows as an amber card that opens it; a muted one says so.
 import { clsx } from "clsx";
 import { BellOffIcon, ChevronRightIcon, HandIcon } from "../../icons";
-import { useApp } from "../../store";
+import { useShells } from "../../lib/kinbot/threadParts";
 import { openDiscussionPanel, useOpenDiscussion } from "../../lib/kinbot/discussionPanel";
 import { cardMeta, pendingRequest, type DiscussionSummary } from "../../lib/kinbot/roomDiscussions";
 import { requestKindOf } from "../../lib/kinbot/needsYou";
@@ -12,7 +12,7 @@ import { enterOnce } from "../../lib/kinbot/enter";
 import { t } from "../../lib/i18n";
 
 export function DiscussionCard({ roomId, discussion }: { roomId: string; discussion: DiscussionSummary }) {
-  const threads = useApp((s) => s.threads);
+  const threads = useShells(discussion.members.map((member) => member.threadId));
   const now = useNow();
   const open = useOpenDiscussion(roomId) === discussion.id;
   const waiting = pendingRequest(discussion, threads);

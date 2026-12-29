@@ -20,6 +20,7 @@ import {
   type ThreadTarget,
 } from "../lib/threadFamily";
 import type { Bot, TurnItem } from "../lib/types";
+import { perThread, useEveryThread } from "../lib/kinbot/threadParts";
 import { useWorkCommand } from "../lib/runtimeApi";
 import { WorkFeedback } from "./QueuedWork";
 
@@ -232,9 +233,16 @@ function ThreadRow({
   );
 }
 
+const calledIn = perThread((data) =>
+  Object.values(data.items).filter((item) => item.type === "subagent" || !!item.childThreadId),
+);
+const agentsOf = perThread((data) => Object.values(data.subagents ?? {}));
+
 export function ThreadFamily({ bot, threadId }: { bot: Bot; threadId: string }) {
   const threads = useApp((s) => s.threads);
-  const data = useApp((s) => s.threadData);
+  // The helpers each conversation called, which also say how they stand: the words a bot writes change neither.
+  const called = useEveryThread(calledIn);
+  const agents = useEveryThread(agentsOf);
   useEffect(() => {
     loadThreadFamily(threadId);
   }, [threadId]);
@@ -242,11 +250,9 @@ export function ThreadFamily({ bot, threadId }: { bot: Bot; threadId: string }) 
   const parentIds = new Set(parents.map((t) => t.id));
   const current = threads[threadId];
   const descendants = Object.values(threads).filter((t) => t.lineage.parentThreadId === threadId && !isSideChat(t));
-  const items = supplementSubagents(
-    Object.values(data[threadId]?.items ?? {}),
-    Object.values(data[threadId]?.subagents ?? {}),
-    threadId,
-  ).filter((i) => i.type === "subagent");
+  const items = supplementSubagents(called[threadId] ?? [], agents[threadId] ?? [], threadId).filter(
+    (i) => i.type === "subagent",
+  );
   const represented = new Set(
     items.flatMap((i) => {
       const t = subagentTarget(i);

@@ -95,6 +95,7 @@ import { leadColor, useLead } from "./lib/kinbot/lead";
 import { reloadSignedIn, withTicket } from "./lib/pageKey";
 import { t as tr } from "./lib/i18n";
 import { foldIncludes } from "../../shared/fold.mts";
+import { overComposer } from "./lib/kinbot/overComposer";
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -644,7 +645,7 @@ function Dialogs() {
       <WhatsNewHost />
       <UpdateNotice />
       {toastMsg && (
-        <div key={toastMsg} className="pop-in kf-toast" role="status">
+        <div key={toastMsg} className="pop-in kf-toast" role="status" data-over-composer={overComposer()}>
           {toastMsg}
           {toastLink && (
             <>

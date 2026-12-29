@@ -388,6 +388,11 @@ export const HelperTeam = memo(
         data-offline={offline ? "" : undefined}
         data-readonly={readonly ? "" : undefined}
       >
+        {phase === "live" && !readonly && (
+          <span className="kin-ht-lap" aria-hidden="true">
+            <i />
+          </span>
+        )}
         {showReceipt ? (
           <Receipt
             bot={bot}

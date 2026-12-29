@@ -125,7 +125,7 @@
   line-height: 22px;
   text-wrap: pretty;
 }
-.home-crew > * + * {
+.home-crew > :where(:not(:first-child)) {
   margin-left: -12px;
 }
 .home-first {
@@ -786,8 +786,11 @@
 :is(.kin-nav-tiles, .kin-three) > * {
   grid-column: span 2;
 }
+/* Said by place and not with `~ *`, which made the browser style a whole conversation again for a message added over others. */
 :is(.kin-nav-tiles, .kin-three) > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1),
-:is(.kin-nav-tiles, .kin-three) > :is(:nth-last-child(2), :nth-last-child(4)):nth-child(3n + 1) ~ * {
+:is(.kin-nav-tiles, .kin-three) > :nth-last-child(3):nth-child(3n + 2),
+:is(.kin-nav-tiles, .kin-three) > :nth-last-child(2):nth-child(3n),
+:is(.kin-nav-tiles, .kin-three) > :last-child:is(:nth-child(3n + 2), :nth-child(3n + 4)) {
   grid-column: span 3;
 }
 :is(.kin-nav-tile, .kin-nav-tiles > .projects-nav) {

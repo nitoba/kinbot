@@ -1,3 +1,4 @@
+@layer theme, base, components, rows, utilities; /* `rows`: what a settings row says of its controls (finish.css) */
 @import "tailwindcss";
 @import "tw-shimmer"; /* Kinbot's loading utilities (shimmer, shimmer-bg); see foundations.css */
 @import "./theme.css"; /* Kinbot's theme utilities (bg-fill-1, text-warn-text, …) */
@@ -538,21 +539,44 @@ button {
     animation: fade-up 120ms ease-out;
   }
 }
+/* The light crosses and leaves the words alone for as long: at rest it costs nothing. */
 @keyframes shimmer {
-  0% {
-    background-position: -200% 0;
+  from {
+    translate: 100% 0;
   }
-  100% {
-    background-position: 200% 0;
+  50%,
+  to {
+    translate: -100% 0;
   }
 }
+/* Muted words with a light crossing them. The element is cut to its letters and the light is a layer that slides under
+ * the cut, so only a transform moves and the words are painted once. */
 .shimmer-text {
-  background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 2.2s linear infinite;
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: clip; /* the light starts and ends beside the words: what holds them must not scroll to it */
+  color: var(--fg-muted);
+}
+@supports (-webkit-mask-clip: text) or (mask-clip: text) {
+  .shimmer-text {
+    /* The colour is a plain ground under the cut: words painted and then cut by themselves come out thinner. Chrome paints the
+     * cut again for new words only when a background is clipped to them too (as in tw-shimmer). */
+    background: linear-gradient(transparent, transparent), linear-gradient(var(--fg-muted), var(--fg-muted));
+    -webkit-background-clip: text, border-box;
+    background-clip: text, border-box;
+    color: transparent;
+    -webkit-mask-image: linear-gradient(#000, #000);
+    -webkit-mask-clip: text;
+  }
+  .shimmer-text::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 10%, var(--fg) 50%, transparent 90%);
+    pointer-events: none;
+    animation: shimmer 2.4s linear infinite;
+  }
 }
 
 /* Stacked bubbles join with tighter corners, like iMessage. */
@@ -1607,7 +1631,7 @@ button {
   flex-wrap: wrap;
   gap: 0 6px;
 }
-.usage-notes p > * + *::before {
+.usage-notes p > :where(:not(:first-child))::before {
   content: "·";
   display: inline-block;
   margin-right: 6px;
@@ -1616,7 +1640,7 @@ button {
 }
 /* A phone puts each on its own line: no dot starts one. */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .usage-notes p > * + *::before {
+  .usage-notes p > :where(:not(:first-child))::before {
     content: none;
   }
 }
@@ -2579,7 +2603,7 @@ button {
     right: 0;
     top: 14px;
   }
-  .vault-repeated-website:has(.vault-repeated-actions) label > span:first-child {
+  .vault-repeated-website[data-removable] label > span:first-child {
     padding-right: 70px;
   }
 }

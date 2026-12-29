@@ -1,0 +1,27 @@
+{
+  "important": true,
+  "date": "2026-12-29",
+  "items": [
+    {
+      "icon": "wrench",
+      "title": {
+        "en": "Kinbot is light again",
+        "pt-BR": "O Kinbot ficou leve de novo"
+      },
+      "text": {
+        "en": "Typing and scrolling no longer freeze while bots work, and a window left open rests when nothing happens. Bots still blink, breathe and look at you.",
+        "pt-BR": "Digitar e rolar não travam mais enquanto os bots trabalham, e a janela aberta descansa quando nada acontece. Os bots continuam piscando, respirando e olhando para você."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "A long conversation opens at its latest messages and has the older ones ready before you reach them.",
+      "pt-BR": "Uma conversa longa abre nas últimas mensagens e deixa as antigas prontas antes de você chegar nelas."
+    },
+    {
+      "en": "Pictures, videos and sounds a bot sends show up in rooms, discussions and chats.",
+      "pt-BR": "Imagens, vídeos e sons que um bot envia aparecem nas salas, nos tópicos e nas conversas."
+    }
+  ]
+}

@@ -45,6 +45,7 @@ import { RoleOrganizationSection } from "./RoleOrganization";
 import { RoleVaultSection } from "./RoleVault";
 import { RoleConnectorsSection } from "./RoleConnectors";
 import { RoleBotsSection } from "./RoleBots";
+import { overComposer } from "../../../lib/kinbot/overComposer";
 import { RightGone, RoleRoutinesPage } from "./RolePages";
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -163,7 +164,7 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
         </Suspense>
       </main>
       {toastMsg && (
-        <div key={toastMsg} className="pop-in kf-toast" role="status">
+        <div key={toastMsg} className="pop-in kf-toast" role="status" data-over-composer={overComposer()}>
           {toastMsg}
         </div>
       )}

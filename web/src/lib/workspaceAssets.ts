@@ -21,7 +21,8 @@ export function workspaceAssetUrl(resource: LibraryResource, scopeThreadId: stri
     // T3 workspace-file grants cover browser documents and images, not text or
     // audio/video. media-file resolves relative paths in the owning thread.
     // Download disposition permits arbitrary files; fetch can still read text.
-    if (["text", "file", "sheet", "doc", "audio", "video"].includes(kind)) {
+    // Only it takes a whole path, of a picture or a video outside the conversation's folder.
+    if (["text", "file", "sheet", "doc", "audio", "video"].includes(kind) || resource.path.startsWith("/")) {
       return signAsset(
         {
           ...resource,

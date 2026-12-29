@@ -2514,7 +2514,8 @@ button.kin-draw-card:hover {
     animation: kin-badge-out var(--motion-out) ease-in forwards;
   }
   .kin-face-badge[data-kind="working"] .kin-working-dots circle {
-    animation: kin-badge-dot 1.2s ease-in-out infinite;
+    /* On the shared beat (lib/kinbot/beat.ts), as all that moves while a bot works. */
+    animation: kin-badge-dot 1.2s infinite;
   }
   /* A main bot's star slides up while a badge owns the corner, and back down (quicker) when it leaves. */
   .kin-face-role {
@@ -2524,10 +2525,10 @@ button.kin-draw-card:hover {
     transition: transform var(--motion-in) var(--ease-kin);
   }
   .kin-face-badge[data-kind="working"] .kin-working-dots circle:nth-child(2) {
-    animation-delay: 0.15s;
+    animation-delay: 0.1333s;
   }
   .kin-face-badge[data-kind="working"] .kin-working-dots circle:nth-child(3) {
-    animation-delay: 0.3s;
+    animation-delay: 0.2667s;
   }
 }
 
@@ -2616,6 +2617,56 @@ button.kin-draw-card:hover {
 @keyframes kin-lit {
   from {
     opacity: 0;
+  }
+}
+
+/* ---- Faces: breathing and swaying at rest. ----
+ * A face that holds a pose is a still drawing, and these move it whole: avatarPlayer.ts puts them on the drawing and says
+ * how much (--sway) and how fast. `transform` and nothing else: Chrome moves an <svg> off the main thread for no other.
+ * They step on the shared beat (lib/kinbot/beat.ts), so the screen is composed a few times a second and not on every refresh. */
+@keyframes kin-face-breathe {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.39, 0.575, 0.565, 1);
+  }
+  25% {
+    transform: scale(calc(1 - var(--sway)), calc(1 + var(--sway)));
+    animation-timing-function: cubic-bezier(0.445, 0.05, 0.55, 0.95);
+  }
+  75% {
+    transform: scale(calc(1 + var(--sway)), calc(1 - var(--sway)));
+    animation-timing-function: cubic-bezier(0.47, 0, 0.745, 0.715);
+  }
+}
+@keyframes kin-face-bob {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.39, 0.575, 0.565, 1);
+  }
+  25% {
+    transform: translateY(var(--sway));
+    animation-timing-function: cubic-bezier(0.445, 0.05, 0.55, 0.95);
+  }
+  75% {
+    transform: translateY(calc(var(--sway) * -1));
+    animation-timing-function: cubic-bezier(0.47, 0, 0.745, 0.715);
+  }
+}
+@keyframes kin-face-rock {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.39, 0.575, 0.565, 1);
+  }
+  25% {
+    transform: rotate(var(--sway));
+    animation-timing-function: cubic-bezier(0.445, 0.05, 0.55, 0.95);
+  }
+  75% {
+    transform: rotate(calc(var(--sway) * -1));
+    animation-timing-function: cubic-bezier(0.47, 0, 0.745, 0.715);
   }
 }
 

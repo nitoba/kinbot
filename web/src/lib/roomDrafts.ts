@@ -1,3 +1,5 @@
+import { dropDrafts, flushDrafts, saveDraftSoon } from "./draftSaver.ts";
+
 // A room draft belongs to the room, not to the mounted component: leaving the view or reloading
 // the PWA must not throw away what the user was writing or the files they had chosen. It is also one person's: two people
 // on one browser each have their own (and signing out forgets them all, lib/personalStorage.ts).
@@ -25,6 +27,7 @@ function readAttachments(value: unknown): DraftAttachment[] {
 }
 
 export function readRoomDraft(id: string): RoomDraft {
+  flushDrafts(key(id));
   let raw = "";
   try {
     raw = localStorage.getItem(key(id)) ?? "";
@@ -57,12 +60,24 @@ export function readRoomDraft(id: string): RoomDraft {
 }
 
 export function writeRoomDraft(id: string, draft: RoomDraft): void {
+  dropDrafts(key(id));
+  store(key(id), draft);
+}
+
+/** The same a moment later, for what changes on every key; `flushRoomDraft` when the person leaves the field or the room. */
+export function saveRoomDraft(id: string, draft: RoomDraft): void {
+  const place = key(id);
+  saveDraftSoon(place, () => store(place, draft));
+}
+export const flushRoomDraft = (id: string) => flushDrafts(key(id));
+
+function store(place: string, draft: RoomDraft): void {
   try {
     const uploading = draft.uploading ?? [];
-    if (!draft.text && draft.attachments.length === 0 && uploading.length === 0) localStorage.removeItem(key(id));
+    if (!draft.text && draft.attachments.length === 0 && uploading.length === 0) localStorage.removeItem(place);
     else
       localStorage.setItem(
-        key(id),
+        place,
         JSON.stringify({
           text: draft.text,
           attachments: draft.attachments,

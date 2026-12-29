@@ -900,6 +900,7 @@ test("a room's draft is the person's own: kept under their id, never read by the
     field.dispatchEvent(new window.Event("input", { bubbles: true }));
     await flush();
   });
+  window.dispatchEvent(new window.Event("pagehide")); // leaving writes what still waits
   assert.match(localStorage.getItem("kinbot.room.draft.p-ana.r-fin") ?? "", /meu rascunho/);
   assert.match(localStorage.getItem("kinbot.room.draft.p-bruno.r-fin") ?? "", /Bruno's draft/, "Bruno's stays his");
 });

@@ -389,6 +389,7 @@ test("Send reaches a non-recent Bot directly and leaves that Bot's composer draf
   await open();
   const draft = chatDraft(alpha, alpha.mainThreadId);
   draft.setText("Half-written thought");
+  draft.flush();
   await click(row("Alpha"));
   assert.deepEqual(selected(), ["Alpha"]);
   await typeInto(labeled<HTMLTextAreaElement>("Add a note"), "Look at this");

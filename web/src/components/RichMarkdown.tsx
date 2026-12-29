@@ -29,6 +29,7 @@ import { defaultUrlTransform } from "../lib/safeUrl";
 import { remarkSecretMarks } from "../lib/kinbot/remarkSecretMarks";
 import { MaskedText, SecretMark } from "./kinbot/SecretMark";
 import { parseThreadLink } from "../lib/botMessages";
+import { useFar } from "../lib/kinbot/lineWindow";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { MermaidDiagram } from "./MermaidDiagram";
 import "katex/dist/katex.min.css";
@@ -156,6 +157,8 @@ export function textOfNode(node: ReactNode): string {
 function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef<"table"> & ExtraProps) {
   const hintId = useId();
   const scroll = useRef<HTMLDivElement>(null);
+  // Each time a field comes to the page, the browser's autofill styles and looks at every one there is, in sight or not.
+  const far = useFar(scroll);
   const [scrollable, setScrollable] = useState(false);
   const [atEnd, setAtEnd] = useState(true);
   const [query, setQuery] = useState("");
@@ -178,19 +181,15 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
     setAtEnd(!overflows || element.scrollLeft + element.clientWidth >= element.scrollWidth - 1);
   };
 
+  // Its first word comes once the table is laid out with the rest of the page: measuring here would lay the page out for each table.
   useEffect(() => {
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") return measure();
     const observer = new ResizeObserver(measure);
     if (scroll.current) observer.observe(scroll.current);
     const table = scroll.current?.firstElementChild;
     if (table) observer.observe(table);
     return () => observer.disconnect();
   }, [interactive]);
-
-  useEffect(() => {
-    measure();
-  }, [query, sort]);
 
   let headCells: ReactNode[] = [];
   let visibleRows: ReactNode[] = bodyRows;
@@ -218,14 +217,18 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
     <div className="md-table" data-scrollable={scrollable ? "true" : undefined} data-at-end={atEnd ? "true" : "false"}>
       {interactive && (
         <div className="md-table-toolbar flex items-center justify-between gap-2 border-b border-line bg-card px-2.5 py-1.5">
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("table.filter")}
-            aria-label={t("table.filterLabel")}
-            className="w-44 bg-transparent text-[12px] outline-none placeholder:text-faint"
-          />
+          {far ? (
+            <span className="w-44 text-[12px] text-faint">{query || t("table.filter")}</span>
+          ) : (
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("table.filter")}
+              aria-label={t("table.filterLabel")}
+              className="w-44 bg-transparent text-[12px] outline-none placeholder:text-faint"
+            />
+          )}
           <span className="text-[11px] text-muted">
             {visibleRows.length} / {bodyRows.length}
           </span>

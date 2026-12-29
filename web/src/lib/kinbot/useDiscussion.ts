@@ -8,6 +8,9 @@ import { fetchRoom, sendRoomMessage as sendRoomMessageApi, type RoomView } from 
 import { roomCards } from "../roomCards";
 import { delegatedRows, roomLines } from "../roomDelegation";
 import { handoffs } from "./roomDiscussions";
+import { keepParts } from "../sameParts";
+import { threadsRead, useRoomThreads } from "./roomThreads";
+import { useKept } from "./threadParts";
 import { t } from "../i18n.ts";
 
 export type DiscussionLoad =
@@ -30,7 +33,13 @@ export function useDiscussion(id: string, version: string) {
     const mine = ++latest.current;
     try {
       const next = await fetchRoom(id, deadline(GATEWAY_PATIENCE_MS));
-      if (mine === latest.current) setLoad({ status: "ready", room: next });
+      if (mine !== latest.current) return;
+      // Most reads find what is on screen: the same object, so nothing is drawn again.
+      setLoad((previous) => {
+        const before = previous.status === "ready" || previous.status === "error" ? previous.room : null;
+        const kept = keepParts(before, next);
+        return previous.status === "ready" && previous.room === kept ? previous : { status: "ready", room: kept };
+      });
     } catch (cause) {
       if (mine !== latest.current) return;
       if ((cause as { status?: number })?.status === 404) return setLoad({ status: "gone" });
@@ -57,7 +66,13 @@ export function useDiscussion(id: string, version: string) {
   }, [busy, read]);
 
   // The same subscription the channel holds: watchThread feeds threadData for every participant's thread.
-  const members = useMemo(() => (room ? [...room.members, ...(room.formerMembers ?? [])] : []), [room]);
+  const members = useKept(
+    useMemo(
+      () =>
+        room ? [...room.members, ...(room.formerMembers ?? [])].map((member) => ({ ...member, lastTurnAt: null })) : [],
+      [room],
+    ),
+  );
   const threadKey = members.flatMap((member) => (member.threadId ? [member.threadId] : [])).join("|");
   useEffect(() => {
     const unsubs = (threadKey ? threadKey.split("|") : []).map((threadId) => watchThread(threadId, false));
@@ -66,9 +81,11 @@ export function useDiscussion(id: string, version: string) {
     };
   }, [threadKey]);
 
-  const threadData = useApp((s) => s.threadData);
+  const threadData = useRoomThreads(threadKey ? threadKey.split("|") : []);
   const bots = useApp((s) => s.bots);
-  const lines = useMemo(() => roomLines(members, room?.turns ?? [], threadData), [members, room?.turns, threadData]);
+  const lines = useKept(
+    useMemo(() => roomLines(members, room?.turns ?? [], threadData), [members, room?.turns, threadData]),
+  );
   const delegated = useMemo(
     () => delegatedRows(members, room?.turns ?? [], threadData),
     [members, room?.turns, threadData],
@@ -82,7 +99,10 @@ export function useDiscussion(id: string, version: string) {
       ]),
     [room?.turns, delegated],
   );
-  const cards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  const present = useMemo(() => room && { members: members.slice(0, room.members.length) }, [room, members]);
+  const cards = useKept(
+    useMemo(() => roomCards(present, threadData, bots, knownRuns), [present, threadData, bots, knownRuns]),
+  );
 
   const send = useCallback(
     async (text: string, mentions: string[]) => {
@@ -92,5 +112,14 @@ export function useDiscussion(id: string, version: string) {
     [id],
   );
 
-  return { load, room, lines, passed, cards, send, retry: () => setReading((count) => count + 1) };
+  return {
+    load,
+    room,
+    read: threadsRead(members, threadData),
+    lines,
+    passed,
+    cards,
+    send,
+    retry: () => setReading((count) => count + 1),
+  };
 }

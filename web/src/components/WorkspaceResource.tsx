@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ArrowUpIcon, DownloadIcon, ZoomInIcon, ZoomOutIcon } from "../icons";
 import { useFocusView } from "../lib/kinbot/focusView";
 import { t } from "../lib/i18n";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, assetSource, dropAsset, isAssetSource } from "../lib/assetCopies";
-import { isSignedAsset, workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../lib/workspaceLinks";
+import { isSignedAsset, messageMediaPath, workspaceFileKind, type LibraryResource } from "../lib/workspaceLinks";
+import { WorkspaceFileContext, useWorkspaceFile } from "../lib/workspaceFile";
 import { workspaceClient } from "../lib/workspaceTransport";
 import { themedWorkspacePage } from "../lib/workspacePage";
 import { parseCsv } from "../lib/vaultCsv";
@@ -16,29 +17,26 @@ import PdfDocument from "./PdfDocument";
 import OfficeDocument from "./OfficeDocument";
 import "./PageCard.css";
 
-export const WorkspaceFileContext = createContext<{
-  workspaceRoot: string;
-  threadId: string | null;
-  fromPath?: string;
-  openFile: (path: string) => void;
-} | null>(null);
+export { WorkspaceFileContext };
 
 export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?: string }) {
   const workspace = useContext(WorkspaceFileContext);
   const path =
-    typeof src === "string" && workspace ? workspaceLinkPath(src, workspace.workspaceRoot, workspace.fromPath) : null;
+    typeof src === "string" && workspace ? messageMediaPath(src, workspace.workspaceRoot, workspace.fromPath) : null;
   const threadId = workspace?.threadId;
+  const resource = useWorkspaceFile(path);
+  const resourceKey = resource && JSON.stringify(resource);
   const remote = !path && typeof src === "string" && /^(https?:)?\/\//i.test(src) ? src : null;
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const viewerImage: ViewerImage | null =
-    path && threadId
+    path && resource
       ? {
           key: `workspace:${path}`,
           alt: alt ?? "",
           name: path.split("/").at(-1),
-          resource: { _tag: "workspace-file", threadId, path },
+          resource,
         }
       : remote
         ? { key: `remote:${remote}`, alt: alt ?? "", src: remote }
@@ -52,13 +50,14 @@ export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?:
       setError(true);
       return;
     }
+    if (!resourceKey) return; // the room's folder is being asked
     let live = true;
     Promise.resolve()
       .then(() => {
         workspaceClient(threadId);
         // An inline picture is kept on sight: one request, and it is there on the next cold start.
-        const resource = { _tag: "workspace-file" as const, threadId, path };
-        return assetSource(() => workspaceAssetUrl(resource), assetKey(resource, threadId), {
+        const file = JSON.parse(resourceKey) as LibraryResource;
+        return assetSource(() => workspaceAssetUrl(file), assetKey(file, threadId), {
           owner: `view:${threadId}`,
         });
       })
@@ -72,10 +71,26 @@ export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?:
     return () => {
       live = false;
     };
-  }, [path, threadId, attempt]);
+  }, [path, threadId, resourceKey, attempt]);
   if (!path || !workspace) {
     if (!remote) return <span>{alt ?? t("res.imageUnavailable")}</span>;
-    return <InlineImage buttonRef={ref} src={remote} alt={alt} onOpen={open} viewer={viewer} />;
+    // Another site's picture that doesn't come is its address.
+    if (error)
+      return (
+        <a className="md-link" href={remote} target="_blank" rel="noreferrer">
+          {alt || remote}
+        </a>
+      );
+    return (
+      <InlineImage
+        buttonRef={ref}
+        src={remote}
+        alt={alt}
+        onOpen={open}
+        viewer={viewer}
+        onError={() => setError(true)}
+      />
+    );
   }
   if (error)
     return (
@@ -95,7 +110,7 @@ export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?:
       onOpen={open}
       viewer={viewer}
       onError={() => {
-        const key = assetKey({ _tag: "workspace-file", threadId, path }, threadId ?? undefined);
+        const key = resource && assetKey(resource, threadId ?? undefined);
         if (key) void dropAsset(key);
         setError(true);
       }}

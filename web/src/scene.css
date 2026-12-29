@@ -273,7 +273,7 @@
 }
 /* ---- In a card: the words, then the scene along its foot ---- */
 /* The scene is the whole panel's (its title is over the same sky), so the panel is what it is placed in. */
-:has(> .kin-scene-card) {
+.home-panel:has(> .kin-scene-card) {
   position: relative;
   isolation: isolate;
 }

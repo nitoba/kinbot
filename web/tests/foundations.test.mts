@@ -118,7 +118,10 @@ test("foundations.css loads after Kinbot's styles and defines the role tokens", 
   assert.match(css, /--font-mono: "Geist Mono Variable"/);
   assert.match(read("../src/theme.css"), /--font-display: "Bricolage Grotesque Variable"/);
   // Tailwind only builds utilities imported beside "tailwindcss", so tw-shimmer is imported there.
-  assert.match(read("../src/index.css"), /^@import "tailwindcss";\r?\n@import "tw-shimmer";/);
+  assert.match(
+    read("../src/index.css"),
+    /^@layer theme, base, components, rows, utilities;[^\n]*\n@import "tailwindcss";\r?\n@import "tw-shimmer";/,
+  );
 });
 
 test("the built CSS uses Kinbot's fonts and ships the shimmer utilities", async () => {

@@ -1,9 +1,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FILE_CARD_COLORS, cachedFileSize, fileSizeFromHead, formatSize, type FileGlyphKind } from "../lib/fileCards";
-import { workspaceAssetUrl } from "../lib/workspaceAssets";
-import { workspaceClient } from "../lib/workspaceTransport";
 import { t } from "../lib/i18n";
-import { WorkspaceFileContext } from "./WorkspaceResource";
+import { WorkspaceFileContext, useFileAddress } from "../lib/workspaceFile";
 
 type Mark = readonly [x: number, y: number, width: number, height: number, radius: number];
 
@@ -74,30 +72,6 @@ export function FileGlyph({ kind }: { kind: FileGlyphKind }) {
   );
 }
 
-/** The signed URL of a workspace file, for HEAD probes and playback. */
-export function useWorkspaceAssetUrl(path: string | undefined): string | null {
-  const threadId = useContext(WorkspaceFileContext)?.threadId ?? null;
-  const [signed, setSigned] = useState<{ threadId: string; path: string; url: string } | null>(null);
-  useEffect(() => {
-    setSigned(null);
-    if (!threadId || !path) return;
-    let live = true;
-    Promise.resolve()
-      .then(() => {
-        workspaceClient(threadId);
-        return workspaceAssetUrl({ _tag: "workspace-file", threadId, path });
-      })
-      .then((url) => {
-        if (live) setSigned({ threadId, path, url });
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [threadId, path]);
-  return signed?.threadId === threadId && signed.path === path ? signed.url : null;
-}
-
 /** The Content-Length of a workspace file, probed once via HEAD on its signed URL. */
 export function useFileSize(path: string | undefined, url: string | null): number | null {
   const threadId = useContext(WorkspaceFileContext)?.threadId ?? null;
@@ -157,7 +131,7 @@ export function FileCard({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const visible = useSeen(root);
-  const url = useWorkspaceAssetUrl(visible ? workspacePath : undefined);
+  const { url } = useFileAddress(visible ? workspacePath : undefined);
   const size = useFileSize(workspacePath, url);
   return (
     <div

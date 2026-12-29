@@ -193,9 +193,7 @@
   top: auto;
   right: 72px;
   height: 40px;
-}
-.kin-cmp-field:has(> .kin-vrec-hint) > .kin-cmp-wave > i {
-  height: 30px;
+  --bar: 30px;
 }
 /* Locked or hands-free there is no lock to make room for. */
 .kin-vrec-hint[data-phase="locked"],

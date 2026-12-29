@@ -268,11 +268,14 @@ test("a long room opens on its latest rows and reaches every older one", async (
   assert.equal(shownRows(), 20);
   assert.match(document.body.textContent!, /answer 39/);
   assert.equal(document.querySelectorAll("[data-new-since]").length, 0, "it is further up");
-  for (const rows of [40, 60, 80]) {
+  // Twenty more each time, or a few over: a step is as many rows as this machine draws in a frame.
+  while (shownRows() < 80) {
+    const rows = Math.min(80, shownRows() + 20);
     await env.click(button("Load earlier messages"));
     for (let i = 0; i < 200 && shownRows() < rows; i++) await wait(10);
-    assert.equal(shownRows(), rows);
+    assert.ok(shownRows() >= rows, `${shownRows()} of ${rows}`);
   }
+  assert.equal(shownRows(), 80);
   assert.equal(document.querySelectorAll("[data-new-since]").length, 1);
   assert.equal(!!button("Load earlier messages"), false);
 });
